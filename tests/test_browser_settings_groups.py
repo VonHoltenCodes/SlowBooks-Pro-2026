@@ -580,6 +580,7 @@ def _token_with_every_box(company):
             "allow_backups": True,
             "allow_payroll": True,
             "allow_imports": True,
+            "allow_tax_forms": True,
         },
     )
     assert r.status_code == 201, r.text
@@ -595,7 +596,12 @@ def test_a_ticked_token_box_is_no_unsaved_change(browser, company, books):
             '[aria-label="nightly-backup can make backups"]', state="attached"
         )
         settle(page, handled)
-        for name in ("can make backups", "can run payroll", "can import"):
+        for name in (
+            "can make backups",
+            "can run payroll",
+            "can import",
+            "can read tax forms",
+        ):
             assert page.is_checked(f'[aria-label="nightly-backup {name}"]'), name
         assert page.evaluate(TOKEN_DIRTY) == TOKEN_CLEAN
         # leaving asks nothing
@@ -616,6 +622,7 @@ def test_a_ticked_token_box_is_no_unsaved_change(browser, company, books):
         page.select_option("#token-new-role", "bookkeeper")
         page.check("#token-new-payroll")
         page.check("#token-new-imports")
+        page.check("#token-new-tax-forms")
         page.dispatch_event("#token-new-imports", "input")
         assert page.evaluate(TOKEN_DIRTY) == TOKEN_CLEAN
         # Save Settings, with an edit, sends no token key
@@ -640,11 +647,8 @@ def test_a_ticked_token_box_is_no_unsaved_change(browser, company, books):
         assert [k for k in body if k.startswith("token")] == []
         # the token itself is as it was
         (row,) = [t for t in company.get("/api/tokens").json() if t["id"] == tid]
-        assert (row["allow_backups"], row["allow_payroll"], row["allow_imports"]) == (
-            True,
-            True,
-            True,
-        )
+        grants = ("backups", "payroll", "imports", "tax_forms")
+        assert [row[f"allow_{g}"] for g in grants] == [True] * 4
         page.evaluate("() => App.navigate('#/')")
         settle(page, handled)
         assert asked == []

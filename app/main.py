@@ -1518,6 +1518,15 @@ _TOKEN_PAYROLL_EMPLOYEE_RE = _re.compile(
 _TOKEN_PAYROLL_NEVER_RE = _re.compile(r"^/api/payroll/[^/]+/nacha(/|$)")
 
 
+# What a token's "Can read tax forms" permission reaches (#1755): the tax
+# forms, and the local tax report with its CSV, the same kind of figures for a
+# local collector. GET only, so a later POST beside them is not granted by
+# accident. Not pay runs, pay stubs, employee records, the forms' audit
+# history or the rest of local tax; and full Social Security numbers stay
+# refused to every token by the routes themselves (#1654).
+_TOKEN_LOCAL_TAX_REPORT_RE = _re.compile(r"^/api/payroll/local-tax/report(/csv)?$")
+
+
 def _under(path: str, prefix: str) -> bool:
     """`path` is `prefix` or below it, segment by segment: a later route
     named /api/payroll-export would not ride on /api/payroll's grant."""
@@ -1530,6 +1539,12 @@ def _is_token_payroll_route(method: str, path: str) -> bool:
     if any(_under(path, p) for p in _TOKEN_PAYROLL_PREFIXES):
         return True
     return method != "DELETE" and bool(_TOKEN_PAYROLL_EMPLOYEE_RE.match(path))
+
+
+def _is_token_tax_form_route(method: str, path: str) -> bool:
+    return method == "GET" and (
+        _under(path, "/api/tax-forms") or bool(_TOKEN_LOCAL_TAX_REPORT_RE.match(path))
+    )
 
 
 def _is_token_backup_route(method: str, path: str) -> bool:
@@ -1777,6 +1792,8 @@ async def _require_session(request: Request, call_next):
         allow_imports = role == "bookkeeper" and bool(
             token_principal.get("allow_imports")
         )
+        # "Can read tax forms" (#1755) is a read, so it rides on any role.
+        allow_tax_forms = bool(token_principal.get("allow_tax_forms"))
         # get_db reads this to stamp audit attribution ("token:<label>")
         request.state.token_principal = {
             "username": "token:" + token_principal["label"],
@@ -1786,14 +1803,17 @@ async def _require_session(request: Request, call_next):
             "allow_backups": allow_backups,
             "allow_payroll": allow_payroll,
             "allow_imports": allow_imports,
+            "allow_tax_forms": allow_tax_forms,
         }
         # Permissions an administrator set on the token, on top of its role:
         # "Can make backups" (#434) makes, lists and downloads this
-        # company's backups; "Can run payroll" and "Can import" (#755).
+        # company's backups; "Can run payroll" and "Can import" (#755); "Can
+        # read tax forms" (#1755).
         token_grant = (
             (allow_backups and _is_token_backup_route(request.method, path))
             or (allow_payroll and _is_token_payroll_route(request.method, path))
             or (allow_imports and _under(path, "/api/migration"))
+            or (allow_tax_forms and _is_token_tax_form_route(request.method, path))
         )
 
     # A signed-in person's own preferences (#480: Enter moves between

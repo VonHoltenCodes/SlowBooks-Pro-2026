@@ -3,15 +3,16 @@
 # ----------------------------------------------------------------------------
 # Three kinds of money out name a vendor:
 #   - bill payments (BillPayment rows) — the rows the 1099 totals are
-#     summed from (form_1099.paid_bill_payments: not voided, in the range)
+#     summed from (form_1099.paid_bill_payments: not voided, in the range),
+#     and the ones paid from a card, which the 1099 leaves out (#1756)
 #   - direct expenses (a Transaction of source_type "expense" whose
 #     source_id is the vendor), voided by an "expense_void" reversal
 #   - bank-feed entries that name the vendor (#491, Transaction.vendor_id)
-# The 1099-NEC counts bill payments and the expense and cost-of-goods lines of
+# The 1099-NEC counts bill payments not paid from a card and the expense and cost-of-goods lines of
 # register entries paid from a bank account (#590; form_1099's
 # paid_bill_payments and register_payment_totals); direct expenses and card
-# charges are left out. The history lists every kind and subtotals them, so
-# the bank-entry subtotal can exceed what the 1099 counts of it.
+# payments are left out. The history lists every kind and subtotals them, so
+# the bill-payment and bank-entry subtotals can exceed what the 1099 counts.
 # ============================================================================
 
 from datetime import date
@@ -161,10 +162,10 @@ def vendor_payment_history(
 ) -> dict:
     """Every payment to the vendor in the range, oldest first, each row with
     the running total so far; voided rows are listed, marked, and left out
-    of the totals. `totals` is by kind — the bill-payment figure summed by
-    the 1099 query itself, and the bank-entry figure from the 1099's own
-    register source, so the two together are the vendor's 1099 total for a year —
-    and `total` the sum of the three."""
+    of the totals. `totals` is by kind, and `total` the sum of the three. The
+    bill-payment and bank-entry figures come from the 1099's own sources, but
+    are what was paid: the 1099 leaves out payments made from a card, and
+    counts only a bank entry's expense and cost-of-goods lines."""
     rows = (
         _bill_payment_rows(db, vendor_id, start, end)
         + _expense_rows(db, vendor_id, start, end)

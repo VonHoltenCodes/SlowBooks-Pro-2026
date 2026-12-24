@@ -79,6 +79,7 @@ def _out(t: ApiToken, db: Session) -> dict:
         # gives nothing, so the list doesn't say it does (#755)
         "allow_payroll": t.role == ROLE_BOOKKEEPER and bool(t.allow_payroll),
         "allow_imports": t.role == ROLE_BOOKKEEPER and bool(t.allow_imports),
+        "allow_tax_forms": bool(t.allow_tax_forms),
         "created_by": t.created_by,
         "created_at": _utc_iso(t.created_at),
         "last_used_at": _utc_iso(t.last_used_at),
@@ -102,6 +103,8 @@ class TokenCreate(StrictModel):
     # role (#755). Bookkeeper tokens only.
     allow_payroll: bool = False
     allow_imports: bool = False
+    # Read the tax forms on top of any role (#1755). Never a write.
+    allow_tax_forms: bool = False
 
 
 class TokenUpdate(StrictModel):
@@ -110,6 +113,7 @@ class TokenUpdate(StrictModel):
     allow_backups: Optional[bool] = None
     allow_payroll: Optional[bool] = None
     allow_imports: Optional[bool] = None
+    allow_tax_forms: Optional[bool] = None
 
 
 def _check_grants(role: str, allow_payroll: bool, allow_imports: bool) -> None:
@@ -134,6 +138,7 @@ def issue_token(
     allow_backups: bool = False,
     allow_payroll: bool = False,
     allow_imports: bool = False,
+    allow_tax_forms: bool = False,
 ) -> tuple:
     """Make and keep one token: (the row, the secret). The one way a token
     is made, for Settings, API Tokens and for Connect to AI assistant (#1087); the
@@ -148,6 +153,7 @@ def issue_token(
         allow_backups=allow_backups,
         allow_payroll=allow_payroll,
         allow_imports=allow_imports,
+        allow_tax_forms=allow_tax_forms,
         created_by=created_by,
     )
     db.add(row)
@@ -194,6 +200,7 @@ def create_token(payload: TokenCreate, request: Request, db: Session = Depends(g
         allow_backups=payload.allow_backups,
         allow_payroll=payload.allow_payroll,
         allow_imports=payload.allow_imports,
+        allow_tax_forms=payload.allow_tax_forms,
     )
     out = _out(row, db)
     # The one and only time the secret leaves the server.
@@ -245,5 +252,7 @@ def update_token(
         row.allow_payroll = payload.allow_payroll
     if payload.allow_imports is not None:
         row.allow_imports = payload.allow_imports
+    if payload.allow_tax_forms is not None:
+        row.allow_tax_forms = payload.allow_tax_forms
     db.commit()
     return _out(row, db)
