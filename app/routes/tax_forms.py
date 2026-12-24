@@ -40,6 +40,10 @@ def _company(db: Session) -> dict:
     return employer_block(db)
 
 
+# The employer a form asks for: its name, its address and its EIN.
+_FORM_EMPLOYER_FIELDS = ("name", "address", "city", "state", "zip", "ein")
+
+
 def _pdf(content: bytes, *name) -> Response:
     """A form's PDF, named for the form and the person it is for
     ("W-2_2026_Lena-Ortiz.pdf", "941_2026_Q3.pdf"). The names used to
@@ -56,7 +60,14 @@ def _pdf(content: bytes, *name) -> Response:
 # --- Form 941 — quarterly federal -----------------------------------------
 @router.get("/941")
 def get_941(year: TaxYear, quarter: TaxQuarter, db: Session = Depends(get_db)):
-    return form_941.compute_941(db, year, quarter)
+    """The quarter's figures, and the employer the form is for: what the PDF
+    prints at the top (#1753). Added here, not in compute_941, whose figures
+    are hashed beside the employer block (document_audit.form_content_hash)."""
+    company = _company(db)
+    return {
+        **form_941.compute_941(db, year, quarter),
+        "company": {field: company[field] for field in _FORM_EMPLOYER_FIELDS},
+    }
 
 
 @router.get("/941/pdf")
