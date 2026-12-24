@@ -55,6 +55,24 @@ Details, known gaps and how to report a barrier:
 
 ## What's New
 
+**v2.34.0 release candidate 1 — a bank feed from LedgerSync, Form 941's tax by
+month, a Cash Flow statement that sets apart what moved no cash, and lists that
+keep their buttons in view.** A pre-release for trying the next version,
+published from the `release-candidate` branch as `v2.34.0-rc.1`; SlowBooks
+Pro's update check does not offer it, so try it on a copy or on the sample
+company. It carries everything in 2.33.5. A customer of LedgerSync, a bank-data
+service, pastes a one-time setup token in Settings → Connections → Bank Feeds
+and their checking and savings accounts feed To review; the connection only
+reads. The 941 PDF lists the quarter's tax by month under line 12 (#1753). The
+Cash Flow statement lists equipment bought on a loan under Noncash investing
+and financing activities, not as money paid out and received (#1796). A list
+too wide for its window keeps its row buttons in view at every text size
+(#1682), and the app's questions are its own box in place of the web view's
+(#1706). A journal entry opens its next line by itself (#1688) and adds a
+missing account from the line (#1687). A bank file's check number is kept, and
+a bank feed's sync times read in your own time. The notes are in
+[docs/release-notes/2.34.0-rc.1.md](docs/release-notes/2.34.0-rc.1.md).
+
 **v2.33.0 — contacts on customers and vendors, billing schedules, bill job
 costs, a fiscal calendar of periods, a Bank Accounts overview, and lists and
 forms that work from the keyboard.** It carries everything in 2.32.1 through
