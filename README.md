@@ -170,7 +170,7 @@ Full catalog in **[docs/features.md](docs/features.md)**. Highlights:
   Schedule C and the entity returns on tax lines you can edit, printable
   PDF pack
 - **Payroll & HR** — full US module with W-2/W-3/940/941, deductions,
-  garnishments, PTO, onboarding, and a token-accessed employee portal
+  garnishments, PTO, onboarding, and a token-accessed employee portal with [weekly timesheets](docs/weekly-timesheets.md)
   ([docs/payroll-hr-module.md](docs/payroll-hr-module.md))
 - **Inventory** — perpetual ledger, weighted-average cost, automatic
   COGS, reorder points

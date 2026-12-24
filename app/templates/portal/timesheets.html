@@ -1,0 +1,28 @@
+{% extends "portal/base.html" %}
+{% set active = 'timesheets' %}
+{% block title %}Weekly timesheets{% endblock %}
+{% block content %}
+<style>.portal-card { max-width: 1280px; } #ts-grid select { min-width: 100px; max-width: 180px; } #ts-grid input[type=text] { min-width: 100px; }</style>
+<h2>Weekly timesheet</h2>
+<p>Record time by customer and work type. Leave customer blank for internal work.</p>
+<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0">
+    <button type="button" id="ts-prev">Previous week</button>
+    <label>Week beginning <input id="ts-week" type="date" value="{{ week }}"></label>
+    <button type="button" id="ts-next">Next week</button>
+</div>
+<p id="ts-message" role="status" aria-live="polite"></p>
+<div style="overflow-x:auto;margin:12px 0">
+    <table id="ts-grid" style="min-width:850px;width:100%">
+        <thead><tr><th>Customer</th><th>Job</th><th>Work type</th><th>Billable</th><th>Description</th><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Sat</th><th>Sun</th><th>Total</th><th></th></tr></thead>
+        <tbody></tbody><tfoot></tfoot>
+    </table>
+</div>
+<div style="display:flex;gap:10px;flex-wrap:wrap">
+    <button type="button" id="ts-add">Add row</button>
+    <button type="button" id="ts-save">Save draft</button>
+    <button type="button" id="ts-submit">Submit week</button>
+</div>
+<h3 style="margin-top:20px">Other time and review history</h3>
+<ul id="ts-history"></ul>
+<script src="/static/js/portal_timesheets.js" defer></script>
+{% endblock %}

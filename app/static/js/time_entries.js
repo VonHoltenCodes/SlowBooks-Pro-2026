@@ -16,12 +16,13 @@ const TimeEntriesPage = {
 
         // Union Payroll (#1654): the classification each entry was worked in
         const union = typeof App !== 'undefined' && App.featureOn('union_payroll') && typeof UnionPage !== 'undefined';
+        const admin = typeof App !== 'undefined' && App.isAdmin();
         const hrs = (v) => Number(v || 0).toFixed(2);
         // the employee filter sits in the heading row and keeps that
         // employee's entries on every page of the list (#1647)
         return renderListPage({
             title: 'Time Entries',
-            headerHtml: `<button class="btn btn-primary" onclick="TimeEntriesPage.showForm()">+ Log Time</button>`,
+            headerHtml: `<button class="btn btn-primary" onclick="TimeEntriesPage.showForm()">+ Log Time</button>${admin ? ' <button class="btn btn-secondary" onclick="TimeEntriesPage.weeklyPicker()">Weekly Review</button> <button class="btn btn-secondary" onclick="TimeEntriesPage.hoursReport()">Hours Report</button>' : ''}`,
             filter: {
                 id: 'te-emp-filter',
                 key: 'employee_id',
@@ -33,7 +34,9 @@ const TimeEntriesPage = {
             columns: [
                 { label: 'Date', key: 'date' },
                 'Employee',
+                T('Customer'),
                 T('Job'),
+                'Work Type',
                 { label: 'Regular Hrs', cls: 'amount', key: 'hours_regular' },
                 { label: 'OT Hrs', cls: 'amount', key: 'hours_overtime' },
                 { label: 'DT Hrs', cls: 'amount', key: 'hours_doubletime' },
@@ -52,7 +55,9 @@ const TimeEntriesPage = {
                 return `<tr data-id="${Number(en.id)}">
                     <td>${formatDate(en.date)}</td>
                     <td>${empName}</td>
+                    <td>${escapeHtml(en.customer_name || "")}</td>
                     <td>${escapeHtml(en.job_name || en.customer_job || '')}${en.cost_code_label ? ` <span style="font-size:10px;color:var(--text-muted)">${escapeHtml(en.cost_code_label)}</span>` : ''}${en.service ? ` <span style="font-size:10px;color:var(--text-muted)">${escapeHtml(en.service)}${en.billing ? ` · ${escapeHtml(en.billing.replace('_', ' '))}` : ''}</span>` : ''}${en.job_cost_id ? ' <span class="badge" style="font-size:9px">posted</span>' : ''}</td>
+                    <td>${escapeHtml(en.work_type_name || "")}${en.billable ? " · Billable" : ""}</td>
                     <td class="amount">${hrs(en.hours_regular)}</td>
                     <td class="amount">${hrs(en.hours_overtime)}</td>
                     <td class="amount">${hrs(en.hours_doubletime)}</td>
@@ -60,8 +65,8 @@ const TimeEntriesPage = {
                     <td>${escapeHtml(en.notes || '')}</td>
                     <td>${statusBadge(en.status)}${en.pay_run_id ? ' <span class="badge" style="font-size:9px">paid</span>' : ''}${en.source ? ' <span class="badge" style="font-size:9px" title="Imported from QuickBooks; never paid by a pay run">QuickBooks</span>' : ''}</td>
                     <td class="actions">
-                        ${rowAction('Approve', `TimeEntriesPage.approve(${en.id})`, { cls: 'btn-primary', off: undecided ? '' : TimeEntriesPage.decidedWhy(en) })}
-                        ${rowAction('Reject', `TimeEntriesPage.reject(${en.id})`, { off: undecided ? '' : TimeEntriesPage.decidedWhy(en) })}
+                        ${en.portal_entered ? (admin ? rowAction('Review week', `TimeEntriesPage.reviewEntry(${Number(en.employee_id)}, '${en.date}')`) : '') : rowAction('Approve', `TimeEntriesPage.approve(${en.id})`, { cls: 'btn-primary', off: undecided ? '' : TimeEntriesPage.decidedWhy(en) })}
+                        ${en.portal_entered ? '' : rowAction('Reject', `TimeEntriesPage.reject(${en.id})`, { off: undecided ? '' : TimeEntriesPage.decidedWhy(en) })}
                     </td>
                 </tr>`;
             },
@@ -77,6 +82,9 @@ const TimeEntriesPage = {
 
     async showForm() {
         const emps = await API.get('/employees?active_only=false');
+        const [customers, items] = await Promise.all([API.get('/customers'), API.get('/items')]);
+        const customersHtml = customers.filter(c => c.is_active).map(c => `<option value="${Number(c.id)}">${escapeHtml(c.full_name || c.name)}</option>`).join('');
+        const itemsHtml = items.filter(i => i.is_active && ['service', 'labor'].includes(i.item_type)).map(i => `<option value="${Number(i.id)}">${escapeHtml(i.name)}</option>`).join('');
         const jobGroup = await jobFormGroupHtml(null);
         await CostCodes.load();
         const codeGroup = CostCodes.any() ? `<div class="form-group"><label>Cost Code</label><select name="cost_code_id">${CostCodes.optionsHtml(null)}</select></div>` : '';
@@ -109,6 +117,9 @@ const TimeEntriesPage = {
                         <input name="clock_out" type="time" oninput="TimeEntriesPage._hoursFromClock(this.form)"></div>
                     <div class="form-group"><label>Break (minutes)</label>
                         <input name="break_minutes" type="number" min="0" value="0" oninput="TimeEntriesPage._hoursFromClock(this.form)"></div>
+                    <div class="form-group"><label>${T('Customer')}</label><select name="customer_id"><option value="">Internal / unspecified</option>${customersHtml}</select></div>
+                    <div class="form-group"><label>Work type</label><select name="work_type_id"><option value="">Unspecified</option>${itemsHtml}</select></div>
+                    <div class="form-group"><label><input type="checkbox" name="billable"> Billable</label></div>
                     ${jobGroup}${codeGroup}${unionGroup}
                 </div>
                 <div class="form-group"><label>Description</label>
@@ -165,6 +176,9 @@ const TimeEntriesPage = {
         delete data.regular_hours; delete data.overtime_hours; delete data.doubletime_hours;
         data.notes = data.description || null; delete data.description;
         data.job_id = data.job_id ? parseInt(data.job_id) : null;
+        data.customer_id = data.customer_id ? Number(data.customer_id) : null;
+        data.work_type_id = data.work_type_id ? Number(data.work_type_id) : null;
+        data.billable = e.target.billable.checked;
         data.cost_code_id = data.cost_code_id ? parseInt(data.cost_code_id) : null;
         // The clock times have already worked out Regular Hours on the form
         // (_hoursFromClock); an entry stores hours only, and the API refuses
@@ -176,6 +190,53 @@ const TimeEntriesPage = {
             toast('Time entry logged');
             closeModal();
             App.navigate('#/hr/time-entries');
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    weekOf(day) {
+        const d = new Date(day + 'T12:00:00Z');
+        d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+        return d.toISOString().slice(0, 10);
+    },
+
+    async weeklyPicker() {
+        const employees = await API.get('/employees?active_only=false');
+        openModal('Weekly Timesheet Review', `<form onsubmit="event.preventDefault(); TimeEntriesPage.reviewEntry(Number(this.employee.value), this.week.value)">
+            <div class="form-group"><label>Employee</label><select name="employee" required>${employees.map(e => `<option value="${Number(e.id)}">${escapeHtml(e.first_name + ' ' + e.last_name)}</option>`).join('')}</select></div>
+            <div class="form-group"><label>Week beginning</label><input type="date" name="week" required value="${this.weekOf(todayISO())}"></div>
+            <button type="submit" class="btn btn-primary">Open week</button></form>`);
+    },
+
+    async reviewEntry(employee, day) {
+        const week = this.weekOf(day);
+        try {
+            const sheet = await API.get(`/time-entries/weekly?employee_id=${employee}&week=${week}`);
+            this.reviewing = {employee_id: employee, week, version: sheet.version};
+            const pending = sheet.entries.some(e => e.portal_entered) && sheet.entries.filter(e => e.portal_entered).every(e => e.status === 'submitted') && !sheet.entries.some(e => e.locked);
+            openModal('Weekly Timesheet Review', `<p>Week beginning ${escapeHtml(week)} · ${escapeHtml(sheet.total)} total native hours</p>
+                <div style="overflow-x:auto"><table class="data-table"><thead><tr><th>Date</th><th>${T('Customer')}</th><th>${T('Job')}</th><th>Work type</th><th>Hours</th><th>Billable</th><th>Description</th><th>Status</th></tr></thead><tbody>${sheet.entries.map(e => `<tr><td>${escapeHtml(e.date)}</td><td>${escapeHtml(e.customer_name || 'Internal / unspecified')}</td><td>${escapeHtml(e.job_name || '')}</td><td>${escapeHtml(e.work_type_name || '')}</td><td>${escapeHtml(e.hours)}</td><td>${e.billable ? 'Yes' : 'No'}</td><td>${escapeHtml(e.notes || '')}</td><td>${escapeHtml(e.status)}${e.historical ? ' (history)' : ''}${e.locked ? ' (locked)' : ''}${e.return_reason ? ': ' + escapeHtml(e.return_reason) : ''}</td></tr>`).join('')}</tbody></table></div>
+                ${pending ? '<p>Verify the hours and applicable overtime rules before approving; approval uses existing overtime and union rules.</p><div class="form-group"><label>Reason for return</label><textarea id="ts-return-reason" maxlength="2000"></textarea></div><button class="btn btn-primary" onclick="TimeEntriesPage.decideWeek(true)">Approve week</button> <button class="btn btn-secondary" onclick="TimeEntriesPage.decideWeek(false)">Return week</button>' : '<p>No submitted, unlocked portal week to review.</p>'}`);
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async decideWeek(approve) {
+        try {
+            await API.post('/time-entries/weekly/review', {...this.reviewing, approve, reason: document.getElementById('ts-return-reason').value});
+            toast(approve ? 'Week approved' : 'Week returned'); closeModal(); App.navigate('#/hr/time-entries');
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    hoursReport() {
+        openModal('Time Hours Report', `<form onsubmit="event.preventDefault(); TimeEntriesPage.loadHoursReport(this)">
+            <div class="form-grid"><div class="form-group"><label>Start</label><input name="start" type="date" value="${this.weekOf(todayISO())}" required></div><div class="form-group"><label>End</label><input name="end" type="date" value="${todayISO()}" required></div><div class="form-group"><label>Status</label><select name="status"><option value="">All</option><option value="approved">Approved</option><option value="submitted">Submitted</option><option value="draft">Draft</option><option value="rejected">Returned</option></select></div></div>
+            <button class="btn btn-primary" type="submit">Run report</button></form><div id="ts-hours-results"></div>`);
+    },
+
+    async loadHoursReport(form) {
+        const params = new URLSearchParams(new FormData(form)); if (!params.get('status')) params.delete('status');
+        try {
+            const rows = await API.get('/time-entries/hours-report?' + params.toString());
+            document.getElementById('ts-hours-results').innerHTML = `<p><a class="btn btn-secondary" href="/api/time-entries/hours-report?${escapeHtml(params.toString())}&amp;csv_export=true" target="_blank">Save CSV</a></p><div style="overflow-x:auto"><table class="data-table"><thead><tr><th>Employee</th><th>${T('Customer')}</th><th>Work type</th><th>Status</th><th>Hours</th><th>Billable</th><th>Nonbillable</th></tr></thead><tbody>${rows.map(r => `<tr><td>${escapeHtml(r.employee_name)}</td><td>${escapeHtml(r.customer_name || 'Internal / unspecified')}</td><td>${escapeHtml(r.work_type_name || '')}</td><td>${escapeHtml(r.status)}${r.historical ? ' (history)' : ''}</td><td>${escapeHtml(r.hours)}</td><td>${escapeHtml(r.billable_hours)}</td><td>${escapeHtml(r.nonbillable_hours)}</td></tr>`).join('')}</tbody></table></div>`;
         } catch (err) { toast(err.message, 'error'); }
     },
 
