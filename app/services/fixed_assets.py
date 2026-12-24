@@ -284,12 +284,16 @@ def _refuse_disposal_date(db: Session, asset: FixedAsset, disposal_date: date):
     posted = [when for i, when in entries if i not in voided]
     through = [d for d in (*posted, asset.last_depreciation_date) if d]
     if through and disposal_date < max(through):
+        # A run's entry is dated the day of the run, which can be after the
+        # day the asset is depreciated through: each is called what it is.
+        latest = max(through)
+        said = (
+            f"This asset's last depreciation entry is dated {_long_date(latest)}."
+            if asset.last_depreciation_date and latest > asset.last_depreciation_date
+            else f"This asset is depreciated through {_long_date(latest)}."
+        )
         raise HTTPException(
-            status_code=400,
-            detail=(
-                f"This asset is depreciated through {_long_date(max(through))}. "
-                f"Use that date or a later one."
-            ),
+            status_code=400, detail=f"{said} Use that date or a later one."
         )
 
 

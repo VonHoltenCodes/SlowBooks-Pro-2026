@@ -5097,7 +5097,7 @@ const BankingPage = {
             </tr>`).join('');
             $('#ofx-preview').innerHTML = `
                 <div style="margin-bottom:8px; font-size:11px;">
-                    <strong>${data.transactions.length}</strong> transactions found.
+                    <strong>${data.transactions.length}</strong> ${data.transactions.length === 1 ? 'transaction' : 'transactions'} found.
                     ${isCsv && data.format ? `Format: ${escapeHtml(layout)}.` : ''}
                     ${isCsv && data.unread ? `${data.unread} row${data.unread === 1 ? '' : 's'} could not be read and will be skipped.` : ''}
                     ${data.account_id ? `Account: ${escapeHtml(data.account_id)}` : ''}
@@ -5107,7 +5107,7 @@ const BankingPage = {
                     <tbody>${rows}</tbody>
                 </table></div>
                 <div class="form-actions" style="margin-top:12px;">
-                    <button class="btn btn-primary" onclick="BankingPage.confirmOFXImport(${feedId}, ${accountId}, this)">Import ${data.transactions.length} Transactions</button>
+                    <button class="btn btn-primary" onclick="BankingPage.confirmOFXImport(${feedId}, ${accountId}, this)">Import ${data.transactions.length} ${data.transactions.length === 1 ? 'Transaction' : 'Transactions'}</button>
                 </div>`;
         } catch (err) {
             $('#ofx-preview').innerHTML = `<div style="color:var(--danger); font-size:11px;">${escapeHtml(err.message)}</div>`;
