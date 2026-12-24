@@ -32,6 +32,7 @@ const ReportsPage = {
         'past-customers':       { label: () => Terms.text('Past customers'), open: (p) => ReportsPage.pastCustomers(p) },
         'sales-by-item':        { label: 'Sales by Item',      open: (p) => ReportsPage.salesByItem(p) },
         'purchases-by-item':    { label: 'Purchases by Item',  open: (p) => ReportsPage.purchasesByItem(p) },
+        'item-lines':           { label: 'Item Lines',         open: (p) => ReportsPage.itemLines(p) },
         'trial-balance':        { label: 'Trial Balance',      open: (p) => ReportsPage.trialBalance(p) },
         'books-check':          { label: 'Books Check',        open: (p) => ReportsPage.booksCheck(p), asOf: true },
         'adjusting-entries':    { label: 'Adjusting Journal Entries', open: (p) => ReportsPage.adjustingEntries(p) },
@@ -2740,19 +2741,57 @@ const ReportsPage = {
             <select id="${id}" onchange="ReportsPage.setParam('${param}', this.value)">${opts}</select></div>`;
     },
 
-    // The documents behind one item row, in a modal; each line opens its
-    // own document. `kind` is 'sales' or 'purchases', `itemKey` an id or
-    // 'none' (the No item row).
-    async openItemLines(kind, itemKey, name, qs) {
-        const path = kind === 'sales' ? 'sales-by-item' : 'purchases-by-item';
+    // The documents behind one item row: a view with an address of its own
+    // (#/reports/item-lines?kind=sales&item_id=12&start_date=…), opened
+    // through the router as a row's hop to a customer's page is
+    // (ReportsPage.openCustomer). It was a plain dialog drawn over the
+    // report with no address, so the toolbar's Back did nothing over it and
+    // Close left the report as well as the lines (#1790's check of the other
+    // reports). `kind` is 'sales' or 'purchases', `itemKey` an id, 'none'
+    // (the No item row) or 'unapplied' (cash basis: payments not applied
+    // yet); `qs` the report's own dates and narrowing, which the lines keep;
+    // `from` the row's link, where Back puts focus.
+    openItemLines(kind, itemKey, qs, from) {
+        ReportsPage._leaveFrom(from);
+        App.navigate(ReportsPage.viewUrl('item-lines', { kind, item_id: itemKey, ...Object.fromEntries(new URLSearchParams(qs || '')) }));
+    },
+
+    // What the address may carry besides the kind and the item: the dates
+    // and the narrowing its report has (a customer for sales, a vendor for
+    // purchases), each kept only when it is one.
+    _itemLinesParams(kind, p) {
+        const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : null);
+        const id = (v) => (/^[1-9]\d*$/.test(v || '') ? v : null);
+        const out = { start_date: day(p.start_date), end_date: day(p.end_date) };
+        if (kind === 'sales') out.customer_id = id(p.customer_id); else out.vendor_id = id(p.vendor_id);
+        out.class_id = id(p.class_id);
+        out.job_id = id(p.job_id);
+        if (kind === 'sales' && (p.basis === 'cash' || p.basis === 'accrual')) out.basis = p.basis;
+        return out;
+    },
+
+    async itemLines(p) {
+        p = p || {};
+        const kind = p.kind === 'sales' || p.kind === 'purchases' ? p.kind : null;
+        const itemKey = /^([1-9]\d*|none|unapplied)$/.test(p.item_id || '') && (kind === 'sales' || p.item_id !== 'unapplied') ? p.item_id : null;
+        if (!kind || !itemKey) {
+            toast('Choose an item from Sales by Item or Purchases by Item', 'error');
+            return;
+        }
+        const report = kind === 'sales' ? 'sales-by-item' : 'purchases-by-item';
         const partyHead = kind === 'sales' ? T('Customer') : 'Vendor';
-        const data = await API.get(`/reports/${path}/lines?item_id=${encodeURIComponent(itemKey)}&${qs}`);
-        const rows = (data.lines || []).map(l => {
+        const keep = ReportsPage._itemLinesParams(kind, p);
+        const qs = new URLSearchParams({ item_id: itemKey });
+        for (const [k, v] of Object.entries(keep)) if (v) qs.set(k, v);
+        const data = await API.get(`/reports/${report}/lines?${qs.toString()}`);
+        // a line's document opens at its own address; the lines keep
+        // theirs on the entry left behind, so Back returns to them
+        const rows = (data.lines || []).map((l, n) => {
             const href = (ReportsPage._ITEM_DOC[l.link.type] || '#/') + l.link.id;
-            const open = escapeHtml(`closeModal();App.navigate(${JSON.stringify(href)})`);
+            const open = escapeHtml(`ReportsPage._leaveFrom(this);App.navigate(${JSON.stringify(href)})`);
             return `<tr>
                 <td>${formatDate(l.date)}</td>
-                <td><a href="javascript:void(0)" style="color:var(--text-link); text-decoration:none;" onclick="${open}">${escapeHtml(l.doc_type)} ${escapeHtml(l.number || '')}</a></td>
+                <td><a href="javascript:void(0)" style="color:var(--text-link); text-decoration:none;" data-row-key="line:${n}" onclick="${open}">${escapeHtml(l.doc_type)} ${escapeHtml(l.number || '')}</a></td>
                 <td>${escapeHtml(l.party || '')}</td>
                 <td>${escapeHtml(l.description || '')}</td>
                 <td class="amount">${l.quantity === null || l.quantity === undefined ? '' : l.quantity}</td>
@@ -2760,13 +2799,22 @@ const ReportsPage = {
                 <td class="amount">${formatCurrency(l.amount)}</td>
             </tr>`;
         }).join('');
+        // The dates the server ran on are the address's (an address with
+        // none gets the report's default dates), put there in the task
+        // that opens the dialog so the mark is the view's own
+        // (App.dialogAddressed).
+        const shown = { ...keep, start_date: data.start_date, end_date: data.end_date };
+        ReportsPage.setAddress('item-lines', { kind, item_id: itemKey, ...shown });
+        const fills = ReportsPage._fills();
         // openModal sets the title as text: the name as it is ("Nuts & Bolts")
-        openModal(name, `
+        openModal(data.item_name || 'Item', `
             <div class="table-container"><table>
                 <thead><tr><th scope="col">Date</th><th scope="col">Document</th><th scope="col">${partyHead}</th><th scope="col">Description</th><th scope="col" class="amount">Qty</th><th scope="col" class="amount">Rate</th><th scope="col" class="amount">Amount</th></tr></thead>
                 <tbody>${rows || '<tr><td colspan="7" style="text-align:center; color:var(--gray-400);">No lines</td></tr>'}</tbody>
             </table></div>
-            <div class="form-actions"><button class="btn btn-secondary" onclick="closeModal()">Close</button></div>`, { wide: true });
+            <div class="form-actions">${ReportsPage._backButton(report, shown)}
+                ${ReportsPage._fillButton(fills)}
+                <button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`, { wide: true, fill: fills });
     },
 
     async salesByItem(prefill) {
@@ -2792,9 +2840,9 @@ const ReportsPage = {
             const pct = (v) => v === null || v === undefined ? '—' : `${v.toFixed(1)}%`;
             let rows = data.items.map(i => {
                 const key = i.item_id === null ? 'none' : i.item_id;
-                const open = escapeHtml(`ReportsPage.openItemLines('sales', ${JSON.stringify(key)}, ${JSON.stringify(i.item_name)}, ${JSON.stringify(qs)})`);
+                const open = escapeHtml(`ReportsPage.openItemLines('sales', ${JSON.stringify(key)}, ${JSON.stringify(qs)}, this)`);
                 return `<tr>
-                    <td><a href="javascript:void(0)" style="color:var(--text-link); text-decoration:none;" onclick="${open}">${escapeHtml(i.item_name)}</a></td>
+                    <td><a href="javascript:void(0)" style="color:var(--text-link); text-decoration:none;" data-row-key="item:${key}" onclick="${open}">${escapeHtml(i.item_name)}</a></td>
                     <td>${escapeHtml(i.item_type || '')}</td>
                     <td class="amount">${i.quantity}</td>
                     <td class="amount">${formatCurrency(i.amount)}</td>
@@ -2808,9 +2856,9 @@ const ReportsPage = {
             // income on the cash P&L that no item sold, on its own row in
             // the total (W-194)
             if (data.unapplied_amount !== null && data.unapplied_amount !== undefined) {
-                const open = escapeHtml(`ReportsPage.openItemLines('sales', 'unapplied', ${JSON.stringify(data.unapplied_label)}, ${JSON.stringify(qs)})`);
+                const open = escapeHtml(`ReportsPage.openItemLines('sales', 'unapplied', ${JSON.stringify(qs)}, this)`);
                 rows += `<tr class="sbi-unapplied">
-                    <td><a href="javascript:void(0)" style="color:var(--text-link); text-decoration:none;" onclick="${open}">${escapeHtml(data.unapplied_label)}</a>
+                    <td><a href="javascript:void(0)" style="color:var(--text-link); text-decoration:none;" data-row-key="item:unapplied" onclick="${open}">${escapeHtml(data.unapplied_label)}</a>
                         ${hint(escapeHtml(Terms.text('Money a customer paid that is not applied to an invoice yet. The cash Profit & Loss counts it as income on the day it came in, and no item sold it, so it has a row of its own.')), data.unapplied_label)}</td>
                     <td></td><td class="amount"></td>
                     <td class="amount">${formatCurrency(data.unapplied_amount)}</td>
@@ -2853,9 +2901,9 @@ const ReportsPage = {
             const money = (v) => v === null || v === undefined ? '—' : formatCurrency(v);
             let rows = data.items.map(i => {
                 const key = i.item_id === null ? 'none' : i.item_id;
-                const open = escapeHtml(`ReportsPage.openItemLines('purchases', ${JSON.stringify(key)}, ${JSON.stringify(i.item_name)}, ${JSON.stringify(qs)})`);
+                const open = escapeHtml(`ReportsPage.openItemLines('purchases', ${JSON.stringify(key)}, ${JSON.stringify(qs)}, this)`);
                 return `<tr>
-                    <td><a href="javascript:void(0)" style="color:var(--text-link); text-decoration:none;" onclick="${open}">${escapeHtml(i.item_name)}</a></td>
+                    <td><a href="javascript:void(0)" style="color:var(--text-link); text-decoration:none;" data-row-key="item:${key}" onclick="${open}">${escapeHtml(i.item_name)}</a></td>
                     <td>${escapeHtml(i.item_type || '')}</td>
                     <td class="amount">${i.quantity}</td>
                     <td class="amount">${formatCurrency(i.amount)}</td>
