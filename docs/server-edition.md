@@ -194,7 +194,7 @@ one more reason Server Edition is for trusted networks.
 A program (an AI agent, the receipt service, an import tool, a script) signs
 in with an API token instead of a password. An administrator makes one under
 **Settings → Users and security → API Tokens**: a label, a role and, if the program needs it,
-**Can make backups**, **Can run payroll** or **Can import**. The secret (`sbp_…`) is shown once and kept only as a
+**Can make backups**, **Can read tax forms**, **Can run payroll** or **Can import**. The secret (`sbp_…`) is shown once and kept only as a
 SHA-256 hash, with its first ten characters as a hint in the list. The
 program sends it on every request as `Authorization: Bearer sbp_…`; no
 session cookie and no CSRF token are involved. Every change it makes is in
@@ -276,7 +276,7 @@ What a token can do:
   (reads everything but payroll, HR and employee records; posts journal
   entries) or **read-only** (reports and lookups), exactly as for a person
   with that role. HR and payroll stay closed to all three unless the token
-  is let run payroll (below). An accountant or read-only token reads an
+  is let read the tax forms or run payroll (below). An accountant or read-only token reads an
   estimate (`GET /api/estimates`, `GET /api/estimates/<id>`) without its cost
   side: the fields `unit_cost`, `markup_pct`, `cost` (under
   `totals.by_package`), `markup_base`, `budget_cost`, `cost_total`, `profit`
@@ -289,6 +289,16 @@ What a token can do:
   so tick it only for a program you would hand the company file to. Only an
   administrator can tick or clear it, and the token list shows which tokens
   have it.
+- With **Can read tax forms** ticked, on a token of any role (#1755): read
+  `/api/tax-forms` (the 941, 940, W-2 and W-3, state unemployment, tax liability,
+  1099-NEC and 1096 figures, and their PDFs) and the local tax report with its
+  CSV (`GET /api/payroll/local-tax/report`, `/report/csv`), and nothing else:
+  not pay runs, pay stubs, employee records, Form history or the rest of local
+  tax, and never a write. It is for a program that fills in tax forms. A W-2
+  shows an employee's name, address, pay for the year and the last four of the
+  Social Security number, and a 1099 shows a vendor's address and tax ID, so
+  tick it only for a program you would hand those to. A full Social Security
+  number is refused to every token.
 - With **Can run payroll** ticked, on a bookkeeper token only (#755): every
   method on pay runs, tax forms and their audit history, benefits and
   deductions; employees listed and read with their pay fields, added and

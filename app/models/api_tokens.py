@@ -51,6 +51,11 @@ class ApiToken(Base):
     allow_imports = Column(
         Boolean, nullable=False, default=False, server_default=sa_false()
     )
+    # Read the tax forms, on top of any role (#1755): a program that fills in
+    # the forms needs no permission to run payroll. Reads only.
+    allow_tax_forms = Column(
+        Boolean, nullable=False, default=False, server_default=sa_false()
+    )
     created_by = Column(String(100), nullable=False, default="")
     created_at = Column(DateTime, default=_utcnow, nullable=False)
     last_used_at = Column(DateTime, nullable=True)
