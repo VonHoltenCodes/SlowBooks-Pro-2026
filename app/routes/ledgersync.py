@@ -10,6 +10,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import SecretStr
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -56,6 +57,56 @@ def _mapping(db):
         return {str(k): int(v) for k, v in data.items()}
     except (ValueError, TypeError, AttributeError):
         raise HTTPException(400, "Save the LedgerSync account mapping again")
+
+
+def _marks(db):
+    """For each account, where its last complete sync stood: the id that
+    was first in LedgerSync's list, and the start date that sync read from."""
+    try:
+        data = json.loads(_setting(db, "sync_marks", "{}"))
+        return {
+            str(k): {"first": str(v["first"]), "since": date.fromisoformat(v["since"])}
+            for k, v in data.items()
+        }
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return {}  # the next sync reads every page
+
+
+def _save_marks(db, marks):
+    set_setting(
+        db,
+        "ledgersync_sync_marks",
+        json.dumps(
+            {
+                k: {"first": v["first"], "since": v["since"].isoformat()}
+                for k, v in marks.items()
+            }
+        ),
+    )
+
+
+def _replaced_after(db, mapping):
+    """{LedgerSync account: date} for each one mapped to a bank account that
+    already holds LedgerSync transactions from another account. LedgerSync
+    gives an account removed and added again new ids throughout, so its old
+    transactions would come in a second time: only what is dated after the
+    last one already there is imported."""
+    out = {}
+    for ledgersync_id, bank_id in mapping.items():
+        last = (
+            db.query(func.max(BankTransaction.date))
+            .filter(
+                BankTransaction.bank_account_id == bank_id,
+                BankTransaction.import_id.startswith("ledgersync:", autoescape=True),
+                ~BankTransaction.import_id.startswith(
+                    f"ledgersync:{ledgersync_id}:", autoescape=True
+                ),
+            )
+            .scalar()
+        )
+        if last:
+            out[ledgersync_id] = last
+    return out
 
 
 def _accounts(db, mapping):
@@ -155,6 +206,9 @@ def status(check: bool = False, db: Session = Depends(get_db)):
         "account_map": mapping,
         "last_sync": _setting(db, "last_sync", ""),
         "since": _setting(db, "since", date.today().replace(day=1).isoformat()),
+        "replaced_after": {
+            k: v.isoformat() for k, v in _replaced_after(db, mapping).items()
+        },
         "notices": _notices(token, accounts, mapping) if check and token else [],
     }
 
@@ -224,6 +278,8 @@ def save_mapping(payload: MappingRequest, db: Session = Depends(get_db)):
         mapping[k] = feed.id
     _validate_mapping(db, mapping, accounts)
     set_setting(db, "ledgersync_account_map", json.dumps(mapping))
+    # an account no longer imported starts over if it is chosen again
+    _save_marks(db, {k: v for k, v in _marks(db).items() if k in mapping})
     db.commit()
     return {"account_map": mapping}
 
@@ -235,7 +291,8 @@ def sync(payload: SyncRequest, db: Session = Depends(get_db)):
         raise HTTPException(400, "Map at least one LedgerSync account first")
     if payload.since > date.today():
         raise HTTPException(400, "Choose a start date on or before today")
-    prepared, warnings = {}, []
+    prepared, warnings, firsts = {}, [], {}
+    marks, today = _marks(db), date.today()
     try:
         accounts = _with_gone(db, ledgersync.fetch_accounts(token), mapping)
         by_id = {a["id"]: a for a in accounts}
@@ -252,8 +309,14 @@ def sync(payload: SyncRequest, db: Session = Depends(get_db)):
                 ready[ledgersync_id] = bank_id
         _validate_mapping(db, ready, accounts)
         # Finish every network read before importing any rows.
+        floors = _replaced_after(db, ready)
         for ledgersync_id, bank_id in ready.items():
-            txns = ledgersync.fetch_transactions(token, ledgersync_id, payload.since)
+            # every page, unless the last complete sync read this far back
+            mark = marks.get(ledgersync_id)
+            covered = bool(mark) and mark["since"] <= payload.since
+            txns = ledgersync.fetch_transactions(
+                token, ledgersync_id, today, mark["first"] if covered else ""
+            )
             try:
                 rows = ledgersync.to_import_rows(txns, ledgersync_id)
             except ledgersync.UnreadableTransaction as exc:
@@ -261,8 +324,18 @@ def sync(payload: SyncRequest, db: Session = Depends(get_db)):
                     f"{by_id[ledgersync_id]['name']}: {exc} Nothing was imported for this account."
                 )
                 continue
-            # some of LedgerSync's sources do not apply the date asked for
-            prepared[bank_id] = [r for r in rows if r["date"] >= payload.since]
+            # no dates are asked for: the start date is applied here
+            start, after = payload.since, floors.get(ledgersync_id)
+            prepared[bank_id] = [
+                r
+                for r in rows
+                if r["date"] >= start and (after is None or r["date"] > after)
+            ]
+            if txns:
+                firsts[ledgersync_id] = {
+                    "first": txns[0]["id"],
+                    "since": mark["since"] if covered else payload.since,
+                }
     except ledgersync.LedgerSyncError as exc:
         raise HTTPException(502, str(exc))
     if not prepared:
@@ -276,6 +349,7 @@ def sync(payload: SyncRequest, db: Session = Depends(get_db)):
             result[key] += imported[key]
     set_setting(db, "ledgersync_accounts_cache", json.dumps(accounts))
     set_setting(db, "ledgersync_since", payload.since.isoformat())
+    _save_marks(db, {**marks, **firsts})
     if not warnings:  # "last successful sync"
         set_setting(
             db,
@@ -306,6 +380,7 @@ def disconnect(db: Session = Depends(get_db)):
         "account_map": "{}",
         "last_sync": "",
         "since": "",
+        "sync_marks": "{}",
     }.items():
         set_setting(db, f"ledgersync_{key}", value)
     db.commit()
