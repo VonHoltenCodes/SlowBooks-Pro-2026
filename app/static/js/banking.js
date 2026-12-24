@@ -4954,10 +4954,17 @@ const BankingPage = {
         } catch (err) { toast(err.message, 'error'); }
     },
 
-    // `onClose` reopens whatever list View came from (the Report Center's
-    // Reconciliation Reports card, #395): the report replaces that modal, so
-    // without it Close would land past the list. None → a plain Close.
-    async showReconReport(reconId, onClose) {
+    // `opts.view`: opened as a report view, from the Report Center's
+    // Reconciliation Reports list (#395) or by its address
+    // (#/reports/reconciliation-report?id=4, ReportsPage.reconciliationReport).
+    // The dialog then has that address, so the toolbar's Back is live over
+    // it and returns to the list, as Close does (#1790: with no address of
+    // its own Back sat inert under the overlay, as it does under a form);
+    // and it has Fill window, as every report has. Without it (Banking's
+    // own Reconciliations list, the end of a reconciliation) it is a plain
+    // dialog over the page with a plain Close.
+    async showReconReport(reconId, opts) {
+        const view = !!(opts && opts.view);
         try {
             const r = await API.get(`/banking/reconciliations/${reconId}/report`);
             const L = r.labels;
@@ -4984,23 +4991,22 @@ const BankingPage = {
                             <td>${escapeHtml(i.payee || i.description || '')}</td><td class="amount">${formatCurrency(i.amount)}</td>
                         </tr>`).join('')}</tbody>
                     </table></div>`).join('')).join('');
-            BankingPage._reconReportBack = typeof onClose === 'function' ? onClose : null;
+            // The address goes on the bar in the task that opens the dialog
+            // (after the fetch, not before it), so openModal finds the mark
+            // the view's own and keeps it (App.dialogAddressed).
+            const fills = view && ReportsPage._fills();
+            if (view) ReportsPage.setAddress('reconciliation-report', { id: reconId });
+            // Close on the view: back to the list (#395), through history
+            // when the view was opened from it, so Back and Close agree
+            const close = view ? "ReportsPage.backTo('reconciliation-reports', {})" : 'closeModal()';
             openModal(`Reconciliation — ${r.account_name}, statement of ${formatDate(r.statement_date)}`, `
                 ${summary}${detail}
-                <div class="form-actions">
-                    <button class="btn btn-secondary" onclick="BankingPage._closeReconReport()">Close</button>
-                    <button class="btn btn-secondary" onclick="window.open('/api/banking/reconciliations/${reconId}/print', '_blank')">Print</button>
-                    <button class="btn btn-primary" onclick="window.open('/api/banking/reconciliations/${reconId}/pdf', '_blank')">Save PDF</button>
-                </div>`);
+                <div class="form-actions">${view ? ReportsPage._fillButton(fills) : ''}
+                    <button type="button" class="btn btn-secondary" onclick="${close}">Close</button>
+                    <button type="button" class="btn btn-secondary" onclick="window.open('/api/banking/reconciliations/${reconId}/print', '_blank')">Print</button>
+                    <button type="button" class="btn btn-primary" onclick="window.open('/api/banking/reconciliations/${reconId}/pdf', '_blank')">Save PDF</button>
+                </div>`, view ? { fill: fills } : undefined);
         } catch (err) { toast(err.message, 'error'); }
-    },
-
-    // Close the report: back to the list it was opened from (#395), or a
-    // plain close when it was opened on its own.
-    _closeReconReport() {
-        const back = BankingPage._reconReportBack;
-        BankingPage._reconReportBack = null;
-        if (back) back(); else closeModal();
     },
 
     async abandonReconcile(reconId, accountId) {

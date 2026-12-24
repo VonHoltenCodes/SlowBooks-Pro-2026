@@ -567,6 +567,7 @@ def _sales_lines(
             "end_date": end_date.isoformat(),
             "basis": basis,
             "item_id": UNAPPLIED_KEY,
+            "item_name": _item_title(db, UNAPPLIED_KEY),
             "lines": (
                 _unapplied_lines(
                     db, start_date, end_date, customer_id, class_id, job_id
@@ -657,6 +658,7 @@ def _sales_lines(
         "end_date": end_date.isoformat(),
         "basis": basis,
         "item_id": item_key,
+        "item_name": _item_title(db, item_key),
         "lines": lines,
     }
 
@@ -698,6 +700,7 @@ def _cash_sales_lines(
         "end_date": end_date.isoformat(),
         "basis": "cash",
         "item_id": item_key,
+        "item_name": _item_title(db, item_key),
         "lines": lines,
     }
 
@@ -908,8 +911,21 @@ def _purchases_lines(
         "start_date": start_date.isoformat(),
         "end_date": end_date.isoformat(),
         "item_id": item_key,
+        "item_name": _item_title(db, item_key),
         "lines": lines,
     }
+
+
+def _item_title(db: Session, item_key) -> str:
+    """The name of the row the lines are behind, as its report shows it: the
+    view of an item's lines has only the id in its address, and takes its
+    title from here (#1790)."""
+    if item_key == UNAPPLIED_KEY:
+        return UNAPPLIED_ROW
+    if item_key is None:
+        return _NO_ITEM
+    name = db.query(Item.name).filter(Item.id == item_key).scalar()
+    return name or f"Item {item_key}"
 
 
 def _item_key(item_id: Optional[str]):
