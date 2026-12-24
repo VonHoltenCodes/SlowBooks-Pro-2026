@@ -3346,6 +3346,10 @@ const ReportsPage = {
             const total = (title, amount) => `<tr style="font-weight:600; background:var(--gray-50);"><td>Total ${title}</td><td class="amount">${formatCurrency(amount)}</td></tr>`;
             const adjustments = data.adjustments || [];
             const workingCapital = data.working_capital || [];
+            // what moved no cash (equipment bought on a loan), below the
+            // statement and in none of its totals (#1796); its rows are the
+            // statement's own words, with no account to open
+            const noncash = data.noncash || [];
             const operating = `${head('Operating Activities')}
                 <tr><td style="padding-left:24px;">${T('Net Income')}</td><td class="amount">${formatCurrency(data.net_income)}</td></tr>
                 ${adjustments.length ? head('Adjustments for non-cash items', 24) + rows(adjustments, 48) : ''}
@@ -3364,6 +3368,8 @@ const ReportsPage = {
                         </tr>
                         <tr><td>Cash at beginning of period</td><td class="amount">${formatCurrency(data.beginning_cash)}</td></tr>
                         <tr style="font-weight:700;"><td>Cash at end of period</td><td class="amount">${formatCurrency(data.ending_cash)}</td></tr>
+                        ${noncash.length ? `<tr class="cf-noncash-head"><td><strong>Noncash investing and financing activities</strong>
+                            ${hint('What changed a long-term asset and a loan or equity without money moving: equipment bought on a loan, for one. It is in none of the totals above.', 'Noncash investing and financing activities')}</td><td></td></tr>${rows(noncash, 24)}` : ''}
                     </tbody>
                 </table></div>`;
         }, "Dates", false, { reportType: 'cash_flow', view: 'cash-flow', prefill });

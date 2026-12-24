@@ -1835,7 +1835,9 @@ def cash_flow(
     """Statement of cash flows, indirect method: net income, non-cash
     adjustments (depreciation), changes in working capital, then investing
     and financing; the net change is the change in the bank accounts
-    (app/services/cash_flow.py)."""
+    (app/services/cash_flow.py). `noncash` lists the investing and
+    financing that moved no cash (an asset bought on a loan), which is in
+    neither section's total (#1796)."""
     from app.services.cash_flow import statement_of_cash_flows
 
     if not start_date:
@@ -2987,6 +2989,12 @@ def _cf_section(data: dict, t=None, prior: dict | None = None, label="") -> dict
             "style": "grand-total",
         }
     )
+    # Investing and financing that moved no cash (equipment bought on a
+    # loan), below the statement and in none of its totals (#1796). Only
+    # when a period has some: every other statement prints as it did.
+    if data.get("noncash") or p.get("noncash"):
+        rows.append(heading("Noncash investing and financing activities"))
+        rows.extend(lines("noncash", 1))
     period = f"{data['start_date']} — {data['end_date']}"
     if prior:
         period += f" · compared with {prior['start_date']} — {prior['end_date']}"
