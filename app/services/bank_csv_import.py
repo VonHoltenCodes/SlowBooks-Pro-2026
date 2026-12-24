@@ -817,7 +817,9 @@ def import_csv_transactions(
     # feed of the same month, is a duplicate (#705)
     from app.services.bank_dedupe import drop_already_imported
 
-    fresh, skipped = drop_already_imported(db, bank_account_id, transactions)
+    fresh, skipped = drop_already_imported(
+        db, bank_account_id, transactions, f"csv_{result['format']}"
+    )
     new_rows = []
     for txn in fresh:
         description = (txn.get("description", "") or "")[:500]
