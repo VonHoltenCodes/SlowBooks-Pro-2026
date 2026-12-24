@@ -91,7 +91,6 @@ ENGINE_2027 = {
 # The names of the figures that replace nothing (the used ones carry theirs).
 RECORDED_ONLY_NAMES = {
     ("MD", "famli_rate"): "Family and medical leave (FAMLI) rate",
-    ("MN", "paid_leave_rate"): "Paid Leave rate, both shares",
     (
         "RI",
         "suta_wage_base_highest_rate",

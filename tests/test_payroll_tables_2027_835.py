@@ -88,14 +88,14 @@ def test_every_state_without_2027_tables_refuses_2027():
 
 
 def test_the_state_sentence_names_each_state_once_and_in_order():
-    msg = state_tables_refusal(2027, ["ga", "VT", "GA", "", None])
+    msg = state_tables_refusal(2027, ["ga", "LA", "GA", "", None])
     assert msg == (
         "SlowBooks Pro does not yet have 2027 payroll tables for Georgia and "
-        "Vermont. To run payroll now, choose to figure Georgia and Vermont with "
+        "Louisiana. To run payroll now, choose to figure Georgia and Louisiana with "
         "their 2026 tables, using their published 2027 figures in place of the "
         "matching 2026 ones; the choice is recorded on the run."
     )
-    assert state_tables_refusal(2026, ["GA", "VT"]) is None
+    assert state_tables_refusal(2026, ["GA", "LA"]) is None
     assert state_tables_refusal(None, ["GA"]) is None
 
 
