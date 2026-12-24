@@ -23,6 +23,7 @@ from app.services.api_token_service import (
     generate_token,
     hash_token,
     is_ai_label,
+    is_direct_agent_label,
     is_link_label,
     looks_like_link_label,
     maker_gone,
@@ -183,6 +184,17 @@ def create_token(payload: TokenCreate, request: Request, db: Session = Depends(g
                 "a signed-in administrator."
             ),
         )
+    if is_direct_agent_label(label) and (
+        payload.role != ROLE_BOOKKEEPER
+        or len(label) > 94
+        or payload.allow_backups
+        or payload.allow_payroll
+        or payload.allow_imports
+    ):
+        raise HTTPException(
+            400,
+            "Direct agent credentials must be bookkeepers without additional grants; use a label of at most 94 characters.",
+        )
     _check_grants(payload.role, payload.allow_payroll, payload.allow_imports)
     if db.query(ApiToken).filter(ApiToken.label == label).first():
         raise HTTPException(status_code=409, detail="Label already exists")
@@ -222,6 +234,13 @@ def update_token(
         )
     if payload.label is not None:
         label = payload.label.strip()
+        if label != row.label and (
+            is_direct_agent_label(row.label) or is_direct_agent_label(label)
+        ):
+            raise HTTPException(
+                400,
+                "Direct agent credentials cannot be renamed; revoke and issue a new one.",
+            )
         if label != row.label and is_link_label(row.label):
             raise HTTPException(status_code=400, detail=LINK_LABEL_LOCKED)
         if label != row.label and looks_like_link_label(label):
@@ -236,6 +255,12 @@ def update_token(
         if clash:
             raise HTTPException(status_code=409, detail="Label already exists")
         row.label = label
+    if is_direct_agent_label(row.label) and any(
+        (payload.allow_backups, payload.allow_payroll, payload.allow_imports)
+    ):
+        raise HTTPException(
+            400, "Direct agent credentials cannot receive additional grants."
+        )
     if payload.is_active is False:
         row.is_active = False
     if payload.allow_backups is not None:

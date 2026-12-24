@@ -14,6 +14,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.services.terminology import said
 from app.database import get_db
@@ -30,7 +31,7 @@ from app.models.purchase_orders import PurchaseOrder
 from app.models.vendor_credits import VendorCredit
 from app.models.transactions import Transaction
 from app.schemas.attachments import AttachmentResponse, PendingAttachmentResponse
-from app.services import file_store, pending_attachments
+from app.services import check_images, file_store, pending_attachments
 
 router = APIRouter(prefix="/api/attachments", tags=["attachments"])
 
@@ -57,6 +58,8 @@ _ENTITY_TYPE_DIRS = {
     # receipt too, keyed by the entry's id, so it need not be re-entered as
     # an Expense just to hold the file (#600).
     "bank_entry": "bank_entry",
+    # Photographic evidence for any posted ledger transaction.
+    check_images.POSTED: check_images.POSTED,
     # A charge entered on Credit Card Charges: its receipt is kept with it,
     # attached before the first save or after (#796).
     "cc_charge": "cc_charge",
@@ -167,6 +170,7 @@ _TRANSACTION_LABELS = {
     "expense": "Expense",
     "cc_charge": "Card charge",
     "journal_entry": "Journal entry",
+    check_images.POSTED: "Transaction",
 }
 
 
@@ -285,6 +289,16 @@ async def upload_attachment(
 ):
     _entity_type(entity_type)
     _check_upload_record(db, entity_type, entity_id)
+    if entity_type == check_images.POSTED:
+        data, fmt = await run_in_threadpool(check_images.read, file)
+        # Serialise retries on the same transaction.
+        db.query(Transaction).filter(
+            Transaction.id == entity_id
+        ).with_for_update().one()
+        attachment = check_images.save(db, entity_type, entity_id, data, fmt)
+        db.commit()
+        db.refresh(attachment)
+        return attachment
     safe_filename, content = await _read_upload(file)
 
     # A row of its own every time: a second "receipt.pdf" on the same record

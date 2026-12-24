@@ -87,6 +87,7 @@ from app.routes import accountants_copy as accountants_copy_routes
 from app.routes import reclassify as reclassify_routes
 from app.routes import users as users_routes
 from app.routes import api_tokens as api_tokens_routes
+from app.routes import agents as agents_routes
 from app.routes import switchboard as switchboard_routes
 from app.routes import whoami as whoami_routes
 from app.routes import classes as classes_routes
@@ -193,7 +194,7 @@ from app.services.closing_date import (
     PASSWORD_HEADER as _CLOSING_PASSWORD_HEADER,
     password_from_header as _closing_password_from_header,
 )
-from app.services.api_token_service import ADMIN_TOKEN_REFUSAL
+from app.services.api_token_service import ADMIN_TOKEN_REFUSAL, is_direct_agent_label
 from app.services.api_token_service import from_the_link_itself as _from_the_link
 from app.services.api_token_service import is_link_label as _is_link_label
 from app.services.api_token_service import resolve as _resolve_api_token
@@ -1742,6 +1743,18 @@ async def _require_session(request: Request, call_next):
         token_principal, refused = api_token_refusal(request)
         if refused is not None:
             return refused
+        # Dedicated agent credentials cannot sidestep approval by using
+        # standard writes (or read unrelated sensitive records).
+        if is_direct_agent_label(token_principal.get("label")) and not (
+            _under(path, "/api/agents")
+            or (request.method == "GET" and path in ("/api/accounts", "/api/whoami"))
+        ):
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "detail": "This credential is limited to the direct agent API."
+                },
+            )
         # Tokens cannot manage identities — a leaked bookkeeper token must
         # not be able to mint itself an admin token or a user account.
         if path.startswith(("/api/users", "/api/tokens")):
@@ -1780,6 +1793,7 @@ async def _require_session(request: Request, call_next):
         # get_db reads this to stamp audit attribution ("token:<label>")
         request.state.token_principal = {
             "username": "token:" + token_principal["label"],
+            "id": token_principal.get("id"),
             "label": token_principal["label"],
             "ends_with_maker": bool(token_principal.get("ends_with_maker")),
             "role": role,
@@ -2129,6 +2143,7 @@ app.include_router(mercury.router)
 app.include_router(ledgersync.router)
 app.include_router(users_routes.router)
 app.include_router(api_tokens_routes.router)
+app.include_router(agents_routes.router)
 app.include_router(switchboard_routes.router)
 app.include_router(whoami_routes.router)
 app.include_router(tax.router)

@@ -236,6 +236,8 @@ def import_transactions(
     bank_account_id: int,
     transactions: list[dict],
     import_source: str = "ofx",
+    *,
+    match_existing: bool = True,
 ) -> dict:
     """Import parsed transactions, skipping any line the account already
     has: by FITID, or by date, amount and description when an earlier
@@ -268,7 +270,14 @@ def import_transactions(
 
     db.commit()
 
-    matched, in_books = finish_import(db, bank_account_id, new_rows)
+    if match_existing:
+        matched, in_books = finish_import(db, bank_account_id, new_rows)
+    else:
+        # The direct agent workflow presents matches for human verification.
+        # Rules may suggest a category, but do not link or book anything.
+        if new_rows:
+            apply_bank_rules(db, bank_account_id)
+        matched, in_books = 0, 0
 
     return {
         "imported": len(new_rows),

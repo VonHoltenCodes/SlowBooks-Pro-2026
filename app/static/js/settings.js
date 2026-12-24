@@ -881,6 +881,7 @@ const SettingsPage = {
             SettingsPage.loadEquipment();
             SettingsPage.loadUsers();
             SettingsPage.loadApiTokens();
+            SettingsPage.loadDirectAgents();
             SettingsPage.loadSignInPref();
             SettingsPage.loadAppUpdatePref();
             SettingsPage.loadOcrStatus();
@@ -1986,6 +1987,21 @@ const SettingsPage = {
                     <button type="button" class="btn btn-primary" onclick="SettingsPage.createApiToken()">Create Token</button>
                 </div>
 
+                <div class="settings-section" data-group="security" id="settings-direct-agents" data-admin hidden role="group" aria-labelledby="settings-h-direct-agents">
+                    <div class="settings-h-row"><h3 id="settings-h-direct-agents">Direct AI agent posting</h3></div>
+                    <p class="form-hint">For OpenBot, DuskBot or Grok Bot using the REST API directly. Create a Bookkeeper token above named <code>AI assistant direct: bot name</code>, without extra grants. Never share the token in chat.</p>
+                    <div class="form-group"><label for="direct-agent-mode">Posting permission</label>
+                        <select id="direct-agent-mode" data-no-search>
+                            <option value="disabled">Disabled — no statement imports or posting</option>
+                            <option value="review">Review every posting batch</option>
+                        </select></div>
+                    <button type="button" class="btn btn-primary" onclick="SettingsPage.saveDirectAgentMode()">Save agent permission</button>
+                    <div class="settings-h-row"><h4>Pending agent submissions</h4>
+                        <button type="button" class="btn btn-sm btn-secondary" onclick="SettingsPage.loadDirectAgents()">Refresh</button>
+                    </div>
+                    <div id="direct-agent-review" aria-live="polite"></div>
+                </div>
+
             </form>`;
         // The Save bar is the panel's, not the form's (NEW-210): held inside
         // the form it could not stay in view when My Preferences, above the
@@ -2658,6 +2674,69 @@ const SettingsPage = {
                 <tbody>${rows}</tbody></table></div>`;
             SettingsPage._showSection(section, true);
         } catch (e) { /* non-admin or pre-upgrade server: section stays hidden */ }
+    },
+
+    async loadDirectAgents() {
+        const section = $('#settings-direct-agents');
+        if (!section || !SettingsPage._isAdmin()) return;
+        try {
+            const [config, pending, accounts] = await Promise.all([
+                API.get('/agents/config'), API.get('/agents/review'), API.get('/accounts'),
+            ]);
+            if (!(section.isConnected)) return;
+            $('#direct-agent-mode').value = config.mode;
+            const names = Object.fromEntries(accounts.map(a => [a.id, a.name]));
+            $('#direct-agent-review').innerHTML = pending.length ? pending.map(batch => {
+                const details = batch.transactions.map((item, index) => {
+                    const line = (batch.preview || [])[index];
+                    const d = item.data;
+                    const accountIds = [d.category_account_id, d.expense_account_id, d.paid_from_account_id,
+                        d.from_account_id, d.to_account_id, ...(d.lines || []).map(l => l.account_id),
+                        ...(d.splits || []).map(l => l.category_account_id)].filter(Boolean);
+                    const accountNames = [...new Set(accountIds)].map(id => names[id] || ('Account #' + id));
+                    const photos = (batch.check_images || []).filter(p => p.item_index === index).map(p =>
+                        `<a href="/api/agents/review/${Number(batch.submission_id)}/check-images/${Number(p.id)}" target="_blank" rel="noopener">${escapeHtml(p.filename)}</a>`).join(' · ');
+                    const detail = line && item.kind.startsWith('statement_') ? [line.date, line.amount, line.payee, line.description, line.bank_account,
+                        'Status: ' + line.match_status].filter(Boolean).join(' · ')
+                        : [d.date, d.amount, d.payee, d.description].filter(Boolean).join(' · ');
+                    return '<li><strong>' + escapeHtml(item.kind) + '</strong> ' + escapeHtml(detail)
+                        + '<div>' + escapeHtml(accountNames.join(' / ')) + '</div>'
+                        + (line && line.evidence ? '<div>Historical confidence: ' + escapeHtml(line.evidence.confidence == null ? 'Not scored' : line.evidence.confidence + '/100') + ' · ' + escapeHtml(String(line.evidence.proposed_evidence ? line.evidence.proposed_evidence.similar_count : 0)) + ' similar postings' + '</div>' : '')
+                        + (line && line.match ? '<div>Proposed existing match: ' + escapeHtml(line.match.date + ' · ' + line.match.payee + ' · ' + line.match.amount) + '</div>' : '')
+                        + (photos ? '<div>Check images: ' + photos + '</div>' : '')
+                        + '<details><summary>Exact requested fields</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;">'
+                        + escapeHtml(JSON.stringify({request: item, preview: line}, null, 2)) + '</pre></details></li>';
+                }).join('');
+                const id = Number(batch.submission_id);
+                return '<div style="border-bottom:1px solid var(--border-color);padding:10px 0;">'
+                    + '<strong>' + escapeHtml(batch.submitted_by) + ' — submission #' + id + '</strong>'
+                    + '<ul>' + details + '</ul>'
+                    + '<button type="button" class="btn btn-sm btn-primary" onclick="SettingsPage.decideDirectAgent(' + id + ', true)">Approve batch</button> '
+                    + '<button type="button" class="btn btn-sm btn-secondary" onclick="SettingsPage.decideDirectAgent(' + id + ', false)">Reject batch</button></div>';
+            }).join('') : '<p class="form-hint">No pending submissions.</p>';
+            SettingsPage._showSection(section, true);
+        } catch (err) {
+            if (section.isConnected) $('#direct-agent-review').textContent = err.message;
+        }
+    },
+
+    async saveDirectAgentMode() {
+        const mode = $('#direct-agent-mode').value;
+        try {
+            await API.put('/agents/config', {mode});
+            toast('Agent posting permission saved');
+            SettingsPage.loadDirectAgents();
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async decideDirectAgent(id, approve) {
+        if (!(await askConfirm(approve ? 'Approve and post every entry in this batch?' : 'Reject this batch?'))) return;
+        try {
+            const decision = approve ? 'approve' : 'reject';
+            await API.post(`/agents/review/${id}/${decision}`);
+            toast(approve ? 'Agent batch posted' : 'Agent batch rejected');
+            SettingsPage.loadDirectAgents();
+        } catch (err) { toast(err.message, 'error'); }
     },
 
     // A token belongs to the company it was made in (#1296): the section says

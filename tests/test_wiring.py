@@ -263,6 +263,19 @@ def test_collector_finds_something():
 # - One-shot seeds run once during setup, not from the running SPA
 # - Legacy paths superseded by newer endpoints (kept for backwards compat)
 _INTENTIONAL_BACKEND_ONLY: set[tuple[str, str]] = {
+    # Direct AI agent REST contract: called by the external agent, not SPA.
+    ("GET", "/api/agents/capabilities"),
+    ("GET", "/api/agents/history"),
+    ("GET", "/api/agents/bank-accounts"),
+    ("GET", "/api/agents/statement-lines"),
+    ("GET", "/api/agents/statement-lines/{line_id}/candidates"),
+    ("GET", "/api/agents/statement-lines/{line_id}/suggestions"),
+    ("POST", "/api/agents/statements"),
+    ("POST", "/api/agents/statements/pdf"),
+    ("POST", "/api/agents/transactions"),
+    ("POST", "/api/agents/transactions/batch"),
+    ("GET", "/api/agents/submissions/{submission_id}"),
+    ("POST", "/api/agents/submissions/{submission_id}/items/{item_index}/check-images"),
     ("POST", "/api/mercury/webhook"),  # signed balance events from Mercury
     ("POST", "/api/stripe/webhook"),  # legacy alias for provider webhook
     # Forgot your password (#719): the desktop launcher posts this for its

@@ -92,6 +92,16 @@ def from_the_link_itself(headers) -> bool:
 AI_TOKEN_PREFIX = "AI assistant"
 
 
+DIRECT_AGENT_PREFIX = "AI assistant direct:"
+
+
+def is_direct_agent_label(label: str | None) -> bool:
+    """A dedicated credential for the limited direct agent API."""
+    return isinstance(label, str) and label.strip().lower().startswith(
+        DIRECT_AGENT_PREFIX.lower()
+    )
+
+
 def is_ai_label(label: str | None) -> bool:
     """A label that ties a token to its maker: an AI assistant's."""
     return isinstance(label, str) and label.strip().lower().startswith(
@@ -219,6 +229,7 @@ def resolve(bearer: str) -> dict | None:
             row.last_used_at = now
             db.commit()
         return {
+            "id": row.id,
             "label": row.label,
             "role": row.role,
             "allow_backups": bool(row.allow_backups),

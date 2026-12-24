@@ -125,7 +125,7 @@ host yourself, or any OpenAI-compatible endpoint you name) — keys encrypted at
 And the whole app is agent-operable: every install serves a
 self-documenting local REST API (1066 operations) — built for Claude
 Code and Grok first, and any agentic CLI works; the
-[AI setup guide](https://www.slowbookspro.com/ai/) has the paste-prompt.
+[AI setup guide](https://www.slowbookspro.com/ai/) has the paste-prompt. The [direct agent bank statement integration](docs/direct-agent-posting.md) supports reviewed PDF-derived transactions and check-photo evidence through a scoped REST API without the relay.
 Settings → Connections → **Connect to AI assistant** connects Claude or
 Grok to the books through the free SlowBooks relay with one button: no
 second program, no account, email or password, and a one-time sign-in code

@@ -2063,7 +2063,7 @@ const BankingPage = {
                     <td class="amount">${e.deposit > 0 ? formatCurrency(e.deposit) : ''}</td>
                     <td class="amount" style="font-weight:700;">${formatCurrency(e.balance)}</td>
                     <td style="text-align:center;">${BankingPage._clearedCell(e, id)}</td>
-                    <td style="white-space:nowrap;">${BankingPage._printCheckButton(e)}${BankingPage._editButton(e, id)}${BankingPage._voidedFilesButton(e)}${e.voidable ? `<button data-destructive class="btn btn-sm btn-secondary" onclick="BankingPage.voidEntry('${e.source_type}', ${e.transaction_id}, ${id})">Void</button>` : ''}</td>
+                    <td style="white-space:nowrap;">${BankingPage._printCheckButton(e)}${BankingPage._editButton(e, id)}${BankingPage._checkPhotosButton(e)}${BankingPage._voidedFilesButton(e)}${e.voidable ? `<button data-destructive class="btn btn-sm btn-secondary" onclick="BankingPage.voidEntry('${e.source_type}', ${e.transaction_id}, ${id})">Void</button>` : ''}</td>
                 </tr>`).join('');
             // oldest first, so the balance brought forward (a start date's
             // doing) opens the table (2.23.5 round 2, NEW-142); the entry
@@ -2199,6 +2199,54 @@ const BankingPage = {
             ${typeof activityPanelHtml === 'undefined' ? '' : activityPanelHtml('bank_entry', id)}
             <div class="form-actions"><button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`);
         await BankingPage.loadAttachments(id, { keep: true });
+    },
+
+    _checkPhotosButton(e) {
+        return `<button type="button" class="btn btn-sm btn-secondary" data-readonly-ok onclick="BankingPage.showCheckPhotos(${e.transaction_id})">Check photos</button> `;
+    },
+
+    async showCheckPhotos(id) {
+        openModal('Check photos', `
+            <p class="form-hint">Keep the front and back of a check with this ledger transaction for review and auditing.</p>
+            <div id="check-photos-list" aria-live="polite">Loading...</div>
+            <div data-write class="form-group">
+                <label for="check-photo-camera">Take a picture (on a camera-enabled device)</label>
+                <input id="check-photo-camera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">
+                <label for="check-photo-file">Or choose an existing picture</label>
+                <input id="check-photo-file" type="file" accept="image/jpeg,image/png,image/webp">
+                <button type="button" class="btn btn-primary" onclick="BankingPage.uploadCheckPhoto(${id})">Attach photo</button>
+                <p class="form-hint">JPEG, PNG or WebP, up to 15 MiB and 32 megapixels.</p>
+            </div>
+            <div class="form-actions"><button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`);
+        await BankingPage.loadCheckPhotos(id);
+    },
+
+    async loadCheckPhotos(id) {
+        const el = $('#check-photos-list');
+        if (!el) return;
+        try {
+            const photos = await API.get(`/attachments/check_image/${id}`);
+            el.innerHTML = photos.length ? photos.map(p =>
+                `<div>${p.missing ? escapeHtml(p.filename) : `<a href="/api/attachments/download/${p.id}" target="_blank" rel="noopener">${escapeHtml(p.filename)}</a>`} ${storedFileNote(p)}</div>`
+            ).join('') : '<p class="form-hint">No check photos attached.</p>';
+        } catch (err) { el.textContent = err.message; }
+    },
+
+    async uploadCheckPhoto(id) {
+        const camera = $('#check-photo-camera');
+        const picker = $('#check-photo-file');
+        const file = camera?.files[0] || picker?.files[0];
+        if (!file) { toast('Take or choose a check photo first', 'error'); return; }
+        const formData = new FormData();
+        formData.append('file', file);
+        try {
+            const response = await API.fetch(`/api/attachments/check_image/${id}`, {method: 'POST', body: formData});
+            if (!response.ok) throw new Error(await API.responseError(response, 'Upload failed'));
+            camera.value = '';
+            picker.value = '';
+            toast('Check photo attached');
+            BankingPage.loadCheckPhotos(id);
+        } catch (err) { toast(err.message, 'error'); }
     },
 
     // A check written here, or an expense paid from this account, prints

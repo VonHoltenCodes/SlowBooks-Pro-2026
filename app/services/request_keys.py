@@ -35,6 +35,9 @@ from app.models.request_keys import RequestKey
 
 HEADER = "Idempotency-Key"
 RETENTION_DAYS = 7
+# Direct agent requests double as a durable approval/idempotency record.
+AGENT_ROUTE_PREFIX = "agent:transactions:"
+AGENT_STATEMENT_PREFIX = "agent:statement:"
 _KEY_RE = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 
 
@@ -155,6 +158,8 @@ def _sweep(db: Session) -> None:
     cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
         days=RETENTION_DAYS
     )
-    db.query(RequestKey).filter(RequestKey.created_at < cutoff).delete(
-        synchronize_session=False
-    )
+    db.query(RequestKey).filter(
+        RequestKey.created_at < cutoff,
+        ~RequestKey.route.startswith(AGENT_ROUTE_PREFIX),
+        ~RequestKey.route.startswith(AGENT_STATEMENT_PREFIX),
+    ).delete(synchronize_session=False)
