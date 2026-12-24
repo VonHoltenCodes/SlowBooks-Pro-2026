@@ -87,6 +87,7 @@ from app.routes import accountants_copy as accountants_copy_routes
 from app.routes import reclassify as reclassify_routes
 from app.routes import users as users_routes
 from app.routes import api_tokens as api_tokens_routes
+from app.routes import mobile_pairing as mobile_pairing_routes
 from app.routes import switchboard as switchboard_routes
 from app.routes import whoami as whoami_routes
 from app.routes import classes as classes_routes
@@ -1092,7 +1093,7 @@ ECHO_LIMIT = 200
 # Body keys whose value a 422 never repeats: a full Social Security number
 # (#1654) sent beside a field that fails is answered as *** (a body-level
 # error echoes the whole body).
-_NEVER_ECHOED = frozenset({"ssn"})
+_NEVER_ECHOED = frozenset({"ssn", "pairing_code"})
 
 
 def _trim_echo(value):
@@ -1331,6 +1332,7 @@ _AUTH_EXEMPT_EXACT = {
     "/robots.txt",  # for search engines: no sign-in, no company opened
     "/api/stripe/webhook",  # legacy alias — Stripe auth via signature
     "/api/mercury/webhook",  # Mercury raw-body HMAC authenticates deliveries
+    "/api/mobile-pairing/exchange",  # one-time hashed device capability
 }
 # Provider payment routes that are public by design:
 #   - webhook: the provider's signature is the authentication
@@ -2149,6 +2151,7 @@ app.include_router(mercury.router)
 app.include_router(ledgersync.router)
 app.include_router(users_routes.router)
 app.include_router(api_tokens_routes.router)
+app.include_router(mobile_pairing_routes.router)
 app.include_router(switchboard_routes.router)
 app.include_router(whoami_routes.router)
 app.include_router(tax.router)

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>SlowBooks Mobile devices</title>
+  <style>
+    body { font: 16px system-ui, sans-serif; margin: 2rem auto; max-width: 48rem; padding: 0 1rem; }
+    button, input { font: inherit; padding: .5rem; margin: .25rem; }
+    #qr { width: min(320px, 98%); background: white; }
+    li { margin: .75rem 0; overflow-wrap: anywhere; }
+    #status { color: #a33424; }
+  </style>
+</head>
+<body>
+  <h1>Mobile devices</h1>
+  <p>Pair a read-only Android device for this company. Use this page over trusted HTTPS.</p>
+  <form id="create">
+    <label for="name">Device name</label>
+    <input id="name" maxlength="60" required autocomplete="off">
+    <button type="submit">Create pairing QR</button>
+  </form>
+  <section id="reveal" hidden>
+    <h2>Scan on the Android device</h2>
+    <p>This one-time QR expires after five minutes. Treat it like a password.</p>
+    <img id="qr" alt="One-time pairing QR">
+    <p><button id="hide" type="button">Hide QR</button></p>
+    <details><summary>Alternative: copy pairing payload manually</summary>
+      <textarea id="payload" rows="4" readonly autocomplete="off" aria-label="One-time pairing payload"></textarea>
+    </details>
+  </section>
+  <h2>Device history</h2>
+  <button id="refresh" type="button">Refresh</button>
+  <ul id="devices"></ul>
+  <p id="status" role="status"></p>
+  <script src="/static/mobile/pairing.js"></script>
+</body>
+</html>

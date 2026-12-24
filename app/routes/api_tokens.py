@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.api_tokens import ApiToken
+from app.models.mobile_pairing import MobilePairing
 from app.models.users import ROLE_ADMIN, ROLE_BOOKKEEPER, VALID_ROLES
 from app.services.api_token_service import (
     generate_token,
@@ -216,6 +217,21 @@ def update_token(
     row = db.query(ApiToken).filter(ApiToken.id == token_id).first()
     if row is None:
         raise HTTPException(status_code=404, detail="Token not found")
+    if (
+        any(
+            (
+                payload.allow_backups,
+                payload.allow_payroll,
+                payload.allow_imports,
+                payload.allow_tax_forms,
+            )
+        )
+        and db.query(MobilePairing).filter_by(token_id=row.id).first()
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Paired mobile devices cannot receive optional token grants",
+        )
     if payload.is_active and not row.is_active:
         # Revoking is final (#434): the secret may sit in a config file, a
         # log or a leaked repo, and switching it back on would revive

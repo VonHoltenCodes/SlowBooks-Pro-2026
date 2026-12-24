@@ -198,7 +198,9 @@ def resolve(bearer: str) -> dict | None:
         )
         if row is None:
             return None
-        if not row.is_active:
+        from app.services.mobile_pairing import paired_token_refused
+
+        if not row.is_active or paired_token_refused(db, row):
             return {"revoked": True, "label": row.label}
         link = is_link_label(row.label) or row.token_hash in _link_hashes()
         ends_with_maker = link or is_ai_label(row.label)

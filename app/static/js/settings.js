@@ -1961,6 +1961,7 @@ const SettingsPage = {
                         A token whose name starts with "AI assistant" stops working
                         when the administrator who made it is no longer one here.` },
                     ])}</div>
+                    <p><a href="/static/mobile/pairing.html" target="_blank" rel="noopener noreferrer">Manage Android mobile devices</a></p>
                     <p id="api-token-company" style="font-size:11px; color:var(--text-muted); margin:0 0 10px;">A token works in this company only.</p>
                     <div id="api-token-reveal" style="display:none; margin-bottom:12px; padding:10px; border:1px solid var(--qb-gold); border-radius:4px; background:rgba(224,158,36,0.08); font-size:12px;">
                         <strong>Copy this token now — it will never be shown again:</strong>

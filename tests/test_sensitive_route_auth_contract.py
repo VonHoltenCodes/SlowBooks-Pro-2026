@@ -29,6 +29,10 @@ _PUBLIC_JUSTIFIED = [
     (re.compile(r"^/api/stripe/webhook$"), "provider signature is the auth"),
     (re.compile(r"^/api/mercury/webhook$"), "raw-body HMAC and timestamp authenticate"),
     (
+        re.compile(r"^/api/mobile-pairing/exchange$"),
+        "hashed one-time company/origin-bound capability + expiry + rate limit",
+    ),
+    (
         re.compile(r"^/api/payments/[^/]+/webhook$"),
         "provider signature is the auth",
     ),
