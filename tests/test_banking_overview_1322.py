@@ -439,7 +439,8 @@ def test_a_connected_feed_keeps_its_day_to_day_actions_on_banking(drawn):
         'onclick="BankingPage.showSimpleFINHistory()">Fetch older history…</button>'
         in simplefin
     )
-    assert "Last sync: 2026-03-01 09:30:00" in simplefin
+    # in this computer's own time, whichever it is: the morning of March 1 in UTC
+    assert re.search(r"Last sync: (Feb 28|Mar 1), 2026, \d", simplefin)
     assert len(SETUP_LINK.findall(simplefin)) == 1
     # only the connected feed has a card
     assert "Bank Feed (Mercury)" not in simplefin

@@ -181,7 +181,7 @@ const BankingPage = {
                 Everything else waits in the account's <em>To review</em> list.
                 The first sync brings in about the last three months; <em>Fetch older history</em> reaches
                 back as far as your SimpleFIN provider keeps.`, 'Bank Feeds (SimpleFIN)')}</div>
-            <p style="font-size:12px; margin-bottom:8px;">${feed.last_sync ? `Last sync: ${escapeHtml(feed.last_sync.replace('T', ' '))}` : 'Not synced yet.'}</p>
+            <p style="font-size:12px; margin-bottom:8px;">${feed.last_sync ? `Last sync: ${escapeHtml(formatDateTime(feed.last_sync))}` : 'Not synced yet.'}</p>
             <p class="form-hint hidden" data-admin-note>${BankingPage._onlyAdminMaps(feed.account_map)}</p>
             <div class="table-container"><table>
                 <thead><tr><th scope="col">Bank feed</th><th scope="col" class="amount">Balance</th><th scope="col">Imports into</th></tr></thead>
@@ -214,7 +214,7 @@ const BankingPage = {
             { name: 'Balances', text: `The balances above refresh every 15 seconds while Bank Accounts is open. These updates do not post ledger entries.` },
         ])}</div>
             <p class="form-hint hidden" data-admin-note>${BankingPage._onlyAdminMaps(feed.account_map)}</p>
-            <p>${feed.last_sync ? 'Last successful sync: ' + escapeHtml(feed.last_sync.replace('T', ' ')) : 'Not synced yet.'}</p>
+            <p>${feed.last_sync ? 'Last successful sync: ' + escapeHtml(formatDateTime(feed.last_sync)) : 'Not synced yet.'}</p>
             <div class="table-container"><table id="mercury-balances">
                 <thead><tr><th scope="col">Mercury account</th><th scope="col" class="amount">Current balance</th><th scope="col" class="amount">Available</th><th scope="col" class="amount">Incoming transfers</th><th scope="col">Imports into</th></tr></thead>
                 <tbody>${tableRows}</tbody>
@@ -338,7 +338,7 @@ const BankingPage = {
         } else {
             const tableRows = feed.accounts.map(a => `<tr data-mercury-account="${escapeHtml(a.id)}">
                 <td>${escapeHtml(a.name)} ${a.last_four ? '••••' + escapeHtml(a.last_four) : ''}</td>
-                <td>${BankingPage._importCell('mercury', a.id, a.name, rows, feeds, feed.account_map[a.id], ['bank'])}</td></tr>`).join('');
+                <td>${BankingPage._importCell('mercury', a.id, a.name, rows, feeds, feed.account_map[a.id], ['bank'], false, BankingPage._rowSaid(a, feed.accounts))}</td></tr>`).join('');
             body = `<p class="form-hint hidden" data-admin-note>${BankingPage._onlyAdminMaps(feed.account_map)}</p>
                 <p style="font-size:12px; margin-bottom:8px;">Connected. Choose which bank account each Mercury account imports into;
                     a choice is saved as you make it. Sync from <a href="#/banking">Bank Accounts</a>.</p>
@@ -373,8 +373,8 @@ const BankingPage = {
 
     _mercuryBalanceStatus(feed) {
         const updated = feed.accounts.map(a => a.balance_updated_at || '').sort().pop();
-        return (updated ? `Balances updated: ${updated.replace('T', ' ')}. ` : '') +
-            (feed.webhook.last_received ? `Last webhook received: ${feed.webhook.last_received.replace('T', ' ')}.` :
+        return (updated ? `Balances updated: ${formatDateTime(updated)}. ` : '') +
+            (feed.webhook.last_received ? `Last webhook received: ${formatDateTime(feed.webhook.last_received)}.` :
                 feed.webhook.configured ? 'Waiting for the first webhook.' : 'Balance webhooks are not configured.');
     },
 
@@ -513,6 +513,7 @@ const BankingPage = {
         // old ones, it brings only what is dated after the last of them.
         const after = feed && feed.replaced_after && feed.replaced_after[a.id];
         return `${escapeHtml(a.name)} ${a.last_four ? '••••' + escapeHtml(a.last_four) : ''}`
+            + (a.bank ? `<div style="font-size:10px; color:var(--gray-400);">${escapeHtml(a.bank)}</div>` : '')
             + (a.gone ? '<div><span class="badge badge-void">Gone from LedgerSync</span></div>' : '')
             + (after ? `<div class="form-hint">Imports what is dated after ${escapeHtml(formatDate(after))}: its bank account already holds
                 LedgerSync transactions up to then, from an account LedgerSync has since replaced.</div>` : '');
@@ -551,7 +552,7 @@ const BankingPage = {
                     Choose an earlier date to bring in more history, which reads everything again. Use one feed source per bank account to avoid duplicates from other imports.` },
         ])}</div>
             <p class="form-hint hidden" data-admin-note>${BankingPage._onlyAdminMaps(feed.account_map)}</p>
-            <p>${feed.last_sync ? 'Last successful sync: ' + escapeHtml(feed.last_sync.replace('T', ' ')) : 'Not synced yet.'}</p>
+            <p>${feed.last_sync ? 'Last successful sync: ' + escapeHtml(formatDateTime(feed.last_sync)) : 'Not synced yet.'}</p>
             ${BankingPage._ledgersyncNotices(feed)}
             <div class="table-container"><table id="ledgersync-balances">
                 <thead><tr><th scope="col">LedgerSync account</th><th scope="col" class="amount">Balance</th><th scope="col">Imports into</th></tr></thead>
@@ -590,11 +591,13 @@ const BankingPage = {
         } else {
             // the cells have a color of their own, so each is grayed
             const td = (a) => a.importable ? '<td>' : '<td style="color:var(--text-muted);">';
+            // the rows that have a dropdown
+            const offered = feed.accounts.filter(a => a.importable || feed.account_map[a.id]);
             const tableRows = feed.accounts.map(a => `<tr data-ledgersync-account="${escapeHtml(a.id)}">
                 ${td(a)}${BankingPage._ledgersyncName(a, feed)}</td>
                 ${td(a)}${BankingPage._ledgersyncType(a)}</td>
                 ${td(a)}${a.importable || feed.account_map[a.id]
-                    ? BankingPage._importCell('ledgersync', a.id, a.name, rows, feeds, feed.account_map[a.id], ['bank'])
+                    ? BankingPage._importCell('ledgersync', a.id, a.name, rows, feeds, feed.account_map[a.id], ['bank'], false, BankingPage._rowSaid(a, offered))
                     : '<span class="feed-imports-into">Not imported in this version</span>'}</td></tr>`).join('');
             body = `<p class="form-hint hidden" data-admin-note>${BankingPage._onlyAdminMaps(feed.account_map)}</p>
                 <p style="font-size:12px; margin-bottom:8px;">Connected${feed.client_name ? ` as <strong>${escapeHtml(feed.client_name)}</strong>` : ''}. Choose which bank account each LedgerSync account imports into;
@@ -763,7 +766,15 @@ const BankingPage = {
     // account that is not in it. A sign-in that may not change the mapping
     // reads it as text, never a greyed dropdown; so does everyone on Banking
     // (`asText`, #1322), where the mapping is read and the setup changes it.
-    _importCell(source, rowId, rowName, rows, feeds, mapped, kinds, asText = false) {
+    // What a feed's row is called in its dropdown's label: its name, and,
+    // when another row of the list has the same name, what tells them apart.
+    _rowSaid(a, all) {
+        if (!all.some(b => b !== a && b.name === a.name)) return a.name;
+        const bank = a.bank || a.org;
+        return a.name + (a.last_four ? ` ending in ${a.last_four}` : '') + (bank ? ` at ${bank}` : '');
+    },
+
+    _importCell(source, rowId, rowName, rows, feeds, mapped, kinds, asText = false, said = rowName) {
         if (asText || !BankingPage._mayMap()) {
             const acct = mapped && rows.find(r => r.feed && r.feed.bank_account_id === mapped);
             const rec = !acct && mapped && feeds.find(b => b.id === mapped);
@@ -785,7 +796,7 @@ const BankingPage = {
                     ${useOwn}
                 </div>`;
         }
-        return `<select ${attrs} data-admin aria-label="Import ${escapeHtml(rowName)} into" onchange="BankingPage.feedMapChosen(this)"
+        return `<select ${attrs} data-admin aria-label="Import ${escapeHtml(said)} into" onchange="BankingPage.feedMapChosen(this)"
                 onkeydown="BankingPage.feedMapKey(event)" onpointerdown="this._keyed = false" onblur="BankingPage.feedMapLeft(this)">${opts}</select>
             <div style="margin-top:4px;">${useOwn}</div>`;
     },
@@ -939,7 +950,7 @@ const BankingPage = {
             const tableRows = feed.accounts.map(a => `<tr class="simplefin-row" data-sfid="${escapeHtml(a.id)}" data-state="${escapeHtml(a.state || '')}">
                     <td>${escapeHtml(a.name)}<div style="font-size:10px; color:var(--gray-400);">${escapeHtml(a.org || '')}</div>${marks[a.state] ? `<div>${marks[a.state]}</div>` : ''}</td>
                     <td class="amount">${a.gone ? '—' : `${escapeHtml(a.balance)} ${escapeHtml(a.currency)}`}</td>
-                    <td>${BankingPage._importCell('simplefin', a.id, a.name, rows, feeds, feed.account_map[a.id], ['bank', 'credit_card'])}${moveTo(a)}</td>
+                    <td>${BankingPage._importCell('simplefin', a.id, a.name, rows, feeds, feed.account_map[a.id], ['bank', 'credit_card'], false, BankingPage._rowSaid(a, feed.accounts))}${moveTo(a)}</td>
                     <td>${signs(a.id)}</td>
                 </tr>`).join('');
             body = `

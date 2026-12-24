@@ -126,18 +126,61 @@ def _with_gone(db, accounts, mapping):
     ]
 
 
-def _notices(token, accounts, mapping):
-    """What the person has to do for a mapped account to keep updating, or
-    LedgerSync's own sentence when the whole connection is off."""
-    connections = {
+def _mapped_connections(accounts, mapping):
+    return {
         a["connection_id"]
         for a in accounts
         if a["id"] in mapping and a["connection_id"] and not a.get("gone")
     }
+
+
+def _notices(token, accounts, mapping):
+    """What the person has to do for a mapped account to keep updating, or
+    LedgerSync's own sentence when the whole connection is off."""
     try:
-        return ledgersync.sign_in_notices(token, connections)
+        return ledgersync.sign_in_notices(
+            ledgersync.read_connections(token, _mapped_connections(accounts, mapping))
+        )
     except ledgersync.LedgerSyncError as exc:
         return [str(exc)]
+
+
+def _name_banks(token, accounts, mapping):
+    """Puts each account's bank beside it, so two accounts with one name can
+    be told apart, and returns the lines `_notices` would. Each bank is asked
+    about once: those of the accounts that can be imported or are mapped. A
+    bank that cannot be read leaves its accounts without one."""
+    mapped = _mapped_connections(accounts, mapping)
+    wanted = mapped | {
+        a["connection_id"]
+        for a in accounts
+        if a["importable"] and a["connection_id"] and not a.get("gone")
+    }
+    try:
+        connections = ledgersync.read_connections(token, wanted)
+    except ledgersync.LedgerSyncError as exc:
+        return [str(exc)]
+    for account in accounts:
+        found = connections.get(account["connection_id"])
+        if found and ledgersync.bank_name(found):
+            account["bank"] = ledgersync.bank_name(found)
+    return ledgersync.sign_in_notices(
+        {k: v for k, v in connections.items() if k in mapped}
+    )
+
+
+def _keep_banks(db, accounts):
+    """A sync reads the accounts and not their banks: each keeps the bank
+    read when the list was last refreshed."""
+    known = {
+        a["connection_id"]: a["bank"]
+        for a in json.loads(_setting(db, "accounts_cache", "[]"))
+        if a.get("bank") and a.get("connection_id")
+    }
+    for account in accounts:
+        if not account.get("bank") and account.get("connection_id") in known:
+            account["bank"] = known[account["connection_id"]]
+    return accounts
 
 
 def _validate_mapping(db, mapping, accounts):
@@ -246,6 +289,7 @@ def connect(payload: ConnectRequest, db: Session = Depends(get_db)):
     # a mapping left from before stays for the accounts this client has
     ids = {a["id"] for a in accounts}
     mapping = {k: v for k, v in mapping.items() if k in ids}
+    _name_banks(client["token"], accounts, mapping)
     set_setting(db, "ledgersync_accounts_cache", json.dumps(accounts))
     set_setting(db, "ledgersync_account_map", json.dumps(mapping))
     db.commit()
@@ -259,10 +303,11 @@ def refresh(db: Session = Depends(get_db)):
         accounts = ledgersync.fetch_accounts(token)
     except ledgersync.LedgerSyncError as exc:
         raise HTTPException(502, str(exc))
-    accounts = _with_gone(db, accounts, mapping)
+    accounts = _keep_banks(db, _with_gone(db, accounts, mapping))
+    notices = _name_banks(token, accounts, mapping)
     set_setting(db, "ledgersync_accounts_cache", json.dumps(accounts))
     db.commit()
-    return {"accounts": accounts, "notices": _notices(token, accounts, mapping)}
+    return {"accounts": accounts, "notices": notices}
 
 
 @router.post("/map")
@@ -294,7 +339,9 @@ def sync(payload: SyncRequest, db: Session = Depends(get_db)):
     prepared, warnings, firsts = {}, [], {}
     marks, today = _marks(db), date.today()
     try:
-        accounts = _with_gone(db, ledgersync.fetch_accounts(token), mapping)
+        accounts = _keep_banks(
+            db, _with_gone(db, ledgersync.fetch_accounts(token), mapping)
+        )
         by_id = {a["id"]: a for a in accounts}
         # One account that cannot be read does not hold up the others.
         ready = {}
