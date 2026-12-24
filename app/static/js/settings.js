@@ -1942,7 +1942,13 @@ const SettingsPage = {
                         change settings or restore a backup. Tick
                         <em>Can make backups</em> for a program that takes a backup
                         before it writes (an import tool); the token may then make,
-                        list and download this company's backups. A bookkeeper token
+                        list and download this company's backups. Tick
+                        <em>Can read tax forms</em> for a program that fills in tax
+                        forms: a token of any role may then read the 941, 940, W-2,
+                        W-3, 1099, state unemployment and local tax figures, and
+                        change nothing. A W-2 shows an employee's name, address, pay
+                        for the year and the last four of the Social Security number;
+                        a 1099 shows a vendor's tax ID. A bookkeeper token
                         can also be let <em>run payroll</em> (pay runs, tax forms,
                         benefits, deductions, and employees added and edited, never
                         deleted, with no portal logins, bank accounts or documents)
@@ -1981,6 +1987,9 @@ const SettingsPage = {
                         <div class="form-group"><label style="font-weight:normal;">
                             <input type="checkbox" id="token-new-imports" disabled style="width:auto; vertical-align:middle; margin-right:6px;">
                             Can import (bookkeeper only; the migration imports)</label></div>
+                        <div class="form-group"><label style="font-weight:normal;">
+                            <input type="checkbox" id="token-new-tax-forms" style="width:auto; vertical-align:middle; margin-right:6px;">
+                            Can read tax forms (any role; shows each employee's name, address, pay for the year and last four of the Social Security number)</label></div>
                     </div>
                     <button type="button" class="btn btn-primary" onclick="SettingsPage.createApiToken()">Create Token</button>
                 </div>
@@ -2626,12 +2635,15 @@ const SettingsPage = {
                 ${['payroll', 'imports'].map(k => `<td>${t.is_active && t.role === 'bookkeeper'
                     ? `<input type="checkbox" aria-label="${escapeHtml(t.label)} can ${k === 'payroll' ? 'run payroll' : 'import'}" style="width:auto;" ${t['allow_' + k] ? 'checked' : ''} onchange="SettingsPage.updateApiToken(${t.id}, {allow_${k}: this.checked})">`
                     : (t['allow_' + k] ? 'Yes' : 'No')}</td>`).join('')}
+                <td>${t.is_active
+                    ? `<input type="checkbox" aria-label="${escapeHtml(t.label)} can read tax forms" style="width:auto;" ${t.allow_tax_forms ? 'checked' : ''} onchange="SettingsPage.updateApiToken(${t.id}, {allow_tax_forms: this.checked})">`
+                    : (t.allow_tax_forms ? 'Yes' : 'No')}</td>
                 <td>${t.last_used_at ? formatDate(t.last_used_at) : '—'}</td>
                 <td class="actions">${rowAction('Revoke', `if (confirm('Revoke this token? A revoked token stays revoked.')) SettingsPage.updateApiToken(${t.id}, {is_active: false})`, { attrs: `type="button" aria-label="Revoke ${escapeHtml(t.label)}"`, off: t.is_active ? '' : 'This token is already revoked: a revoked token stays revoked' })}
                 </td>
             </tr>`).join('');
             $('#api-token-list').innerHTML = `<div class="table-container"><table>
-                <thead><tr><th scope="col">Label</th><th scope="col">Token</th><th scope="col">Role</th><th scope="col">Backups</th><th scope="col">Payroll</th><th scope="col">Imports</th><th scope="col">Last used</th><th scope="col" class="actions">Actions</th></tr></thead>
+                <thead><tr><th scope="col">Label</th><th scope="col">Token</th><th scope="col">Role</th><th scope="col">Backups</th><th scope="col">Payroll</th><th scope="col">Imports</th><th scope="col">Tax forms</th><th scope="col">Last used</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${rows}</tbody></table></div>`;
             SettingsPage._showSection(section, true);
         } catch (e) { /* non-admin or pre-upgrade server: section stays hidden */ }
@@ -2677,6 +2689,7 @@ const SettingsPage = {
                 allow_backups: $('#token-new-backups').checked,
                 allow_payroll: $('#token-new-payroll').checked,
                 allow_imports: $('#token-new-imports').checked,
+                allow_tax_forms: $('#token-new-tax-forms').checked,
             });
             $('#api-token-secret').textContent = created.token;
             $('#api-token-reveal').style.display = '';
@@ -2684,6 +2697,7 @@ const SettingsPage = {
             $('#token-new-backups').checked = false;
             $('#token-new-payroll').checked = false;
             $('#token-new-imports').checked = false;
+            $('#token-new-tax-forms').checked = false;
             toast('Token created — press Copy below, it will not be shown again');
             SettingsPage.loadApiTokens();
         } catch (err) { toast(err.message, 'error'); }
