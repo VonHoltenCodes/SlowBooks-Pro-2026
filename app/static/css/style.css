@@ -2106,11 +2106,13 @@ a:hover { text-decoration: underline; }
 }
 /* A report asked to fill the window (#1785, ReportsPage.toggleFill): as
    wide as the window, and as tall as it when the report is that long; a
-   short report is still only as tall as it is. The overlay gives up its
-   40px at the top, so 6px shows on every side. After .modal--wide, so a
-   report that is both (a comparison, a grid by class) fills too.
-   Percentages, so it holds at every text size. Screen only. */
-.modal-overlay.modal-overlay--fill { padding-top: 6px; }
+   short report is still only as tall as it is. It starts below the bar
+   like every dialog (the overlay keeps its 40px at the top): the bar's
+   Back stands above a report's overlay, and over a report that began
+   higher it covered the title. 6px of the page shows at the sides and
+   the foot. After .modal--wide, so a report that is both (a comparison,
+   a grid by class) fills too. Percentages, so it holds at every text
+   size. Screen only. */
 .modal.modal--fill {
     width: calc(100% - 12px);
     max-width: none;
