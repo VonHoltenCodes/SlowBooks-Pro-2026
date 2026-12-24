@@ -25,12 +25,30 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Install SDK components
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - name: Connection and pairing policies
         run: sh tests/run.sh
+      - name: Provision Android SDK
+        shell: bash
+        run: |
+          sdk="$RUNNER_TEMP/android-sdk"
+          archive="$RUNNER_TEMP/android-commandline-tools.zip"
+          curl --fail --location --retry 3 --silent --show-error \
+            https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip \
+            --output "$archive"
+          echo "2d2d50857e4eb553af5a6dc3ad507a17adf43d115264b1afc116f95c92e5e258  $archive" | sha256sum --check
+          mkdir -p "$sdk/cmdline-tools"
+          unzip -q "$archive" -d "$sdk/cmdline-tools"
+          mv "$sdk/cmdline-tools/cmdline-tools" "$sdk/cmdline-tools/12.0"
+          export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+          manager="$sdk/cmdline-tools/12.0/bin/sdkmanager"
+          (set +o pipefail; yes | "$manager" --sdk_root="$sdk" --licenses > /dev/null)
+          "$manager" --sdk_root="$sdk" "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
       - name: Build and lint debug APK
         run: gradle --no-daemon :app:assembleDebug :app:lintDebug
+      - name: Verify debug APK signature
+        run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk'
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
