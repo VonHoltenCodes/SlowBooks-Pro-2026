@@ -96,6 +96,20 @@ def _click_to(page, handled, selector, address):
     settle(page, handled)
 
 
+def _heading(page, handled, text):
+    """The page's heading, once the page at the new address is drawn. The
+    address changes before the page is: its heading is still the last
+    page's until the lists it waits for have come back, which a quiet
+    moment did not always outlast on a slow runner."""
+    settle(page, handled)
+    page.wait_for_function(
+        "(t) => ((document.querySelector('#page-content h2, #page-content h3') || {})"
+        ".textContent || '').trim() === t",
+        arg=text,
+    )
+    return page.evaluate(HEADING).strip()
+
+
 def test_the_sections_and_where_each_moved_page_sits(browser, company, books):
     page, handled = _open_at(browser, company, "#/customers")
     try:
@@ -140,13 +154,16 @@ def test_recurring_invoices_is_reached_from_memorized_transactions(
         )
         _visit(page, handled, "#/recurring")
         assert _hash(page) == "#/recurring"
-        assert page.evaluate(HEADING).strip() == "Recurring Invoices"
+        assert _heading(page, handled, "Recurring Invoices") == "Recurring Invoices"
         assert page.evaluate(ACTIVE) == ["memorized"]
         assert page.locator('#sidebar .nav-link[data-page="memorized"]').is_visible()
         assert page.locator("#page-content table tbody tr").count() == 1
         # each page links to the other
         _click_to(page, handled, "#rec-memorized-note a", "#/memorized")
-        assert page.evaluate(HEADING).strip() == "Memorized Transactions"
+        assert (
+            _heading(page, handled, "Memorized Transactions")
+            == "Memorized Transactions"
+        )
         assert page.evaluate(ACTIVE) == ["memorized"]
         link = page.locator("#mem-recurring-link")
         assert link.inner_text().strip() == "Recurring Invoices"
@@ -156,7 +173,7 @@ def test_recurring_invoices_is_reached_from_memorized_transactions(
         page.keyboard.press("Enter")
         page.wait_for_function("() => location.hash === '#/recurring'")
         settle(page, handled)
-        assert page.evaluate(HEADING).strip() == "Recurring Invoices"
+        assert _heading(page, handled, "Recurring Invoices") == "Recurring Invoices"
         # Back returns to Memorized Transactions
         page.go_back()
         page.wait_for_function("() => location.hash === '#/memorized'")
@@ -166,7 +183,7 @@ def test_recurring_invoices_is_reached_from_memorized_transactions(
             "() => { FastRack.items = ['home', 'recurring']; FastRack.render(); }"
         )
         _click_to(page, handled, '#fast-rack [data-rack-id="recurring"]', "#/recurring")
-        assert page.evaluate(HEADING).strip() == "Recurring Invoices"
+        assert _heading(page, handled, "Recurring Invoices") == "Recurring Invoices"
         assert errors == []
     finally:
         page.evaluate("() => localStorage.removeItem('slowbooks-sidebar-folded')")
