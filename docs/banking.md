@@ -275,7 +275,8 @@ same way; a bill paid from a credit card account is left out of both, #1756), su
 IRS reporting threshold ($600 for payments through 2025, $2,000 for
 payments from 2026 on), voided entries left out, and only an entry paid from a bank
 account (not a credit card) counts, by its expense and cost-of-goods lines; a refund linked to the vendor nets
-off. A bank-feed line linked to a vendor counts the same. A transfer, and
+off. A bank-feed line linked to a vendor counts the same, and so does an expense
+entered for one (Enter Expense, #1814). A transfer, and
 text with no vendor, do not. A payee typed there, or in + Entry, that is not already a customer's
 or a vendor's name is offered as one — a customer for money in (a deposit),
 a vendor for money out, matching the categorized import — with Add / Not
