@@ -13,7 +13,11 @@ from app.models.payroll import Employee, PayRun, PayRunStatus, PayStub
 from app.services.document_audit import form_content_hash
 from app.services.payroll_documents import employer_block
 from app.services.tax_forms import form_941
-from app.services.tax_forms.form_941 import compute_941, without_line_1
+from app.services.tax_forms.form_941 import (
+    compute_941,
+    without_line_1,
+    without_months,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -198,7 +202,7 @@ def test_the_pdf_and_the_forms_json_carry_line_1(client, monkeypatch):
 # --- Form history's Check --------------------------------------------------
 def _generated_before(db, quarter=1):
     """The row a 941 generated before #1752 left behind."""
-    figures = without_line_1(compute_941(db, 2026, quarter))
+    figures = without_line_1(without_months(compute_941(db, 2026, quarter)))
     assert "line_1_employees" not in figures and "num_employees" in figures
     row = DocumentAudit(
         doc_type="941",
@@ -235,12 +239,11 @@ def test_an_earlier_941_matches_and_says_both_counts(client, db_session):
     assert "box 12" not in body["message"]
 
 
-def test_an_earlier_941_with_the_same_count_matches_plainly(client, db_session):
+def test_an_earlier_941_with_the_same_count_says_nothing_of_line_1(client, db_session):
     _run(client, "2026-03-01", "2026-03-31", "2026-03-31", _employee(client, "Jordan"))
     body = _check(client, _generated_before(db_session))
     assert body["matches"] is True
-    assert "comes out the same" in body["message"]
-    assert "line 1" not in body["message"]
+    assert "counts line 1" not in body["message"]
 
 
 def test_an_earlier_941_from_before_a_rename_says_so(client, db_session):
