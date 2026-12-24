@@ -21,6 +21,7 @@
     table.lines td.box { width: 50px; color: #888; font-weight: 700; }
     table.lines tr:nth-child(even) td { background: #f7f9fb; }
     table.lines tr.total td { font-weight: 700; color: #003366; border-top: 2px solid #003366; background: #fff; font-size: 11pt; }
+    table.lines .note { font-size: 8pt; color: #666; }
     .footer { position: fixed; bottom: 0; left: 0; right: 0; text-align: center; font-size: 7pt; color: #999; padding: 8px 0; line-height: 1.5; }
     .footer .audit { font-family: 'Courier New', monospace; color: #777; }
     .footer .audit strong { color: #555; }
@@ -50,7 +51,10 @@
             <th class="box">Line</th><th>Description</th><th class="r">Amount</th>
         </tr></thead>
         <tbody>
-            <tr><td class="box">1</td><td>Number of employees who received wages</td><td class="r">{{ data.num_employees }}</td></tr>
+            <tr><td class="box">1</td><td>Number of employees on the payroll for the pay period that includes {{ line_1_date.strftime('%B') }} 12
+                {%- if data.line_1_opening_employees %}
+                <div class="note">Not counted: {{ data.line_1_opening_employees }} employee{{ '' if data.line_1_opening_employees == 1 else 's' }} with wages this quarter in an opening balance, which has no pay periods. Add any who were on the earlier payroll for that pay period.</div>
+                {%- endif %}</td><td class="r">{{ data.line_1_employees }}</td></tr>
             <tr><td class="box">2</td><td>Wages, tips, and other compensation</td><td class="r">{{ data.total_wages | currency }}</td></tr>
             <tr><td class="box">3</td><td>Federal income tax withheld from wages</td><td class="r">{{ data.federal_income_tax_withheld | currency }}</td></tr>
             <tr><td class="box">5a</td><td>Taxable Social Security wages</td><td class="r">{{ data.social_security_wages | currency }}</td></tr>

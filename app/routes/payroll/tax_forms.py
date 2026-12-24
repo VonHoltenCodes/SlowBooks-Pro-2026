@@ -232,7 +232,8 @@ def generate_form_941(
         "box_5": str(data["medicare_wages"]),  # Medicare wages and tips
         "box_6": str(data["medicare_tax"]),  # Medicare tax
         "box_12": str(data["total_tax_liability"]),  # Total tax after adjustments
-        "number_of_employees": str(data["num_employees"]),
+        "number_of_employees": str(data["num_employees"]),  # paid in the quarter
+        "line_1": str(data["line_1_employees"]),  # on the payroll on the 12th
         "employer_ein": company["ein"] or "XX-XXXXXXX",
         "employer_name": company["name"],
         "payment_status": "Not yet filed",
