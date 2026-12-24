@@ -126,3 +126,43 @@ def test_a_filled_report_keeps_its_buttons_in_the_window_at_a_larger_text_size(
     finally:
         page.evaluate("() => SlowbooksTextSize.apply('100')")
         page.close()
+
+
+# The reports that draw their own dialog, outside the shared shell (2.33.4
+# gate, W1-2): they had only Close, so "every report" was not true of them.
+OWN_DIALOGS = [
+    "1099-summary",
+    "past-customers",
+    "fixed-asset-reconciliation",
+    "reconciliation-reports",
+    "giving-statements",
+]
+
+
+@pytest.mark.parametrize("view", OWN_DIALOGS)
+def test_a_report_with_its_own_dialog_has_fill_window_too(
+    browser, company, books, view
+):
+    page, handled = _open_at(browser, company, f"#/reports/{view}")
+    try:
+        page.wait_for_selector("#report-fill-btn")
+        settle(page, handled)
+        small = page.evaluate(BOX)
+        assert small["label"] == "Fill window" and not small["filled"]
+        page.click("#report-fill-btn")
+        settle(page, handled)
+        big = page.evaluate(BOX)
+        assert big["label"] == "Smaller window" and big["filled"]
+        assert abs(big["modal"]["width"] - (big["window"]["width"] - 12)) <= 1
+        assert _back_is_clear(big)
+        assert _in_the_window(big, "fill") and _in_the_window(big, "close")
+        page.click("#report-fill-btn")
+        settle(page, handled)
+        back = page.evaluate(BOX)
+        assert not back["filled"] and back["kept"] is None
+        assert abs(back["modal"]["width"] - small["modal"]["width"]) <= 1
+    finally:
+        page.evaluate(
+            "() => { try { localStorage.removeItem('slowbooks.reports.fill'); } catch (e) {} }"
+        )
+        page.close()
