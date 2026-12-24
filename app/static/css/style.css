@@ -2104,6 +2104,18 @@ a:hover { text-decoration: underline; }
     width: calc(100% - 12px);
     max-width: 1348px;
 }
+/* A report asked to fill the window (#1785, ReportsPage.toggleFill): as
+   wide as the window, and as tall as it when the report is that long; a
+   short report is still only as tall as it is. The overlay gives up its
+   40px at the top, so 6px shows on every side. After .modal--wide, so a
+   report that is both (a comparison, a grid by class) fills too.
+   Percentages, so it holds at every text size. Screen only. */
+.modal-overlay.modal-overlay--fill { padding-top: 6px; }
+.modal.modal--fill {
+    width: calc(100% - 12px);
+    max-width: none;
+    max-height: calc(100% - 6px);
+}
 /* The register entry's split lines (NEW-204, 2.31.6 gate): six columns
    share the dialog's width, the controls filling their cells, so the table
    never scrolls sideways while the dialog is wide. */

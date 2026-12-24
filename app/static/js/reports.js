@@ -1505,6 +1505,43 @@ const ReportsPage = {
         row.style.display = select.value === "custom" ? "flex" : "none";
     },
 
+    // A report's window fills the app window when asked (#1785). A report
+    // opens in a dialog 700px wide at most, which on a laptop is a small
+    // window in the middle of the screen to read a Cash Flow statement
+    // through. Fill window makes it as large as the window allows, and
+    // Smaller window puts it back. Kept on this computer, like Text size
+    // (text_size.js), so the next report opens the same way; the choice is
+    // about this screen, not the sign-in or the company. Screen only:
+    // nothing printed or saved as a PDF changes.
+    _FILL_KEY: 'slowbooks.reports.fill',
+    _FILL_HELP: 'Make this report as large as the window allows, or put it back. Kept on this computer.',
+    _fills() {
+        try { return !!window.localStorage && window.localStorage.getItem(ReportsPage._FILL_KEY) === '1'; }
+        catch (e) { return false; }
+    },
+    _fillLabel(fills) { return fills ? 'Smaller window' : 'Fill window'; },
+    toggleFill() {
+        const fills = !ReportsPage._fills();
+        try {
+            if (fills) window.localStorage.setItem(ReportsPage._FILL_KEY, '1');
+            else window.localStorage.removeItem(ReportsPage._FILL_KEY);
+        } catch (e) {
+            // storage refused (private mode): the size lasts this report only
+        }
+        const modal = document.getElementById('modal');
+        const overlay = document.getElementById('modal-overlay');
+        if (modal) modal.classList.toggle('modal--fill', fills);
+        if (overlay) overlay.classList.toggle('modal-overlay--fill', fills);
+        const btn = document.getElementById('report-fill-btn');
+        if (btn) btn.textContent = ReportsPage._fillLabel(fills);
+        // the dialog's size changed as a window's does: the sidebar is
+        // raised only beside a dialog clear of it, and a wide report's
+        // grid and sticky scrollbar are sized to the room
+        if (window.App && typeof window.App.syncBack === 'function') window.App.syncBack();
+        ReportsPage._gridFit();
+        ReportsPage._resizeSticky();
+    },
+
     // A wide report's sticky scrollbar (stickyScrollbars, utils.js) is
     // sized to the table; the window's size changes it, so it is redone
     // (wired when the app starts, App.init, like _gridFit).
@@ -1585,6 +1622,8 @@ const ReportsPage = {
                 ${opts.toolbar || ''}
             </div>`;
 
+        // as large as the window allows, when this computer asked (#1785)
+        const fills = ReportsPage._fills();
         openModal(title, `
             ${toolbarRow}
             ${showDates ? ReportsPage.customRangeHtml(defaultCustomStart, defaultCustomEnd) : ''}
@@ -1594,11 +1633,13 @@ const ReportsPage = {
             <div class="form-actions">
                 <span id="report-refreshed" role="status" aria-live="polite" style="margin-right:auto; align-self:center; font-size:11px; color:var(--text-muted);"></span>
                 ${opts.actions || ''}
+                <button type="button" class="btn btn-secondary" id="report-fill-btn" onclick="ReportsPage.toggleFill()"
+                    title="${ReportsPage._FILL_HELP}">${ReportsPage._fillLabel(fills)}</button>
                 <button type="button" class="btn btn-secondary" id="report-refresh-btn" onclick="ReportsPage.refresh()"
                     title="Run the report again on the books as they are now">Refresh</button>
                 ${saveBtn}
                 <button class="btn btn-secondary" onclick="closeModal()">Close</button>
-            </div>`, { wide: !!opts.wide });
+            </div>`, { wide: !!opts.wide, fill: fills });
 
         const select = showDates ? $("#report-period-select") : null;
         const startInput = showDates ? $("#report-custom-start") : null;

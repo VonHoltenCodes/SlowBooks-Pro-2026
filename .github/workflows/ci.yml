@@ -872,7 +872,9 @@ jobs:
           # browser module test_browser_own_questions_1706.py.
           # 611 with the browser module test_browser_uploads_ask_to_sign_in.py.
           # 612 with the browser module test_ledgersync_browser.py.
-          MAX_SKIPS: "612"
+          # 613 with the browser module test_browser_report_fill_1785.py (608 on
+          # main).
+          MAX_SKIPS: "613"
         run: |
           total=0
           for f in shards/*/skips.txt; do
