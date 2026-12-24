@@ -7,7 +7,9 @@ on what the software does, not on what sprint shipped what.
 
 ### v2.34.0 — A bank feed from LedgerSync, Form 941's tax by month, a Cash Flow statement that sets apart what moved no cash, and lists that keep their buttons in view
 
-<!-- This section is the 2.34.0 release candidates' own: a change merged into release-candidate goes here until 2.34.0 ships. "### Unreleased" below holds main's fixes for the next 2.33.x, word for word as main has them, so merges from main land there without conflicts. -->
+<!-- This section is the 2.34.0 release candidates' own: a change merged into release-candidate goes here until 2.34.0 ships. "**API packs: the operations one kind of outside service needs, listed together (#1792).** A program that prepares taxes or runs payroll from outside the app had the whole API to read through, more than a thousand operations, to find the seventy it needs. `docs/api-packs.md` now lists them by job, in the order the job uses them, for two kinds of service: **Tax preparation** (the year's statements, tax lines, tax forms, fixed assets, and posting adjusting entries: 71 operations, 2 of them writes) and **Payroll servicer** (employees, earnings and benefits, hours, pay runs, what is owed, and the quarter's and the year's forms: 75 operations). Each pack names the narrowest API token that reaches all of it, an Accountant token with Can read tax forms and a Bookkeeper token with Can run payroll, and says what it leaves out. No pack holds a full Social Security number, the direct deposit bank file, a restore, or anything that deletes. A pack is a list: nothing about what a token may reach has changed.
+
+### Unreleased" below holds main's fixes for the next 2.33.x, word for word as main has them, so merges from main land there without conflicts. -->
 
 Release candidate 1 (`v2.34.0-rc.1`) is a pre-release for trying the next version, not for keeping books on: the update check does not offer it, so try it on a copy of your company file or on the sample company. It carries everything in 2.33.5. It changes nothing in how a company file is stored, so a file it has opened still opens in 2.33.5; a later candidate may change that.
 
