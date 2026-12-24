@@ -874,7 +874,8 @@ jobs:
           # 612 with the browser module test_ledgersync_browser.py.
           # 613 with the browser module test_browser_report_fill_1785.py (608 on
           # main).
-          MAX_SKIPS: "613"
+          # 614 with the browser module test_browser_back_under_dialog_1790.py.
+          MAX_SKIPS: "614"
         run: |
           total=0
           for f in shards/*/skips.txt; do
