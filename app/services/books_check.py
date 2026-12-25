@@ -1485,22 +1485,28 @@ def check_sales_tax(db: Session, as_of: date, t) -> Check:
                     )
                 )
         out = []
+        # number -> id in two queries, not one lookup per report item
+        # (the numbers are unique, so this matches the old .first()).
+        invoice_ids = {
+            num: iid for iid, num in db.query(Invoice.id, Invoice.invoice_number)
+        }
+        memo_ids = {
+            num: cid for cid, num in db.query(CreditMemo.id, CreditMemo.memo_number)
+        }
         for item in data["items"]:
             kind = item["type"]
-            model = Invoice if kind == "invoice" else CreditMemo
-            number_col = (
-                Invoice.invoice_number if kind == "invoice" else CreditMemo.memo_number
+            doc_id = (invoice_ids if kind == "invoice" else memo_ids).get(
+                item["number"]
             )
-            doc = db.query(model).filter(number_col == item["number"]).first()
-            if doc is None:
+            if doc_id is None:
                 continue
             tax = abs(_q(_d(item["tax_amount"])))
-            posted = _q(by_doc.get((kind, doc.id), ZERO))
+            posted = _q(by_doc.get((kind, doc_id), ZERO))
             if tax != posted:
                 out.append(
                     _doc(
                         kind,
-                        doc.id,
+                        doc_id,
                         item["number"],
                         tax - posted,
                         f"It charges {_money(tax)} of tax; its entries put "
