@@ -276,6 +276,10 @@ _INTENTIONAL_BACKEND_ONLY: set[tuple[str, str]] = {
     # The backup at close (#1538): the launcher asks the company's server for
     # it, with its close secret, before it stops the server.
     ("POST", "/api/auth/company-closing"),
+    # One API pack by its key (#1792): for the outside program a token is
+    # limited to, which reads what its pack holds. Settings reads the whole
+    # list (GET /api/packs) and needs no single one.
+    ("GET", "/api/packs/{key}"),
     # A garnishment order is ended, never deleted; DELETE stays so an API
     # client is told why (405) and where to go (POST .../end).
     ("DELETE", "/api/deductions/garnishments/{order_id}"),
