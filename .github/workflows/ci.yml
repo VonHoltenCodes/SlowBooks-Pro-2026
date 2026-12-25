@@ -876,7 +876,8 @@ jobs:
           # main).
           # 614 with the browser module test_browser_back_under_dialog_1790.py.
           # 615 with the browser module test_browser_item_lines_view_1790.py.
-          MAX_SKIPS: "615"
+          # 616 with the browser module test_browser_row_more_clickable_1819.py.
+          MAX_SKIPS: "616"
         run: |
           total=0
           for f in shards/*/skips.txt; do
