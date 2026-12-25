@@ -12,6 +12,7 @@ from typing import Optional
 
 from datetime import timezone
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from pydantic import Field
 from app.schemas.common import StrictModel
 from sqlalchemy.orm import Session
@@ -19,6 +20,13 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.api_tokens import ApiToken
 from app.models.users import ROLE_ADMIN, ROLE_BOOKKEEPER, VALID_ROLES
+from app.services.api_packs import (
+    PERMISSION_WORDS,
+    ROLE_WORDS,
+    Pack,
+    pack,
+    pack_missing,
+)
 from app.services.api_token_service import (
     generate_token,
     hash_token,
@@ -47,6 +55,12 @@ AI_LABEL_KEPT = (
 )
 
 
+PACK_KEPT = (
+    "A token's pack is chosen when the token is made and can't be changed. "
+    "Revoke this token and make a new one. Nothing was changed."
+)
+
+
 def _utc_iso(stamp):
     """A stored timestamp as ISO text with its zone: SQLite's are naive UTC,
     and a browser reads a naive stamp as local, which put "Last login" and
@@ -68,6 +82,7 @@ def _require_admin(request: Request) -> None:
 
 
 def _out(t: ApiToken, db: Session) -> dict:
+    limit = pack(t.pack)
     return {
         "id": t.id,
         "label": t.label,
@@ -80,6 +95,12 @@ def _out(t: ApiToken, db: Session) -> dict:
         "allow_payroll": t.role == ROLE_BOOKKEEPER and bool(t.allow_payroll),
         "allow_imports": t.role == ROLE_BOOKKEEPER and bool(t.allow_imports),
         "allow_tax_forms": bool(t.allow_tax_forms),
+        # The API pack the token is limited to (#1792), null for none. A pack
+        # this version doesn't have leaves the token refused everything, and
+        # the list says so.
+        "pack": t.pack,
+        "pack_title": limit.title if limit else None,
+        "pack_missing": pack_missing(t.pack),
         "created_by": t.created_by,
         "created_at": _utc_iso(t.created_at),
         "last_used_at": _utc_iso(t.last_used_at),
@@ -95,7 +116,8 @@ def _out(t: ApiToken, db: Session) -> dict:
 
 class TokenCreate(StrictModel):
     label: str = Field(..., min_length=1, max_length=100)
-    role: str = Field(...)
+    # Required, except with a pack: the token then has the pack's own.
+    role: Optional[str] = None
     # Make, list and download this company's backups on top of the role
     # (#434): an import tool's safety net. Never restore.
     allow_backups: bool = False
@@ -105,6 +127,9 @@ class TokenCreate(StrictModel):
     allow_imports: bool = False
     # Read the tax forms on top of any role (#1755). Never a write.
     allow_tax_forms: bool = False
+    # Limit the token to one API pack, by its key (#1792). The role and the
+    # permissions are then the pack's own and can be left out.
+    pack: Optional[str] = None
 
 
 class TokenUpdate(StrictModel):
@@ -114,6 +139,8 @@ class TokenUpdate(StrictModel):
     allow_payroll: Optional[bool] = None
     allow_imports: Optional[bool] = None
     allow_tax_forms: Optional[bool] = None
+    # Never changed after the token is made: here to be refused in words.
+    pack: Optional[str] = None
 
 
 def _check_grants(role: str, allow_payroll: bool, allow_imports: bool) -> None:
@@ -129,6 +156,52 @@ def _check_grants(role: str, allow_payroll: bool, allow_imports: bool) -> None:
         )
 
 
+def _words(p: Pack) -> str:
+    """The pack's token, for a refusal: "Accountant, with Can read tax
+    forms"."""
+    boxes = " and ".join(PERMISSION_WORDS[name] for name in p.permissions)
+    return ROLE_WORDS[p.role] + (f", with {boxes}" if boxes else "")
+
+
+def _check_pack_grants(p: Pack, payload) -> None:
+    """Any permission the request names is as the pack has it. One it leaves
+    out is the pack's; one named otherwise is refused, not overruled."""
+    for name in PERMISSION_WORDS:
+        given = getattr(payload, name) if name in payload.model_fields_set else None
+        if given is not None and given != (name in p.permissions):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"A token limited to the {p.title} pack has the pack's own "
+                    f"role and permissions ({_words(p)}). "
+                    f"{PERMISSION_WORDS[name]} can't be turned "
+                    f"{'on' if given else 'off'} for it."
+                ),
+            )
+
+
+def _pack_for(payload: TokenCreate) -> Pack:
+    """The pack a new token asks to be limited to, or a refusal: no such
+    pack, or a role or permission that is not the pack's."""
+    p = pack(payload.pack)
+    if p is None:
+        raise HTTPException(
+            status_code=400,
+            detail="There is no such pack. GET /api/packs lists the packs.",
+        )
+    if payload.role is not None and payload.role != p.role:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"A token limited to the {p.title} pack has the pack's own role "
+                f"and permissions ({_words(p)}). Leave the role out, or give "
+                f"that one."
+            ),
+        )
+    _check_pack_grants(p, payload)
+    return p
+
+
 def issue_token(
     db: Session,
     *,
@@ -139,6 +212,7 @@ def issue_token(
     allow_payroll: bool = False,
     allow_imports: bool = False,
     allow_tax_forms: bool = False,
+    limited_to: Optional[str] = None,
 ) -> tuple:
     """Make and keep one token: (the row, the secret). The one way a token
     is made, for Settings, API Tokens and for Connect to AI assistant (#1087); the
@@ -154,6 +228,7 @@ def issue_token(
         allow_payroll=allow_payroll,
         allow_imports=allow_imports,
         allow_tax_forms=allow_tax_forms,
+        pack=limited_to,
         created_by=created_by,
     )
     db.add(row)
@@ -171,6 +246,24 @@ def list_tokens(request: Request, db: Session = Depends(get_db)):
 def create_token(payload: TokenCreate, request: Request, db: Session = Depends(get_db)):
     _require_admin(request)
     label = payload.label.strip()
+    limit = _pack_for(payload) if payload.pack is not None else None
+    if limit is not None:
+        # the pack's own role and permissions, whichever the request left out
+        payload.role = limit.role
+        for name in PERMISSION_WORDS:
+            setattr(payload, name, name in limit.permissions)
+    if payload.role is None:
+        # as any field left out is answered: a 422 that names it
+        raise RequestValidationError(
+            [
+                {
+                    "type": "missing",
+                    "loc": ("body", "role"),
+                    "msg": "Field required",
+                    "input": payload.model_dump(exclude_unset=True),
+                }
+            ]
+        )
     if payload.role not in VALID_ROLES:
         raise HTTPException(status_code=400, detail="Invalid role")
     if looks_like_link_label(label):
@@ -201,6 +294,7 @@ def create_token(payload: TokenCreate, request: Request, db: Session = Depends(g
         allow_payroll=payload.allow_payroll,
         allow_imports=payload.allow_imports,
         allow_tax_forms=payload.allow_tax_forms,
+        limited_to=limit.key if limit else None,
     )
     out = _out(row, db)
     # The one and only time the secret leaves the server.
@@ -227,6 +321,20 @@ def update_token(
                 "stays revoked. Create a new token for the program that needs one."
             ),
         )
+    if "pack" in payload.model_fields_set:
+        raise HTTPException(status_code=400, detail=PACK_KEPT)
+    if row.pack is not None:
+        limit = pack(row.pack)
+        if limit is not None:
+            _check_pack_grants(limit, payload)
+        elif any(getattr(payload, name) for name in PERMISSION_WORDS):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "This token is limited to a pack this version of SlowBooks "
+                    "Pro does not have. Revoke it and make a new one."
+                ),
+            )
     if payload.label is not None:
         label = payload.label.strip()
         if label != row.label and is_link_label(row.label):

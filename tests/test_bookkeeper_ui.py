@@ -445,6 +445,9 @@ SETTINGS_TAKEN_PARTS = {
     "API Tokens — agents & integrations › #token-new-role": (
         "API Tokens — agents & integrations › Create Token"
     ),
+    "API Tokens — agents & integrations › #token-new-pack": (
+        "API Tokens — agents & integrations › Create Token"
+    ),
     # the new token's boxes are Create Token's, not Settings fields
     # (NEW-221); payroll and imports stay locked until the role is
     # bookkeeper (#755), so only backups is offered as the form opens

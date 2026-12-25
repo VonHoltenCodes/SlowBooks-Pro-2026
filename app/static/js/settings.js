@@ -1953,7 +1953,13 @@ const SettingsPage = {
                         can also be let <em>run payroll</em> (pay runs, tax forms,
                         benefits, deductions, and employees added and edited, never
                         deleted, with no portal logins, bank accounts or documents)
-                        or <em>import</em> (the migration imports). A revoked token
+                        or <em>import</em> (the migration imports).
+                        <em>Limit to</em> holds a token to one API pack, the
+                        operations one kind of outside service needs (a tax
+                        preparer's program, a payroll service's): it may use those
+                        and nothing else, and its role and permissions are the
+                        pack's own. The pack is chosen when the token is made and
+                        can't be changed later. A revoked token
                         stays revoked: make a new one instead. A bookkeeper token is
                         what <code>sbplive setup</code> asks for, to let Claude work
                         the books through SlowBooks Switchboard (Connections, AI
@@ -1973,6 +1979,10 @@ const SettingsPage = {
                     <div class="form-grid" style="align-items:end;">
                         <div class="form-group"><label>Label</label>
                             <input id="token-new-label" autocomplete="off" placeholder="e.g. claude-code, receipt-service"></div>
+                        <div class="form-group"><label>Limit to</label>
+                            <select id="token-new-pack" onchange="SettingsPage.tokenFollowsPack()">
+                                <option value="">The role decides</option>
+                            </select></div>
                         <div class="form-group"><label>Role</label>
                             <select id="token-new-role" onchange="SettingsPage.tokenGrantsFollowRole()">
                                 <option value="readonly">Read-only — reports and lookups</option>
@@ -1992,6 +2002,7 @@ const SettingsPage = {
                             <input type="checkbox" id="token-new-tax-forms" style="width:auto; vertical-align:middle; margin-right:6px;">
                             Can read tax forms (any role; shows each employee's name, address, pay for the year and last four of the Social Security number)</label></div>
                     </div>
+                    <div id="token-new-pack-about" role="region" aria-label="What the pack holds" hidden style="font-size:11px; color:var(--text-muted); margin:0 0 10px;"></div>
                     <button type="button" class="btn btn-primary" onclick="SettingsPage.createApiToken()">Create Token</button>
                 </div>
 
@@ -2641,6 +2652,7 @@ const SettingsPage = {
             const status = await API.get('/auth/status');
             if (!status.user || status.user.role !== 'admin') return;
             SettingsPage._showTokenCompany(status);
+            await SettingsPage._loadPacks();
             const tokens = await API.get('/tokens');
             if (!tokens.length) {
                 $('#api-token-list').innerHTML =
@@ -2651,14 +2663,14 @@ const SettingsPage = {
             const rows = tokens.map(t => `<tr>
                 <td>${escapeHtml(t.label)}${t.is_active ? '' : ' <span class="badge badge-draft">Revoked</span>'}</td>
                 <td style="font-family:var(--font-mono); font-size:10px;">${escapeHtml(t.token_hint)}&hellip;</td>
-                <td>${escapeHtml(t.role)}${t.refused ? `<div style="font-size:10px;color:var(--text-danger)">no longer accepted: tokens can't be administrators. Revoke it and make a bookkeeper, accountant or read-only token (tick Can make backups if it makes backups). Settings, payroll and HR need an administrator signed in.</div>` : ''}${t.maker_gone ? `<div style="font-size:10px;color:var(--text-danger)">not working: the administrator who made it is no longer an administrator of this company. Revoke it and make a new one.</div>` : ''}</td>
-                <td>${t.is_active
+                <td>${escapeHtml(t.role)}${t.refused ? `<div style="font-size:10px;color:var(--text-danger)">no longer accepted: tokens can't be administrators. Revoke it and make a bookkeeper, accountant or read-only token (tick Can make backups if it makes backups). Settings, payroll and HR need an administrator signed in.</div>` : ''}${t.maker_gone ? `<div style="font-size:10px;color:var(--text-danger)">not working: the administrator who made it is no longer an administrator of this company. Revoke it and make a new one.</div>` : ''}${t.pack ? `<div style="font-size:10px;">Limited to ${escapeHtml(t.pack_title || t.pack)}</div>` : ''}${t.is_active && t.pack_missing ? `<div style="font-size:10px;color:var(--text-danger)">not working: this version of SlowBooks Pro does not have that pack. Revoke it and make a new one.</div>` : ''}</td>
+                <td>${t.is_active && !t.pack
                     ? `<input type="checkbox" aria-label="${escapeHtml(t.label)} can make backups" style="width:auto;" ${t.allow_backups ? 'checked' : ''} onchange="SettingsPage.updateApiToken(${t.id}, {allow_backups: this.checked})">`
                     : (t.allow_backups ? 'Yes' : 'No')}</td>
-                ${['payroll', 'imports'].map(k => `<td>${t.is_active && t.role === 'bookkeeper'
+                ${['payroll', 'imports'].map(k => `<td>${t.is_active && !t.pack && t.role === 'bookkeeper'
                     ? `<input type="checkbox" aria-label="${escapeHtml(t.label)} can ${k === 'payroll' ? 'run payroll' : 'import'}" style="width:auto;" ${t['allow_' + k] ? 'checked' : ''} onchange="SettingsPage.updateApiToken(${t.id}, {allow_${k}: this.checked})">`
                     : (t['allow_' + k] ? 'Yes' : 'No')}</td>`).join('')}
-                <td>${t.is_active
+                <td>${t.is_active && !t.pack
                     ? `<input type="checkbox" aria-label="${escapeHtml(t.label)} can read tax forms" style="width:auto;" ${t.allow_tax_forms ? 'checked' : ''} onchange="SettingsPage.updateApiToken(${t.id}, {allow_tax_forms: this.checked})">`
                     : (t.allow_tax_forms ? 'Yes' : 'No')}</td>
                 <td>${t.last_used_at ? formatDate(t.last_used_at) : '—'}</td>
@@ -2704,9 +2716,78 @@ const SettingsPage = {
         }
     },
 
+    // The API packs a token can be limited to (#1792), offered in the form.
+    // A choice already made stays: the list is drawn again after each token.
+    _packs: [],
+    async _loadPacks() {
+        const select = $('#token-new-pack');
+        if (!select) return;
+        try {
+            SettingsPage._packs = await API.get('/packs');
+        } catch (e) { return; /* "The role decides" alone */ }
+        const chosen = select.value;
+        select.innerHTML = '<option value="">The role decides</option>'
+            + SettingsPage._packs.map(p => `<option value="${escapeHtml(p.key)}">${escapeHtml(p.title)} pack</option>`).join('');
+        select.value = chosen;
+    },
+
+    // A token limited to a pack has the pack's own role and permissions:
+    // they are shown, and locked. Going back to "The role decides" puts back
+    // the role and the boxes as they were.
+    _beforePack: null,
+    tokenFollowsPack() {
+        const role = $('#token-new-role');
+        const boxes = ['backups', 'payroll', 'imports', 'tax-forms'];
+        const box = k => $(`#token-new-${k}`);
+        const pack = SettingsPage._packs.find(p => p.key === $('#token-new-pack').value);
+        const about = $('#token-new-pack-about');
+        about.hidden = !pack;
+        about.innerHTML = pack ? SettingsPage._packAbout(pack) : '';
+        if (pack) {
+            if (!SettingsPage._beforePack) {
+                SettingsPage._beforePack = { role: role.value, ticked: boxes.filter(k => box(k).checked) };
+            }
+            role.value = pack.role;
+            role.disabled = true;
+            for (const k of boxes) {
+                box(k).checked = pack.permissions.includes('allow_' + k.replace('-', '_'));
+                box(k).disabled = true;
+            }
+            return;
+        }
+        const before = SettingsPage._beforePack;
+        SettingsPage._beforePack = null;
+        role.disabled = false;
+        if (before) role.value = before.role;
+        for (const k of boxes) {
+            box(k).disabled = false;
+            if (before) box(k).checked = before.ticked.includes(k);
+        }
+        SettingsPage.tokenGrantsFollowRole();
+    },
+
+    // What the pack can read and change, in its own words, and what it
+    // leaves out.
+    _packAbout(pack) {
+        const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+        const groups = pack.groups.map(g => {
+            const changes = g.operations.filter(o => o.write).length;
+            const reads = g.operations.length - changes;
+            const does = [reads ? count(reads, 'read', 'reads') : '', changes ? count(changes, 'change', 'changes') : '']
+                .filter(Boolean).join(', ');
+            return `<li><strong>${escapeHtml(g.title)}</strong> (${does}). ${escapeHtml(g.about)}</li>`;
+        }).join('');
+        const left = pack.not_in_it.map(line => `<li>${escapeHtml(line)}</li>`).join('');
+        return `<p style="margin:0 0 6px;">${escapeHtml(pack.about)} In all, ${count(pack.reads, 'operation that reads', 'operations that read')} and ${count(pack.writes, 'that changes', 'that change')} the books. The token may use these and no others.</p>
+            <strong>What it can read and change</strong><ul style="margin:4px 0 8px; padding-left:18px;">${groups}</ul>
+            ${left ? `<strong>Not in it</strong><ul style="margin:4px 0 0; padding-left:18px;">${left}</ul>` : ''}`;
+    },
+
     async createApiToken() {
+        const pack = $('#token-new-pack').value;
         try {
             const created = await API.post('/tokens', {
+                ...(pack ? { pack } : {}),
                 label: $('#token-new-label').value.trim(),
                 role: $('#token-new-role').value,
                 allow_backups: $('#token-new-backups').checked,
@@ -2717,6 +2798,10 @@ const SettingsPage = {
             $('#api-token-secret').textContent = created.token;
             $('#api-token-reveal').style.display = '';
             $('#token-new-label').value = '';
+            if (pack) {
+                $('#token-new-pack').value = '';
+                SettingsPage.tokenFollowsPack();
+            }
             $('#token-new-backups').checked = false;
             $('#token-new-payroll').checked = false;
             $('#token-new-imports').checked = false;

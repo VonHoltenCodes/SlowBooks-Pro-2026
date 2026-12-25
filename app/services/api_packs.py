@@ -9,9 +9,12 @@ every pack to three things: each operation is one the app really has, each is
 reached by the token the pack names, and none is an operation no token may
 ever call.
 
-A pack grants nothing by itself. What a token may reach is still decided by
-its role and its permissions in app/main.py; a pack names the narrowest token
-that reaches all of it today (`role` and `permissions`).
+A pack never adds to what a token may reach: that is still decided by its
+role and its permissions in app/main.py, and a pack names the narrowest token
+that reaches all of it today (`role` and `permissions`). A token can be
+limited to a pack when it is made (api_tokens.pack holds the key): the gate
+then asks `allows()` first and refuses every operation the pack does not
+list, and the role and permission checks run after it as for any token.
 
 An operation is (method, path), the path as /openapi.json spells it. A pack's
 `version` goes up by one whenever an operation leaves it or changes shape;
@@ -20,7 +23,9 @@ adding one does not change it.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 READ_METHODS = ("GET", "HEAD", "OPTIONS")
 
@@ -93,8 +98,14 @@ TAX_PREPARATION = Pack(
     groups=(
         Group(
             "Start",
-            "Who the token is and which version of the app answered.",
-            (("GET", "/api/whoami"), ("GET", "/api/system")),
+            "Who the token is, which version of the app answered, and what "
+            "this pack holds.",
+            (
+                ("GET", "/api/whoami"),
+                ("GET", "/api/system"),
+                ("GET", "/api/packs"),
+                ("GET", "/api/packs/{key}"),
+            ),
         ),
         Group(
             "The chart of accounts",
@@ -226,12 +237,14 @@ PAYROLL_SERVICER = Pack(
     groups=(
         Group(
             "Start",
-            "Who the token is, which version of the app answered, the "
-            "accounts payroll posts to, and the states the app has "
-            "withholding tables for.",
+            "Who the token is, which version of the app answered, what this "
+            "pack holds, the accounts payroll posts to, and the states the "
+            "app has withholding tables for.",
             (
                 ("GET", "/api/whoami"),
                 ("GET", "/api/system"),
+                ("GET", "/api/packs"),
+                ("GET", "/api/packs/{key}"),
                 ("GET", "/api/accounts"),
                 ("GET", "/api/settings/payroll-accounts"),
                 ("GET", "/api/payroll/states"),
@@ -370,6 +383,95 @@ PACKS: tuple[Pack, ...] = (TAX_PREPARATION, PAYROLL_SERVICER)
 
 def pack(key: str) -> Pack | None:
     return next((p for p in PACKS if p.key == key), None)
+
+
+def pack_missing(key: str | None) -> bool:
+    """A token's stored key names a pack this version of the app does not
+    have. Such a token is refused everything: with its limit unknown, letting
+    it through would let it do all its role may."""
+    return key is not None and pack(key) is None
+
+
+# The path parameters that are a word. Every other one in a pack is a whole
+# number, and matches digits only: "/api/accounts/{account_id}" is then not
+# also "/api/accounts/unused-seeded", an operation of its own that the pack
+# does not list. tests/test_api_pack_tokens_1792.py holds this to the types
+# the app's own routes give.
+WORD_PARAMETERS = frozenset({"key", "worksheet"})
+
+_PARAMETER_RE = re.compile(r"\{([^}]+)\}")
+
+
+def path_pattern(template: str) -> re.Pattern:
+    """A pack path as a pattern for a request's path: each {name} is one
+    segment, never more. A converter ("{name:path}") would match across
+    segments, and no pack path may use one."""
+    out, at = [], 0
+    for m in _PARAMETER_RE.finditer(template):
+        name = m.group(1)
+        if ":" in name:
+            raise ValueError(f"a pack path cannot use a converter: {template}")
+        out.append(re.escape(template[at : m.start()]))
+        out.append("[^/]+" if name in WORD_PARAMETERS else "[0-9]+")
+        at = m.end()
+    out.append(re.escape(template[at:]))
+    return re.compile("".join(out))
+
+
+@lru_cache(maxsize=None)
+def _patterns(p: Pack) -> dict[str, tuple[re.Pattern, ...]]:
+    """The pack's patterns by method, compiled once."""
+    by_method: dict[str, list[re.Pattern]] = {}
+    for method, path in p.operations():
+        by_method.setdefault(method, []).append(path_pattern(path))
+    return {method: tuple(found) for method, found in by_method.items()}
+
+
+def allows(p: Pack, method: str, path: str) -> bool:
+    """The request is one of the pack's operations."""
+    return any(rx.fullmatch(path) for rx in _patterns(p).get(method, ()))
+
+
+# What a token limited to a pack is told, in the gate's 403.
+PACK_REFUSAL = (
+    'The API token "{label}" is limited to the {title} pack, and this is not '
+    "in the pack. GET /api/packs/{key} lists what is."
+)
+PACK_MISSING_REFUSAL = (
+    'The API token "{label}" is limited to a pack this version of SlowBooks '
+    'Pro does not have ("{key}"), so it is refused everything. Revoke it '
+    "under Settings, API Tokens, and make a new one."
+)
+
+
+def described(p: Pack) -> dict:
+    """The pack as GET /api/packs gives it."""
+    return {
+        "key": p.key,
+        "title": p.title,
+        "version": p.version,
+        "about": p.about,
+        "role": p.role,
+        "permissions": list(p.permissions),
+        "reads": len(p.reads()),
+        "writes": len(p.writes()),
+        "groups": [
+            {
+                "title": g.title,
+                "about": g.about,
+                "operations": [
+                    {
+                        "method": method,
+                        "path": path,
+                        "write": method not in READ_METHODS,
+                    }
+                    for method, path in g.operations
+                ],
+            }
+            for g in p.groups
+        ],
+        "not_in_it": list(p.not_in_it),
+    }
 
 
 # What no pack may hold: a full Social Security number, a restore, the bank
