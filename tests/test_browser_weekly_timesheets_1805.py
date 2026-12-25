@@ -20,11 +20,18 @@ def test_employee_enters_a_week_and_manager_approves(browser, client, db_session
     a, _, work, _, _, _ = dimensions(db_session)
     page = browser.new_page(viewport={"width": 1300, "height": 900})
 
+    week_reads = []
+    fail_read = False
+
     def serve(route):
         req = route.request
         url = urlsplit(req.url)
         if f"{url.scheme}://{url.netloc}" != ORIGIN:
             return route.abort()
+        if url.path == "/portal/timesheets/data" and req.method == "GET":
+            week_reads.append(url.query)
+            if fail_read:
+                return route.fulfill(status=503, json={"detail": "Try again later"})
         target = url.path + (f"?{url.query}" if url.query else "")
         headers = {
             k: v
@@ -50,18 +57,38 @@ def test_employee_enters_a_week_and_manager_approves(browser, client, db_session
             page.locator("#ts-week").fill(WEEK)
             page.locator("#ts-week").press("Tab")
         expect(page.get_by_label(f"Hours {WEEK}")).to_be_visible()
+        fail_read = True
+        page.locator("#ts-next").click()
+        expect(page.locator("#ts-message")).to_contain_text("Try again later")
+        fail_read = False
+        expect(page.locator("#ts-week")).to_have_value(WEEK)
+        expect(page.locator("#ts-save")).to_be_enabled()
         page.get_by_label("Customer", exact=True).select_option(str(a))
         page.get_by_label("Work type", exact=True).select_option(str(work))
         page.get_by_label(f"Hours {WEEK}").fill("2.50")
         page.get_by_label("Billable", exact=True).check()
         expect(page.locator("#ts-grid tfoot")).to_contain_text("2.50")
+        page.set_viewport_size({"width": 390, "height": 844})
+        sunday = page.get_by_label("Hours 2026-09-20")
+        sunday.scroll_into_view_if_needed()
+        expect(sunday).to_be_in_viewport(ratio=0.5)
+        assert page.locator("#ts-grid").evaluate(
+            "grid => grid.scrollWidth <= grid.parentElement.clientWidth"
+        )
+        page.set_viewport_size({"width": 1300, "height": 900})
+        reads = len(week_reads)
+        page.locator("#ts-save").click()
+        expect(page.locator("#ts-message")).to_contain_text("Draft saved")
+        expect(page.get_by_label(f"Hours {WEEK}")).to_have_value("2.50")
         page.get_by_role("button", name="Submit week").click()
         expect(page.locator("#ts-message")).to_contain_text("Week submitted")
         expect(page.get_by_role("button", name="Save draft")).to_be_disabled()
+        assert len(week_reads) == reads
         manager, _ = _open_at(browser, client, "#/hr/time-entries")
         try:
             manager.get_by_role("button", name="Review week", exact=True).click()
             expect(manager.locator("#modal-overlay")).to_contain_text("Farm A")
+            expect(manager.locator("#modal-overlay")).to_contain_text("Browser Tester")
             manager.get_by_role("button", name="Approve week", exact=True).click()
             expect(manager.locator("#page-content")).to_contain_text(
                 "approved", ignore_case=True

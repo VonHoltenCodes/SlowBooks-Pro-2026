@@ -11,7 +11,14 @@
     };
     const message = s => { $('ts-message').textContent = s; };
     const control = (tag, properties) => Object.assign(document.createElement(tag), properties);
-    function cell(tr, child) { const td = tr.insertCell(); if (typeof child === 'string') td.textContent = child; else td.append(child); return td; }
+    function cell(tr, child) {
+        const td = tr.insertCell();
+        const offset = tr.parentElement === foot && td.cellIndex > 0 ? 4 : 0;
+        td.dataset.label = grid.tHead.rows[0].cells[td.cellIndex + offset].textContent;
+        if (typeof child === 'string') td.textContent = child;
+        else td.append(child);
+        return td;
+    }
     function select(options, value, blank, label, archivedName) {
         const el = control('select', {disabled: !state.editable});
         el.setAttribute('aria-label', label);
@@ -39,10 +46,10 @@
         [customer, job, work, billable, notes].forEach(el => cell(tr, el));
         const hours = Array.from({length: 7}, (_, i) => {
             const el = control('input', {type: 'number', min: '0', max: '24', step: '0.01', value: row.hours?.[i] || '', disabled: !state.editable});
-            el.style.width = '64px'; el.setAttribute('aria-label', `Hours ${shift(state.week, i)}`); cell(tr, el); return el;
+            el.setAttribute('aria-label', `Hours ${shift(state.week, i)}`); cell(tr, el); return el;
         });
         const sum = cell(tr, '0.00');
-        const remove = control('button', {type: 'button', textContent: 'Remove', disabled: !state.editable});
+        const remove = control('button', {type: 'button', className: 'btn btn-small', textContent: 'Remove', disabled: !state.editable});
         remove.onclick = () => { tr.remove(); dirty = true; totals(); };
         cell(tr, remove);
         tr.readRow = () => ({customer_id: Number(customer.value) || null, job_id: Number(job.value) || null, work_type_id: Number(work.value) || null, billable: billable.checked, notes: notes.value, hours: hours.map(h => h.value || '0')});
@@ -57,27 +64,42 @@
         foot.replaceChildren(); const tr = foot.insertRow(); const total = cell(tr, 'Daily totals (including other native time)'); total.colSpan = 5;
         values.forEach(v => cell(tr, v.toFixed(2))); cell(tr, values.reduce((n, v) => n + v, 0).toFixed(2)); cell(tr, '');
     }
+    function setBusy(value) {
+        busy = value;
+        grid.inert = value;
+        week.disabled = value;
+        $('ts-prev').disabled = $('ts-next').disabled = value;
+        buttons.forEach(b => b.disabled = value || !state?.editable);
+    }
     async function load(value) {
         if (busy) return;
-        busy = true; buttons.forEach(b => b.disabled = true);
+        setBusy(true);
         try {
             const response = await fetch('/portal/timesheets/data?week=' + encodeURIComponent(value), {cache: 'no-store'});
             const data = await response.json(); if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Unable to load week');
-            state = data; week.value = data.week; body.replaceChildren(); $('ts-history').replaceChildren();
-            const grouped = new Map();
-            for (const e of data.entries) {
-                if (e.portal_entered) {
-                    const key = JSON.stringify([e.customer_id, e.job_id, e.work_type_id, e.billable, e.notes]);
-                    if (!grouped.has(key)) grouped.set(key, {...e, hours: Array(7).fill('')});
-                    grouped.get(key).hours[Math.round((Date.parse(e.date) - Date.parse(data.week)) / 86400000)] = e.hours;
-                }
-                if (!e.portal_entered || e.return_reason) $('ts-history').append(control('li', {textContent: `${e.date} · ${e.customer_name || 'Internal'} · ${e.work_type_name || ''} · ${e.hours} h · ${e.status}${e.historical ? ' (imported history)' : ''}${e.return_reason ? ': ' + e.return_reason : ''}`}));
+            render(data);
+        } catch (e) {
+            week.value = state?.week || week.defaultValue;
+            message(e.message);
+        } finally {
+            setBusy(false);
+        }
+    }
+    function render(data) {
+        dirty = false;
+        state = data; week.value = data.week; body.replaceChildren(); $('ts-history').replaceChildren();
+        const grouped = new Map();
+        for (const e of data.entries) {
+            if (e.portal_entered) {
+                const key = JSON.stringify([e.customer_id, e.job_id, e.work_type_id, e.billable, e.notes]);
+                if (!grouped.has(key)) grouped.set(key, {...e, hours: Array(7).fill('')});
+                grouped.get(key).hours[Math.round((Date.parse(e.date) - Date.parse(data.week)) / 86400000)] = e.hours;
             }
-            grouped.forEach(add); if (!grouped.size && data.editable) add(); totals();
-            const statuses = [...new Set(data.entries.filter(e => e.portal_entered).map(e => e.status))];
-            message((statuses.length ? statuses.join(', ') : 'New week') + (data.editable ? '' : ' — read only'));
-            buttons.forEach(b => b.disabled = !data.editable); dirty = false;
-        } catch (e) { message(e.message); } finally { busy = false; }
+            if (!e.portal_entered || e.return_reason) $('ts-history').append(control('li', {textContent: `${e.date} · ${e.customer_name || 'Internal'} · ${e.work_type_name || ''} · ${e.hours} h · ${e.status}${e.historical ? ' (imported history)' : ''}${e.return_reason ? ': ' + e.return_reason : ''}`}));
+        }
+        grouped.forEach(add); if (!grouped.size && data.editable) add(); totals();
+        const statuses = [...new Set(data.entries.filter(e => e.portal_entered).map(e => e.status))];
+        message((statuses.length ? statuses.join(', ') : 'New week') + (data.editable ? '' : ' — read only'));
     }
     function navigate(value) { if (dirty && !window.confirm('Discard unsaved changes?')) { week.value = state.week; return; } load(value); }
     async function save(submit) {
@@ -85,16 +107,20 @@
         const rows = Array.from(body.rows, tr => tr.readRow()).filter(row => row.hours.some(h => Number(h) !== 0));
         if (rows.some(r => r.work_type_id == null)) { message('Choose a work type for every row with hours.'); return; }
         if (Array.from(body.querySelectorAll('input')).some(el => !el.checkValidity())) { message('Enter valid hours, from 0 to 24 with at most two decimals.'); return; }
-        busy = true; buttons.forEach(b => b.disabled = true);
+        setBusy(true);
         try {
             const response = await fetch('/portal/timesheets/data', {method: 'POST', headers: {'Content-Type':'application/json', 'X-Timesheet-Request':'1'}, body: JSON.stringify({week: state.week, version: state.version, rows, submit})});
             const data = await response.json(); if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Check the hours and selections.');
-            dirty = false; busy = false; await load(state.week); if (state.version === data.version) message(submit ? 'Week submitted for review.' : 'Draft saved.');
-        } catch (e) { message(e.message); } finally { busy = false; buttons.forEach(b => b.disabled = !state.editable); }
+            render({...state, ...data});
+            message(submit ? 'Week submitted for review.' : 'Draft saved.');
+        } catch (e) { message(e.message); } finally { setBusy(false); }
     }
     $('ts-prev').onclick = () => navigate(shift(state?.week || week.value, -7));
     $('ts-next').onclick = () => navigate(shift(state?.week || week.value, 7));
-    week.onchange = () => { const d = new Date(week.value + 'T12:00:00Z'); if (!Number.isNaN(d.valueOf())) navigate(shift(week.value, -((d.getUTCDay()+6)%7))); };
+    week.onchange = () => {
+        if (!week.value) { week.value = state?.week || week.defaultValue; return; }
+        const d = new Date(week.value + 'T12:00:00Z'); if (!Number.isNaN(d.valueOf())) navigate(shift(week.value, -((d.getUTCDay()+6)%7)));
+    };
     $('ts-add').onclick = () => { add(); dirty = true; totals(); };
     $('ts-save').onclick = () => save(false);
     $('ts-submit').onclick = () => save(true);

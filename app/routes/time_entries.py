@@ -213,9 +213,13 @@ def create_time_entry(data: TimeEntryCreate, db: Session = Depends(get_db)):
 
 @router.get("/weekly")
 def get_weekly_timesheet(employee_id: int, week: date, db: Session = Depends(get_db)):
-    if db.get(Employee, employee_id) is None:
+    employee = db.get(Employee, employee_id)
+    if employee is None:
         raise HTTPException(404, "Employee not found")
-    return weekly.snapshot(db, employee_id, week)
+    return {
+        **weekly.snapshot(db, employee_id, week),
+        "employee_name": employee.full_name,
+    }
 
 
 @router.post("/weekly/review")

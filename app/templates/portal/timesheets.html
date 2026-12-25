@@ -2,25 +2,56 @@
 {% set active = 'timesheets' %}
 {% block title %}Weekly timesheets{% endblock %}
 {% block content %}
-<style>.portal-card { max-width: 1280px; } #ts-grid select { min-width: 100px; max-width: 180px; } #ts-grid input[type=text] { min-width: 100px; }</style>
+<style>
+    .portal-card { max-width: 1280px; min-width: 0; }
+    #ts-grid { min-width: 850px; width: 100%; }
+    #ts-grid input[type=number] { width: 64px; }
+    #ts-grid select { min-width: 100px; max-width: 155px; }
+    #ts-grid input:not([type]) { width: 128px; }
+    #ts-grid input:not([type=checkbox]), #ts-grid select, #ts-week {
+        padding: 6px 4px; border: 1px solid #8999aa; border-radius: 3px;
+    }
+    #ts-grid th, #ts-grid td { padding: 8px 4px; }
+    #ts-grid tfoot { font-weight: 600; background: #f4f6f9; }
+    #ts-history { margin-left: 18px; overflow-wrap: anywhere; }
+    .btn:disabled { background: #e4e8ee; color: #464e5b; cursor: default; }
+    @media (max-width: 800px) {
+        .portal-body { padding: 16px; }
+        #ts-grid, #ts-grid tbody, #ts-grid tfoot { display: block; min-width: 0; }
+        #ts-grid thead { display: none; }
+        #ts-grid tr {
+            display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+            padding: 8px; border: 1px solid #c0c8d0; margin-bottom: 8px;
+        }
+        #ts-grid td { border: 0; min-width: 0; padding: 6px; }
+        #ts-grid td::before { content: attr(data-label); display: block; font-weight: 600; margin-bottom: 4px; }
+        #ts-grid tbody td:nth-child(5), #ts-grid tfoot td:first-child { grid-column: 1 / -1; }
+        #ts-grid tfoot td:first-child::before, #ts-grid tfoot td:last-child { display: none; }
+        #ts-grid input:not([type=checkbox]), #ts-grid select {
+            width: 100%; min-width: 0; max-width: none; font-size: 16px;
+        }
+        #ts-grid input[type=checkbox] { width: 20px; height: 20px; }
+        .btn { min-height: 36px; }
+    }
+</style>
 <h2>Weekly timesheet</h2>
-<p>Record time by customer and work type. Leave customer blank for internal work.</p>
+<p>Record time by customer and work type. Choose Internal for work without a customer.</p>
 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0">
-    <button type="button" id="ts-prev">Previous week</button>
+    <button type="button" class="btn btn-small" id="ts-prev">Previous week</button>
     <label>Week beginning <input id="ts-week" type="date" value="{{ week }}"></label>
-    <button type="button" id="ts-next">Next week</button>
+    <button type="button" class="btn btn-small" id="ts-next">Next week</button>
 </div>
 <p id="ts-message" role="status" aria-live="polite"></p>
 <div style="overflow-x:auto;margin:12px 0">
-    <table id="ts-grid" style="min-width:850px;width:100%">
+    <table class="data-table" id="ts-grid">
         <thead><tr><th>Customer</th><th>Job</th><th>Work type</th><th>Billable</th><th>Description</th><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Sat</th><th>Sun</th><th>Total</th><th></th></tr></thead>
         <tbody></tbody><tfoot></tfoot>
     </table>
 </div>
 <div style="display:flex;gap:10px;flex-wrap:wrap">
-    <button type="button" id="ts-add">Add row</button>
-    <button type="button" id="ts-save">Save draft</button>
-    <button type="button" id="ts-submit">Submit week</button>
+    <button type="button" class="btn btn-small" id="ts-add">Add row</button>
+    <button type="button" class="btn btn-small" id="ts-save">Save draft</button>
+    <button type="button" class="btn btn-small" id="ts-submit">Submit week</button>
 </div>
 <h3 style="margin-top:20px">Other time and review history</h3>
 <ul id="ts-history"></ul>
