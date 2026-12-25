@@ -13,7 +13,7 @@ questions about it to its author.
 
 | Tool | What it does | By | Last checked with |
 |---|---|---|---|
-| [slowbooks-tax-forms](https://github.com/BonPetiteApps/slowbooks-tax-forms) | Fills the IRS's own Form 941 and Form 8825 PDFs from SlowBooks Pro's 941 figures and P&L by Class, for you to check and sign | Bon Petite Apps ([@mseanbonner](https://github.com/mseanbonner)) | 2.33.2 |
+| [slowbooks-tax-forms](https://github.com/BonPetiteApps/slowbooks-tax-forms) | Transfers SlowBooks Pro's figures onto the IRS's own forms, for you to check, sign and file: 941, 940 and 8825. Also fills-in W-2s and 1099s (NEC and MISC): the file to upload to the SSA or the IRS, and Employee or Vendor copies | Bon Petite Apps ([@mseanbonner](https://github.com/mseanbonner)) | 2.33.5 |
 
 ## Getting a tool listed
 
