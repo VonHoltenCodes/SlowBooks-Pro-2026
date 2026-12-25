@@ -16,7 +16,7 @@ const TimeEntriesPage = {
 
         // Union Payroll (#1654): the classification each entry was worked in
         const union = typeof App !== 'undefined' && App.featureOn('union_payroll') && typeof UnionPage !== 'undefined';
-        const admin = typeof App !== 'undefined' && App.isAdmin();
+        const admin = typeof App !== 'undefined' && App.role === 'admin';
         const hrs = (v) => Number(v || 0).toFixed(2);
         // the employee filter sits in the heading row and keeps that
         // employee's entries on every page of the list (#1647)
@@ -82,7 +82,7 @@ const TimeEntriesPage = {
 
     async showForm() {
         const emps = await API.get('/employees?active_only=false');
-        const [customers, items] = await Promise.all([API.get('/customers'), API.get('/items')]);
+        const [customers, items] = await Promise.all([API.get('/customers'), API.get('/items?active_only=true')]);
         const customersHtml = customers.filter(c => c.is_active).map(c => `<option value="${Number(c.id)}">${escapeHtml(c.full_name || c.name)}</option>`).join('');
         const itemsHtml = items.filter(i => i.is_active && ['service', 'labor'].includes(i.item_type)).map(i => `<option value="${Number(i.id)}">${escapeHtml(i.name)}</option>`).join('');
         const jobGroup = await jobFormGroupHtml(null);
@@ -214,7 +214,7 @@ const TimeEntriesPage = {
             this.reviewing = {employee_id: employee, week, version: sheet.version};
             const pending = sheet.entries.some(e => e.portal_entered) && sheet.entries.filter(e => e.portal_entered).every(e => e.status === 'submitted') && !sheet.entries.some(e => e.locked);
             openModal('Weekly Timesheet Review', `<p><strong>${escapeHtml(sheet.employee_name)}</strong> · Week beginning ${escapeHtml(week)} · ${escapeHtml(sheet.total)} total native hours</p>
-                <div style="overflow-x:auto"><table class="data-table"><thead><tr><th>Date</th><th>${T('Customer')}</th><th>${T('Job')}</th><th>Work type</th><th>Hours</th><th>Billable</th><th>Description</th><th>Status</th></tr></thead><tbody>${sheet.entries.map(e => `<tr><td>${escapeHtml(e.date)}</td><td>${escapeHtml(e.customer_name || 'Internal / unspecified')}</td><td>${escapeHtml(e.job_name || '')}</td><td>${escapeHtml(e.work_type_name || '')}</td><td>${escapeHtml(e.hours)}</td><td>${e.billable ? 'Yes' : 'No'}</td><td>${escapeHtml(e.notes || '')}</td><td>${escapeHtml(e.status)}${e.historical ? ' (history)' : ''}${e.locked ? ' (locked)' : ''}${e.return_reason ? ': ' + escapeHtml(e.return_reason) : ''}</td></tr>`).join('')}</tbody></table></div>
+                <div style="overflow-x:auto"><table class="data-table"><thead><tr><th scope="col">Date</th><th scope="col">${T('Customer')}</th><th scope="col">${T('Job')}</th><th scope="col">Work type</th><th scope="col">Hours</th><th scope="col">Billable</th><th scope="col">Description</th><th scope="col">Status</th></tr></thead><tbody>${sheet.entries.map(e => `<tr><td>${escapeHtml(e.date)}</td><td>${escapeHtml(e.customer_name || 'Internal / unspecified')}</td><td>${escapeHtml(e.job_name || '')}</td><td>${escapeHtml(e.work_type_name || '')}</td><td>${escapeHtml(e.hours)}</td><td>${e.billable ? 'Yes' : 'No'}</td><td>${escapeHtml(e.notes || '')}</td><td>${escapeHtml(e.status)}${e.historical ? ' (history)' : ''}${e.locked ? ' (locked)' : ''}${e.return_reason ? ': ' + escapeHtml(e.return_reason) : ''}</td></tr>`).join('')}</tbody></table></div>
                 ${pending ? '<p>Verify the hours and applicable overtime rules before approving; approval uses existing overtime and union rules.</p><div class="form-group"><label for="ts-return-reason">Reason for return</label><textarea id="ts-return-reason" maxlength="2000"></textarea></div><button class="btn btn-primary" onclick="TimeEntriesPage.decideWeek(true)">Approve week</button> <button class="btn btn-secondary" onclick="TimeEntriesPage.decideWeek(false)">Return week</button>' : '<p>No submitted, unlocked portal week to review.</p>'}`);
         } catch (err) { toast(err.message, 'error'); }
     },
@@ -236,7 +236,7 @@ const TimeEntriesPage = {
         const params = new URLSearchParams(new FormData(form)); if (!params.get('status')) params.delete('status');
         try {
             const rows = await API.get('/time-entries/hours-report?' + params.toString());
-            document.getElementById('ts-hours-results').innerHTML = `<p><a class="btn btn-secondary" href="/api/time-entries/hours-report?${escapeHtml(params.toString())}&amp;csv_export=true" target="_blank">Save CSV</a></p><div style="overflow-x:auto"><table class="data-table"><thead><tr><th>Employee</th><th>${T('Customer')}</th><th>Work type</th><th>Status</th><th>Hours</th><th>Billable</th><th>Nonbillable</th></tr></thead><tbody>${rows.map(r => `<tr><td>${escapeHtml(r.employee_name)}</td><td>${escapeHtml(r.customer_name || 'Internal / unspecified')}</td><td>${escapeHtml(r.work_type_name || '')}</td><td>${escapeHtml(r.status)}${r.historical ? ' (history)' : ''}</td><td>${escapeHtml(r.hours)}</td><td>${escapeHtml(r.billable_hours)}</td><td>${escapeHtml(r.nonbillable_hours)}</td></tr>`).join('')}</tbody></table></div>`;
+            document.getElementById('ts-hours-results').innerHTML = `<p><a class="btn btn-secondary" href="/api/time-entries/hours-report?${escapeHtml(params.toString())}&amp;csv_export=true" target="_blank">Save CSV</a></p><div style="overflow-x:auto"><table class="data-table"><thead><tr><th scope="col">Employee</th><th scope="col">${T('Customer')}</th><th scope="col">Work type</th><th scope="col">Status</th><th scope="col">Hours</th><th scope="col">Billable</th><th scope="col">Nonbillable</th></tr></thead><tbody>${rows.map(r => `<tr><td>${escapeHtml(r.employee_name)}</td><td>${escapeHtml(r.customer_name || 'Internal / unspecified')}</td><td>${escapeHtml(r.work_type_name || '')}</td><td>${escapeHtml(r.status)}${r.historical ? ' (history)' : ''}</td><td>${escapeHtml(r.hours)}</td><td>${escapeHtml(r.billable_hours)}</td><td>${escapeHtml(r.nonbillable_hours)}</td></tr>`).join('')}</tbody></table></div>`;
         } catch (err) { toast(err.message, 'error'); }
     },
 
