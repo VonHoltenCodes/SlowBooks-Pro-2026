@@ -3,6 +3,7 @@
 from datetime import date
 from decimal import Decimal
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -10,6 +11,7 @@ from app.models.audit import AuditLog
 from app.models.contacts import Customer
 from app.models.items import Item, ItemType
 from app.models.jobs import Job
+from app.models.payroll import Employee
 from app.models.time_entries import TimeEntry, TimeEntryStatus
 
 WEEK = "2026-09-14"
@@ -324,3 +326,30 @@ def test_native_api_references_and_legacy_job_only(client, db_session):
         ).status_code
         == 422
     )
+
+
+@pytest.mark.parametrize(
+    ("hours", "regular", "overtime"),
+    [
+        ([0, 0, 0, 0, 0, 0, 3], 3, 0),
+        ([1, 1, 1, 0, 1, 1, 3], 8, 0),
+        ([1, 1, 1, 1, 1, 1, 3], 6, 3),
+    ],
+)
+def test_weekly_classification_counts_worked_days_only(
+    client, db_session, hours, regular, overtime
+):
+    eid, portal = employee(client, "Sunday")
+    _, _, work, _, _, _ = dimensions(db_session)
+    db_session.get(Employee, eid).work_state = "CA"
+    db_session.commit()
+    weekly = row(work, 0)
+    weekly["hours"] = hours
+    submitted = save(portal, get_week(portal)["version"], [weekly], True)
+    assert submitted.status_code == 200, submitted.text
+    approved = review(client, eid, submitted.json()["version"], True)
+    assert approved.status_code == 200, approved.text
+    entries = db_session.query(TimeEntry).filter_by(employee_id=eid).all()
+    assert sum(e.hours_regular for e in entries) == regular
+    assert sum(e.hours_overtime for e in entries) == overtime
+    assert sum(e.hours_doubletime for e in entries) == 0

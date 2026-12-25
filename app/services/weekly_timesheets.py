@@ -384,7 +384,12 @@ def _split_for_review(db, emp, entries, portal, week):
             for e in entries
             if e.date == day and e.source is None and e.status != Status.REJECTED
         ]
-        daily.append(sum((total(e) for e in day_entries), ZERO))
+        # classify_week takes one value per worked day. An empty Monday
+        # must not turn a Sunday shift into a seventh consecutive shift.
+        day_hours = sum((total(e) for e in day_entries), ZERO)
+        if not day_hours:
+            continue
+        daily.append(day_hours)
         split = classify_week(daily, emp.work_state or "WA")
         available = [split[k] - previous[k] for k in previous]
         previous = split
