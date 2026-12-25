@@ -5,7 +5,11 @@ Notable changes between releases. Format roughly follows
 used during development is captured here so the README can stay focused
 on what the software does, not on what sprint shipped what.
 
-### Unreleased
+### v2.34.0 — A bank feed from LedgerSync, Form 941's tax by month, a Cash Flow statement that sets apart what moved no cash, and lists that keep their buttons in view
+
+<!-- This section is the 2.34.0 release candidates' own: a change merged into release-candidate goes here until 2.34.0 ships. "### Unreleased" below holds main's fixes for the next 2.33.x, word for word as main has them, so merges from main land there without conflicts. -->
+
+Release candidate 1 (`v2.34.0-rc.1`) is a pre-release for trying the next version, not for keeping books on: the update check does not offer it, so try it on a copy of your company file or on the sample company. It carries everything in 2.33.5. It changes nothing in how a company file is stored, so a file it has opened still opens in 2.33.5; a later candidate may change that.
 
 **Employee weekly timesheets (#1805).** Employees can record daily hours by customer, optional job and service or labor item in their existing self-service portal. Internal work needs no customer. Save a draft, submit a week and see returned reasons; managers review the submitted week in HR → Time Entries, and approved time feeds the existing payroll and job-cost paths. Paid or job-costed weeks are locked. The Hours Report groups time by employee, customer, work type and status and saves CSV. No customer invoices are created.
 
@@ -36,6 +40,8 @@ on what the software does, not on what sprint shipped what.
 **A new account from a journal entry's line, and from "+ Add item" (#1687, @KeithBerg321).** An account missing from the chart meant leaving a journal entry unsaved, adding it on the Chart of Accounts, and starting the entry again. Each line of a journal entry and of a memorized journal entry now has the **Add** button that bills and expenses have beside their Account box: name the account, choose its type and what it is a sub-account of, and it is picked on that line and offered on the others, with everything typed so far kept. The form that **+ Add item** opens on an invoice, a bill and every other document has the same button beside its account: an income account on a sale, a cost of goods account on a purchase.
 
 **Two messages say what they mean.** A disposal dated before depreciation already posted was refused with "This asset is depreciated through April 15" when April 15 was the date of the last depreciation entry and the asset was depreciated through April 1. It now says "This asset's last depreciation entry is dated April 15, 2026"; the date it asks for is the same. And a bank file with one line in it reads "1 transaction found" and "Import 1 Transaction".
+
+### Unreleased
 
 ### v2.33.5 — Bank imports that keep every line, a 1099 Summary that matches the form, depreciation that adds up however often it is run, and 2027 payroll tables for Minnesota, Vermont and Virginia
 
