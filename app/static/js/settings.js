@@ -2002,7 +2002,7 @@ const SettingsPage = {
                             <input type="checkbox" id="token-new-tax-forms" style="width:auto; vertical-align:middle; margin-right:6px;">
                             Can read tax forms (any role; shows each employee's name, address, pay for the year and last four of the Social Security number)</label></div>
                     </div>
-                    <div id="token-new-pack-about" role="region" aria-label="What the pack holds" hidden style="font-size:11px; color:var(--text-muted); margin:0 0 10px;"></div>
+                    <div id="token-new-pack-about" role="region" aria-label="What the pack holds" hidden style="font-size:11px; color:var(--text-muted); margin:10px 0;"></div>
                     <button type="button" class="btn btn-primary" onclick="SettingsPage.createApiToken()">Create Token</button>
                 </div>
 
@@ -2722,9 +2722,10 @@ const SettingsPage = {
     async _loadPacks() {
         const select = $('#token-new-pack');
         if (!select) return;
-        try {
-            SettingsPage._packs = await API.get('/packs');
-        } catch (e) { return; /* "The role decides" alone */ }
+        let packs = null;
+        try { packs = await API.get('/packs'); } catch (e) { /* none to offer */ }
+        if (!Array.isArray(packs)) return; // "The role decides" alone
+        SettingsPage._packs = packs;
         const chosen = select.value;
         select.innerHTML = '<option value="">The role decides</option>'
             + SettingsPage._packs.map(p => `<option value="${escapeHtml(p.key)}">${escapeHtml(p.title)} pack</option>`).join('');
