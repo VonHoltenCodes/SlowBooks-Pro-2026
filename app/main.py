@@ -87,6 +87,7 @@ from app.routes import accountants_copy as accountants_copy_routes
 from app.routes import reclassify as reclassify_routes
 from app.routes import users as users_routes
 from app.routes import api_tokens as api_tokens_routes
+from app.routes import packs as packs_routes
 from app.routes import switchboard as switchboard_routes
 from app.routes import whoami as whoami_routes
 from app.routes import classes as classes_routes
@@ -193,6 +194,7 @@ from app.services.closing_date import (
     PASSWORD_HEADER as _CLOSING_PASSWORD_HEADER,
     password_from_header as _closing_password_from_header,
 )
+from app.services import api_packs as _api_packs
 from app.services.api_token_service import ADMIN_TOKEN_REFUSAL
 from app.services.api_token_service import from_the_link_itself as _from_the_link
 from app.services.api_token_service import is_link_label as _is_link_label
@@ -1676,6 +1678,17 @@ def api_token_refusal(request: Request):
                 "detail": ADMIN_TOKEN_REFUSAL.format(label=token_principal["label"])
             },
         )
+    if _api_packs.pack_missing(token_principal.get("pack")):
+        # Limited to a pack this version does not define (#1792): what the
+        # limit was is unknown, so nothing is let through.
+        return token_principal, JSONResponse(
+            status_code=403,
+            content={
+                "detail": _api_packs.PACK_MISSING_REFUSAL.format(
+                    label=token_principal["label"], key=token_principal["pack"]
+                )
+            },
+        )
     return token_principal, None
 
 
@@ -1757,6 +1770,24 @@ async def _require_session(request: Request, call_next):
         token_principal, refused = api_token_refusal(request)
         if refused is not None:
             return refused
+        # A token limited to an API pack (#1792) calls the pack's operations
+        # and no others. This only takes away: what is in the pack still
+        # answers to the token's role and permissions below. The path is the
+        # one the router matches.
+        limit = token_principal.get("pack")
+        if limit is not None:
+            its_pack = _api_packs.pack(limit)
+            if not _api_packs.allows(its_pack, request.method, request.scope["path"]):
+                return JSONResponse(
+                    status_code=403,
+                    content={
+                        "detail": _api_packs.PACK_REFUSAL.format(
+                            label=token_principal["label"],
+                            title=its_pack.title,
+                            key=its_pack.key,
+                        )
+                    },
+                )
         # Tokens cannot manage identities — a leaked bookkeeper token must
         # not be able to mint itself an admin token or a user account.
         if path.startswith(("/api/users", "/api/tokens")):
@@ -1804,6 +1835,7 @@ async def _require_session(request: Request, call_next):
             "allow_payroll": allow_payroll,
             "allow_imports": allow_imports,
             "allow_tax_forms": allow_tax_forms,
+            "pack": limit,
         }
         # Permissions an administrator set on the token, on top of its role:
         # "Can make backups" (#434) makes, lists and downloads this
@@ -2151,6 +2183,7 @@ app.include_router(users_routes.router)
 app.include_router(api_tokens_routes.router)
 app.include_router(switchboard_routes.router)
 app.include_router(whoami_routes.router)
+app.include_router(packs_routes.router)
 app.include_router(tax.router)
 app.include_router(backups.router)
 app.include_router(company_file_routes.router)

@@ -587,7 +587,7 @@ def test_the_email_log_sender_migration(tmp_path):
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
     assert script.get_revision("c894a1e7d2b3").down_revision == "b8640c3e4a5b"
-    assert script.get_heads() == ["d94b7c2e1755"]  # tokens read tax forms (#1755)
+    assert script.get_heads() == ["e1792a7c3b50"]  # a token's API pack (#1792)
     command.upgrade(cfg, "b8640c3e4a5b")  # the step below it
     with sqlite3.connect(db) as conn:
         conn.execute(

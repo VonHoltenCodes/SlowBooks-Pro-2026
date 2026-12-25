@@ -8,11 +8,13 @@ outside service needs, listed together: the operations a tax preparer's
 program calls, or a payroll service's, in the order the job uses them.
 
 A pack is for a program that works **from outside the app**, signing in with
-an API token. It is a list and a description. It does not change what a token
-may reach: that is still the token's role and its permissions, set under
-Settings → Users and security → API Tokens. Each pack names the narrowest
-token that reaches everything in it, so a service is given that and nothing
-wider.
+an API token. A token's role and permissions, set under Settings → Users and
+security → API Tokens, decide what it may reach. Each pack names the narrowest
+token that reaches everything in it, and a token can be limited to a pack, so
+a service is given that and nothing wider.
+
+`GET /api/packs` answers with every pack as it is in your version of the app,
+and `GET /api/packs/<key>` with one. Any sign-in or token may read them.
 
 ## What no pack holds
 
@@ -23,6 +25,45 @@ wider.
 - API tokens, users, sign-in, companies and the company file.
 - Anything that deletes.
 
+## Limiting a token to a pack
+
+A token limited to a pack may call the operations listed for that pack and
+nothing else, even where its role would allow more.
+
+**In Settings.** An administrator goes to Settings → Users and security → API
+Tokens and chooses the pack in **Limit to**. The form shows what the pack can
+read and change and what it leaves out, and sets the role and the permissions,
+which are the pack's own. **Create Token** shows the token once. The list
+shows the pack on each token that has one.
+
+**Through the API.** `POST /api/tokens`, from an administrator's sign-in, takes
+the pack's key. The role and the permissions can be left out; one that is not
+the pack's own is refused with a 400.
+
+```json
+{"label": "tax-preparer", "pack": "tax-preparation"}
+```
+
+A token's pack can't be changed after it is made. Revoke the token and make a
+new one.
+
+**What a refusal looks like.** A call outside the pack is answered with a 403
+that names the pack:
+
+```json
+{"detail": "The API token \"tax-preparer\" is limited to the Tax preparation pack, and this is not in the pack. GET /api/packs/tax-preparation lists what is."}
+```
+
+A call inside the pack still answers to the token's role and permissions, as
+any token's does. `GET /api/whoami` tells a program which pack its token is
+limited to, in `pack` and `pack_title`.
+
+**The pack is the app's current one.** An update that adds an operation to a
+pack, or takes one out, changes what the tokens limited to it may call, from
+the next request. There is no promise yet that a pack stays the same from one
+version to the next. A token whose pack is no longer in the app is refused
+everything.
+
 ## Versions
 
 Each pack has a version number. It goes up when an operation leaves the pack
@@ -32,17 +73,16 @@ notes say when a pack's version changes.
 ## Trying a pack
 
 Use the sample company (**Try a sample company** on the Companies page) or a
-copy of your own books, never the books you keep. Make a token with the role
-and the permission the pack names, and send it as
-`Authorization: Bearer <token>`. `GET /api/whoami` answers with the company's
-name, the token's name and its role.
+copy of your own books, never the books you keep. Make a token limited to the
+pack and send it as `Authorization: Bearer <token>`. `GET /api/whoami` answers
+with the company's name, the token's name, its role and its pack.
 
 ## The packs
 
 | Pack | Version | Operations | Token |
 |---|---|---|---|
-| [Tax preparation](#tax-preparation) | 1 | 71 (69 read, 2 write) | **Accountant** token with **Can read tax forms** |
-| [Payroll servicer](#payroll-servicer) | 1 | 75 (48 read, 27 write) | **Bookkeeper** token with **Can run payroll** |
+| [Tax preparation](#tax-preparation) | 1 | 73 (71 read, 2 write) | **Accountant** token with **Can read tax forms** |
+| [Payroll servicer](#payroll-servicer) | 1 | 77 (50 read, 27 write) | **Bookkeeper** token with **Can run payroll** |
 
 ## Tax preparation
 
@@ -52,12 +92,14 @@ Pack `tax-preparation`, version 1. For a program a tax preparer or an outside ac
 
 ### Start
 
-Who the token is and which version of the app answered.
+Who the token is, which version of the app answered, and what this pack holds.
 
 | | Operation |
 |---|---|
 | Read | `GET /api/whoami` |
 | Read | `GET /api/system` |
+| Read | `GET /api/packs` |
+| Read | `GET /api/packs/{key}` |
 
 ### The chart of accounts
 
@@ -191,12 +233,14 @@ Pack `payroll-servicer`, version 1. For a program that runs a company's payroll 
 
 ### Start
 
-Who the token is, which version of the app answered, the accounts payroll posts to, and the states the app has withholding tables for.
+Who the token is, which version of the app answered, what this pack holds, the accounts payroll posts to, and the states the app has withholding tables for.
 
 | | Operation |
 |---|---|
 | Read | `GET /api/whoami` |
 | Read | `GET /api/system` |
+| Read | `GET /api/packs` |
+| Read | `GET /api/packs/{key}` |
 | Read | `GET /api/accounts` |
 | Read | `GET /api/settings/payroll-accounts` |
 | Read | `GET /api/payroll/states` |

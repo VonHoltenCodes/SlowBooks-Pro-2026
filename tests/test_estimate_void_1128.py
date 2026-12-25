@@ -269,7 +269,7 @@ def test_the_migration_adds_void_and_walks_back(tmp_path):
     cfg.set_main_option("script_location", str(root / "migrations"))
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == ["d94b7c2e1755"]  # tokens read tax forms (#1755)
+    assert script.get_heads() == ["e1792a7c3b50"]  # a token's API pack (#1792)
     assert script.get_revision("c1128e5a7d0f").down_revision == "c1064a5e7b2d"
     command.upgrade(cfg, "c1064a5e7b2d")
     command.upgrade(cfg, "c1128e5a7d0f")  # its own step (#770)

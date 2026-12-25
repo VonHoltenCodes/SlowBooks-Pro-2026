@@ -212,6 +212,8 @@ def test_whoami_says_which_company_role_and_token(served):
         "role": "readonly",
         "label": "pantry script",
         "ends_with_maker": False,
+        "pack": None,
+        "pack_title": None,
     }
     assert r.headers[SERVED] == "bravo.db"
     person = TestClient(app)
@@ -222,6 +224,8 @@ def test_whoami_says_which_company_role_and_token(served):
         "role": "admin",
         "label": None,
         "ends_with_maker": False,
+        "pack": None,
+        "pack_title": None,
     }
 
 
