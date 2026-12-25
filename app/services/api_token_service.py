@@ -14,6 +14,7 @@ from datetime import date, datetime, timedelta, timezone
 from app.models.api_tokens import TOKEN_PREFIX, ApiToken
 from app.models.users import ROLE_ADMIN
 from app.models.users import VALID_ROLES  # noqa: F401 — re-exported for routes
+from app.services.api_packs import pack_missing
 
 # last_used_at is best-effort telemetry; throttle writes so a chatty agent
 # doesn't turn every GET into a DB write.
@@ -175,7 +176,8 @@ def _link_hashes() -> frozenset:
 
 def resolve(bearer: str) -> dict | None:
     """Bearer secret → {"label", "role", "allow_backups", "allow_payroll",
-    "allow_imports", "allow_tax_forms", "link", "ends_with_maker"} for an active token;
+    "allow_imports", "allow_tax_forms", "pack", "link", "ends_with_maker"} for an
+    active token ("pack": the key of the API pack it is limited to, or None);
     {"revoked": True, "label"} for one an administrator turned off (so the
     401 can say so, #434); {"maker_gone": True, "label"} for an AI
     assistant's token whose maker is no longer an administrator here; None
@@ -211,10 +213,13 @@ def resolve(bearer: str) -> dict | None:
         last = row.last_used_at
         if last is not None and last.tzinfo is None:
             last = last.replace(tzinfo=timezone.utc)
-        # An admin-role token is refused at the door (#659): "last used"
+        # An admin-role token is refused at the door (#659), and so is one
+        # limited to a pack this version does not have (#1792): "last used"
         # would read as if it got in, so it is not stamped.
-        if row.role != ROLE_ADMIN and (
-            last is None or (now - last) > _LAST_USED_RESOLUTION
+        if (
+            row.role != ROLE_ADMIN
+            and not pack_missing(row.pack)
+            and (last is None or (now - last) > _LAST_USED_RESOLUTION)
         ):
             row.last_used_at = now
             db.commit()
@@ -225,6 +230,7 @@ def resolve(bearer: str) -> dict | None:
             "allow_payroll": bool(row.allow_payroll),
             "allow_imports": bool(row.allow_imports),
             "allow_tax_forms": bool(row.allow_tax_forms),
+            "pack": row.pack,
             "link": link,
             "ends_with_maker": ends_with_maker,
         }

@@ -2561,7 +2561,16 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
  * click elsewhere closes it; one is open at a time. It opens fixed to the
  * window beside its button, under it or else over it, kept inside the
  * window, so a list's scrolling box never clips it; a scroll that moves
- * the button, or the window's resize, closes it.
+ * the button, or the window's resize, closes it. Open, it is in the
+ * window's top layer where the engine has one (a popover, shown by hand):
+ * WebKit cut a menu in a held buttons column off at the list's box, fixed
+ * or not (#1819).
+ *
+ * A row that opens on a click (Jobs, Customers, Vendors) never hears a
+ * click on its own More or in its menu: the row's call is written on the
+ * row and runs before a listener on the document can, so More opened the
+ * job (#1819). The button's click is taken on the way down, and an item's
+ * goes no further than the item once its own call has run.
  */
 let _rowMoreSeq = 0;
 function rowMenuItem(label, onclick, { cls = '', attrs = '', off = '', read = false } = {}) {
@@ -2618,6 +2627,8 @@ const RowMore = {
         const items = menu ? RowMore.items(menu) : [];
         if (!items.length) return;
         menu.hidden = false;
+        RowMore.lift(menu, true);
+        items.forEach(item => item.addEventListener('click', RowMore.onItem));
         btn.setAttribute('aria-expanded', 'true');
         RowMore._open = { btn, menu, at: null };
         // over the cells under it where the column is held (#1682)
@@ -2630,10 +2641,33 @@ const RowMore = {
         const o = RowMore._open;
         if (!o) return;
         RowMore._open = null;
+        RowMore.lift(o.menu, false);
         o.menu.hidden = true;
         o.btn.setAttribute('aria-expanded', 'false');
         if (o.btn.closest('td')) o.btn.closest('td').classList.remove('row-more-open');
         if (refocus && o.btn.isConnected) o.btn.focus();
+    },
+
+    // Into the window's top layer and out of it, where the engine has one.
+    // Shown by hand (popover="manual"): the keys, the click elsewhere and
+    // the focus are RowMore's own, as they are without it.
+    lift(menu, up) {
+        if (typeof menu.showPopover !== 'function') return;
+        try {
+            if (up) {
+                menu.setAttribute('popover', 'manual');
+                menu.showPopover();
+            } else if (menu.hasAttribute('popover')) {
+                // hiding one gives the focus in it back to what had it
+                // before; where the focus goes next is close()'s to say
+                const at = document.activeElement;
+                if (at && menu.contains(at)) at.blur();
+                if (menu.isConnected && menu.matches(':popover-open')) menu.hidePopover();
+                menu.removeAttribute('popover');
+            }
+        } catch (e) {
+            menu.removeAttribute('popover');
+        }
     },
 
     // Fixed to the window: under the button, its right edge at the
@@ -2704,24 +2738,45 @@ const RowMore = {
         }
     },
 
-    onClick(e) {
-        const t = e.target && e.target.closest ? e.target : null;
-        if (!t) return;
-        const btn = t.closest('.row-more-btn');
-        if (btn) {
-            const o = RowMore.current();
-            if (o && o.btn === btn) RowMore.close(true);
-            else RowMore.open(btn, false);
-            return;
-        }
-        // an item chosen (an unavailable one never gets here): its call has
-        // run; the menu closes, the focus back on More unless the call took
-        // it (a dialog)
+    press(btn) {
         const o = RowMore.current();
-        if (o && t.closest('.row-more-item') && o.menu.contains(t)) {
-            const back = !document.activeElement || document.activeElement === document.body || o.menu.contains(document.activeElement);
-            RowMore.close(back);
-        }
+        if (o && o.btn === btn) RowMore.close(true);
+        else RowMore.open(btn, false);
+    },
+
+    // The row a click would open: its call is written on the row itself
+    _rowOf(el) {
+        return el && el.closest ? el.closest('tr[onclick]') : null;
+    },
+
+    // On the way down, before a row that opens on a click hears it: More
+    // in such a row, and the menu's own edge there (not an item, whose
+    // call must run first: onItem).
+    onClickFirst(e) {
+        const t = e.target && e.target.closest ? e.target : null;
+        if (!t || !RowMore._rowOf(t)) return;
+        const btn = t.closest('.row-more-btn');
+        if (!btn && !(t.closest('.row-more-menu') && !t.closest('.row-more-item'))) return;
+        e.stopPropagation();
+        if (btn) RowMore.press(btn);
+    },
+
+    onClick(e) {
+        const btn = e.target && e.target.closest ? e.target.closest('.row-more-btn') : null;
+        if (btn) RowMore.press(btn);
+    },
+
+    // An item chosen (an unavailable one never gets here): its call has
+    // run, whether or not the call kept the click to itself; the menu
+    // closes, the focus back on More unless the call took it (a dialog).
+    // Listened for on the item, after its own call (RowMore.open).
+    onItem(e) {
+        const item = e.currentTarget;
+        if (RowMore._rowOf(item)) e.stopPropagation();
+        const o = RowMore.current();
+        if (!o || !o.menu.contains(item)) return;
+        const back = !document.activeElement || document.activeElement === document.body || o.menu.contains(document.activeElement);
+        RowMore.close(back);
     },
 
     onPointerDown(e) {
@@ -2751,6 +2806,7 @@ const RowMore = {
 if (typeof window !== 'undefined') window.RowMore = RowMore;
 if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     document.addEventListener('keydown', RowMore.onKeydown, true);
+    document.addEventListener('click', RowMore.onClickFirst, true);
     document.addEventListener('click', RowMore.onClick);
     document.addEventListener('mousedown', RowMore.onPointerDown, true);
     document.addEventListener('focusin', RowMore.onFocusIn);

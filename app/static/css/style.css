@@ -1512,7 +1512,9 @@ th.actions { text-align: right; }
         z-index: 1;
     }
     :where(.tf-pinned) :is(tbody, tfoot) > tr > :last-child:not([colspan]) { background: inherit; }
-    :where(.tf-pinned) thead th:last-child { z-index: 3; }
+    /* over the headings that pass under it (they are held too, at the
+       top: .list-scroll thead th), so as strong as the rule above */
+    :where(.tf-pinned) thead > tr > th:last-child:not([colspan]) { z-index: 3; }
     :where(.tf-pinned) tr > .row-more-open:last-child { z-index: 4; }
     :where(.tf-pinned) tr > :last-child:not([colspan])::before {
         content: '';
@@ -1672,6 +1674,9 @@ td.actions > .actions-set { display: inline-block; }
     box-shadow: 0 4px 12px rgba(0,0,0,0.18);
 }
 .row-more-menu[hidden] { display: none; }
+/* open in the top layer (RowMore.lift): a popover's own centering and
+   colors are not the menu's */
+.row-more-menu[popover] { margin: 0; color: inherit; }
 .row-more-item {
     display: block;
     width: 100%;

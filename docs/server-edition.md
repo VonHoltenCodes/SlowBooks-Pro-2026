@@ -194,7 +194,8 @@ one more reason Server Edition is for trusted networks.
 A program (an AI agent, the receipt service, an import tool, a script) signs
 in with an API token instead of a password. An administrator makes one under
 **Settings → Users and security → API Tokens**: a label, a role and, if the program needs it,
-**Can make backups**, **Can read tax forms**, **Can run payroll** or **Can import**. The secret (`sbp_…`) is shown once and kept only as a
+**Can make backups**, **Can read tax forms**, **Can run payroll** or **Can import**.
+**Limit to** holds the token to one API pack instead (below). The secret (`sbp_…`) is shown once and kept only as a
 SHA-256 hash, with its first ten characters as a hint in the list. The
 program sends it on every request as `Authorization: Bearer sbp_…`; no
 session cookie and no CSRF token are involved. Every change it makes is in
@@ -323,6 +324,12 @@ What a token can do:
   a QuickBooks Desktop time report would add to the Employees list
   (`/api/csv/import/qb-report`, `add_employees`): without the payroll
   permission their entries are left out and named.
+- With a pack chosen in **Limit to** (#1792): the operations of that API pack
+  and nothing else, even where the role would allow more. The packs are **Tax
+  preparation** and **Payroll servicer** ([API packs](api-packs.md) lists each
+  one's operations). The token's role and permissions are the pack's own, and
+  the pack can't be changed after the token is made. A call outside the pack
+  is answered 403 with the pack's name.
 
 What a token cannot do, whatever its role or permission:
 

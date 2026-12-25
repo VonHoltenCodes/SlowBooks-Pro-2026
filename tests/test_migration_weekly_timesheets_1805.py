@@ -43,3 +43,21 @@ def test_weekly_columns_upgrade_and_downgrade_keep_original_time(tmp_path):
         assert "customer_id" not in {
             r[1] for r in db.execute("PRAGMA table_info(time_entries)")
         }
+
+
+def test_upgrade_from_either_branch_keeps_both_changes(tmp_path):
+    for start in ("e1792a7c3b50", REVISION):
+        path = tmp_path / f"{start}.db"
+        cfg = Config(str(ROOT / "alembic.ini"))
+        cfg.set_main_option("script_location", str(ROOT / "migrations"))
+        cfg.attributes["database_url"] = "sqlite:///" + path.as_posix()
+        command.upgrade(cfg, start)
+        command.upgrade(cfg, "1805a7e5c002")
+        with sqlite3.connect(path) as db:
+            assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [
+                ("1805a7e5c002",)
+            ]
+            assert "pack" in {r[1] for r in db.execute("PRAGMA table_info(api_tokens)")}
+            assert "work_type_id" in {
+                r[1] for r in db.execute("PRAGMA table_info(time_entries)")
+            }

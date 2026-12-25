@@ -1,0 +1,493 @@
+"""API packs (#1792): the operations one kind of outside service needs,
+named and kept together.
+
+A pack is a list, nothing more: which operations a tax preparer's program or
+a payroll service's program calls to do its job, grouped by the step of the
+job they belong to. This file is the record. docs/api-packs.md is written
+from it (scripts/gen_api_packs_doc.py), and tests/test_api_packs.py holds
+every pack to three things: each operation is one the app really has, each is
+reached by the token the pack names, and none is an operation no token may
+ever call.
+
+A pack never adds to what a token may reach: that is still decided by its
+role and its permissions in app/main.py, and a pack names the narrowest token
+that reaches all of it today (`role` and `permissions`). A token can be
+limited to a pack when it is made (api_tokens.pack holds the key): the gate
+then asks `allows()` first and refuses every operation the pack does not
+list, and the role and permission checks run after it as for any token.
+
+An operation is (method, path), the path as /openapi.json spells it. A pack's
+`version` goes up by one whenever an operation leaves it or changes shape;
+adding one does not change it.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from functools import lru_cache
+
+READ_METHODS = ("GET", "HEAD", "OPTIONS")
+
+# The words Settings → Users and security → API Tokens uses for each
+# permission box, by the token's own field.
+PERMISSION_WORDS = {
+    "allow_backups": "Can make backups",
+    "allow_payroll": "Can run payroll",
+    "allow_imports": "Can import",
+    "allow_tax_forms": "Can read tax forms",
+}
+
+ROLE_WORDS = {
+    "admin": "Administrator",
+    "bookkeeper": "Bookkeeper",
+    "readonly": "Read-only",
+    "accountant": "Accountant",
+}
+
+
+@dataclass(frozen=True)
+class Group:
+    """One step of the job, and the operations it uses."""
+
+    title: str
+    about: str
+    operations: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True)
+class Pack:
+    key: str
+    title: str
+    version: int
+    about: str
+    # the narrowest token that reaches every operation in the pack today
+    role: str
+    permissions: tuple[str, ...]
+    groups: tuple[Group, ...]
+    # what the pack leaves out on purpose, in a sentence each
+    not_in_it: tuple[str, ...] = ()
+
+    def operations(self) -> tuple[tuple[str, str], ...]:
+        return tuple(op for g in self.groups for op in g.operations)
+
+    def reads(self) -> tuple[tuple[str, str], ...]:
+        return tuple(op for op in self.operations() if op[0] in READ_METHODS)
+
+    def writes(self) -> tuple[tuple[str, str], ...]:
+        return tuple(op for op in self.operations() if op[0] not in READ_METHODS)
+
+
+def _with_files(path: str, *kinds: str) -> tuple[tuple[str, str], ...]:
+    """A report and its files: the figures, then each file kind asked for."""
+    return (("GET", path),) + tuple(("GET", f"{path}/{k}") for k in kinds)
+
+
+TAX_PREPARATION = Pack(
+    key="tax-preparation",
+    title="Tax preparation",
+    version=1,
+    about=(
+        "For a program a tax preparer or an outside accountant runs at year "
+        "end: it reads the closed year's figures, the tax forms and the "
+        "fixed assets, and posts the adjusting entries the preparer decides "
+        "on. It reads the books and writes journal entries, and nothing else."
+    ),
+    role="accountant",
+    permissions=("allow_tax_forms",),
+    groups=(
+        Group(
+            "Start",
+            "Who the token is, which version of the app answered, and what "
+            "this pack holds.",
+            (
+                ("GET", "/api/whoami"),
+                ("GET", "/api/system"),
+                ("GET", "/api/packs"),
+                ("GET", "/api/packs/{key}"),
+            ),
+        ),
+        Group(
+            "The chart of accounts",
+            "Every account with its type, its number and its balance, and "
+            "the first date the books hold anything.",
+            (
+                ("GET", "/api/accounts"),
+                ("GET", "/api/accounts/{account_id}"),
+                ("GET", "/api/accounts/detail-types"),
+                ("GET", "/api/reports/first-date"),
+            ),
+        ),
+        Group(
+            "The year's statements",
+            "The trial balance, the general ledger and the financial "
+            "statements for any dates, as figures and as CSV or PDF files.",
+            _with_files("/api/reports/trial-balance", "csv", "pdf")
+            + _with_files("/api/reports/general-ledger", "csv", "pdf")
+            + _with_files("/api/reports/profit-loss", "csv", "pdf")
+            + _with_files("/api/reports/profit-loss-detail", "csv", "pdf")
+            + _with_files("/api/reports/balance-sheet", "csv", "pdf")
+            + (
+                ("GET", "/api/reports/cash-flow"),
+                ("GET", "/api/reports/financial-statements/pdf"),
+            )
+            + _with_files("/api/reports/account-transactions", "csv", "pdf"),
+        ),
+        Group(
+            "Checks before the return",
+            "What to look at before relying on the figures: the books "
+            "check, entries dated in a closed period, the adjusting entries "
+            "already posted, and the accountant's package with its list of "
+            "contents.",
+            _with_files("/api/reports/books-check", "csv", "pdf")
+            + _with_files("/api/reports/closing-date-exceptions", "csv", "pdf")
+            + _with_files("/api/reports/adjusting-entries", "csv", "pdf")
+            + (
+                ("GET", "/api/reports/accountants-package"),
+                ("GET", "/api/reports/accountants-package/manifest"),
+            ),
+        ),
+        Group(
+            "Tax lines",
+            "Each account's line on the return, the return's figures by "
+            "line, Schedule C, and the worksheets behind them.",
+            (
+                ("GET", "/api/tax/mappings"),
+                ("GET", "/api/tax/return"),
+                ("GET", "/api/tax/return/csv"),
+                ("GET", "/api/tax/schedule-c"),
+                ("GET", "/api/tax/schedule-c/csv"),
+                ("GET", "/api/tax/worksheets"),
+                ("GET", "/api/tax/worksheets/{worksheet}"),
+            ),
+        ),
+        Group(
+            "Tax forms",
+            "The figures and the PDFs of the 1099s and Form 1096, the W-2s, "
+            "Forms 940 and 941, state unemployment wages, the payroll tax "
+            "liability, the local tax report, and the sales tax collected. "
+            "A Social Security number is given as its last four digits.",
+            (
+                ("GET", "/api/reports/1099-summary"),
+                ("GET", "/api/tax-forms/1099"),
+                ("GET", "/api/tax-forms/1099/{vendor_id}/pdf"),
+                ("GET", "/api/tax-forms/1096/pdf"),
+                ("GET", "/api/tax-forms/w2"),
+                ("GET", "/api/tax-forms/w2/{employee_id}"),
+                ("GET", "/api/tax-forms/w2/{employee_id}/pdf"),
+                ("GET", "/api/tax-forms/940"),
+                ("GET", "/api/tax-forms/940/pdf"),
+                ("GET", "/api/tax-forms/941"),
+                ("GET", "/api/tax-forms/941/pdf"),
+                ("GET", "/api/tax-forms/sui"),
+                ("GET", "/api/tax-forms/liability"),
+                ("GET", "/api/tax-forms/work-state-missing"),
+                ("GET", "/api/payroll/local-tax/report"),
+                ("GET", "/api/payroll/local-tax/report/csv"),
+            )
+            + _with_files("/api/reports/sales-tax", "csv", "pdf"),
+        ),
+        Group(
+            "Fixed assets",
+            "The asset register with each asset's cost, method, life and "
+            "depreciation to date, and the register checked against the "
+            "ledger.",
+            (
+                ("GET", "/api/fixed-assets"),
+                ("GET", "/api/fixed-assets/{asset_id}"),
+                ("GET", "/api/fixed-assets/types"),
+                ("GET", "/api/fixed-assets/reports/reconciliation"),
+            ),
+        ),
+        Group(
+            "Adjusting entries",
+            "Read the journal, post an entry, and void one this token "
+            "posted. The only writes in the pack.",
+            (
+                ("GET", "/api/journal"),
+                ("GET", "/api/journal/{entry_id}"),
+                ("POST", "/api/journal"),
+                ("POST", "/api/journal/{entry_id}/void"),
+            ),
+        ),
+    ),
+    not_in_it=(
+        "Employee records, pay runs and pay stubs: the forms above carry "
+        "what a return needs from payroll.",
+        "Changing an account, a tax line or a fixed asset: the preparer "
+        "tells the bookkeeper, or posts a journal entry.",
+        "Invoices, bills, customers and vendors as records: the statements "
+        "and the general ledger carry their figures.",
+    ),
+)
+
+
+PAYROLL_SERVICER = Pack(
+    key="payroll-servicer",
+    title="Payroll servicer",
+    version=1,
+    about=(
+        "For a program that runs a company's payroll from outside: it keeps "
+        "the employees and what they are paid, takes the hours, runs and "
+        "processes pay runs, and produces the quarter's and the year's "
+        "payroll forms."
+    ),
+    role="bookkeeper",
+    permissions=("allow_payroll",),
+    groups=(
+        Group(
+            "Start",
+            "Who the token is, which version of the app answered, what this "
+            "pack holds, the accounts payroll posts to, and the states the "
+            "app has withholding tables for.",
+            (
+                ("GET", "/api/whoami"),
+                ("GET", "/api/system"),
+                ("GET", "/api/packs"),
+                ("GET", "/api/packs/{key}"),
+                ("GET", "/api/accounts"),
+                ("GET", "/api/settings/payroll-accounts"),
+                ("GET", "/api/payroll/states"),
+            ),
+        ),
+        Group(
+            "Employees",
+            "List, read, add and change an employee, and read or set the "
+            "pay for the year so far when payroll starts mid-year. A Social "
+            "Security number is given as its last four digits.",
+            (
+                ("GET", "/api/employees"),
+                ("POST", "/api/employees"),
+                ("GET", "/api/employees/{emp_id}"),
+                ("PUT", "/api/employees/{emp_id}"),
+                ("GET", "/api/employees/{emp_id}/ytd"),
+                ("GET", "/api/employees/{emp_id}/opening-ytd"),
+                ("PUT", "/api/employees/{emp_id}/opening-ytd"),
+                ("GET", "/api/payroll/opening-ytd"),
+                ("GET", "/api/payroll/opening-ytd/template"),
+                ("POST", "/api/payroll/opening-ytd/import"),
+            ),
+        ),
+        Group(
+            "What a person is paid and what comes out of it",
+            "Kinds of earnings, benefits and who is enrolled in them, and "
+            "garnishments.",
+            (
+                ("GET", "/api/payroll/earnings-types"),
+                ("POST", "/api/payroll/earnings-types"),
+                ("GET", "/api/payroll/earnings-types/{type_id}"),
+                ("PUT", "/api/payroll/earnings-types/{type_id}"),
+                ("GET", "/api/benefits/codes"),
+                ("POST", "/api/benefits/codes"),
+                ("GET", "/api/benefits/codes/{code_id}"),
+                ("PUT", "/api/benefits/codes/{code_id}"),
+                ("GET", "/api/benefits/codes/{code_id}/rates"),
+                ("POST", "/api/benefits/codes/{code_id}/rates"),
+                ("GET", "/api/benefits/enrollments"),
+                ("POST", "/api/benefits/enrollments"),
+                ("PUT", "/api/benefits/enrollments/{enrollment_id}"),
+                ("GET", "/api/benefits/employee/{emp_id}/resolved"),
+                ("GET", "/api/benefits/ytd"),
+                ("GET", "/api/deductions/garnishments"),
+                ("POST", "/api/deductions/garnishments"),
+                ("POST", "/api/deductions/garnishments/{order_id}/end"),
+            ),
+        ),
+        Group(
+            "Hours",
+            "Time entries: list, add, change, and the totals for a period.",
+            (
+                ("GET", "/api/time-entries"),
+                ("POST", "/api/time-entries"),
+                ("PUT", "/api/time-entries/{entry_id}"),
+                ("GET", "/api/time-entries/summary"),
+            ),
+        ),
+        Group(
+            "Pay runs",
+            "Make a pay run, read it, process it (which posts it to the "
+            "books), void it, read a pay stub, work a net amount back to its "
+            "gross, and the payroll register.",
+            (
+                ("GET", "/api/payroll"),
+                ("POST", "/api/payroll"),
+                ("GET", "/api/payroll/{run_id}"),
+                ("POST", "/api/payroll/{run_id}/process"),
+                ("POST", "/api/payroll/{run_id}/void"),
+                ("GET", "/api/payroll/{run_id}/paystub/{stub_id}"),
+                ("POST", "/api/payroll/gross-up"),
+                ("GET", "/api/payroll/register"),
+                ("GET", "/api/payroll/register/csv"),
+            ),
+        ),
+        Group(
+            "What is owed",
+            "The payroll tax liability, benefit amounts to remit, and local "
+            "taxes withheld, by collector.",
+            (
+                ("GET", "/api/tax-forms/liability"),
+                ("GET", "/api/benefits/remittance"),
+                ("GET", "/api/payroll/local-tax/jurisdictions"),
+                ("GET", "/api/payroll/local-tax/report"),
+                ("GET", "/api/payroll/local-tax/report/csv"),
+            ),
+        ),
+        Group(
+            "The quarter's and the year's forms",
+            "Forms 941 and 940, state unemployment wages, W-2s and the W-3: "
+            "the figures, the PDFs, generating a form into the form history, "
+            "and checking a kept form against the books.",
+            (
+                ("GET", "/api/tax-forms/941"),
+                ("GET", "/api/tax-forms/941/pdf"),
+                ("GET", "/api/tax-forms/940"),
+                ("GET", "/api/tax-forms/940/pdf"),
+                ("GET", "/api/tax-forms/sui"),
+                ("GET", "/api/tax-forms/w2"),
+                ("GET", "/api/tax-forms/w2/{employee_id}"),
+                ("GET", "/api/tax-forms/w2/{employee_id}/pdf"),
+                ("GET", "/api/tax-forms/work-state-missing"),
+                ("POST", "/api/payroll/forms/941/{year}/{quarter}"),
+                ("POST", "/api/payroll/forms/941/{year}/{quarter}/pdf"),
+                ("GET", "/api/payroll/forms/941/{year}/{quarter}/pdf"),
+                ("POST", "/api/payroll/forms/940/{year}"),
+                ("POST", "/api/payroll/forms/940/{year}/pdf"),
+                ("GET", "/api/payroll/forms/940/{year}/pdf"),
+                ("POST", "/api/payroll/forms/w2/{emp_id}"),
+                ("POST", "/api/payroll/forms/w2/{emp_id}/pdf"),
+                ("GET", "/api/payroll/forms/w2/{emp_id}/pdf"),
+                ("POST", "/api/payroll/forms/w3/{year}"),
+                ("POST", "/api/payroll/forms/w3/{year}/pdf"),
+                ("GET", "/api/payroll/forms/w3/{year}/pdf"),
+                ("GET", "/api/document-audits"),
+                ("GET", "/api/document-audits/{audit_id}"),
+                ("GET", "/api/document-audits/{audit_id}/check"),
+            ),
+        ),
+    ),
+    not_in_it=(
+        "Direct deposit: the bank file holds every employee's full account "
+        "number and stays with an administrator signed in to the app.",
+        "An employee's bank accounts, documents, E-Verify case and portal " "sign-in.",
+        "Deleting an employee, a pay run, a kind of earnings, a benefit or "
+        "a garnishment.",
+        "Paid time off and union payroll: both have operations of their "
+        "own, to be packs of their own.",
+        "Invoices, bills, banking and the rest of the daily books.",
+    ),
+)
+
+
+PACKS: tuple[Pack, ...] = (TAX_PREPARATION, PAYROLL_SERVICER)
+
+
+def pack(key: str) -> Pack | None:
+    return next((p for p in PACKS if p.key == key), None)
+
+
+def pack_missing(key: str | None) -> bool:
+    """A token's stored key names a pack this version of the app does not
+    have. Such a token is refused everything: with its limit unknown, letting
+    it through would let it do all its role may."""
+    return key is not None and pack(key) is None
+
+
+# The path parameters that are a word. Every other one in a pack is a whole
+# number, and matches digits only: "/api/accounts/{account_id}" is then not
+# also "/api/accounts/unused-seeded", an operation of its own that the pack
+# does not list. tests/test_api_pack_tokens_1792.py holds this to the types
+# the app's own routes give.
+WORD_PARAMETERS = frozenset({"key", "worksheet"})
+
+_PARAMETER_RE = re.compile(r"\{([^}]+)\}")
+
+
+def path_pattern(template: str) -> re.Pattern:
+    """A pack path as a pattern for a request's path: each {name} is one
+    segment, never more. A converter ("{name:path}") would match across
+    segments, and no pack path may use one."""
+    out, at = [], 0
+    for m in _PARAMETER_RE.finditer(template):
+        name = m.group(1)
+        if ":" in name:
+            raise ValueError(f"a pack path cannot use a converter: {template}")
+        out.append(re.escape(template[at : m.start()]))
+        out.append("[^/]+" if name in WORD_PARAMETERS else "[0-9]+")
+        at = m.end()
+    out.append(re.escape(template[at:]))
+    return re.compile("".join(out))
+
+
+@lru_cache(maxsize=None)
+def _patterns(p: Pack) -> dict[str, tuple[re.Pattern, ...]]:
+    """The pack's patterns by method, compiled once."""
+    by_method: dict[str, list[re.Pattern]] = {}
+    for method, path in p.operations():
+        by_method.setdefault(method, []).append(path_pattern(path))
+    return {method: tuple(found) for method, found in by_method.items()}
+
+
+def allows(p: Pack, method: str, path: str) -> bool:
+    """The request is one of the pack's operations."""
+    return any(rx.fullmatch(path) for rx in _patterns(p).get(method, ()))
+
+
+# What a token limited to a pack is told, in the gate's 403.
+PACK_REFUSAL = (
+    'The API token "{label}" is limited to the {title} pack, and this is not '
+    "in the pack. GET /api/packs/{key} lists what is."
+)
+PACK_MISSING_REFUSAL = (
+    'The API token "{label}" is limited to a pack this version of SlowBooks '
+    'Pro does not have ("{key}"), so it is refused everything. Revoke it '
+    "under Settings, API Tokens, and make a new one."
+)
+
+
+def described(p: Pack) -> dict:
+    """The pack as GET /api/packs gives it."""
+    return {
+        "key": p.key,
+        "title": p.title,
+        "version": p.version,
+        "about": p.about,
+        "role": p.role,
+        "permissions": list(p.permissions),
+        "reads": len(p.reads()),
+        "writes": len(p.writes()),
+        "groups": [
+            {
+                "title": g.title,
+                "about": g.about,
+                "operations": [
+                    {
+                        "method": method,
+                        "path": path,
+                        "write": method not in READ_METHODS,
+                    }
+                    for method, path in g.operations
+                ],
+            }
+            for g in p.groups
+        ],
+        "not_in_it": list(p.not_in_it),
+    }
+
+
+# What no pack may hold: a full Social Security number, a restore, the bank
+# file and an employee's bank accounts, papers and portal sign-in, the
+# installer, and the parts of the app that decide who may do what (tokens,
+# users, sign-in, companies, backups, imports, the AI assistant's
+# connection). A token is never an administrator's (Settings refuses to make
+# one), so most of these no token reaches today; the list keeps a pack from
+# holding one whatever a later role or permission allows.
+NEVER_IN_A_PACK = (
+    r"^/api/employees/[^/]+/ssn(/|$)",  # a full Social Security number
+    r"^/api/backups/restore(/|$)",  # replaces the whole company
+    r"^/api/payroll/[^/]+/nacha(/|$)",  # every employee's bank account
+    r"^/api/employees/[^/]+/(bank-accounts|documents|everify)(/|$)",
+    r"^/api/employees/[^/]+/portal-(token|access)(/|$)",  # a sign-in
+    r"^/api/system/app-update(/|$)",  # downloads and opens an installer
+    r"^/api/(tokens|users|auth|companies|company-file)(/|$)",
+    r"^/api/(backups|migration|switchboard)(/|$)",
+)

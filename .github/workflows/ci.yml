@@ -876,7 +876,10 @@ jobs:
           # main).
           # 614 with the browser module test_browser_back_under_dialog_1790.py.
           # 615 with the browser module test_browser_item_lines_view_1790.py.
-          MAX_SKIPS: "615"
+          # 616 with the browser module test_browser_row_more_clickable_1819.py.
+          # 617 with the PostgreSQL step of test_migration_api_token_pack.py
+          # (#1792), which needs a server CI does not have.
+          MAX_SKIPS: "617"
         run: |
           total=0
           for f in shards/*/skips.txt; do
