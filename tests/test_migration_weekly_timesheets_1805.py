@@ -52,11 +52,20 @@ def test_upgrade_from_either_branch_keeps_both_changes(tmp_path):
         cfg.set_main_option("script_location", str(ROOT / "migrations"))
         cfg.attributes["database_url"] = "sqlite:///" + path.as_posix()
         command.upgrade(cfg, start)
-        command.upgrade(cfg, "1805a7e5c002")
+        command.upgrade(cfg, "head")
+        command.downgrade(cfg, "-1")
+        with sqlite3.connect(path) as db:
+            assert "ix_time_entries_employee_date_id" not in {
+                r[1] for r in db.execute("PRAGMA index_list(time_entries)")
+            }
+        command.upgrade(cfg, "head")
         with sqlite3.connect(path) as db:
             assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [
-                ("1805a7e5c002",)
+                ("1805a7e5c003",)
             ]
+            assert "ix_time_entries_employee_date_id" in {
+                r[1] for r in db.execute("PRAGMA index_list(time_entries)")
+            }
             assert "pack" in {r[1] for r in db.execute("PRAGMA table_info(api_tokens)")}
             assert "work_type_id" in {
                 r[1] for r in db.execute("PRAGMA table_info(time_entries)")

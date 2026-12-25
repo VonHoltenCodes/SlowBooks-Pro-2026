@@ -97,4 +97,4 @@ def test_the_migration_sits_in_the_chain():
 
     script = ScriptDirectory.from_config(_cfg("sqlite://"))
     assert script.get_revision(REVISION).down_revision == PREV
-    assert script.get_heads() == ["1805a7e5c002"]  # weekly timesheets and API packs
+    assert script.get_heads() == ["1805a7e5c003"]  # weekly timesheet lookup

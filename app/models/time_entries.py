@@ -8,6 +8,7 @@ import enum
 from sqlalchemy import (
     Boolean,
     Column,
+    Index,
     Integer,
     String,
     Date,
@@ -33,6 +34,9 @@ class TimeEntryStatus(str, enum.Enum):
 
 class TimeEntry(Base):
     __tablename__ = "time_entries"
+    __table_args__ = (
+        Index("ix_time_entries_employee_date_id", "employee_id", "date", "id"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     employee_id = Column(
