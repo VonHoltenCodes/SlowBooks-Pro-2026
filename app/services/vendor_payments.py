@@ -8,11 +8,11 @@
 #   - direct expenses (a Transaction of source_type "expense" whose
 #     source_id is the vendor), voided by an "expense_void" reversal
 #   - bank-feed entries that name the vendor (#491, Transaction.vendor_id)
-# The 1099-NEC counts bill payments not paid from a card and the expense and cost-of-goods lines of
-# register entries paid from a bank account (#590; form_1099's
-# paid_bill_payments and register_payment_totals); direct expenses and card
-# payments are left out. The history lists every kind and subtotals them, so
-# the bill-payment and bank-entry subtotals can exceed what the 1099 counts.
+# The 1099-NEC counts bill payments, and the expense and cost-of-goods lines
+# of direct expenses (#1814) and of register entries paid from a bank account
+# (#590); see form_1099.vendor_payment_totals. Card payments are left out. The
+# history lists every kind and subtotals them, so each subtotal can exceed
+# what the 1099 counts.
 # ============================================================================
 
 from datetime import date
@@ -22,9 +22,12 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.bills import BillPayment
-from app.models.transactions import Transaction
-from app.services.bank_register import source_link, voided_transaction_ids
-from app.services.form_1099 import paid_bill_payments, register_entries
+from app.services.bank_register import source_link
+from app.services.form_1099 import (
+    direct_expenses,
+    paid_bill_payments,
+    register_entries,
+)
 
 KINDS = ("bill_payment", "expense", "bank_entry")
 
@@ -72,17 +75,8 @@ def _bill_payment_rows(db: Session, vendor_id: int, start, end) -> list[dict]:
 def _expense_rows(db: Session, vendor_id: int, start, end) -> list[dict]:
     """Direct expenses entered for the vendor (Enter Expenses): the amount
     is what left the paid-from account, the memo its expense line's words."""
-    q = db.query(Transaction).filter(
-        Transaction.source_type == "expense", Transaction.source_id == vendor_id
-    )
-    if start:
-        q = q.filter(Transaction.date >= start)
-    if end:
-        q = q.filter(Transaction.date <= end)
-    txns = q.order_by(Transaction.date, Transaction.id).all()
-    voided = voided_transaction_ids(db, [t.id for t in txns])
     out = []
-    for t in txns:
+    for t, voided in direct_expenses(db, start, end, vendor_id):
         paid_from = next((ln for ln in t.lines if (ln.credit or 0) > 0), None)
         charged = next((ln for ln in t.lines if (ln.debit or 0) > 0), None)
         amount = sum((Decimal(str(ln.credit or 0)) for ln in t.lines), Decimal("0"))
@@ -100,7 +94,7 @@ def _expense_rows(db: Session, vendor_id: int, start, end) -> list[dict]:
                     "\n", " "
                 ),
                 "amount": str(_money(amount)),
-                "is_voided": t.id in voided,
+                "is_voided": voided,
                 "link": source_link(t),
             }
         )
@@ -163,9 +157,9 @@ def vendor_payment_history(
     """Every payment to the vendor in the range, oldest first, each row with
     the running total so far; voided rows are listed, marked, and left out
     of the totals. `totals` is by kind, and `total` the sum of the three. The
-    bill-payment and bank-entry figures come from the 1099's own sources, but
-    are what was paid: the 1099 leaves out payments made from a card, and
-    counts only a bank entry's expense and cost-of-goods lines."""
+    figures come from the 1099's own sources, but are what was paid: the 1099
+    leaves out payments made from a card, and counts only the expense and
+    cost-of-goods lines of a bank entry or a direct expense."""
     rows = (
         _bill_payment_rows(db, vendor_id, start, end)
         + _expense_rows(db, vendor_id, start, end)

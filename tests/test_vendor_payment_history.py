@@ -3,8 +3,8 @@ and bank-feed entry to the vendor, in a date range (year to date unless
 asked otherwise) with a running total, and the same list as a CSV through
 the CSV export service. The bill-payment subtotal is summed by
 form_1099.paid_bill_payments, so for a 1099 vendor over a year, none of it
-paid from a card (#1756), it is the figure on the 1099-NEC; expenses and bank entries, which the
-1099 leaves out, are listed and subtotalled beside it rather than folded in.
+paid from a card (#1756), it is the bill payments' part of the 1099-NEC; expenses (#1814) and bank
+entries (#590) are listed and subtotalled beside it rather than folded in.
 The list's search box (#335) and the list route's `search` cover name,
 company, email and phone."""
 
@@ -73,7 +73,7 @@ def _expense(client, seed_accounts, vendor, day, amount, memo="", reference=""):
     return r.json()["id"]
 
 
-def test_the_bill_payment_subtotal_for_a_year_is_the_1099_figure(
+def test_the_subtotals_for_a_year_add_up_to_the_1099_figure(
     client, db_session, seed_accounts
 ):
     v = _vendor(db_session, is_1099_vendor=True, vendor_1099_type="NEC")
@@ -84,17 +84,16 @@ def test_the_bill_payment_subtotal_for_a_year_is_the_1099_figure(
     _expense(client, seed_accounts, v, date(YEAR, 3, 3), "25.50", memo="Blades")
 
     nec = next(d for d in compute_1099_data(db_session, YEAR) if d["vendor_id"] == v.id)
-    assert nec["total_paid"] == Decimal("750.00")
+    assert nec["total_paid"] == Decimal("775.50")
 
     h = client.get(
         f"/api/vendors/{v.id}/payment-history",
         params={"start_date": f"{YEAR}-01-01", "end_date": f"{YEAR}-12-31"},
     ).json()
-    # the 1099 counts bill payments; the history's bill-payment subtotal is
-    # that figure, and the expense is beside it, not inside it
-    assert Decimal(h["totals"]["bill_payment"]) == nec["total_paid"]
+    # the 1099 counts both (#1814); the history subtotals them side by side
+    assert h["totals"]["bill_payment"] == "750.00"
     assert h["totals"]["expense"] == "25.50"
-    assert h["total"] == "775.50"
+    assert Decimal(h["total"]) == nec["total_paid"]
     assert h["all_time"] == "875.50"  # last year's payment too
     kinds = [(r["date"], r["kind"], r["amount"], r["is_voided"]) for r in h["rows"]]
     assert kinds == [
