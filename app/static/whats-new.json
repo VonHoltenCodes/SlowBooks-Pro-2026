@@ -1,4 +1,11 @@
 {
+  "2.33.6": {
+    "title": "An expense entered for a 1099 vendor counts on the 1099",
+    "items": [
+      "A payment to a 1099 vendor entered with Enter Expense now counts on the 1099-NEC, the 1096 and the 1099 Summary, as bill payments and register entries do. One paid from a credit card account stays out, and so does a voided one.",
+      "Before you file for 2026, look at the 1099 Summary again if you enter 1099 vendors' payments with Enter Expense: a vendor that showed $0.00 may now be over the threshold."
+    ]
+  },
   "2.33.5": {
     "title": "Bank imports that keep every line, a 1099 Summary that matches the form, depreciation that adds up however often it is run, and 2027 payroll tables for Minnesota, Vermont and Virginia",
     "items": [
