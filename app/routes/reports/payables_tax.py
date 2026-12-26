@@ -1001,9 +1001,10 @@ def report_1099_summary(
 
     # The form's own total of what each vendor was paid (#1801): the year's
     # bill payments, voided ones (#287) and those paid from a card (#1756)
-    # left out, plus the register entries that name the vendor (#590). It
-    # is the payment that counts, applied to a bill or not; this summary
-    # used to add up the amounts applied, and so left a prepayment out.
+    # left out, plus the register entries that name the vendor (#590) and
+    # the expenses entered for it (#1814). It is the payment that counts,
+    # applied to a bill or not; this summary used to add up the amounts
+    # applied, and so left a prepayment out.
     totals_by_vendor = vendor_payment_totals(db, year)
 
     from app.services.form_1099 import nec_threshold

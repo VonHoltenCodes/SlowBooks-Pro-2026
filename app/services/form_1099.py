@@ -9,8 +9,8 @@
 # in a calendar year through 2025, and at $2,000 from 2026 (the One Big
 # Beautiful Bill Act, section 70433, for payments made after December 31,
 # 2025; indexed for inflation after 2026). Vendor payments are recorded as
-# BillPayment rows (vendor_id, date, amount) and register entries naming the
-# vendor.
+# BillPayment rows (vendor_id, date, amount), register entries naming the
+# vendor and expenses entered for it (Enter Expense).
 #
 # DISCLAIMER: IRS thresholds and form layouts change. Verify against the
 # current-year IRS instructions before filing.
@@ -20,12 +20,12 @@ from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.models.accounts import Account, AccountType
 from app.models.contacts import Vendor
 from app.models.bills import BillPayment
-from app.models.transactions import Transaction
+from app.models.transactions import Transaction, TransactionLine
 from app.services.bank_register import voided_transaction_ids
 from app.services.accounting import _q
 from app.services.pdf_service import _jinja_env, render_pdf
@@ -163,6 +163,11 @@ def reportable_amount(t: Transaction) -> Decimal | None:
     banks = [ln.account for ln in t.lines if ln.account and ln.account.bank_kind]
     if not banks or any(a.bank_kind == "credit_card" for a in banks):
         return None
+    return _purchases(t)
+
+
+def _purchases(t: Transaction) -> Decimal:
+    """The entry's expense and cost-of-goods lines, a credit netting off."""
     return sum(
         (
             Decimal(str(ln.debit or 0)) - Decimal(str(ln.credit or 0))
@@ -186,9 +191,50 @@ def register_payment_totals(db: Session, year: int) -> dict[int, Decimal]:
     return totals
 
 
+def direct_expenses(
+    db: Session,
+    start: date | None = None,
+    end: date | None = None,
+    vendor_id: int | None = None,
+) -> list[tuple]:
+    """The expenses entered for a vendor (Enter Expense), oldest first, as
+    (transaction, voided). An expense keeps its vendor in source_id. The
+    1099 totals and a vendor's payment history (#569) both read it."""
+    q = db.query(Transaction).filter(
+        Transaction.source_type == "expense", Transaction.source_id.isnot(None)
+    )
+    if vendor_id is not None:
+        q = q.filter(Transaction.source_id == vendor_id)
+    if start:
+        q = q.filter(Transaction.date >= start)
+    if end:
+        q = q.filter(Transaction.date <= end)
+    q = q.options(selectinload(Transaction.lines).joinedload(TransactionLine.account))
+    txns = q.order_by(Transaction.date, Transaction.id).all()
+    voided = voided_transaction_ids(db, [t.id for t in txns])
+    return [(t, t.id in voided) for t in txns]
+
+
+def expense_payment_totals(db: Session, year: int) -> dict[int, Decimal]:
+    """Sum the year's expenses per vendor (#1814), voided ones left out: the
+    third source of money paid to a vendor. The account decides, as it does
+    for a bill payment: one paid from a credit card is on the processor's
+    1099-K, and one paid from any other account, petty cash included, counts
+    by its expense and cost-of-goods lines."""
+    totals: dict[int, Decimal] = {}
+    for t, voided in direct_expenses(db, date(year, 1, 1), date(year, 12, 31)):
+        if voided or any(
+            ln.account and ln.account.bank_kind == "credit_card" for ln in t.lines
+        ):
+            continue
+        totals[t.source_id] = totals.get(t.source_id, Decimal("0")) + _purchases(t)
+    return totals
+
+
 def vendor_payment_totals(db: Session, year: int) -> dict[int, Decimal]:
     """Sum payments per vendor for the given calendar year: bill payments
-    not paid from a card, plus register entries that name the vendor (#590).
+    not paid from a card, plus register entries that name the vendor (#590)
+    and expenses entered for it (#1814).
 
     The one total of what a vendor was paid in a year. The 1099-NEC, the
     1096 and the 1099 Summary all read it (#1801): the summary used to add
@@ -203,8 +249,9 @@ def vendor_payment_totals(db: Session, year: int) -> dict[int, Decimal]:
         .all()
     )
     totals = {vid: _q(total) for vid, total in rows if vid is not None}
-    for vid, paid in register_payment_totals(db, year).items():
-        totals[vid] = _q(totals.get(vid, Decimal("0")) + paid)
+    for more in (register_payment_totals(db, year), expense_payment_totals(db, year)):
+        for vid, paid in more.items():
+            totals[vid] = _q(totals.get(vid, Decimal("0")) + paid)
     return totals
 
 
