@@ -143,6 +143,7 @@ class Vendor(Base):
     )
     is_1099_vendor = Column(Boolean, default=False)
     vendor_1099_type = Column(String(10), nullable=True)
+    vendor_1099_misc_box = Column(String(2), nullable=True)
     # 1099-NEC workflow (Tier 1.6)
     is_1099_eligible = Column(Boolean, default=False)
     w9_on_file = Column(Boolean, default=False)

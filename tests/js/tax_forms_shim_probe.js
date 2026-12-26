@@ -15,6 +15,7 @@ const win = {
 const fields = {
   'w2-year': '2026', 'w2-employee': '1', 'f940-year': '2026', 'f941-year': '2026',
   'f941-quarter': '3', 'f1099-year': '2026', 'f1099-vendor': '4',
+  'f1099misc-year': '2026', 'f1099misc-vendor': '5',
 };
 const ctx = {
   window: win, console, URL, btoa, Uint8Array, String, Promise,
@@ -49,6 +50,8 @@ const tick = () => new Promise((r) => setImmediate(r));
     ['941', () => ctx.TaxFormsPage.generate941()],
     ['1099-NEC', () => ctx.TaxFormsPage.generate1099()],
     ['1096', () => ctx.TaxFormsPage.generate1096()],
+    ['1099-MISC', () => ctx.TaxFormsPage.generate1099Misc()],
+    ['1096-MISC', () => ctx.TaxFormsPage.generate1096Misc()],
     ['New-Hire', () => ctx.OnboardingPage.downloadReport(1)],
   ];
   for (const [label, click] of clicks) {

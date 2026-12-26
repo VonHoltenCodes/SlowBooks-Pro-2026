@@ -43,6 +43,111 @@ def nec_threshold(year: int) -> Decimal:
     return NEC_THRESHOLD_2026 if year >= 2026 else NEC_THRESHOLD
 
 
+# IRS 1099-MISC boxes, by box code: title and reporting thresholds for
+# payments made in 2025 and from 2026.
+MISC_BOXES: dict[str, dict] = {
+    "1": {
+        "title": "Rents",
+        "threshold_2025": Decimal("600.00"),
+        "threshold_2026": Decimal("2000.00"),
+    },
+    "2": {
+        "title": "Royalties",
+        "threshold_2025": Decimal("10.00"),
+        "threshold_2026": Decimal("10.00"),
+    },
+    "3": {
+        "title": "Other Income",
+        "threshold_2025": Decimal("600.00"),
+        "threshold_2026": Decimal("2000.00"),
+    },
+    "5": {
+        "title": "Fishing Boat Proceeds",
+        "threshold_2025": Decimal("600.00"),
+        "threshold_2026": Decimal("0.00"),
+    },
+    "6": {
+        "title": "Medical and Health Care Payments",
+        "threshold_2025": Decimal("600.00"),
+        "threshold_2026": Decimal("2000.00"),
+    },
+    "8": {
+        "title": "Substitute Payments in Lieu of Dividends or Interest",
+        "threshold_2025": Decimal("10.00"),
+        "threshold_2026": Decimal("10.00"),
+    },
+    "9": {
+        "title": "Crop Insurance Proceeds",
+        "threshold_2025": Decimal("600.00"),
+        "threshold_2026": Decimal("2000.00"),
+    },
+    "10": {
+        "title": "Gross Proceeds Paid to an Attorney",
+        "threshold_2025": Decimal("600.00"),
+        "threshold_2026": Decimal("600.00"),
+    },
+    "11": {
+        "title": "Fish Purchased for Resale",
+        "threshold_2025": Decimal("600.00"),
+        "threshold_2026": Decimal("600.00"),
+    },
+    "12": {
+        "title": "Section 409A Deferrals",
+        "threshold_2025": Decimal("600.00"),
+        "threshold_2026": Decimal("2000.00"),
+    },
+    "15": {
+        "title": "Nonqualified Deferred Compensation",
+        "threshold_2025": Decimal("600.00"),
+        "threshold_2026": Decimal("2000.00"),
+    },
+}
+
+DEFAULT_MISC_BOX = "1"
+
+
+def normalize_misc_box(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    if cleaned not in MISC_BOXES:
+        raise ValueError(
+            "The 1099-MISC box must be one of 1, 2, 3, 5, 6, 8, 9, 10, 11, 12, 15."
+        )
+    return cleaned
+
+
+def clear_misc_box_unless_misc(vendor: Vendor) -> None:
+    if (
+        not (vendor.is_1099_vendor or vendor.is_1099_eligible)
+        or (vendor.vendor_1099_type or "").strip().upper() != "MISC"
+    ):
+        vendor.vendor_1099_misc_box = None
+
+
+def _files_misc(vendor: Vendor) -> bool:
+    return (
+        bool(vendor.is_1099_vendor or vendor.is_1099_eligible)
+        and (vendor.vendor_1099_type or "").strip().upper() == "MISC"
+    )
+
+
+def misc_box(vendor: Vendor) -> str:
+    box = (vendor.vendor_1099_misc_box or "").strip()
+    return box if box in MISC_BOXES else DEFAULT_MISC_BOX
+
+
+def misc_box_title(box: str) -> str:
+    return MISC_BOXES.get(box, MISC_BOXES[DEFAULT_MISC_BOX])["title"]
+
+
+def misc_threshold(box: str, year: int) -> Decimal:
+    entry = MISC_BOXES.get(box, MISC_BOXES[DEFAULT_MISC_BOX])
+    return entry["threshold_2026"] if year >= 2026 else entry["threshold_2025"]
+
+
 def is_1099_vendor():
     """Vendors flagged for 1099 reporting — one rule for the 1099 Summary
     report and the 1099-NEC / 1096. The vendor form's "1099 Vendor: Yes"
@@ -333,5 +438,90 @@ def generate_1096_pdf(db: Session, year: int, payer: dict) -> bytes:
         payer=payer,
         year=year,
         threshold=nec_threshold(year),
+    )
+    return render_pdf(html_str)
+
+
+def compute_1099_misc_data(db: Session, year: int) -> list[dict]:
+    """Return 1099-MISC data for every MISC vendor (see is_1099_vendor and
+    _files_misc), in the shape of compute_1099_data plus the vendor's MISC
+    box, its title, and that box's reporting threshold for `year`.
+
+    `reportable` needs a payment over zero as well as at or above the box's
+    threshold: a box whose 2026 threshold is $0 (Box 5) would otherwise
+    report a vendor paid nothing.
+    """
+    totals = vendor_payment_totals(db, year)
+    vendors = db.query(Vendor).filter(is_1099_vendor()).order_by(Vendor.name).all()
+
+    results: list[dict] = []
+    for vendor in filter(_files_misc, vendors):
+        box = misc_box(vendor)
+        thresh = misc_threshold(box, year)
+        total = totals.get(vendor.id, Decimal("0.00"))
+        results.append(
+            {
+                "vendor_id": vendor.id,
+                "name": vendor.name,
+                "company": vendor.company,
+                "address": _vendor_address(vendor),
+                "tax_id": vendor.tax_id,
+                "total_paid": float(total),
+                "reportable": total > Decimal("0.00") and total >= thresh,
+                "w9_on_file": bool(vendor.w9_on_file),
+                "year": year,
+                "misc_box": box,
+                "box_title": misc_box_title(box),
+                "threshold": float(thresh),
+            }
+        )
+    return results
+
+
+def compute_1096_misc(db: Session, year: int) -> dict:
+    """1096 transmittal summary for 1099-MISC: count and total of reportable forms."""
+    reportable = [d for d in compute_1099_misc_data(db, year) if d["reportable"]]
+    total = sum((Decimal(str(r["total_paid"])) for r in reportable), Decimal("0.00"))
+    return {
+        "year": year,
+        "form_count": len(reportable),
+        "total_amount": float(total.quantize(Decimal("0.01"))),
+    }
+
+
+def generate_1099_misc_pdf(
+    db: Session, year: int, vendor_id: int, payer: dict
+) -> bytes:
+    """Render a 1099-MISC PDF for a single vendor.
+
+    `payer` is a company-info dict (name / address / ein), read defensively.
+    """
+    record = next(
+        (d for d in compute_1099_misc_data(db, year) if d["vendor_id"] == vendor_id),
+        None,
+    )
+    if record is None:
+        raise ValueError(
+            f"Vendor {vendor_id} is not a 1099-MISC vendor or does not exist"
+        )
+
+    template = _jinja_env.get_template("form_1099misc.html")
+    html_str = template.render(
+        rec=record, payer=payer, year=year, threshold=record["threshold"]
+    )
+    return render_pdf(html_str)
+
+
+def generate_1096_misc_pdf(db: Session, year: int, payer: dict) -> bytes:
+    """Render a 1096 transmittal-summary PDF for the 1099-MISC forms of `year`."""
+    summary = compute_1096_misc(db, year)
+    reportable = [d for d in compute_1099_misc_data(db, year) if d["reportable"]]
+
+    template = _jinja_env.get_template("form_1096misc.html")
+    html_str = template.render(
+        summary=summary,
+        recipients=reportable,
+        payer=payer,
+        year=year,
     )
     return render_pdf(html_str)

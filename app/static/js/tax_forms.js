@@ -114,6 +114,24 @@ const TaxFormsPage = {
             </div>
 
             <div class="card" style="margin-bottom:16px;padding:16px">
+                <div style="display:flex; gap:4px; align-items:center;"><h3 id="taxforms-h-1099-misc-1096-misc">1099-MISC / 1096 (Rent and other MISC)</h3>${hint('Vendors marked "1099 Vendor: Yes" with type MISC on the Vendors page, in the box chosen there (Box 1, Rents, by default). The 1096 sends them to the IRS.', '1099-MISC / 1096 (Rent and other MISC)')}</div>
+                <div class="form-grid" role="group" aria-labelledby="taxforms-h-1099-misc-1096-misc">
+                    <div class="form-group">
+                        <label>Year</label>
+                        <input id="f1099misc-year" type="number" value="${currentYear}" min="2000" max="2099" style="width:100px" onchange="TaxFormsPage.load1099MiscVendors()">
+                    </div>
+                    <div class="form-group">
+                        <label>Vendor (for 1099-MISC)</label>
+                        <select id="f1099misc-vendor">${await TaxFormsPage._miscVendorOptions(currentYear)}</select>
+                    </div>
+                </div>
+                <div class="form-actions" style="margin-top:8px">
+                    <button class="btn btn-primary" onclick="TaxFormsPage.generate1099Misc()">Generate 1099-MISC</button>
+                    <button class="btn btn-secondary" onclick="TaxFormsPage.generate1096Misc()">Generate 1096 (1099-MISC)</button>
+                </div>
+            </div>
+
+            <div class="card" style="margin-bottom:16px;padding:16px">
                 <div style="display:flex; gap:4px; align-items:center;"><h3 id="taxforms-h-form-history">Form history</h3>${hint("Every W-2, W-3, 940 and 941 generated from these books, newest first. Check re-figures a form from today's books and says whether it still matches the one that was generated; the hash is the one printed in the form's footer.", 'Form history')}</div>
                 <div class="form-grid" role="group" aria-labelledby="taxforms-h-form-history">
                     <div class="form-group" style="grid-column:1 / -1">
@@ -266,6 +284,52 @@ const TaxFormsPage = {
         const year = yearEl ? yearEl.value : '';
         if (!year) { toast('Please enter a year', 'error'); return; }
         _openForm(`/api/tax-forms/1096/pdf?year=${year}`);
+    },
+
+    // The 1099-MISC vendors for a year, with what each was paid and the
+    // box chosen on the vendor form.
+    async _miscVendorOptions(year) {
+        let html = '<option value="">— Select Vendor —</option>';
+        try {
+            const data = await API.get(`/tax-forms/1099-misc?year=${encodeURIComponent(year)}`);
+            if (!data.vendors.length) {
+                // a 1099-MISC vendor paid nothing in the year is not listed (#813),
+                // nor is one paid only from a credit card account (#1756)
+                return data.unpaid
+                    ? `<option value="">No 1099-MISC vendor has payments to report for ${escapeHtml(String(data.year))} (card payments are left off)</option>`
+                    : '<option value="">No 1099-MISC vendors: mark vendors "1099 Vendor: Yes" with type MISC on the Vendors page</option>';
+            }
+            for (const v of data.vendors) {
+                html += `<option value="${escapeHtml(String(v.vendor_id))}">${escapeHtml(v.name)} — ${formatCurrency(v.total_paid)} — Box ${escapeHtml(v.misc_box)} ${escapeHtml(v.box_title)}${v.reportable ? '' : ` (under ${formatCurrency(v.threshold)})`}</option>`;
+            }
+        } catch (_) {
+            html += '<option value="" disabled>Could not load vendors</option>';
+        }
+        return html;
+    },
+
+    async load1099MiscVendors() {
+        const yearEl = document.getElementById('f1099misc-year');
+        const sel = document.getElementById('f1099misc-vendor');
+        if (!yearEl || !yearEl.value || !sel) return;
+        sel.innerHTML = await TaxFormsPage._miscVendorOptions(yearEl.value);
+    },
+
+    generate1099Misc() {
+        const yearEl = document.getElementById('f1099misc-year');
+        const vendorEl = document.getElementById('f1099misc-vendor');
+        const year = yearEl ? yearEl.value : '';
+        const vendorId = vendorEl ? vendorEl.value : '';
+        if (!year) { toast('Please enter a year', 'error'); return; }
+        if (!vendorId) { toast('Please select a vendor', 'error'); return; }
+        _openForm(`/api/tax-forms/1099-misc/${encodeURIComponent(vendorId)}/pdf?year=${encodeURIComponent(year)}`);
+    },
+
+    generate1096Misc() {
+        const yearEl = document.getElementById('f1099misc-year');
+        const year = yearEl ? yearEl.value : '';
+        if (!year) { toast('Please enter a year', 'error'); return; }
+        _openForm(`/api/tax-forms/1096-misc/pdf?year=${encodeURIComponent(year)}`);
     },
 
     async generateW2() {
