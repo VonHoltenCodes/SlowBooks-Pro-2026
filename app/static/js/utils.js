@@ -1740,6 +1740,7 @@ window.EmailTestMode = EmailTestMode;
 let _modalOnClose = null;
 let _modalOpenerPressed = false;
 function openModal(title, html, opts) {
+    AttachmentPreview.close(false);
     // A dialog drawn over an open one (a bill's Lien waivers, its hold
     // form, the bill again after a save) keeps the first one's opener:
     // the control focus is on now belongs to the dialog being replaced,
@@ -1838,6 +1839,7 @@ function _modalLanding() {
 // it: the page under it goes on the bar (App.dialogClosed), so the next
 // refresh, reload or Back does not reopen what was closed (NEW-23).
 function closeModal(opts) {
+    AttachmentPreview.close(false);
     const overlay = $('#modal-overlay');
     const wasOpen = !overlay.classList.contains('hidden');
     overlay.classList.add('hidden');
@@ -1895,7 +1897,10 @@ function modalKeydown(e) {
     // review). Fold the toast's stops into the cycle so Tab walks out to it
     // and wraps back into the form.
     const toasts = document.getElementById('toast-container');
-    const stops = _tabStops(modal, active).concat(toasts ? _tabStops(toasts, active) : []);
+    const preview = AttachmentPreview.active?.panel;
+    const stops = preview && window.matchMedia('(max-width: 899px)').matches
+        ? _tabStops(preview, active)
+        : _tabStops(modal, active).concat(toasts ? _tabStops(toasts, active) : []);
     if (!stops.length) { e.preventDefault(); modal.focus(); return; }
     const back = e.shiftKey;
     const i = stops.indexOf(active);
@@ -4872,6 +4877,118 @@ window.ActivityPanel = ActivityPanel;
 window.activityPanelHtml = activityPanelHtml;
 
 
+// A record's existing download remains the fallback. Only preview verified
+// raster images and PDFs, never render an upload as an HTML document.
+const AttachmentPreview = {
+    active: null,
+    link(a) {
+        const name = escapeHtml(a.filename);
+        if (a.missing) return `<span>${name}</span>`;
+        const preview = ['application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(a.mime_type);
+        return `<a href="/api/attachments/download/${Number(a.id)}" target="_blank" rel="noopener"${preview ? ' data-preview-file' : ''}>${name}</a>`;
+    },
+    async matches(blob) {
+        const bytes = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+        const head = String.fromCharCode(...bytes);
+        switch (blob.type) {
+            case 'application/pdf': return head.startsWith('%PDF-');
+            case 'image/png': return head.startsWith('\x89PNG\r\n\x1a\n');
+            case 'image/jpeg': return head.startsWith('\xff\xd8\xff');
+            case 'image/gif': return /^GIF8[79]a/.test(head);
+            case 'image/webp': return head.startsWith('RIFF') && head.slice(8) === 'WEBP';
+            default: return false;
+        }
+    },
+    close(restore = true) {
+        const current = this.active;
+        if (!current) return;
+        this.active = null;
+        current.controller.abort();
+        current.panel.remove();
+        current.host.classList.remove('has-file-preview');
+        current.host.style.removeProperty('--preview-width');
+        window.App?.syncBack?.();
+        if (current.url) URL.revokeObjectURL(current.url);
+        if (restore && current.link.isConnected) current.link.focus();
+    },
+    async open(link) {
+        this.close(false);
+        const host = link.closest('#modal') || document.body;
+        const panel = document.createElement('aside');
+        panel.className = 'file-preview';
+        panel.setAttribute('aria-label', 'Attachment preview');
+        panel.innerHTML = `<header>
+            <strong></strong>
+            <button type="button" class="btn btn-secondary">Close</button>
+            <a class="btn btn-secondary" target="_blank" rel="noopener" hidden>New tab</a>
+            <a class="btn btn-secondary" target="_blank" rel="noopener">Download</a>
+            <label>Width <input type="range" min="30" max="70" value="45"></label>
+        </header><div role="status">Loading preview…</div>`;
+        const current = { host, panel, link, controller: new AbortController() };
+        this.active = current;
+        panel.querySelector('strong').textContent = link.textContent;
+        const [tab, download] = panel.querySelectorAll('a');
+        download.href = link.href;
+        const close = panel.querySelector('button');
+        close.onclick = () => this.close();
+        const width = panel.querySelector('input');
+        width.oninput = () => {
+            host.style.setProperty('--preview-width', width.value + 'vw');
+            window.App?.syncBack?.();
+        };
+        host.classList.add('has-file-preview');
+        host.append(panel);
+        window.App?.syncBack?.();
+        close.focus({ preventScroll: true });
+        const status = panel.querySelector('[role=status]');
+        try {
+            const response = await API.fetch(link.href, { signal: current.controller.signal });
+            if (!response.ok) throw new Error();
+            const blob = await response.blob();
+            if (!await this.matches(blob)) throw new Error();
+            if (this.active !== current) return;
+            current.url = URL.createObjectURL(blob);
+            tab.href = current.url;
+            tab.hidden = false;
+            const pdf = blob.type === 'application/pdf';
+            if (pdf && navigator.pdfViewerEnabled === false) {
+                status.textContent = 'PDF preview unavailable in this browser. Download the file to view it.';
+                return;
+            }
+            const view = document.createElement(pdf ? 'iframe' : 'img');
+            view.title = link.textContent;
+            if (!pdf) view.alt = link.textContent;
+            view.onerror = () => { status.textContent = 'Preview unavailable. Try downloading the file.'; };
+            view.src = current.url;
+            status.replaceChildren(view);
+        } catch {
+            if (this.active === current) status.textContent = 'Preview unavailable. Try downloading the file.';
+        }
+    },
+};
+
+// Capture before the desktop download handler. Modified clicks keep the
+// browser's normal link behavior, including opening a separate tab.
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('click', e => {
+        const link = e.target.closest?.('a[data-preview-file]');
+        if (!link || link.origin !== location.origin || !/^\/api\/attachments\/download\/\d+$/.test(link.pathname)) return;
+        if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.defaultPrevented) return;
+        e.preventDefault();
+        e.stopPropagation();
+        AttachmentPreview.open(link);
+    }, true);
+    window.addEventListener('keydown', e => {
+        if (AttachmentPreview.active && e.key === 'Escape' && !e.isComposing) {
+            e.preventDefault();
+            e.stopPropagation();
+            AttachmentPreview.close();
+        }
+    }, true);
+    window.addEventListener('hashchange', () => AttachmentPreview.close(false));
+}
+
+
 /**
  * A record's Attachments box for a view dialog (a customer payment's, a bill
  * payment's): the files kept on it, each to open or delete, and Attach
@@ -4903,7 +5020,7 @@ const RecordAttachments = {
             el.innerHTML = files.length === 0
                 ? '<span style="color:var(--text-muted);">No attachments</span>'
                 : files.map(a => `<div style="display:flex; flex-wrap:wrap; align-items:center; gap:0 8px; padding:2px 0;">
-                    ${a.missing ? `<span>${escapeHtml(a.filename)}</span>` : `<a href="/api/attachments/download/${a.id}" target="_blank">${escapeHtml(a.filename)}</a>`}
+                    ${AttachmentPreview.link(a)}
                     ${a.file_size == null ? '' : `<span style="color:var(--gray-400);">(${formatFileSize(a.file_size)})</span>`}
                     <button data-destructive data-write type="button" aria-label="Delete attachment" class="btn btn-sm btn-danger" data-attachment="${a.id}" onclick="RecordAttachments.remove(this)" style="padding:0 4px; font-size:10px;">X</button>
                 </div>`).join('');
