@@ -27,6 +27,30 @@ def _upload(client, customer_id):
     return r.json()
 
 
+def test_preview_frames_leave_the_download_sandboxed(client, seed_customer):
+    """The app frames the local PDF blob. The URL still serves a download."""
+    from app.main import _build_csp
+
+    for desktop in (False, True):
+        directives = {}
+        for rule in _build_csp(desktop).split(";"):
+            if rule.strip():
+                name, *values = rule.split()
+                directives[name] = set(values)
+        assert "blob:" in directives["frame-src"]
+        assert "blob:" not in directives["script-src"]
+        assert directives["object-src"] == {"'none'"}
+        assert directives["frame-ancestors"] == {"'none'"}
+
+    att = _upload(client, seed_customer.id)
+    response = client.get(f"/api/attachments/download/{att['id']}")
+    assert response.status_code == 200
+    assert response.headers["content-disposition"].startswith("attachment;")
+    assert response.headers["x-content-type-options"] == "nosniff"
+    policy = response.headers["content-security-policy"].split(";")
+    assert {"sandbox", "default-src 'none'"} <= {rule.strip() for rule in policy}
+
+
 def test_download_route_returns_the_file_not_a_list(
     client, seed_accounts, seed_customer
 ):
