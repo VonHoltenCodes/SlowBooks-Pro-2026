@@ -386,6 +386,8 @@ LETTER_STOCK = {
     "form_941.html",
     "form_1099nec.html",
     "form_1096.html",
+    "form_1099misc.html",
+    "form_1096misc.html",
     "new_hire_report.html",
 }
 

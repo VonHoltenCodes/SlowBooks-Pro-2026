@@ -458,7 +458,7 @@ const VendorsPage = {
                             <option value="" ${!v.vendor_1099_misc_box ? 'selected' : ''}>1 — Rents (default)</option>
                             <option value="1" ${v.vendor_1099_misc_box === '1' ? 'selected' : ''}>1 — Rents</option>
                             <option value="2" ${v.vendor_1099_misc_box === '2' ? 'selected' : ''}>2 — Royalties</option>
-                            <option value="3" ${v.vendor_1099_misc_box === '3' ? 'selected' : ''}>3 — Other Income</option>
+                            <option value="3" ${v.vendor_1099_misc_box === '3' ? 'selected' : ''}>3 — ${T('Other Income')}</option>
                             <option value="5" ${v.vendor_1099_misc_box === '5' ? 'selected' : ''}>5 — Fishing Boat Proceeds</option>
                             <option value="6" ${v.vendor_1099_misc_box === '6' ? 'selected' : ''}>6 — Medical and Health Care Payments</option>
                             <option value="8" ${v.vendor_1099_misc_box === '8' ? 'selected' : ''}>8 — Substitute Payments in Lieu of Dividends or Interest</option>
