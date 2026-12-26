@@ -1175,7 +1175,7 @@ def _build_csp(desktop: bool) -> str:
         "img-src 'self' data: blob:; "
         "font-src 'self' data:; "
         "connect-src 'self' https://api.stripe.com; "
-        "frame-src https://js.stripe.com https://hooks.stripe.com; "
+        "frame-src blob: https://js.stripe.com https://hooks.stripe.com; "
         "frame-ancestors 'none'; "
         "form-action 'self'; "
         "base-uri 'self'; "

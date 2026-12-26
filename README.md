@@ -177,6 +177,7 @@ Full catalog in **[docs/features.md](docs/features.md)**. Highlights:
   payments, Quick Entry for paper backlogs
 - **Accounts payable** — purchase orders, bills, bill payments, vendor
   credits, AP aging
+- **Attachment preview** — read a PDF or receipt image alongside its bill
 - **Double-entry core** — auto + manual journals, closing-date
   enforcement, automatic audit log, 50-account contractor chart
 - **Banking** — the register is the ledger (entries post, feeds are a review queue, reconciliation over ledger lines), transfers, deposits (onto the bank's pre-printed slips too), check printing,
