@@ -7,12 +7,12 @@
 from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
-from app.models.accounts import Account
+from app.models.accounts import Account, AccountType
 from app.models.contacts import Vendor
-from app.models.transactions import Transaction
+from app.models.transactions import Transaction, TransactionLine
 from app.schemas.expenses import ExpenseCreate, ExpenseLineOut, ExpenseResponse
 from app.services.accounting import create_journal_entry, reversing_lines
 from app.services.job_costing import line_cost_type
@@ -59,20 +59,47 @@ def _memo_of(txn: Transaction, credit_line) -> str:
     return "" if line_desc == on_entry else line_desc
 
 
+_BALANCE_SHEET = (AccountType.ASSET, AccountType.LIABILITY, AccountType.EQUITY)
+
+
+def _line_order(line: TransactionLine) -> tuple:
+    """Which credit line is "paid from" when there are several: balance sheet
+    accounts first, banks and cards ahead of the rest of them, then account
+    number and name."""
+    account = line.account
+    if account is None:
+        return (True, True, "", "", line.id)
+    return (
+        account.account_type not in _BALANCE_SHEET,
+        account.detail_type not in ("bank", "credit_card"),
+        account.account_number or "",
+        account.name,
+        line.id,
+    )
+
+
 def _serialize(
-    txn: Transaction, db: Session, voided: bool | None = None
+    txn: Transaction,
+    db: Session,
+    voided: bool | None = None,
+    vendors: dict[int, Vendor] | None = None,
 ) -> ExpenseResponse:
     if voided is None:
         voided = txn.id in _void_ids(db, [txn.id])
     # the expense's lines are the ledger's debit lines, in the order posted
-    debit_lines = sorted((ln for ln in txn.lines if ln.debit > 0), key=lambda x: x.id)
+    lines = sorted(txn.lines, key=lambda x: x.id)
+    debit_lines = [ln for ln in lines if ln.debit > 0]
     debit_line = debit_lines[0] if debit_lines else None
-    credit_line = next((ln for ln in txn.lines if ln.credit > 0), None)
-    vendor = (
-        db.query(Vendor).filter(Vendor.id == txn.source_id).first()
-        if txn.source_id
-        else None
+    credit_line = min(
+        (ln for ln in lines if ln.credit > 0), key=_line_order, default=None
     )
+    # a list passes its vendors in, loaded once, so a row costs no query
+    if vendors is not None:
+        vendor = vendors.get(txn.source_id)
+    elif txn.source_id:
+        vendor = db.query(Vendor).filter(Vendor.id == txn.source_id).first()
+    else:
+        vendor = None
     desc = txn.description or ""
     payee = vendor.name if vendor else desc.removeprefix("Expense: ").strip()
     return ExpenseResponse(
@@ -125,14 +152,23 @@ def _serialize(
 
 @router.get("", response_model=list[ExpenseResponse])
 def list_expenses(db: Session = Depends(get_db)):
+    # each expense's lines and their accounts come with it, and the vendors
+    # in one more query, rather than a few queries per expense
     txns = (
         db.query(Transaction)
+        .options(joinedload(Transaction.lines).joinedload(TransactionLine.account))
         .filter(Transaction.source_type == SOURCE_TYPE)
         .order_by(Transaction.date.desc(), Transaction.id.desc())
         .all()
     )
     voided = _void_ids(db, [t.id for t in txns])
-    return [_serialize(t, db, t.id in voided) for t in txns]
+    vendor_ids = {t.source_id for t in txns if t.source_id}
+    vendors = (
+        {v.id: v for v in db.query(Vendor).filter(Vendor.id.in_(vendor_ids))}
+        if vendor_ids
+        else {}
+    )
+    return [_serialize(t, db, t.id in voided, vendors) for t in txns]
 
 
 @router.get("/{expense_id}", response_model=ExpenseResponse)
