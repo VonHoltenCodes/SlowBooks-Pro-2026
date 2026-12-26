@@ -325,7 +325,7 @@ Production checklist: **[docs/release-checklist.md](docs/release-checklist.md)**
 | [Stripe](docs/setup-stripe.md) · [PayPal](docs/setup-paypal.md) · [Square](docs/setup-square.md) | Payment integrations |
 | [docs/migrate-from-myob.md](docs/migrate-from-myob.md) | MYOB migration walkthrough |
 | [docs/community-tools.md](docs/community-tools.md) | Tools written and published by people who use SlowBooks Pro: the list, and how to get one listed |
-| [docs/api-packs.md](docs/api-packs.md) | API packs: the operations a tax preparer's program or a payroll service's program needs, in the order the job uses them, and the token each one takes |
+| [docs/api-packs.md](docs/api-packs.md) | API packs: the operations a tax preparer's program, a payroll service's program or a receipt-capture program needs, in the order the job uses them, and the token each one takes |
 | [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md) | Policy, contributing, history |
 
 ---

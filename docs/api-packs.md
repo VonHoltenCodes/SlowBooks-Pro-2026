@@ -5,7 +5,8 @@
 SlowBooks Pro has a local REST API, described in full at `/openapi.json` and
 `/docs` on your own copy. An **API pack** is the part of it one kind of
 outside service needs, listed together: the operations a tax preparer's
-program calls, or a payroll service's, in the order the job uses them.
+program calls, a payroll service's, or a receipt-capture program's, in the
+order the job uses them.
 
 A pack is for a program that works **from outside the app**, signing in with
 an API token. A token's role and permissions, set under Settings → Users and
@@ -83,6 +84,7 @@ with the company's name, the token's name, its role and its pack.
 |---|---|---|---|
 | [Tax preparation](#tax-preparation) | 1 | 73 (71 read, 2 write) | **Accountant** token with **Can read tax forms** |
 | [Payroll servicer](#payroll-servicer) | 1 | 77 (50 read, 27 write) | **Bookkeeper** token with **Can run payroll** |
+| [Receipt capture](#receipt-capture) | 1 | 21 (16 read, 5 write) | **Bookkeeper** token |
 
 ## Tax preparation
 
@@ -364,3 +366,73 @@ Forms 941 and 940, state unemployment wages, W-2s and the W-3: the figures, the 
 - Deleting an employee, a pay run, a kind of earnings, a benefit or a garnishment.
 - Paid time off and union payroll: both have operations of their own, to be packs of their own.
 - Invoices, bills, banking and the rest of the daily books.
+
+## Receipt capture
+
+Pack `receipt-capture`, version 1. For a program that captures receipts from outside: it looks up the accounts and the coding a receipt is posted to, finds the vendor or adds one, uploads the receipt image, and posts the expense. It can void or replace an expense, and read the register to see whether the payment is already there.
+
+**The token:** a **Bookkeeper** token.
+
+### Start
+
+Who the token is, which version of the app answered, and what this pack holds.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/whoami` |
+| Read | `GET /api/system` |
+| Read | `GET /api/packs` |
+| Read | `GET /api/packs/{key}` |
+
+### Accounts and coding
+
+Every account with its type and its number, the detail types, and the classes, jobs and cost codes a receipt can be coded to.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/accounts` |
+| Read | `GET /api/accounts/{account_id}` |
+| Read | `GET /api/accounts/detail-types` |
+| Read | `GET /api/classes` |
+| Read | `GET /api/jobs` |
+| Read | `GET /api/cost-codes` |
+
+### Vendors
+
+List and read vendors, check a name for a duplicate, and add a vendor the books do not have yet.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/vendors` |
+| Read | `GET /api/vendors/check-duplicate` |
+| Read | `GET /api/vendors/{vendor_id}` |
+| **Write** | `POST /api/vendors` |
+
+### Expenses and receipt images
+
+List and read expenses, upload a receipt image to hold until the expense is posted, post an expense with that image, and void or replace one.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/expenses` |
+| Read | `GET /api/expenses/{expense_id}` |
+| **Write** | `POST /api/expenses` |
+| **Write** | `POST /api/expenses/{expense_id}/void` |
+| **Write** | `POST /api/expenses/{expense_id}/replace` |
+| **Write** | `POST /api/attachments/pending` |
+
+### The register
+
+The bank and card register, to see whether a receipt's payment is already recorded as a register entry.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/banking/check-register` |
+
+### Not in the receipt capture pack
+
+- Deleting a vendor, an expense, an account or anything else.
+- Changing a vendor or deleting one: the pack adds a vendor it cannot find, and leaves the rest to the bookkeeper.
+- CSV and bank imports, and matching a bank-feed line to what is in the books.
+- Bills, credit-card charges, refunds and vendor credits.
+- Payroll, tax forms and the rest of the books.
