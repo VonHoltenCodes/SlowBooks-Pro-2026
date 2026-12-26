@@ -3466,7 +3466,7 @@ const ReportsPage = {
                 `<tr${i.above_threshold ? ' style="background:var(--primary-light);"' : ''}>
                     <td>${i.vendor_id ? ReportsPage._rowLink(`ReportsPage.openVendor(${i.vendor_id}, this)`, i.vendor_name, `vendor:${i.vendor_id}`) : escapeHtml(i.vendor_name)}</td>
                     <td>${escapeHtml(i.tax_id)}</td>
-                    <td>${escapeHtml(i.vendor_1099_type)}</td>
+                    <td>${(i.vendor_1099_type || '').toUpperCase() === 'MISC' && i.vendor_1099_misc_box ? escapeHtml(`MISC · Box ${i.vendor_1099_misc_box}${i.vendor_1099_misc_box_title ? ' ' + i.vendor_1099_misc_box_title : ''}`) : escapeHtml(i.vendor_1099_type)}</td>
                     <td class="amount">${formatCurrency(i.total_paid)}</td>
                     <td>${i.w9_on_file ? 'On file' : (i.above_threshold ? '<span style="color:var(--danger); font-weight:700;">No W-9</span>' : 'No')}</td>
                     <td>${i.above_threshold ? '<span style="color:var(--danger); font-weight:700;">REPORT</span>' : ''}</td>

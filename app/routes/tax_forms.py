@@ -184,3 +184,35 @@ def get_1099_pdf(vendor_id: int, year: TaxYear, db: Session = Depends(get_db)):
 def get_1096_pdf(year: TaxYear, db: Session = Depends(get_db)):
     pdf = form_1099.generate_1096_pdf(db, year, _company(db))
     return _pdf(pdf, "1096", year)
+
+
+# --- 1099-MISC / 1096 (1099-MISC) ------------------------------------------
+@router.get("/1099-misc")
+def get_1099_misc(year: TaxYear, db: Session = Depends(get_db)):
+    """The year's 1099-MISC vendors and the 1096 transmittal for them, as
+    /1099 does for the NEC: vendors paid nothing in the year are left off
+    the list and counted in `unpaid`."""
+    every = form_1099.compute_1099_misc_data(db, year)
+    paid = [v for v in every if v["total_paid"] > 0]
+    return {
+        "year": year,
+        "transmittal": form_1099.compute_1096_misc(db, year),
+        "vendors": paid,
+        "unpaid": len(every) - len(paid),
+    }
+
+
+@router.get("/1099-misc/{vendor_id}/pdf")
+def get_1099_misc_pdf(vendor_id: int, year: TaxYear, db: Session = Depends(get_db)):
+    try:
+        pdf = form_1099.generate_1099_misc_pdf(db, year, vendor_id, _company(db))
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    vendor = db.query(Vendor).filter(Vendor.id == vendor_id).first()
+    return _pdf(pdf, "1099-MISC", year, vendor.name if vendor else None)
+
+
+@router.get("/1096-misc/pdf")
+def get_1096_misc_pdf(year: TaxYear, db: Session = Depends(get_db)):
+    pdf = form_1099.generate_1096_misc_pdf(db, year, _company(db))
+    return _pdf(pdf, "1096-MISC", year)

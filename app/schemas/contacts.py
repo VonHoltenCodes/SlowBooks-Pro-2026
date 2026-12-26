@@ -310,6 +310,7 @@ class VendorCreate(StrictModel):
     default_expense_account_id: Optional[int] = None
     is_1099_vendor: bool = False
     vendor_1099_type: Optional[str] = Field(None, max_length=10)
+    vendor_1099_misc_box: Optional[str] = Field(None, max_length=2)
     # The W-9 the 1099-NEC prints "on file: Yes/No" for; nothing could set
     # it until 2.22.2 (#257), so every form said No.
     w9_on_file: bool = False
@@ -348,6 +349,7 @@ class VendorUpdate(StrictModel):
     default_expense_account_id: Optional[int] = None
     is_1099_vendor: Optional[bool] = None
     vendor_1099_type: Optional[str] = Field(None, max_length=10)
+    vendor_1099_misc_box: Optional[str] = Field(None, max_length=2)
     w9_on_file: Optional[bool] = None
     vendor_type: Optional[Literal["sub"]] = None
     license_number: Optional[str] = Field(None, max_length=100)
@@ -383,6 +385,7 @@ class VendorResponse(BaseModel):
     default_expense_account_id: Optional[int] = None
     is_1099_vendor: bool = False
     vendor_1099_type: Optional[str] = None
+    vendor_1099_misc_box: Optional[str] = None
     w9_on_file: bool = False
     vendor_type: Optional[str] = None
     license_number: Optional[str] = None

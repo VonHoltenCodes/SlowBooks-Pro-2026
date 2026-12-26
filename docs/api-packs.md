@@ -81,7 +81,7 @@ with the company's name, the token's name, its role and its pack.
 
 | Pack | Version | Operations | Token |
 |---|---|---|---|
-| [Tax preparation](#tax-preparation) | 1 | 73 (71 read, 2 write) | **Accountant** token with **Can read tax forms** |
+| [Tax preparation](#tax-preparation) | 1 | 76 (74 read, 2 write) | **Accountant** token with **Can read tax forms** |
 | [Payroll servicer](#payroll-servicer) | 1 | 77 (50 read, 27 write) | **Bookkeeper** token with **Can run payroll** |
 
 ## Tax preparation
@@ -181,6 +181,9 @@ The figures and the PDFs of the 1099s and Form 1096, the W-2s, Forms 940 and 941
 | Read | `GET /api/tax-forms/1099` |
 | Read | `GET /api/tax-forms/1099/{vendor_id}/pdf` |
 | Read | `GET /api/tax-forms/1096/pdf` |
+| Read | `GET /api/tax-forms/1099-misc` |
+| Read | `GET /api/tax-forms/1099-misc/{vendor_id}/pdf` |
+| Read | `GET /api/tax-forms/1096-misc/pdf` |
 | Read | `GET /api/tax-forms/w2` |
 | Read | `GET /api/tax-forms/w2/{employee_id}` |
 | Read | `GET /api/tax-forms/w2/{employee_id}/pdf` |

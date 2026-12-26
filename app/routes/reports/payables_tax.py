@@ -991,7 +991,14 @@ def report_1099_summary(
     if not year:
         year = date.today().year
 
-    from app.services.form_1099 import is_1099_vendor, vendor_payment_totals
+    from app.services.form_1099 import (
+        _files_misc,
+        is_1099_vendor,
+        misc_box,
+        misc_box_title,
+        misc_threshold,
+        vendor_payment_totals,
+    )
 
     # The same rule as the 1099-NEC / 1096, so a vendor on this summary is
     # on those forms too (NEC type).
@@ -1018,8 +1025,21 @@ def report_1099_summary(
     for vendor in vendors_1099:
         vendor_total = Decimal(str(totals_by_vendor.get(vendor.id, 0) or 0))
         total += vendor_total
-        flagged = vendor_total >= threshold
-        if flagged:
+        if _files_misc(vendor):
+            box = misc_box(vendor)
+            row_threshold = misc_threshold(box, year)
+            row_above_threshold = (
+                vendor_total > Decimal("0.00") and vendor_total >= row_threshold
+            )
+            misc_box_value = box
+            misc_box_title_value = misc_box_title(box)
+            row_threshold_value = float(row_threshold)
+        else:
+            row_above_threshold = vendor_total >= threshold
+            misc_box_value = None
+            misc_box_title_value = None
+            row_threshold_value = float(threshold)
+        if row_above_threshold:
             above_threshold += 1
             if not vendor.w9_on_file:
                 missing_w9 += 1
@@ -1031,8 +1051,11 @@ def report_1099_summary(
                 "tax_id": vendor.tax_id or "",
                 "vendor_1099_type": vendor.vendor_1099_type or "NEC",
                 "total_paid": float(vendor_total),
-                "above_threshold": flagged,
+                "above_threshold": row_above_threshold,
                 "w9_on_file": bool(vendor.w9_on_file),
+                "vendor_1099_misc_box": misc_box_value,
+                "vendor_1099_misc_box_title": misc_box_title_value,
+                "threshold": row_threshold_value,
             }
         )
 

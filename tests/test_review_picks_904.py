@@ -340,7 +340,7 @@ def test_the_migration_adds_the_columns_and_walks_back(tmp_path):
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
     assert script.get_revision(REVISION).down_revision == "d897a2c4e6f1"
-    assert script.get_heads() == ["e1792a7c3b50"]  # a token's API pack (#1792)
+    assert script.get_heads() == ["c1099e5a7b301"]  # the 1099-MISC box on a vendor
     command.upgrade(cfg, "d897a2c4e6f1")  # the step below it
     with sqlite3.connect(db) as conn:
         conn.execute(

@@ -1,6 +1,8 @@
 // The vendor form's 1099 Type select: rendered off unless the vendor is a
 // 1099 vendor, and switched by the 1099 Vendor answer. Prints JSON:
-// {"new": <select tag>, "not1099": <tag>, "is1099": <tag>, "toggle": [...]}.
+// {"new": <select tag>, "not1099": <tag>, "is1099": <tag>, "toggle": [...],
+//  "newMisc"/"not1099Misc"/"is1099Misc"/"misc1099": {tag, group, html},
+//  "miscToggle": [...]}.
 const fs = require('fs'), vm = require('vm');
 
 let modalHtml = '';
@@ -9,6 +11,7 @@ const vendors = {
   7: { id: 7, name: 'Paper Co', is_1099_vendor: false, vendor_1099_type: null, country: 'US' },
   8: { id: 8, name: 'Jo Designer', is_1099_vendor: true, vendor_1099_type: 'NEC', country: 'US' },
   9: { id: 9, name: 'Ace', vendor_type: 'sub', coi_carrier: '"><script>x</script>', country: 'US' },
+  10: { id: 10, name: 'River Royalties Co', is_1099_vendor: true, vendor_1099_type: 'MISC', vendor_1099_misc_box: '2', country: 'US' },
 };
 const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -38,6 +41,11 @@ const V = ctx.VendorsPage;
 
 const typeTag = () => (/<select name="vendor_1099_type"[^>]*>/.exec(modalHtml) || [''])[0];
 const answerTag = () => (/<select name="is_1099_vendor"[^>]*>/.exec(modalHtml) || [''])[0];
+const miscBox = () => ({
+  tag: (/<select name="vendor_1099_misc_box"[^>]*>/.exec(modalHtml) || [''])[0],
+  group: ((/<div class="form-group" id="vendor-1099-misc-box-group" style="([^"]*)">/.exec(modalHtml) || ['', ''])[1]),
+  html: modalHtml,
+});
 
 (async () => {
   const out = {};
@@ -48,6 +56,33 @@ const answerTag = () => (/<select name="is_1099_vendor"[^>]*>/.exec(modalHtml) |
   out.not1099 = typeTag();
   await V.showForm(8);
   out.is1099 = typeTag();
+  await V.showForm();
+  out.newMisc = miscBox();
+  await V.showForm(7);
+  out.not1099Misc = miscBox();
+  await V.showForm(8);
+  out.is1099Misc = miscBox();
+  await V.showForm(10);
+  out.misc1099 = miscBox();
+
+  // The MISC box switch: shown and enabled only for a 1099 vendor of type
+  // MISC (any case); hidden and disabled otherwise.
+  const wrapper = { style: {} };
+  const miscBoxEl = { disabled: true, closest: () => wrapper };
+  const miscToggleFields = {
+    is_1099_vendor: { value: 'true' },
+    vendor_1099_type: { value: 'NEC' },
+    vendor_1099_misc_box: miscBoxEl,
+  };
+  const miscToggleForm = { elements: { namedItem: (n) => miscToggleFields[n] || null } };
+  const miscToggle = [];
+  for (const [is1099, type] of [['true', 'NEC'], ['true', 'MISC'], ['true', 'misc'], ['false', 'MISC']]) {
+    miscToggleFields.is_1099_vendor.value = is1099;
+    miscToggleFields.vendor_1099_type.value = type;
+    V.toggle1099MiscBox({ form: miscToggleForm });
+    miscToggle.push({ is1099, type, disabled: miscBoxEl.disabled, display: wrapper.style.display });
+  }
+  out.miscToggle = miscToggle;
 
   // The switch: Yes turns the type on; No turns it off and empties it.
   const type = { disabled: true, value: '' };

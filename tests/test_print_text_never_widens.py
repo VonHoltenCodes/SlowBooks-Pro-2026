@@ -781,15 +781,17 @@ def payroll_forms(client, acc, db, w):
     ]
 
 
-def forms_1099(client, acc, db, w):
-    vendor = _vendor(client, w, is_1099_vendor=True, vendor_1099_type="NEC")
+def _paid_1099_vendor(client, acc, w, tag, bill_number, vendor_1099_type):
+    vendor = _vendor(
+        client, w, tag, is_1099_vendor=True, vendor_1099_type=vendor_1099_type
+    )
     doc = send(
         client,
         "post",
         "/api/bills",
         {
             "vendor_id": vendor,
-            "bill_number": "N-1",
+            "bill_number": bill_number,
             "date": "2026-05-01",
             "lines": [
                 {
@@ -812,9 +814,17 @@ def forms_1099(client, acc, db, w):
             "allocations": [{"bill_id": doc["id"], "amount": 2700}],
         },
     )
+    return vendor
+
+
+def forms_1099(client, acc, db, w):
+    nec = _paid_1099_vendor(client, acc, w, "vend", "N-1", "NEC")
+    misc = _paid_1099_vendor(client, acc, w, "misc", "M-1", "MISC")
     return [
-        f"/api/tax-forms/1099/{vendor}/pdf?year=2026",
+        f"/api/tax-forms/1099/{nec}/pdf?year=2026",
         "/api/tax-forms/1096/pdf?year=2026",
+        f"/api/tax-forms/1099-misc/{misc}/pdf?year=2026",
+        "/api/tax-forms/1096-misc/pdf?year=2026",
     ]
 
 

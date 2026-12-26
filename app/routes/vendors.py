@@ -27,7 +27,11 @@ from app.services.contacts import (
     send_addresses,
 )
 from app.services.duplicate_detection import find_duplicates
-from app.services.form_1099 import clear_type_unless_1099
+from app.services.form_1099 import (
+    clear_misc_box_unless_misc,
+    clear_type_unless_1099,
+    normalize_misc_box,
+)
 from app.services.vendor_bank_rule import set_vendor_rule, vendor_rules
 from app.services.vendor_payments import bank_entries_for, vendor_payment_history
 
@@ -141,7 +145,14 @@ def create_vendor(
                     "duplicates": dupes,
                 },
             )
-    vendor = Vendor(**data.model_dump())
+    payload = data.model_dump()
+    try:
+        payload["vendor_1099_misc_box"] = normalize_misc_box(
+            payload.get("vendor_1099_misc_box")
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    vendor = Vendor(**payload)
     # A new vendor marked a Sub turns on 1099-NEC, unless the client set the
     # 1099 answer itself — the form always does, and an API caller may say
     # "false" for an incorporated sub. Only an API create that leaves the
@@ -149,6 +160,7 @@ def create_vendor(
     if "is_1099_vendor" not in data.model_dump(exclude_unset=True):
         nec_for_sub(vendor)
     clear_type_unless_1099(vendor)
+    clear_misc_box_unless_misc(vendor)
     clear_sub_fields_unless_sub(vendor)
     db.add(vendor)
     if data.bank_feed_rule:
@@ -164,6 +176,13 @@ def update_vendor(vendor_id: int, data: VendorUpdate, db: Session = Depends(get_
     vendor = get_or_404(db, Vendor, vendor_id)
     was_sub = vendor.vendor_type == "sub"
     update_data = reject_null_updates(Vendor, data.model_dump(exclude_unset=True))
+    if "vendor_1099_misc_box" in update_data:
+        try:
+            update_data["vendor_1099_misc_box"] = normalize_misc_box(
+                update_data["vendor_1099_misc_box"]
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
     for key, val in update_data.items():
         setattr(vendor, key, val)
     # Marking a vendor a Sub for the first time turns on 1099-NEC (blank type
@@ -172,6 +191,7 @@ def update_vendor(vendor_id: int, data: VendorUpdate, db: Session = Depends(get_
     if "vendor_type" in update_data and not was_sub:
         nec_for_sub(vendor)
     clear_type_unless_1099(vendor)
+    clear_misc_box_unless_misc(vendor)
     clear_sub_fields_unless_sub(vendor)
     if data.bank_feed_rule is not None:
         set_vendor_rule(db, vendor, data.bank_feed_rule)
