@@ -31,7 +31,7 @@ Bearer sbp_…`) as bookkeeper, accountant or read-only, never administrator
 (since v2.29.0; one made as an administrator before then is refused since
 v2.31.2 and flagged in the list until revoked); a token cannot manage users
 or tokens or restore a backup, *Can make backups* lets it make, list and
-download them, *Limit to* holds one to an API pack, the operations a tax preparer's or a payroll service's program needs, and refuses it everything else ([api-packs.md](api-packs.md), #1792), *Can read tax forms* lets one of any role read the tax forms and the local tax report and change nothing (#1755), *Can run payroll* and *Can import* let a bookkeeper token run
+download them, *Limit to* holds one to an API pack, the operations a tax preparer's program, a payroll service's program or a receipt-capture program needs, and refuses it everything else ([api-packs.md](api-packs.md), #1792), *Can read tax forms* lets one of any role read the tax forms and the local tax report and change nothing (#1755), *Can run payroll* and *Can import* let a bookkeeper token run
 payroll (never deleting an employee or touching portal logins, bank accounts
 or documents) and the migration imports (the people an import would add to the Employees list, from a QuickBooks Online export's Employee Contact List or a QuickBooks Desktop time report, come in only by an explicit tick, `include_employees` / `add_employees`, and only for an administrator or a token that may run payroll; anyone else's import leaves them out and says so), the audit log names it `token:<label>`, a revoked token
 answers 401, and on a server with several companies it names its company in

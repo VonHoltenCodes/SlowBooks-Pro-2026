@@ -59,7 +59,7 @@ def _token_client(client, label, role, permissions):
 
 def test_the_packs_are_named_once_and_found_by_key():
     keys = [p.key for p in PACKS]
-    assert keys == ["tax-preparation", "payroll-servicer"]
+    assert keys == ["tax-preparation", "payroll-servicer", "receipt-capture"]
     assert len(set(keys)) == len(keys)
     assert pack("tax-preparation") is PACKS[0]
     assert pack("no-such-pack") is None
@@ -102,6 +102,16 @@ def test_the_tax_preparation_pack_writes_journal_entries_and_nothing_else():
     assert set(pack("tax-preparation").writes()) == {
         ("POST", "/api/journal"),
         ("POST", "/api/journal/{entry_id}/void"),
+    }
+
+
+def test_the_receipt_capture_pack_writes_vendors_expenses_and_pending_files():
+    assert set(pack("receipt-capture").writes()) == {
+        ("POST", "/api/vendors"),
+        ("POST", "/api/expenses"),
+        ("POST", "/api/expenses/{expense_id}/void"),
+        ("POST", "/api/expenses/{expense_id}/replace"),
+        ("POST", "/api/attachments/pending"),
     }
 
 
