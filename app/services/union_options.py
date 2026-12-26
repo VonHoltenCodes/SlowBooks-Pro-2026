@@ -281,6 +281,7 @@ def _items(db: Session, emp: Employee, entries: list, rules: dict) -> list[Item]
         rule = rules.get(te.id)
         fixed = bool(
             te.union_split_by_hand
+            or (te.portal_entered and te.status == TimeEntryStatus.APPROVED)
             or te.pay_run_id is not None
             or te.job_cost_id is not None
         )

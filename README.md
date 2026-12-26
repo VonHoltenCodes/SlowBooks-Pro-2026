@@ -141,7 +141,7 @@ against any of eight providers (Anthropic Claude and xAI Grok first, then
 Groq, Cloudflare Workers AI, OpenAI, Google Gemini, a Cloudflare Worker you
 host yourself, or any OpenAI-compatible endpoint you name) — keys encrypted at rest with versioned, rotatable ciphertext.
 And the whole app is agent-operable: every install serves a
-self-documenting local REST API (1068 operations) — built for Claude
+self-documenting local REST API (1074 operations) — built for Claude
 Code and Grok first, and any agentic CLI works; the
 [AI setup guide](https://www.slowbookspro.com/ai/) has the paste-prompt.
 Settings → Connections → **Connect to AI assistant** connects Claude or
@@ -188,7 +188,7 @@ Full catalog in **[docs/features.md](docs/features.md)**. Highlights:
   Schedule C and the entity returns on tax lines you can edit, printable
   PDF pack
 - **Payroll & HR** — full US module with W-2/W-3/940/941, deductions,
-  garnishments, PTO, onboarding, and a token-accessed employee portal
+  garnishments, PTO, onboarding, and a token-accessed employee portal with [weekly timesheets](docs/weekly-timesheets.md)
   ([docs/payroll-hr-module.md](docs/payroll-hr-module.md))
 - **Inventory** — perpetual ledger, weighted-average cost, automatic
   COGS, reorder points

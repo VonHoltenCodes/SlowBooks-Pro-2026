@@ -1398,6 +1398,8 @@ _ADMIN_WRITE_PREFIXES = (
 # paperwork are the payroll clerk's, not the read-only reviewer's
 # (docs/server-edition.md; GHSA-pwj7-6qq3-h4fj). Every method.
 _ADMIN_ONLY_PREFIXES = (
+    "/api/time-entries/weekly",
+    "/api/time-entries/hours-report",
     "/api/payroll",
     "/api/tax-forms",
     "/api/document-audits",  # the forms' history and hash checks (#263)

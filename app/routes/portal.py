@@ -23,7 +23,7 @@ from pathlib import Path
 from urllib.parse import quote_plus
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from jinja2 import Environment, FileSystemLoader
 from sqlalchemy.orm import Session
 
@@ -46,6 +46,8 @@ from app.services.nacha_export import (
 from app.services.rate_limit import limiter
 from app.services.request_utils import client_ip as _client_ip
 from app.services.settings_service import get_all_settings
+from app.services import weekly_timesheets as weekly
+from app.schemas.weekly_timesheets import WeeklySave
 
 router = APIRouter(tags=["portal"])
 
@@ -923,6 +925,40 @@ def portal_pto_withdraw(
     cancel_pto_request(db, req)
     db.commit()
     return _portal_redirect("/portal/pto?withdrawn=1")
+
+
+@router.get("/portal/timesheets")
+@limiter.limit("30/minute")
+def portal_timesheets(request: Request, db: Session = Depends(get_db)):
+    emp = _employee_from_cookie(request, db)
+    return _render(
+        "timesheets.html", db, emp=emp, week=weekly.monday(date.today()).isoformat()
+    )
+
+
+@router.get("/portal/timesheets/data")
+@limiter.limit("30/minute")
+def portal_timesheet_data(request: Request, week: date, db: Session = Depends(get_db)):
+    emp = _employee_from_cookie(request, db)
+    return JSONResponse(
+        {**weekly.snapshot(db, emp.id, week), **weekly.choices(db)},
+        headers=_PORTAL_HEADERS,
+    )
+
+
+@router.post("/portal/timesheets/data")
+@limiter.limit("10/minute")
+def portal_timesheet_save(
+    request: Request, data: WeeklySave, db: Session = Depends(get_db)
+):
+    emp = _employee_from_cookie(request, db)
+    # A plain cross-site form cannot supply this header. The portal cookie
+    # also uses SameSite=Strict. Require an explicit JSON request.
+    if request.headers.get("X-Timesheet-Request") != "1" or not request.headers.get(
+        "content-type", ""
+    ).startswith("application/json"):
+        raise HTTPException(403, "Use the timesheet page to save time")
+    return JSONResponse(weekly.save_week(db, emp, data), headers=_PORTAL_HEADERS)
 
 
 @router.post("/portal/logout")

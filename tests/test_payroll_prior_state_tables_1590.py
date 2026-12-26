@@ -305,7 +305,7 @@ def test_the_migration_is_the_head():
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(_cfg("unused.db"))
-    assert script.get_heads() == ["e1792a7c3b50"]  # a token's API pack (#1792)
+    assert script.get_heads() == ["1805a7e5c003"]  # weekly timesheet lookup
     assert script.get_revision("a7d4e2c9b315").down_revision == REVISION
     assert script.get_revision(REVISION).down_revision == BELOW
 

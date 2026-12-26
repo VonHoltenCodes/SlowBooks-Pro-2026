@@ -8,6 +8,7 @@ import enum
 from sqlalchemy import (
     Boolean,
     Column,
+    Index,
     Integer,
     String,
     Date,
@@ -33,6 +34,9 @@ class TimeEntryStatus(str, enum.Enum):
 
 class TimeEntry(Base):
     __tablename__ = "time_entries"
+    __table_args__ = (
+        Index("ix_time_entries_employee_date_id", "employee_id", "date", "id"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     employee_id = Column(
@@ -51,6 +55,24 @@ class TimeEntry(Base):
     cost_code_id = Column(Integer, ForeignKey("cost_codes.id"), nullable=True)
     # Set once the entry has been posted to its job as labor cost
     job_cost_id = Column(Integer, ForeignKey("job_costs.id"), nullable=True)
+    # Native customer/work type are separate from imported QuickBooks labels.
+    customer_id = Column(
+        Integer,
+        ForeignKey("customers.id", name="fk_time_entries_customer_id"),
+        nullable=True,
+        index=True,
+    )
+    work_type_id = Column(
+        Integer,
+        ForeignKey("items.id", name="fk_time_entries_work_type_id"),
+        nullable=True,
+        index=True,
+    )
+    billable = Column(Boolean, nullable=False, default=False, server_default=false())
+    portal_entered = Column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    return_reason = Column(Text, nullable=True)
     notes = Column(Text, nullable=True)
     # Union payroll (#1654): the classification the hours were worked in,
     # of the employee's home local or of another local whose area the work
@@ -97,6 +119,8 @@ class TimeEntry(Base):
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
+    customer = relationship("Customer")
+    work_type = relationship("Item", foreign_keys=[work_type_id])
     employee = relationship("Employee")
     job = relationship("Job")
     cost_code = relationship("CostCode")
