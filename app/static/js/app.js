@@ -2267,14 +2267,76 @@ const App = {
         }
         App.navigate(String(t.link || `#/journal/${t.id}`).replace(/^\//, ''));
     },
+    _searchVersion: 0,
+    // Search the live menu, including folded sections. The menu's own
+    // visibility and the Fast Rack rules both apply at lookup and activation.
+    searchCommands() {
+        const commands = [];
+        const pages = new Set();
+        for (const link of $$('#sidebar .nav-links a.nav-link[data-page]')) {
+            if (link.closest('[hidden], .hidden, [aria-disabled="true"]')) continue;
+            const page = link.dataset.page;
+            const item = FastRack.CATALOG.find(c => c.kind === 'nav' && c.target === link.hash);
+            if (!FastRack.allowed(item || { page, write: !!link.closest('[data-write]') })) continue;
+            const label = [...link.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim();
+            if (!label) continue;
+            pages.add(page);
+            commands.push({ id: link.hash, label, section: 'Screens', run: () => App.navigate(link.hash) });
+        }
+        for (const [id, page] of [['create_invoice', 'invoices'], ['enter_bill', 'bills'], ['receive_payment', 'payments']]) {
+            const item = FastRack.byId(id);
+            if (pages.has(page) && FastRack.allowed(item)) {
+                commands.push({ id, label: FastRack.label(item), section: 'Actions', run: () => FastRack.go(item) });
+            }
+        }
+        commands.push(
+            { id: 'theme', label: 'Toggle Dark Mode', section: 'Actions', run: () => App.toggleTheme() },
+            { id: 'sidebar', label: 'Toggle Sidebar', section: 'Actions', run: () => App.toggleSidebar() },
+        );
+        return commands;
+    },
+    showSearchCommands(dropdown, query) {
+        dropdown.replaceChildren();
+        let section;
+        const words = query.toLowerCase().split(/\s+/);
+        for (const command of App.searchCommands()) {
+            if (!words.every(w => command.label.toLowerCase().includes(w))) continue;
+            if (section !== command.section) {
+                section = command.section;
+                const heading = document.createElement('div');
+                heading.className = 'search-section';
+                heading.textContent = section;
+                dropdown.append(heading);
+            }
+            const hit = document.createElement('div');
+            hit.className = 'search-item';
+            hit.tabIndex = 0;
+            hit.setAttribute('role', 'button');
+            hit.textContent = command.label;
+            hit.onkeydown = App.searchItemKey;
+            hit.onclick = () => {
+                const current = App.searchCommands().find(c => c.id === command.id);
+                closeSearchDropdown();
+                $('#global-search').focus();
+                current?.run();
+            };
+            dropdown.append(hit);
+        }
+        dropdown.classList.toggle('hidden', !dropdown.childElementCount);
+    },
+
     async globalSearch(query) {
         const dropdown = $('#search-results');
         if (!dropdown) return;
         clearTimeout(App._searchTimeout);
-        if (!query || query.length < 2) { dropdown.classList.add('hidden'); return; }
+        const version = ++App._searchVersion;
+        query = (query || '').trim();
+        if (query.length < 2) { dropdown.classList.add('hidden'); return; }
+        App.showSearchCommands(dropdown, query);
         App._searchTimeout = setTimeout(async () => {
             try {
                 const results = await API.get(`/search?q=${encodeURIComponent(query)}`);
+                if (version !== App._searchVersion) return;
                 let html = '';
                 // A document reads "number · who · amount", so a search for an
                 // amount (612.30) shows which document matched.
@@ -2330,12 +2392,17 @@ const App = {
                         });
                     }
                 }
-                if (!html) html = `<div class="search-item" style="color:var(--text-muted);">No results</div>`;
-                dropdown.innerHTML = html;
+                if (!html && !dropdown.childElementCount) html = `<div class="search-item" style="color:var(--text-muted);">No results</div>`;
+                // Keep keyboard focus on the local hit while records arrive.
+                dropdown.insertAdjacentHTML('beforeend', html);
                 dropdown.classList.remove('hidden');
             } catch (e) {
-                // Fallback to old search if unified endpoint not available
-                dropdown.classList.add('hidden');
+                if (version !== App._searchVersion) return;
+                const note = document.createElement('div');
+                note.className = 'search-section';
+                note.textContent = 'Record search unavailable';
+                dropdown.append(note);
+                dropdown.classList.remove('hidden');
             }
         }, 300);
     },
@@ -3654,6 +3721,8 @@ const App = {
         // Close search dropdown on click outside
         document.addEventListener('click', (e) => {
             if (!e.target.closest('#global-search') && !e.target.closest('#search-results')) {
+                App._searchVersion++;
+                clearTimeout(App._searchTimeout);
                 const dd = $('#search-results');
                 if (dd) dd.classList.add('hidden');
             }

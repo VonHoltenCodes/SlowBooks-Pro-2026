@@ -194,6 +194,7 @@ Full catalog in **[docs/features.md](docs/features.md)**. Highlights:
   COGS, reorder points
 - **Analytics + AI** — 8 live metrics, 90-day cash forecast, optional
   BYOK insights
+- **Global search** — find screens, actions and records with Ctrl+K or ⌘K
 - **Server Edition** — users, roles, attributed audit trail, serves the
   office from one PC, built into the same signed installer
   ([docs/server-edition.md](docs/server-edition.md))

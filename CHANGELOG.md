@@ -43,6 +43,8 @@ Release candidate 1 (`v2.34.0-rc.1`) is a pre-release for trying the next versio
 
 **A new account from a journal entry's line, and from "+ Add item" (#1687, @KeithBerg321).** An account missing from the chart meant leaving a journal entry unsaved, adding it on the Chart of Accounts, and starting the entry again. Each line of a journal entry and of a memorized journal entry now has the **Add** button that bills and expenses have beside their Account box: name the account, choose its type and what it is a sub-account of, and it is picked on that line and offered on the others, with everything typed so far kept. The form that **+ Add item** opens on an invoice, a bill and every other document has the same button beside its account: an income account on a sale, a cost of goods account on a purchase.
 
+**Find screens and actions in the search box (#1565).** Ctrl+K (⌘K on Mac) now finds screens and common actions alongside records. Results follow the company menu and sign-in permissions.
+
 **Two messages say what they mean.** A disposal dated before depreciation already posted was refused with "This asset is depreciated through April 15" when April 15 was the date of the last depreciation entry and the asset was depreciated through April 1. It now says "This asset's last depreciation entry is dated April 15, 2026"; the date it asks for is the same. And a bank file with one line in it reads "1 transaction found" and "Import 1 Transaction".
 
 ### Unreleased

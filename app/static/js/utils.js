@@ -1966,6 +1966,10 @@ function pickerAccounts(accounts, types, keepId) {
 }
 
 function closeSearchDropdown() {
+    if (window.App) {
+        App._searchVersion++;
+        clearTimeout(App._searchTimeout);
+    }
     const dd = $('#search-results');
     if (dd) dd.classList.add('hidden');
     const input = $('#global-search');
