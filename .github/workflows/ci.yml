@@ -879,12 +879,11 @@ jobs:
           # 616 with the browser module test_browser_row_more_clickable_1819.py.
           # 617 with the PostgreSQL step of test_migration_api_token_pack.py
           # (#1792), which needs a server CI does not have.
-          # 620 with the browser modules test_browser_search_actions_1565.py,
-          # test_browser_attachment_preview_1565.py and
-          # test_browser_preview_locations_1565.py (#1565).
-          # 621 with the PostgreSQL step of
+          # (#1565's browser tests run inside test_browser_find.py and
+          # test_browser_payment_attachments.py, so they add nothing here.)
+          # 618 with the PostgreSQL step of
           # test_migration_vendor_1099_misc_box.py (#1833).
-          MAX_SKIPS: "621"
+          MAX_SKIPS: "618"
         run: |
           total=0
           for f in shards/*/skips.txt; do
