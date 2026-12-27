@@ -4918,6 +4918,33 @@ const AttachmentPreview = {
     inDesktop() {
         return !!window.SlowbooksDesktop?.inShell();
     },
+    // Whether this browser loads a blob: file in a frame here. A blob page
+    // inherits the app's frame-ancestors 'none': Chromium and Firefox load
+    // it all the same, WebKit refuses it and leaves the frame blank. The
+    // PDF's own frame can't tell, since a PDF viewer's page is as closed to
+    // the app as a refused one, so a line of text is tried first: it can be
+    // read back only where it loaded.
+    framesLoad(within) {
+        return new Promise(resolve => {
+            const url = URL.createObjectURL(new Blob(['ok'], { type: 'text/plain' }));
+            const probe = document.createElement('iframe');
+            probe.hidden = true;
+            probe.tabIndex = -1;
+            const settle = () => {
+                clearTimeout(silent);
+                let loaded = false;
+                try { loaded = probe.contentDocument.body.textContent.trim() === 'ok'; } catch (e) { /* refused */ }
+                URL.revokeObjectURL(url);
+                probe.remove();
+                resolve(loaded);
+            };
+            // a frame stopped without a word never says it loaded
+            const silent = setTimeout(settle, 3000);
+            probe.onload = settle;
+            probe.src = url;
+            within.append(probe);
+        });
+    },
     async open(link) {
         this.close(false);
         const host = link.closest('#modal') || document.body;
@@ -4965,10 +4992,11 @@ const AttachmentPreview = {
             // can't open a file this page holds
             tab.hidden = this.inDesktop();
             const pdf = blob.type === 'application/pdf';
-            if (pdf && (this.inDesktop() || navigator.pdfViewerEnabled === false)) {
-                status.textContent = 'PDF preview unavailable in this browser. Download the file to view it.';
+            if (pdf && (this.inDesktop() || navigator.pdfViewerEnabled === false || !await this.framesLoad(panel))) {
+                if (this.active === current) status.textContent = 'PDF preview unavailable in this browser. Download the file to view it.';
                 return;
             }
+            if (this.active !== current) return;
             const view = document.createElement(pdf ? 'iframe' : 'img');
             view.title = link.textContent;
             if (!pdf) view.alt = link.textContent;

@@ -275,3 +275,35 @@ def test_the_desktop_window_previews_images_and_hands_pdfs_to_its_viewer(
         assert panel.count() == 0
     finally:
         page.close()
+
+
+def test_a_pdf_frame_the_browser_refuses_says_so(browser, company, books):
+    """WebKit reports a PDF viewer and still refuses the frame. The refusal
+    here is this browser's own, by a policy added to the page."""
+    page, handled = _open(browser, company)
+    try:
+        _attach(company, "bill", books["bill"], "Invoice.pdf")
+        _open_bill(page, handled, books["bill"])
+        page.evaluate(
+            "Object.defineProperty(navigator, 'pdfViewerEnabled', {value: true})"
+        )
+        panel = page.locator(".file-preview")
+        pdf = page.get_by_text("Invoice.pdf", exact=True)
+        pdf.click()
+        frame = panel.locator("[role=status] iframe")
+        frame.wait_for(timeout=4000)
+        assert panel.locator("iframe").count() == 1  # the trial frame is gone
+        page.keyboard.press("Escape")
+
+        page.evaluate("""() => {
+            const rule = document.createElement('meta');
+            rule.httpEquiv = 'Content-Security-Policy';
+            rule.content = "frame-src 'none'";
+            document.head.append(rule);
+        }""")
+        pdf.click()
+        panel.get_by_text("PDF preview unavailable", exact=False).wait_for(timeout=4000)
+        assert panel.locator("iframe").count() == 0
+        assert panel.get_by_text("Download", exact=True).is_visible()
+    finally:
+        page.close()
