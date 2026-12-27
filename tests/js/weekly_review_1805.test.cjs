@@ -39,6 +39,14 @@ test('a draft week, or one with no portal time, is not approved or returned', ()
     }
 });
 
+test('a draft or returned week can be deleted, whatever else the week holds', () => {
+    const P = page();
+    for (const status of ['draft', 'rejected']) assert.match(P.reviewActionsHtml([entry(status)]), /Delete week/);
+    const paidStaff = entry('approved', { portal_entered: false, locked: true });
+    assert.match(P.reviewActionsHtml([entry('draft'), paidStaff]), /Delete week/);
+    for (const status of ['submitted', 'approved']) assert.doesNotMatch(P.reviewActionsHtml([entry(status)]), /Delete week/);
+});
+
 test('the coding form sends what the office decides, cleared boxes included', () => {
     const ctx = { window: {}, T: s => s, escapeHtml: s => String(s ?? '') };
     vm.createContext(ctx);

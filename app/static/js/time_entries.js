@@ -276,8 +276,10 @@ const TimeEntriesPage = {
     reviewActionsHtml(entries) {
         const portal = entries.filter(e => e.portal_entered);
         if (!portal.length) return '<p>The employee entered no time in the portal this week.</p>';
-        if (entries.some(e => e.locked)) return `<p>Time in this week is paid or posted to a ${T('job')}, so the week cannot change. To correct it, first void the pay run (or discard its draft) or the ${T('job')} cost entry.</p>`;
+        const unfinished = portal.every(e => !e.locked && ['draft', 'rejected'].includes(e.status));
+        if (!unfinished && entries.some(e => e.locked)) return `<p>Time in this week is paid or posted to a ${T('job')}, so the week cannot change. To correct it, first void the pay run (or discard its draft) or the ${T('job')} cost entry.</p>`;
         const all = (...statuses) => portal.every(e => statuses.includes(e.status));
+        if (unfinished) return '<p>The employee has not submitted this week. Delete it if nobody will finish it, such as the draft of an employee who left.</p><button class="btn btn-danger" data-destructive onclick="TimeEntriesPage.deleteWeek()">Delete week</button>';
         if (!all('submitted', 'approved')) return '<p>The employee has not submitted this week.</p>';
         const approve = all('submitted');
         return `<p>${approve ? 'Verify the hours and applicable overtime rules before approving; approval uses existing overtime and union rules.' : 'This week is approved. Return it if the employee needs to correct it; it is then submitted and approved again.'}</p>
@@ -289,6 +291,15 @@ const TimeEntriesPage = {
         try {
             await API.post('/time-entries/weekly/review', {...this.reviewing, approve, reason: document.getElementById('ts-return-reason').value});
             toast(approve ? 'Week approved' : 'Week returned'); closeModal(); App.navigate('#/hr/time-entries');
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async deleteWeek() {
+        const { employee_id, week, version } = this.reviewing;
+        if (!(await askConfirm('Delete the time this employee entered for the week? Time the office entered stays.', { danger: true }))) return;
+        try {
+            await API.del('/time-entries/weekly?' + new URLSearchParams({ employee_id, week, version }));
+            toast('Week deleted'); closeModal(); App.navigate('#/hr/time-entries');
         } catch (err) { toast(err.message, 'error'); }
     },
 

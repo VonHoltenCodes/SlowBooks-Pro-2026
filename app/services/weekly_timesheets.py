@@ -28,6 +28,11 @@ USE_REVIEW = (
     "Review, and can return it to the employee to correct, approved or not, "
     "until it is paid or posted to a job."
 )
+USE_REVIEW_DELETE = (
+    "The employee entered this time in the portal, so it is deleted a week at a "
+    "time. An administrator opens the week from HR → Time Entries → Weekly "
+    "Review and deletes it there while it is a draft or returned."
+)
 
 
 # What the office decides about a portal row: how it is paid and costed.
@@ -411,6 +416,42 @@ def review_week(db, data: WeeklyReview):
             )
     db.commit()
     return snapshot(db, emp.id, data.week)
+
+
+def delete_week(db, employee_id: int, week: date, version: str) -> int:
+    """Clear away a portal week nobody will finish: the draft or returned
+    rows of an employee who left can be neither submitted nor approved, and a
+    draft would go on counting as time waiting for approval. Time the office
+    entered that week stays. Returns how many rows went."""
+    emp = db.get(Employee, employee_id)
+    if emp is None:
+        raise HTTPException(404, "Employee not found")
+    _lock(db, emp.id)
+    entries = _entries(db, emp.id, week, lock=True)
+    if _snapshot(entries, week)["version"] != version:
+        raise HTTPException(409, "The week changed. Reload it before deleting.")
+    portal = [e for e in entries if e.portal_entered]
+    if not portal:
+        raise HTTPException(409, "The employee entered no time in the portal this week")
+    _refuse_locked(portal)
+    if any(e.status not in EDITABLE for e in portal):
+        raise HTTPException(
+            409,
+            "Only a draft or returned week can be deleted. Return this week "
+            "first, then delete it.",
+        )
+    from app.services.union_options import resplit
+
+    worked = {(e.date, e.union_classification_id) for e in portal}
+    for e in portal:
+        db.delete(e)
+    db.flush()
+    # Drafts counted toward the union week's overtime; what is left does not
+    # share it with them any more.
+    for day, classification_id in worked:
+        resplit(db, emp, day, classification_id)
+    db.commit()
+    return len(portal)
 
 
 def _split_for_review(db, emp, entries, portal, week):

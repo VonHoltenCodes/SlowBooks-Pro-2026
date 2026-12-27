@@ -230,6 +230,16 @@ def review_weekly_timesheet(data: WeeklyReview, db: Session = Depends(get_db)):
     return weekly.review_week(db, data)
 
 
+@router.delete("/weekly")
+def delete_weekly_timesheet(
+    employee_id: int, week: date, version: str, db: Session = Depends(get_db)
+):
+    """Delete the draft or returned time an employee entered for a week. The
+    version is the one the week was read with."""
+    count = weekly.delete_week(db, employee_id, week, version)
+    return {"status": "deleted", "count": count}
+
+
 @router.get("/hours-report")
 def time_hours_report(
     start: date,
@@ -393,7 +403,7 @@ def delete_time_entry(entry_id: int, db: Session = Depends(get_db)):
             detail="Time entry is costed to a job and cannot be deleted",
         )
     if entry.portal_entered:
-        raise HTTPException(409, weekly.USE_REVIEW)
+        raise HTTPException(409, weekly.USE_REVIEW_DELETE)
     emp, day, cls_id = entry.employee, entry.date, entry.union_classification_id
     db.delete(entry)
     db.flush()

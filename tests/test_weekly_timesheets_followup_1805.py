@@ -232,3 +232,69 @@ def test_a_new_classification_splits_an_approved_week_by_its_sheet(
     assert r.status_code == 200, r.text
     assert (r.json()["hours_regular"], r.json()["hours_overtime"]) == (9, 1)
     assert r.json()["status"] == "approved"
+
+
+def _delete_week(client, eid, version):
+    return client.delete(
+        "/api/time-entries/weekly",
+        params={"employee_id": eid, "week": WEEK, "version": version},
+    )
+
+
+def _pending(client, eid):
+    rows = client.get(
+        "/api/time-entries/summary",
+        params={"period_start": WEEK, "period_end": "2026-09-20"},
+    ).json()
+    return sum(r["pending_count"] for r in rows if r["employee_id"] == eid)
+
+
+def test_a_draft_left_by_an_employee_who_left_is_cleared_away(
+    client, db_session, seed_accounts
+):
+    eid, portal = employee(client, "Leaver")
+    _, _, work, *_ = dimensions(db_session)
+    office = client.post(
+        "/api/time-entries",
+        json={"employee_id": eid, "date": "2026-09-15", "hours_regular": 3},
+    ).json()["id"]
+    client.post(f"/api/time-entries/{office}/approve", json={})
+    draft = save(portal, get_week(portal)["version"], [row(work, 8)]).json()
+    r = client.put(f"/api/employees/{eid}", json={"is_active": False})
+    assert r.status_code == 200, r.text
+    assert _pending(client, eid) == 1
+    run = pay(client, eid)
+    assert "not approved and not paid" in str(run)
+    assert client.delete(f"/api/payroll/{run['id']}").status_code == 200
+
+    portal_row = next(e for e in draft["entries"] if e["portal_entered"])
+    r = client.delete(f"/api/time-entries/{portal_row['id']}")
+    assert r.status_code == 409 and "Weekly Review" in r.json()["detail"]
+    assert _delete_week(client, eid, "0" * 64).status_code == 409
+    version = client.get(
+        "/api/time-entries/weekly", params={"employee_id": eid, "week": WEEK}
+    ).json()["version"]
+    r = _delete_week(client, eid, version)
+    assert r.status_code == 200, r.text
+    assert r.json()["count"] == 1
+    # the office's own entry stays, and nothing waits any more
+    assert [e.id for e in db_session.query(TimeEntry).all()] == [office]
+    assert _pending(client, eid) == 0
+    assert "not approved and not paid" not in str(pay(client, eid))
+
+
+def test_only_a_draft_or_returned_week_is_deleted(client, db_session):
+    eid, portal, week, _ = approved_week(client, db_session)
+    r = _delete_week(client, eid, week["version"])
+    assert r.status_code == 409 and "Return this week first" in r.json()["detail"]
+    returned = review(client, eid, week["version"], False, "Not worked").json()
+    assert portal.delete(
+        "/api/time-entries/weekly",
+        params={"employee_id": eid, "week": WEEK, "version": returned["version"]},
+    ).status_code in (401, 403)
+    assert _delete_week(client, eid, returned["version"]).status_code == 200
+    assert db_session.query(TimeEntry).count() == 0
+    empty = get_week(portal)
+    assert empty["editable"] and not empty["entries"]
+    assert _delete_week(client, eid, empty["version"]).status_code == 409
+    assert _delete_week(client, 10**6, empty["version"]).status_code == 404
