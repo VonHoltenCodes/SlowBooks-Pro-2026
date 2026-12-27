@@ -1,8 +1,16 @@
 """An administrator can always put a portal week right (#1805): return an
 approved one, code a row for pay, clear away one nobody can finish."""
 
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.models.jobs import Job
 from app.models.time_entries import TimeEntry, TimeEntryStatus
+from tests.test_prevailing_wage_1654 import book
+from tests.test_union_options_1654 import mini, set_options
 from tests.test_weekly_timesheets_1805 import (
+    HEADERS,
+    PORTAL,
     WEEK,
     dimensions,
     employee,
@@ -107,3 +115,120 @@ def test_a_job_costed_week_is_returned_after_the_cost_is_voided(
     assert r.status_code == 200, r.text
     r = review(client, eid, get_week(portal)["version"], False, "Wrong job")
     assert r.status_code == 200, r.text
+
+
+def _week_on(client, portal, eid, week, rows):
+    """The rows submitted and approved for a week of a test's own."""
+    version = portal.get(PORTAL, params={"week": week}).json()["version"]
+    r = portal.post(
+        PORTAL,
+        json={"week": week, "version": version, "rows": rows, "submit": True},
+        headers=HEADERS,
+    )
+    assert r.status_code == 200, r.text
+    r = client.post(
+        "/api/time-entries/weekly/review",
+        json={
+            "employee_id": eid,
+            "week": week,
+            "version": r.json()["version"],
+            "approve": True,
+        },
+    )
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_an_administrator_codes_portal_time_for_a_prevailing_wage_job(
+    client, db_session, seed_accounts
+):
+    b = book(client, union=False)
+    eid, portal = employee(client, "Prevail")
+    _, _, work, *_ = dimensions(db_session)
+    owner = db_session.get(Job, b["school"]).customer_id
+    week = _week_on(
+        client, portal, eid, "2026-07-06", [row(work, 8, owner, b["school"])]
+    )
+    url = f"/api/time-entries/{week['entries'][0]['id']}"
+    body = {
+        "period_start": "2026-07-06",
+        "period_end": "2026-07-12",
+        "pay_date": "2026-07-17",
+        "stubs": [{"employee_id": eid, "use_time_entries": True}],
+    }
+    assert client.post("/api/payroll", json=body).status_code == 422
+    # the hours, the date and the job stay the employee's
+    for change in (
+        {"hours_regular": 4},
+        {"date": "2026-07-07"},
+        {"job_id": b["shop"]},
+        {"customer_id": None},
+        {"union_split_by_hand": True},
+        {"status": "draft"},
+    ):
+        r = client.put(url, json={**change, "union_classification_id": b["lab"]})
+        assert r.status_code == 409, (change, r.text)
+    code = client.post(
+        "/api/cost-codes", json={"code": "01", "name": "Site", "cost_type": "labor"}
+    ).json()["id"]
+    # what stands may be sent back with the coding
+    r = client.put(
+        url,
+        json={
+            "union_classification_id": b["lab"],
+            "cost_code_id": code,
+            "hours_regular": 8,
+            "job_id": b["school"],
+            "status": "approved",
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["union_classification_id"] == b["lab"]
+    assert r.json()["cost_code_id"] == code
+    assert r.json()["status"] == "approved" and r.json()["hours_regular"] == 8
+    r = client.post("/api/payroll", json=body)
+    assert r.status_code == 201, r.text
+    # paid: the coding is what it was paid by
+    assert client.put(url, json={"cost_code_id": None}).status_code == 400
+
+
+def test_only_an_administrator_codes_portal_time(client, db_session):
+    _, _, week, _ = approved_week(client, db_session)
+    token = client.post(
+        "/api/tokens", json={"label": "clerk", "role": "bookkeeper"}
+    ).json()["token"]
+    clerk = TestClient(app)
+    clerk.headers["Authorization"] = f"Bearer {token}"
+    url = f"/api/time-entries/{week['entries'][0]['id']}"
+    assert clerk.put(url, json={"cost_code_id": None}).status_code == 403
+    assert client.put(url, json={"cost_code_id": None}).status_code == 200
+
+
+def test_a_new_classification_splits_an_approved_week_by_its_sheet(
+    client, db_session, seed_accounts
+):
+    m = mini(client, options={"overtime_rule": {"daily_after_hours": 8}})
+    eid, portal = employee(client, "Member")
+    _, _, work, *_ = dimensions(db_session)
+    r = client.put(
+        f"/api/employees/{eid}",
+        json={
+            "union_local_id": m["local"],
+            "union_classification_id": m["cls"]["Journeyman"],
+        },
+    )
+    assert r.status_code == 200, r.text
+    week = _week_on(client, portal, eid, "2026-07-06", [row(work, 10)])
+    entry = db_session.query(TimeEntry).one()
+    assert (entry.hours_regular, entry.hours_overtime) == (8, 2)
+    # the option alone leaves the approved split; a sheet with a later limit
+    # behind another classification does not
+    url = f"/api/time-entries/{week['entries'][0]['id']}"
+    set_options(client, m["sheet"], {"overtime_rule": {"daily_after_hours": 9}})
+    r = client.put(url, json={"union_second_wage": True})
+    assert r.status_code == 200, r.text
+    assert (r.json()["hours_regular"], r.json()["hours_overtime"]) == (8, 2)
+    r = client.put(url, json={"union_classification_id": m["cls"]["Apprentice 1"]})
+    assert r.status_code == 200, r.text
+    assert (r.json()["hours_regular"], r.json()["hours_overtime"]) == (9, 1)
+    assert r.json()["status"] == "approved"

@@ -30,6 +30,38 @@ USE_REVIEW = (
 )
 
 
+# What the office decides about a portal row: how it is paid and costed.
+# Everything else on the row is what the employee entered.
+OFFICE_FIELDS = {
+    "union_classification_id",
+    "union_second_wage",
+    "union_no_contribution",
+    "union_extra_ids",
+    "cost_code_id",
+}
+
+
+def check_office_change(entry: TimeEntry, fields: dict) -> None:
+    """Refuse a change to what the employee entered. A field sent back as it
+    stands is no change, so a client can round-trip the whole entry."""
+    for name, value in fields.items():
+        if name in OFFICE_FIELDS:
+            continue
+        now = getattr(entry, name)
+        if name == "status":
+            now = now.value
+        elif name.startswith("hours_"):
+            now, value = Decimal(str(now or 0)), Decimal(str(value or 0))
+        if now != value:
+            raise HTTPException(
+                409,
+                "The employee entered this time in the portal: only its union "
+                "classification and options and its cost code can be set here. "
+                "To correct anything else, return the week to the employee from "
+                "HR → Time Entries → Weekly Review.",
+            )
+
+
 def monday(day: date) -> date:
     return day - timedelta(days=day.weekday())
 
@@ -174,8 +206,8 @@ def _public(entry):
 
 def _snapshot(entries, week):
     public = [_public(e) for e in entries]
-    # A split can change without changing total hours, so include it in the
-    # review version without exposing any pay/rate data.
+    # A split or the office's coding can change without changing total hours,
+    # so include them in the review version without exposing any pay/rate data.
     splits = [
         [
             str(e.hours_regular),
@@ -184,6 +216,10 @@ def _snapshot(entries, week):
             e.pay_run_id,
             e.job_cost_id,
             e.union_classification_id,
+            e.union_second_wage,
+            e.union_no_contribution,
+            e.union_extras_json,
+            e.cost_code_id,
         ]
         for e in entries
     ]

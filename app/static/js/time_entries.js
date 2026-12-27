@@ -17,6 +17,9 @@ const TimeEntriesPage = {
         // Union Payroll (#1654): the classification each entry was worked in
         const union = typeof App !== 'undefined' && App.featureOn('union_payroll') && typeof UnionPage !== 'undefined';
         const admin = typeof App !== 'undefined' && App.role === 'admin';
+        // what the office sets on a portal row (its hours stay the employee's)
+        if (admin && entries.some(en => en.portal_entered)) await CostCodes.load();
+        const coding = admin && (union || (typeof CostCodes !== 'undefined' && CostCodes.any()));
         const hrs = (v) => Number(v || 0).toFixed(2);
         // the employee filter sits in the heading row and keeps that
         // employee's entries on every page of the list (#1647)
@@ -66,7 +69,7 @@ const TimeEntriesPage = {
                     <td>${statusBadge(en.status)}${en.pay_run_id ? ' <span class="badge" style="font-size:9px">paid</span>' : ''}${en.source ? ' <span class="badge" style="font-size:9px" title="Imported from QuickBooks; never paid by a pay run">QuickBooks</span>' : ''}</td>
                     <td class="actions">
                         ${en.portal_entered ? (admin ? rowAction('Review week', `TimeEntriesPage.reviewEntry(${Number(en.employee_id)}, '${en.date}')`) : '') : rowAction('Approve', `TimeEntriesPage.approve(${en.id})`, { cls: 'btn-primary', off: undecided ? '' : TimeEntriesPage.decidedWhy(en) })}
-                        ${en.portal_entered ? '' : rowAction('Reject', `TimeEntriesPage.reject(${en.id})`, { off: undecided ? '' : TimeEntriesPage.decidedWhy(en) })}
+                        ${en.portal_entered ? (coding ? rowAction('Set coding', `TimeEntriesPage.showCoding(${Number(en.id)})`, { off: TimeEntriesPage.codingWhy(en) }) : '') : rowAction('Reject', `TimeEntriesPage.reject(${en.id})`, { off: undecided ? '' : TimeEntriesPage.decidedWhy(en) })}
                     </td>
                 </tr>`;
             },
@@ -78,6 +81,55 @@ const TimeEntriesPage = {
     decidedWhy(en) {
         if (en.pay_run_id) return 'A pay run has paid this time';
         return en.status === 'approved' ? 'This time is already approved' : 'This time was rejected';
+    },
+
+    // Why a portal row's coding cannot be set, for the grayed button.
+    codingWhy(en) {
+        if (en.pay_run_id) return 'This time is on a pay run';
+        return en.job_cost_id ? `This time is posted to its ${T('job')}` : '';
+    },
+
+    // An administrator's side of a portal row (#1805): the union or wage
+    // determination classification and options it is paid by, and its cost
+    // code. The form carries the row's employee, date and job unseen, as the
+    // union fields read them from the Log Time form.
+    async showCoding(id) {
+        try {
+            const [entries, emps] = await Promise.all([API.get('/time-entries'), API.get('/employees?active_only=false')]);
+            const en = entries.find(e => e.id === id);
+            if (!en) throw new Error('This time entry is no longer there');
+            await CostCodes.load();
+            const codeGroup = CostCodes.any() ? `<div class="form-group"><label for="te-coding-code">Cost Code</label><select id="te-coding-code" name="cost_code_id">${CostCodes.optionsHtml(en.cost_code_id)}</select></div>` : '';
+            const unionGroup = typeof UnionPage !== 'undefined' ? await UnionPage.timeEntryFieldsHtml(emps) : '';
+            const hours = [en.hours_regular, en.hours_overtime, en.hours_doubletime].reduce((n, h) => n + Number(h || 0), 0);
+            openModal('Set Coding', `
+                <form data-coding-only onsubmit="TimeEntriesPage.saveCoding(event, ${Number(en.id)})">
+                    <p><strong>${escapeHtml(en.employee_name || '')}</strong> · ${formatDate(en.date)} · ${escapeHtml(en.job_name || en.customer_name || '')} · ${hours.toFixed(2)} hours</p>
+                    <p>The hours, date, ${T('customer')} and ${T('job')} are the employee's. To correct those, return the week.</p>
+                    <input type="hidden" name="employee_id" value="${Number(en.employee_id)}">
+                    <input type="hidden" name="date" value="${escapeHtml(en.date)}">
+                    <input type="hidden" name="job_id" value="${en.job_id ? Number(en.job_id) : ''}">
+                    <div class="form-grid">${codeGroup}${unionGroup}</div>
+                    <div class="form-actions">
+                        <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                        <button type="submit" class="btn btn-primary">Save Coding</button>
+                    </div>
+                </form>`);
+            if (unionGroup) await UnionPage.timeEntryShow(en);
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async saveCoding(e, id) {
+        e.preventDefault();
+        const form = Object.fromEntries(new FormData(e.target).entries());
+        const data = typeof UnionPage !== 'undefined' ? UnionPage.timeEntryCodingPayload(form) : {};
+        if ('cost_code_id' in form) data.cost_code_id = form.cost_code_id ? Number(form.cost_code_id) : null;
+        try {
+            await API.put(`/time-entries/${id}`, data);
+            toast('Coding saved');
+            closeModal();
+            App.navigate('#/hr/time-entries');
+        } catch (err) { toast(err.message, 'error'); }
     },
 
     async showForm() {

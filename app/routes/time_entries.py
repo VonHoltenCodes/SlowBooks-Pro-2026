@@ -6,13 +6,14 @@
 from datetime import datetime, timezone, date
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from app.services.terminology import said, terms_from_db
 from app.schemas.common import StrictModel
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
 from app.routes._helpers import reject_null_updates
+from app.routes._roles import require_admin
 from app.models.payroll import Employee
 from app.models.time_entries import TimeEntry, TimeEntryStatus
 from app.schemas.time_entries import (
@@ -86,12 +87,14 @@ def _check_union_options(db: Session, emp: Employee, entry_like: dict) -> None:
         raise HTTPException(status_code=422, detail=why)
 
 
-def _resplit(db: Session, emp, day, classification_id) -> None:
+def _resplit(
+    db: Session, emp, day, classification_id, approved_portal: bool = False
+) -> None:
     """A sheet's overtime rule splits the pay week's entries again (#1654);
     nothing happens without one."""
     from app.services.union_options import resplit
 
-    resplit(db, emp, day, classification_id)
+    resplit(db, emp, day, classification_id, approved_portal)
 
 
 def _check_union(db: Session, emp: Employee, classification_id, job_id=None) -> None:
@@ -268,7 +271,10 @@ def time_hours_report(
 
 @router.put("/{entry_id}", response_model=TimeEntryResponse)
 def update_time_entry(
-    entry_id: int, data: TimeEntryUpdate, db: Session = Depends(get_db)
+    entry_id: int,
+    data: TimeEntryUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
 ):
     entry = db.query(TimeEntry).filter(TimeEntry.id == entry_id).first()
     if not entry:
@@ -286,9 +292,12 @@ def update_time_entry(
             status_code=400,
             detail="Time entry is costed to a job and cannot be edited",
         )
-    if entry.portal_entered:
-        raise HTTPException(409, weekly.USE_REVIEW)
     fields = reject_null_updates(TimeEntry, data.model_dump(exclude_unset=True))
+    if entry.portal_entered:
+        # Portal time is an administrator's to review, and so is its coding.
+        require_admin(request)
+        weekly.check_office_change(entry, fields)
+        fields = {k: v for k, v in fields.items() if k in weekly.OFFICE_FIELDS}
     if {"customer_id", "work_type_id", "job_id", "billable"} & fields.keys():
         if (
             entry.customer_id is not None
@@ -348,10 +357,16 @@ def update_time_entry(
         if extra_ids is not None:
             fields["union_extras_json"] = extras_json(extra_ids)
     old_day, old_class = entry.date, entry.union_classification_id
+    # A portal week's approved split stands until the classification behind
+    # it changes: the new one's sheet may split overtime another way.
+    recoded = (
+        entry.portal_entered
+        and fields.get("union_classification_id", old_class) != old_class
+    )
     for key, val in fields.items():
         setattr(entry, key, val)
     db.flush()
-    _resplit(db, entry.employee, entry.date, entry.union_classification_id)
+    _resplit(db, entry.employee, entry.date, entry.union_classification_id, recoded)
     if old_day != entry.date:
         _resplit(db, entry.employee, old_day, old_class)
     db.commit()

@@ -1122,7 +1122,8 @@ const UnionPage = {
         if (!ctx) return '';
         const parts = [];
         const chosen = state.extras || new Set();
-        if (ctx.overtime_rule) {
+        // the coding of time the employee entered: its hours are not typed here
+        if (ctx.overtime_rule && !state.codingOnly) {
             const total = state.total == null ? '' : Number(state.total);
             parts.push(`<div class="form-group full-width union-rule" role="note" style="font-size:12px;margin:4px 0">
                     Overtime rule of the sheet "${escapeHtml(ctx.work_sheet ? ctx.work_sheet.label : '')}": ${escapeHtml(ctx.overtime_rule)}. Type the day's hours and the split above is filled in; change it by hand to keep your own.</div>
@@ -1174,6 +1175,7 @@ const UnionPage = {
             .reduce((t, k) => t + (parseFloat(form[k] && form[k].value) || 0), 0);
         return {
             extras,
+            codingOnly: !!(form.dataset && 'codingOnly' in form.dataset),
             byHand: !!(hand && hand.checked),
             noContribution: !!(nc && nc.checked),
             total: totalBox && totalBox.value !== '' ? Number(totalBox.value) : (typed || null),
@@ -1272,6 +1274,42 @@ const UnionPage = {
             delete data[k];
         }
         if (extras.length) data.union_extra_ids = extras;
+        return data;
+    },
+
+    // The union fields filled from an entry already made (#1805: the coding
+    // of time an employee entered): its classification, marks and extras.
+    async timeEntryShow(en) {
+        UnionPage._teCtx = null;
+        UnionPage.timeEntryEmployeeChanged(en.employee_id);
+        const sel = document.getElementById('te-union-class');
+        if (sel) {
+            const now = en.union_classification_id ? String(en.union_classification_id) : '';
+            sel.value = now;
+            // one no longer offered (made inactive since) is kept, not cleared by a save
+            if (sel.value !== now) sel.add(new Option(en.union_classification_name || now, now, true, true));
+        }
+        const second = document.getElementById('te-union-second');
+        if (second) second.checked = !!en.union_second_wage;
+        await UnionPage.timeEntryContextChanged();
+        const nc = document.getElementById('te-union-nocontrib');
+        if (nc) nc.checked = !!en.union_no_contribution;
+        for (const x of en.union_extra_ids || []) {
+            const box = document.getElementById(`te-union-extra-${Number(x)}`);
+            if (box) box.checked = true;
+        }
+    },
+
+    // That form's values as the API takes them. An unticked box is sent, so
+    // it can be cleared; the options only when the form drew them.
+    timeEntryCodingPayload(form) {
+        if (!('union_classification_id' in form)) return {};
+        const all = UnionPage.timeEntryPayload({ ...form });
+        const data = { union_classification_id: all.union_classification_id, union_second_wage: all.union_second_wage };
+        if (UnionPage._teCtx) {
+            data.union_no_contribution = !!all.union_no_contribution;
+            data.union_extra_ids = all.union_extra_ids || [];
+        }
         return data;
     },
 

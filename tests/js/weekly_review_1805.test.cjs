@@ -38,3 +38,25 @@ test('a draft week, or one with no portal time, is not approved or returned', ()
         assert.doesNotMatch(page().reviewActionsHtml(rows), /Approve week|Return week/);
     }
 });
+
+test('the coding form sends what the office decides, cleared boxes included', () => {
+    const ctx = { window: {}, T: s => s, escapeHtml: s => String(s ?? '') };
+    vm.createContext(ctx);
+    vm.runInContext(fs.readFileSync(path.join(JS, 'union_payroll.js'), 'utf8') + '\nthis.U = UnionPage;', ctx);
+    const plain = v => JSON.parse(JSON.stringify(v));
+    const form = { employee_id: '7', date: '2026-09-14', job_id: '3', union_classification_id: '11' };
+    // no option fields drawn: none sent, so the row keeps what it has
+    assert.deepEqual(plain(ctx.U.timeEntryCodingPayload(form)), { union_classification_id: 11, union_second_wage: false });
+    ctx.U._teCtx = { extras: [] };
+    assert.deepEqual(plain(ctx.U.timeEntryCodingPayload({ ...form, union_classification_id: '', union_extra_5: 'true' })), {
+        union_classification_id: null, union_second_wage: false, union_no_contribution: false, union_extra_ids: [5],
+    });
+    // Union Payroll off: nothing of the union's
+    assert.deepEqual(plain(ctx.U.timeEntryCodingPayload({ employee_id: '7' })), {});
+    // the day's hours are not asked for while coding an employee's time
+    const rule = { overtime_rule: 'over 8 hours', no_contribution_hours: true, work_sheet: { label: 'S' } };
+    assert.match(ctx.U.entryOptionsHtml(rule, {}), /te-union-total/);
+    const coding = ctx.U.entryOptionsHtml(rule, { codingOnly: true });
+    assert.doesNotMatch(coding, /te-union-total|te-union-hand/);
+    assert.match(coding, /te-union-nocontrib/);
+});
