@@ -1,5 +1,6 @@
 """Server-side OpenID Connect configuration and authorization."""
 
+import importlib
 import os
 import json
 from app.models.users import VALID_ROLES
@@ -59,9 +60,33 @@ def settings():
     )
 
 
+# joserfc first: Authlib needs it too, so its absence would read as Authlib's
+_LIBRARIES = (
+    ("joserfc", ("joserfc.jwt", "joserfc.jwk")),
+    ("Authlib", ("authlib.oidc.core", "authlib.integrations.httpx_client")),
+)
+
+
+def require_libraries():
+    """Refuse to start rather than fail at the first person's sign-in."""
+    for package, modules in _LIBRARIES:
+        try:
+            for module in modules:
+                importlib.import_module(module)
+        except ImportError:
+            raise RuntimeError(
+                f"FATAL: OIDC_ENABLED is true but the {package} package is missing "
+                "or cannot be loaded; install it from requirements.txt, or set "
+                "OIDC_ENABLED=false, and start SlowBooks Pro again."
+            ) from None
+
+
 def validate_server(https, multiple):
-    if settings() and (not https or multiple):
+    if not settings():
+        return
+    if not https or multiple:
         raise ValueError("OIDC requires FORCE_HTTPS and one company")
+    require_libraries()
 
 
 def parse_mapping(raw):

@@ -1,11 +1,12 @@
-"""OIDC code flow. Provider URLs come exclusively from configured discovery."""
+"""OIDC code flow. Provider URLs come exclusively from configured discovery.
+
+Authlib and joserfc are imported where they are used, never at the top: this
+module loads on every install, the desktop app included, and only a server
+with OIDC on needs them (oidc.validate_server checks for them at startup).
+"""
 
 from urllib.parse import urlsplit
 import httpx
-from authlib.oidc.core import CodeIDToken
-from joserfc import jwt
-from joserfc.jwk import KeySet
-from authlib.integrations.httpx_client import OAuth2Client
 
 
 def fetch(url):
@@ -30,8 +31,14 @@ def discover(cfg):
     return metadata
 
 
+def oauth_client_class():
+    from authlib.integrations.httpx_client import OAuth2Client
+
+    return OAuth2Client
+
+
 def client(cfg):
-    return OAuth2Client(
+    return oauth_client_class()(
         cfg.client_id,
         cfg.secret,
         scope=cfg.scopes,
@@ -65,6 +72,10 @@ def exchange(cfg, meta, code, verifier):
 
 
 def verify(cfg, meta, tokens, nonce):
+    from authlib.oidc.core import CodeIDToken
+    from joserfc import jwt
+    from joserfc.jwk import KeySet
+
     keys = KeySet.import_key_set(fetch(meta["jwks_uri"]))
     decoded = jwt.decode(
         tokens["id_token"], keys, algorithms=["RS256", "ES256", "PS256"]
