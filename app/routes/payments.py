@@ -627,7 +627,7 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
     # Lock the payment for the read-check-write, as the void does: two
     # applies at once, or an apply and a refund, must not both spend the
     # same remainder.
-    _claim(db, Payment, payment_id)
+    _claim(db, Payment, payment_id, "change to")
     payment = (
         db.query(Payment).filter(Payment.id == payment_id).with_for_update().first()
     )
@@ -915,14 +915,14 @@ def add_discount(
     return resp
 
 
-def _claim(db: Session, model, row_id: int) -> None:
+def _claim(db: Session, model, row_id: int, saving: str = "discount on") -> None:
     """Hold the row before anything is read (#665), so two requests can't
     both act on what it said a moment ago."""
     customer_refunds.claim(
         db,
         model,
         row_id,
-        "Another change to this payment is being saved; try again in a moment.",
+        f"Another {saving} this payment is being saved; try again in a moment.",
     )
 
 
