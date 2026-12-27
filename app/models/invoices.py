@@ -33,17 +33,28 @@ from app.models.column_types import DocumentTaxRate
 
 
 class InvoiceStatus(str, enum.Enum):
-    DRAFT = "draft"  # "Pending" in the QB2003 UI
+    # Not in the books: no posting, nothing owed, no stock moved. Saved with
+    # "Save As Draft" and posted when its Post button is pressed.
+    DRAFT = "draft"
+    # In the books and not marked sent: what an ordinary save makes.
+    OPEN = "open"
     SENT = "sent"
     PARTIAL = "partial"
     PAID = "paid"
     VOID = "void"
 
 
+# The statuses of an invoice that is not in the books, so no figure counts it,
+# and of one that is and still has money to come.
+INVOICE_NOT_POSTED = (InvoiceStatus.VOID, InvoiceStatus.DRAFT)
+INVOICE_OPEN = (InvoiceStatus.OPEN, InvoiceStatus.SENT, InvoiceStatus.PARTIAL)
+
+
 def _new_pay_token(context):
     """A new invoice's pay token: none for one kept off online payment
-    (#1295), whose row says so in the same INSERT."""
-    if context.get_current_parameters().get("no_online_payment"):
+    (#1295) or saved as a draft, whose row says so in the same INSERT."""
+    row = context.get_current_parameters()
+    if row.get("no_online_payment") or row.get("status") == InvoiceStatus.DRAFT:
         return None
     return str(uuid.uuid4())
 
@@ -56,7 +67,7 @@ class Invoice(Base):
     customer_id = Column(
         Integer, ForeignKey("customers.id"), nullable=False, index=True
     )
-    status = Column(Enum(InvoiceStatus), default=InvoiceStatus.DRAFT, index=True)
+    status = Column(Enum(InvoiceStatus), default=InvoiceStatus.OPEN, index=True)
 
     date = Column(Date, nullable=False, index=True)
     due_date = Column(Date, nullable=True)
@@ -227,8 +238,10 @@ def _no_pay_token(_mapper, _connection, target):
     whatever path saves it: the form and the API, Duplicate, a recurring
     schedule, an importer. A token a maker set is cleared before the row is
     written, and one held when the switch goes on goes with that save; the
-    column's default (_new_pay_token) makes none for it."""
-    if target.no_online_payment:
+    column's default (_new_pay_token) makes none for it. A draft holds none
+    either: it is not owed, so there is nothing to pay; posting gives it
+    one."""
+    if target.no_online_payment or target.status == InvoiceStatus.DRAFT:
         target.payment_token = None
 
 

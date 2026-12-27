@@ -108,7 +108,7 @@ def test_printing_marks_nothing_sent(client, three):
     ids = ",".join(str(inv["id"]) for inv in three)
     assert client.get(f"/api/invoices/print-preview?ids={ids}").status_code == 200
     for inv in three:
-        assert client.get(f"/api/invoices/{inv['id']}").json()["status"] == "draft"
+        assert client.get(f"/api/invoices/{inv['id']}").json()["status"] == "open"
 
 
 def test_an_unknown_invoice_is_a_404(client, three):

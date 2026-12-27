@@ -20,7 +20,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.credit_memos import CreditApplication, CreditMemo, CreditMemoStatus
-from app.models.invoices import Invoice, InvoiceStatus
+from app.models.invoices import INVOICE_NOT_POSTED, Invoice
 from app.models.payments import Payment, PaymentAllocation
 
 ZERO = Decimal("0")
@@ -73,7 +73,7 @@ class StatementSource:
 
     def _invoice_query(self):
         return self.db.query(Invoice).filter(
-            Invoice.status != InvoiceStatus.VOID, Invoice.date <= self.as_of
+            Invoice.status.notin_(INVOICE_NOT_POSTED), Invoice.date <= self.as_of
         )
 
     def _payment_query(self):

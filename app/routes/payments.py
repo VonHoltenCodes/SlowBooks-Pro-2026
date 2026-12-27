@@ -20,6 +20,7 @@ from app.models.payments import (
     PaymentLedgerApplication,
 )
 from app.models.invoices import Invoice, InvoiceStatus
+from app.services.draft_invoices import refuse_if_draft
 from app.models.contacts import Customer
 from app.services.sub_customers import pays_for, refuse_unless_pays_for
 from app.models.transactions import Transaction, TransactionLine
@@ -395,6 +396,7 @@ def create_payment(
                 raise HTTPException(
                     status_code=404, detail=f"Invoice {alloc_data.invoice_id} not found"
                 )
+            refuse_if_draft(db, invoice)
             # The payer's own invoice, or one of a sub-customer billed with
             # it (#638): a property's payment pays its tenants' invoices.
             if not pays_for(db, data.customer_id, invoice):
@@ -685,6 +687,7 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
             # A payment pays its own customer's invoices only (#189), and
             # those of a sub-customer billed with it (#638).
             refuse_unless_pays_for(db, payment.customer_id, invoice, "payment")
+            refuse_if_draft(db, invoice)
             if invoice.status == InvoiceStatus.VOID:
                 raise HTTPException(
                     status_code=400,
@@ -844,6 +847,7 @@ def add_discount(
     )
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
+    refuse_if_draft(db, invoice, "be given a discount")
     number = invoice.invoice_number
     on_it = [a for a in payment.allocations if a.invoice_id == invoice.id]
     paid = next((a for a in on_it if not a.from_remainder), None)

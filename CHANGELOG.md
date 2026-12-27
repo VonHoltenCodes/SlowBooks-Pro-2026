@@ -135,6 +135,10 @@ Release candidate 1 (`v2.34.0-rc.1`) is a pre-release for trying the next versio
 - **The entry stays while a payment is on it.** Voiding it, or changing the amount, account or name the payment settled, is refused until the payment is voided. Its other lines can be edited.
 - **Not for a payment in a foreign currency**, nor for an entry whose income or cost counts on one accounting basis only. Each is refused with the reason.
 
+**A draft invoice stays out of the books until you post it.** Every invoice was posted the moment it was saved, and Draft only meant it had not been marked sent. **Save As Draft**, beside the ordinary save, now keeps an invoice out of everything: receivables, income, sales tax, stock, job costs, the customer's balance and statements, aging, reminders and every report. You can change it as often as you like or delete it; it prints marked DRAFT, and it cannot be paid, credited or emailed yet. **Post Invoice** on its page posts it, on its own date, exactly as an ordinary save would. The ordinary save works as before.
+
+**Invoices that read "Draft" now read "Open".** Those invoices were always in your books, and they stay there: nothing moves, and no balance, report or closed period changes. Open means posted and not marked sent, and Mark Sent works on it as it did. The same goes for the drafts in a backup from an earlier version when you restore it. For API users: a new invoice answers `status: "open"` where it answered `"draft"`; send `status: "draft"` to save one without posting, `POST /api/invoices/{id}/post` to post it, and `DELETE /api/invoices/{id}` to delete it. An invoice list filtered by `status=draft` now finds only true drafts.
+
 ### Unreleased
 
 ### v2.33.6 — An expense entered for a 1099 vendor counts on the 1099

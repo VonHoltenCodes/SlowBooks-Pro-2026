@@ -1980,6 +1980,7 @@ input:is([type="checkbox"], [type="radio"], [type="file"]):focus-visible {
 }
 
 .badge-draft   { background: #e8ecf0; color: #4a5568; border: 1px solid #c8ccd4; }
+.badge-open    { background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; }
 .badge-sent    { background: #dbeafe; color: #1e40af; border: 1px solid #93c5fd; }
 .badge-partial { background: #fef3c7; color: #92400e; border: 1px solid #fbbf24; }
 .badge-paid    { background: #d1fae5; color: #065f46; border: 1px solid #6ee7b7; }

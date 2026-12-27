@@ -917,7 +917,8 @@ jobs:
           # test_ledger_applications_1288.py (2) (#1288)
           # 647 with the PostgreSQL step of
           # test_migration_cost_categories_1206.py (#1206)
-          MAX_SKIPS: "647"
+          # 648 with the PostgreSQL step of test_migration_draft_invoices.py
+          MAX_SKIPS: "648"
         run: |
           total=0
           for f in shards/*/skips.txt; do

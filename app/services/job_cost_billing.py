@@ -44,7 +44,7 @@ from sqlalchemy.orm import Session
 from app.models.accounts import Account
 from app.models.bills import Bill, BillLine, BillStatus
 from app.models.contacts import Customer, Vendor
-from app.models.invoices import Invoice, InvoiceLine, InvoiceLineCost
+from app.models.invoices import Invoice, InvoiceLine, InvoiceLineCost, InvoiceStatus
 from app.models.items import Item
 from app.models.jobs import Job
 from app.models.transactions import Transaction, TransactionLine
@@ -92,23 +92,27 @@ def _billed(
     exclude_invoice_id: Optional[int] = None,
     as_of: Optional[date] = None,
 ) -> dict[int, Decimal]:
-    """How much of each cost is billed, by the cost's line id. A link row
-    always belongs to a live invoice (a void deletes its rows)."""
+    """How much of each cost is billed, by the cost's line id. A void
+    deletes its invoice's link rows; a draft keeps its own, and they count
+    from the day it is posted: until then nothing is billed by it."""
     ids = list(ids)
     if not ids:
         return {}
     out: dict[int, Decimal] = {}
     # in pieces, so a long list never passes the database's parameter limit
     for start in range(0, len(ids), 500):
-        q = db.query(column, func.sum(InvoiceLineCost.amount)).filter(
-            column.in_(ids[start : start + 500])
+        q = (
+            db.query(column, func.sum(InvoiceLineCost.amount))
+            .join(Invoice, Invoice.id == InvoiceLineCost.invoice_id)
+            .filter(
+                column.in_(ids[start : start + 500]),
+                Invoice.status != InvoiceStatus.DRAFT,
+            )
         )
         if exclude_invoice_id is not None:
             q = q.filter(InvoiceLineCost.invoice_id != exclude_invoice_id)
         if as_of is not None:
-            q = q.join(Invoice, Invoice.id == InvoiceLineCost.invoice_id).filter(
-                Invoice.date <= as_of
-            )
+            q = q.filter(Invoice.date <= as_of)
         for line_id, total in q.group_by(column):
             out[line_id] = _q(_d(total))
     return out
@@ -850,12 +854,23 @@ def _billed_on(db: Session, links: list[InvoiceLineCost], t=None) -> str:
     return ", ".join(parts[:-1]) + f" and {parts[-1]}"
 
 
-def _bill_links(db: Session, bill: Bill) -> dict[int, list[InvoiceLineCost]]:
+def _bill_links(
+    db: Session, bill: Bill, drafts: bool = True
+) -> dict[int, list[InvoiceLineCost]]:
+    """The invoice lines that name the bill's costs, by bill line. A draft
+    invoice's hold the bill in place as any do, so a change to the bill
+    never leaves one naming a cost that is gone; `drafts=False` leaves them
+    out, for what is billed."""
     ids = [ln.id for ln in bill.lines]
     out: dict[int, list[InvoiceLineCost]] = defaultdict(list)
     if not ids:
         return out
-    for link in db.query(InvoiceLineCost).filter(InvoiceLineCost.bill_line_id.in_(ids)):
+    q = db.query(InvoiceLineCost).filter(InvoiceLineCost.bill_line_id.in_(ids))
+    if not drafts:
+        q = q.join(Invoice, Invoice.id == InvoiceLineCost.invoice_id).filter(
+            Invoice.status != InvoiceStatus.DRAFT
+        )
+    for link in q:
         out[link.bill_line_id].append(link)
     return out
 
@@ -1113,8 +1128,13 @@ def journal_line_states(db: Session, lines, t=None) -> dict[int, dict]:
     by_cost: dict[int, list[InvoiceLineCost]] = defaultdict(list)
     ids = list(paid_lines)
     for start in range(0, len(ids), 500):
-        for link in db.query(InvoiceLineCost).filter(
-            InvoiceLineCost.transaction_line_id.in_(ids[start : start + 500])
+        for link in (
+            db.query(InvoiceLineCost)
+            .join(Invoice, Invoice.id == InvoiceLineCost.invoice_id)
+            .filter(
+                InvoiceLineCost.transaction_line_id.in_(ids[start : start + 500]),
+                Invoice.status != InvoiceStatus.DRAFT,
+            )
         ):
             by_cost[link.transaction_line_id].append(link)
     for line_id, links in by_cost.items():
@@ -1131,7 +1151,7 @@ def journal_line_states(db: Session, lines, t=None) -> dict[int, dict]:
         bill = db.get(Bill, bill_id)
         if bill is None:
             continue
-        links = _bill_links(db, bill)
+        links = _bill_links(db, bill, drafts=False)
         if not links:
             continue
         costs = sorted(

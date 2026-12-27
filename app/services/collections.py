@@ -66,7 +66,7 @@ from app.models.collections import (
 from app.models.contacts import Customer
 from app.models.credit_memos import CreditMemo, CreditMemoStatus
 from app.models.email_log import EmailLog
-from app.models.invoices import Invoice, InvoiceStatus
+from app.models.invoices import INVOICE_NOT_POSTED, Invoice, InvoiceStatus
 from app.models.payments import Payment
 from app.models.settings import Settings
 from app.services.contacts import send_addresses, send_to
@@ -1124,7 +1124,9 @@ def statement_candidates(db: Session, today: date, release: bool = True) -> list
         _release_stale(db, CustomerStatement)
     since = today - timedelta(days=STATEMENT_ACTIVITY_DAYS)
     recent = (
-        _active_ids(db, Invoice, since, today, Invoice.status != InvoiceStatus.VOID)
+        _active_ids(
+            db, Invoice, since, today, Invoice.status.notin_(INVOICE_NOT_POSTED)
+        )
         | _active_ids(
             db,
             Payment,

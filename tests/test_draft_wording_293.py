@@ -1,9 +1,9 @@
-"""Draft means booked but unsent (#293).
+"""Open means booked but unsent (#293).
 
 Creating an invoice posts it to the books at once and takes tracked items
-out of stock; Mark Sent changes the status and posts nothing more. A
-tentative invoice read as financially inactive, so the form says what
-Create does, and the docs define Draft at the same spot.
+out of stock; Mark Sent changes the status and posts nothing more. The form
+says what Create does, and that Save As Draft keeps an invoice out of the
+books; the docs define Draft and Open at the same spot.
 """
 
 from pathlib import Path
@@ -14,18 +14,18 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_the_form_says_what_create_does():
     js = (ROOT / "app" / "static" / "js" / "invoices.js").read_text(encoding="utf-8")
     assert "posts it to the books" in js
-    assert "Draft means not yet marked sent" in js
+    assert "Save As Draft keeps it out of the books until you post it" in js
     # only when creating: an edit re-posts what is already on the books
     assert '${id ? \'\' : `<div class="hint" id="inv-create-note">' in js
 
 
 def test_the_docs_define_draft_where_invoicing_is_described():
     md = (ROOT / "docs" / "features.md").read_text(encoding="utf-8")
-    assert "**Draft means not yet marked sent, not unposted:**" in md
+    assert "**A draft is not in the books:**" in md
     assert "Mark Sent changes the status and posts nothing more" in md
 
 
-def test_a_draft_is_posted_and_mark_sent_posts_nothing_more(
+def test_an_open_invoice_is_posted_and_mark_sent_posts_nothing_more(
     client, db_session, seed_accounts, seed_customer
 ):
     from app.models.transactions import Transaction
@@ -40,7 +40,7 @@ def test_a_draft_is_posted_and_mark_sent_posts_nothing_more(
     )
     assert r.status_code == 201, r.text
     inv = r.json()
-    assert inv["status"] == "draft"
+    assert inv["status"] == "open"
     posted = db_session.query(Transaction).filter_by(source_type="invoice").count()
     assert posted == 1  # on the books the moment it is created
     sent = client.post(f"/api/invoices/{inv['id']}/send")

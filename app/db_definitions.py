@@ -435,7 +435,8 @@ _INVOICES = {
     "credit_id": "credit_memo_id",
     "returns": True,
     "released_on_top": True,
-    "not_owed": "= 'VOID'",
+    # a draft of either is not in the books, so nothing is owed on it
+    "not_owed": "IN ('VOID', 'DRAFT')",
 }
 _BILLS = {
     "table": "bills",
@@ -451,7 +452,6 @@ _BILLS = {
     "credit_id": "vendor_credit_id",
     "returns": False,
     "released_on_top": False,
-    # a draft bill is not a payable yet; a draft invoice is posted
     "not_owed": "IN ('VOID', 'DRAFT')",
 }
 
@@ -942,14 +942,12 @@ def _cash_releases(dialect: str) -> str:
         "UNION ALL SELECT s.id, s.held WHERE s.held > 0) k)"
     )
     live = "r.grp IS NOT NULL AND r.status NOT IN ('VOID', 'DRAFT')"
-    # a draft invoice is posted; a draft bill is not
-    live_invoice = "r.grp IS NOT NULL AND r.status <> 'VOID'"
     docs = " UNION ALL ".join(
         f"SELECT r.kind, r.id, r.grp, {_cents(dialect, 'r.held')} AS held, "
         f"{_cents(dialect, 'r.released')} AS released, "
         "ROW_NUMBER() OVER (PARTITION BY r.grp ORDER BY r.id) AS n "
-        f"FROM ({_retained(kind)}) r WHERE {rule}"
-        for kind, rule in (("invoice", live_invoice), ("bill", live))
+        f"FROM ({_retained(kind)}) r WHERE {live}"
+        for kind in ("invoice", "bill")
     )
     if pg:
         shares = (

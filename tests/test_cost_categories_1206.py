@@ -1036,3 +1036,55 @@ def test_the_forms_lines_and_fields():
         timeout=60,
     )
     assert out.returncode == 0, out.stdout + out.stderr
+
+
+# ── a draft with a line in a category ───────────────────────────────────────
+
+
+@pytest.mark.parametrize("case", list(POSTINGS))
+def test_a_draft_posts_where_the_same_invoice_saved_would(
+    client, db_session, books, case
+):
+    """A draft is not in the books and bills no cost; posted, its entry
+    credits the accounts its category posts to, as if it had been saved
+    that way to begin with."""
+    says, credits = POSTINGS[case]
+    row = _category(
+        client,
+        **{k: books[v] if k.endswith("_account_id") else v for k, v in says.items()},
+    )
+    lines = [
+        _cost(books["review"], 300, cost_category_id=row["id"]),
+        {
+            "description": "Markup 10%",
+            "rate": 30,
+            "cost_category_id": row["id"],
+            "is_category_markup": True,
+        },
+    ]
+    before = _balances(client, "accrual")
+    draft = _post(
+        client,
+        "/api/invoices",
+        {
+            "customer_id": books["customer"],
+            "date": "2026-11-10",
+            "tax_rate": 0,
+            "status": "draft",
+            "lines": lines,
+        },
+    )
+    assert draft["status"] == "draft"
+    db_session.expire_all()
+    assert db_session.get(Invoice, draft["id"]).transaction_id is None
+    assert _balances(client, "accrual") == before
+    assert [ln["cost_category_id"] for ln in draft["lines"]] == [row["id"]] * 2
+
+    r = client.post(f"/api/invoices/{draft['id']}/post")
+    assert r.status_code == 200, r.text
+    posted = r.json()
+    assert posted["status"] == "open"
+    assert D(posted["total"]) == 330
+    income = db_session.get(Account, books["income"]).name
+    want = {income if k == "Service Income" else k: v for k, v in credits.items()}
+    assert _credits(db_session, draft["id"]) == want

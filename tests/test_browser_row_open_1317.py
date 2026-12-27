@@ -65,7 +65,7 @@ API = {
             "customer_name": "Salt & Pine Catering Co.",
             "date": "2026-10-03",
             "due_date": "2026-10-18",
-            "status": "draft",
+            "status": "open",
             "total": 75,
             "balance_due": 75,
         },

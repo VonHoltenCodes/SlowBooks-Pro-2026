@@ -121,11 +121,14 @@ def undirected():
 def directed_non_income_by_customer(db: Session) -> dict[int, Decimal]:
     """{customer id: home amount} of what standing invoices billed through a
     cost category's accounts that is not income (#1206)."""
-    from app.models.invoices import Invoice, InvoiceStatus
+    from app.models.invoices import INVOICE_NOT_POSTED, Invoice
     from app.services.contact_balances import home_amount
 
     out: dict[int, Decimal] = {}
-    for _line, invoice, other in _directed(db, Invoice.status != InvoiceStatus.VOID):
+    # a draft is not in the books, so its lines are no one's sales yet
+    for _line, invoice, other in _directed(
+        db, Invoice.status.notin_(INVOICE_NOT_POSTED)
+    ):
         out[invoice.customer_id] = out.get(
             invoice.customer_id, Decimal("0")
         ) + home_amount(other, invoice.exchange_rate)

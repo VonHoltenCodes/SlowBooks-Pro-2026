@@ -227,12 +227,12 @@ const PaymentsPage = {
 
     _invoices: [],
 
-    // Every invoice still owing — drafts included: a draft already posts to
-    // A/R, so a customer can pay it — oldest first, the order money is
-    // applied in.
+    // Every invoice still owing, one not marked sent included: it is in the
+    // books, so a customer can pay it. A draft is not. Oldest first, the
+    // order money is applied in.
     _openInvoices(invoices) {
         return invoices
-            .filter(i => i.status !== 'void' && (parseFloat(i.balance_due) || 0) > 0)
+            .filter(i => i.status !== 'void' && i.status !== 'draft' && (parseFloat(i.balance_due) || 0) > 0)
             .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id));
     },
 
@@ -509,7 +509,7 @@ const PaymentsPage = {
             </tr></thead><tbody>`;
         for (const inv of PaymentsPage._invoices) {
             html += `<tr>
-                <td>#${escapeHtml(inv.invoice_number)}${inv.status === 'draft' ? ' <span style="color:var(--text-muted);">(draft)</span>' : ''}</td>
+                <td>#${escapeHtml(inv.invoice_number)}${inv.status === 'open' ? ' <span style="color:var(--text-muted);">(not marked sent)</span>' : ''}</td>
                 <td>${formatDate(inv.date)}</td>
                 <td>${formatDate(inv.due_date)}</td>
                 <td class="amount">${PaymentsPage._fmt(inv.balance_due)}</td>

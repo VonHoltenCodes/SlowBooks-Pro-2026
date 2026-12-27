@@ -58,7 +58,7 @@ def books(db_session, seed_accounts):
             Invoice(
                 invoice_number="1003",
                 customer_id=cust.id,
-                status=InvoiceStatus.DRAFT,
+                status=InvoiceStatus.OPEN,
                 date=_today() - timedelta(days=40),
                 due_date=_today() - timedelta(days=10),
                 total=ZERO,

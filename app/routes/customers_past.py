@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.contacts import Customer
 from app.models.credit_memos import CreditMemo, CreditMemoStatus
-from app.models.invoices import Invoice, InvoiceStatus
+from app.models.invoices import INVOICE_NOT_POSTED, Invoice
 from app.models.jobs import Job
 from app.routes.csv import _csv_response
 from app.services.accounting import _q
@@ -187,7 +187,7 @@ def _build_rows(db: Session, *, active: str) -> list[dict]:
             func.sum(Invoice.subtotal),
         )
         .join(Customer, Invoice.customer_id == Customer.id)
-        .filter(Invoice.status != InvoiceStatus.VOID),
+        .filter(Invoice.status.notin_(INVOICE_NOT_POSTED)),
         active,
     ).group_by(Invoice.customer_id, Invoice.exchange_rate)
     for cid, rate, count, first, last, subtotal in inv.all():
@@ -239,7 +239,7 @@ def _build_rows(db: Session, *, active: str) -> list[dict]:
             )
             .join(InvoiceLine, InvoiceLine.invoice_id == Invoice.id)
             .join(Customer, Invoice.customer_id == Customer.id)
-            .filter(Invoice.status != InvoiceStatus.VOID)
+            .filter(Invoice.status.notin_(INVOICE_NOT_POSTED))
             .filter(InvoiceLine.item_id.in_(bad), undirected()),
             active,
         ).group_by(Invoice.customer_id, Invoice.exchange_rate)

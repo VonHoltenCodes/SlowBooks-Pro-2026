@@ -744,6 +744,11 @@ app = FastAPI(
         "expenses, journal entries, in-kind gifts, job costs, estimates). `DELETE` on one "
         "answers 405 and names the void route. A pledge that will not be paid "
         "is written off (`POST /api/invoices/{id}/write-off`), not voided.\n"
+        "- **A draft is not in the books.** `POST /api/invoices` posts the "
+        'invoice unless it carries `"status": "draft"`; a draft owes nothing '
+        "and takes no payment, credit or email until `POST /api/invoices/{id}/"
+        "post`, and it alone can be deleted (`DELETE /api/invoices/{id}`). An "
+        "invoice in the books and not marked sent is `open`.\n"
         "- **`tax_rate` on a document is a fraction** (0.089 = 8.9%), kept "
         "to six places (0.08875 = 8.875%); `default_tax_rate` in settings is "
         'a percent string ("8.9"). Divide by 100. A new invoice, sales '
