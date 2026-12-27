@@ -105,6 +105,11 @@ MISC_BOXES: dict[str, dict] = {
 
 DEFAULT_MISC_BOX = "1"
 
+# The 1099-MISC boxes that Form 1096 adds up in its own Box 5, from the
+# IRS instructions for Form 1096. Boxes 12 and 15 are not among them: their
+# forms are counted in Box 3, and their amounts are left out.
+FORM_1096_MISC_BOXES = frozenset({"1", "2", "3", "5", "6", "8", "9", "10", "11"})
+
 
 def normalize_misc_box(value: str | None) -> str | None:
     if value is None:
@@ -479,9 +484,18 @@ def compute_1099_misc_data(db: Session, year: int) -> list[dict]:
 
 
 def compute_1096_misc(db: Session, year: int) -> dict:
-    """1096 transmittal summary for 1099-MISC: count and total of reportable forms."""
+    """1096 transmittal summary for 1099-MISC: the count of every reportable
+    form (Box 3), and the total of those in the boxes Form 1096 adds up
+    (Box 5, see FORM_1096_MISC_BOXES)."""
     reportable = [d for d in compute_1099_misc_data(db, year) if d["reportable"]]
-    total = sum((Decimal(str(r["total_paid"])) for r in reportable), Decimal("0.00"))
+    total = sum(
+        (
+            Decimal(str(r["total_paid"]))
+            for r in reportable
+            if r["misc_box"] in FORM_1096_MISC_BOXES
+        ),
+        Decimal("0.00"),
+    )
     return {
         "year": year,
         "form_count": len(reportable),
@@ -517,10 +531,16 @@ def generate_1096_misc_pdf(db: Session, year: int, payer: dict) -> bytes:
     summary = compute_1096_misc(db, year)
     reportable = [d for d in compute_1099_misc_data(db, year) if d["reportable"]]
 
+    left_out = [d for d in reportable if d["misc_box"] not in FORM_1096_MISC_BOXES]
+
     template = _jinja_env.get_template("form_1096misc.html")
     html_str = template.render(
         summary=summary,
         recipients=reportable,
+        left_out_count=len(left_out),
+        left_out_total=sum(
+            (Decimal(str(d["total_paid"])) for d in left_out), Decimal("0.00")
+        ),
         payer=payer,
         year=year,
     )

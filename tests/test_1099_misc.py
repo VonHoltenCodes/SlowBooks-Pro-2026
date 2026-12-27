@@ -8,6 +8,7 @@ Expense — card-paid and voided payments out.
 """
 
 import json
+import re
 import shutil
 import subprocess
 from decimal import Decimal
@@ -574,6 +575,43 @@ def test_1096_misc_pdf_counts_and_totals_only_reportable_forms(
     assert "2" in r.text and "2,525.00" in r.text
     assert "Harbor Rent LLC" in r.text and "River Royalties Co" in r.text
     assert "Dock Rent LLC" not in r.text
+    assert "boxes 12 and 15" not in r.text  # none here, so no note
+
+
+def test_1096_box_5_leaves_out_boxes_12_and_15(client, seed_accounts, monkeypatch):
+    """Form 1096's Box 5 adds up 1099-MISC boxes 1, 2, 3, 5, 6, 8, 9, 10 and
+    11. A form in box 12 or 15 is still one of the forms counted in Box 3."""
+    _stub_pdf(monkeypatch)
+    names = {"1": "Harbor Rent LLC", "12": "Blue Heron Plan", "15": "Oak Deferred"}
+    for day, (box, name) in enumerate(names.items(), 1):
+        v = _vendor(client, name, box=box)
+        _pay_bill(client, seed_accounts, v["id"], "3000.00", day=day)
+
+    assert _misc_all(client, 2026)["transmittal"] == {
+        "year": 2026,
+        "form_count": 3,
+        "total_amount": 3000.0,
+    }
+    html = client.get("/api/tax-forms/1096-misc/pdf?year=2026").text
+    count, total = re.findall(r'<div class="box-value">([\d.,$]+)</div>', html)[-2:]
+    assert (count, total) == ("3", "$3,000.00")
+    # all three are listed, and the note says why they add up to more
+    assert all(name in html for name in names.values())
+    note = " ".join(html.split())
+    assert "does not add 1099-MISC boxes 12 and 15 into its Box 5" in note
+    assert "$6,000.00 listed in them is left out" in note
+
+
+def test_1096_box_5_adds_up_every_other_box(client, seed_accounts):
+    boxes = [b for b in MISC_BOXES if b not in ("12", "15")]
+    assert boxes == ["1", "2", "3", "5", "6", "8", "9", "10", "11"]
+    for day, box in enumerate(boxes, 1):
+        # a name of its own each: vendors named alike are asked about
+        v = _vendor(client, MISC_BOXES[box]["title"], box=box)
+        _pay_bill(client, seed_accounts, v["id"], "3000.00", day=day)
+    transmittal = _misc_all(client, 2026)["transmittal"]
+    assert transmittal["form_count"] == 9
+    assert transmittal["total_amount"] == 27000.0
 
 
 # ---------------------------------------------------------------------------
