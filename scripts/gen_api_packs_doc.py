@@ -44,6 +44,10 @@ a service is given that and nothing wider.
 `GET /api/packs` answers with every pack as it is in your version of the app,
 and `GET /api/packs/<key>` with one. Any sign-in or token may read them.
 
+To build against a pack, make a [developer sandbox](sandbox.md): a made-up
+company on your own computer, with the awkward cases already in its books and
+the figures your program should arrive at.
+
 ## What no pack holds
 
 - An employee's full Social Security number. Every operation gives the last
@@ -102,8 +106,9 @@ notes say when a pack's version changes.
 
 ## Trying a pack
 
-Use the sample company (**Try a sample company** on the Companies page) or a
-copy of your own books, never the books you keep. Make a token limited to the
+Use a [developer sandbox](sandbox.md) (**Make a developer sandbox** on the
+Companies page) or a copy of your own books, never the books you keep. Make a
+token limited to the
 pack and send it as `Authorization: Bearer <token>`. `GET /api/whoami` answers
 with the company's name, the token's name, its role and its pack.
 """
