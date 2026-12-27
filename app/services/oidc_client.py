@@ -8,6 +8,10 @@ with OIDC on needs them (oidc.validate_server checks for them at startup).
 from urllib.parse import urlsplit
 import httpx
 
+# How far this server's clock and the provider's may disagree, in seconds
+CLOCK_SKEW = 60
+ALGORITHMS = ["RS256", "ES256", "PS256"]
+
 
 def fetch(url):
     response = httpx.get(url, timeout=10)
@@ -77,9 +81,7 @@ def verify(cfg, meta, tokens, nonce):
     from joserfc.jwk import KeySet
 
     keys = KeySet.import_key_set(fetch(meta["jwks_uri"]))
-    decoded = jwt.decode(
-        tokens["id_token"], keys, algorithms=["RS256", "ES256", "PS256"]
-    )
+    decoded = jwt.decode(tokens["id_token"], keys, algorithms=ALGORITHMS)
     claims = CodeIDToken(
         decoded.claims,
         decoded.header,
@@ -90,7 +92,7 @@ def verify(cfg, meta, tokens, nonce):
             "access_token": tokens["access_token"],
         },
     )
-    claims.validate()
+    claims.validate(leeway=CLOCK_SKEW)
     sub = claims["sub"]
     if (
         not isinstance(sub, str)
