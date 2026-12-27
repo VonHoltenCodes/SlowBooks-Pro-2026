@@ -141,7 +141,7 @@ against any of eight providers (Anthropic Claude and xAI Grok first, then
 Groq, Cloudflare Workers AI, OpenAI, Google Gemini, a Cloudflare Worker you
 host yourself, or any OpenAI-compatible endpoint you name) — keys encrypted at rest with versioned, rotatable ciphertext.
 And the whole app is agent-operable: every install serves a
-self-documenting local REST API (1071 operations) — built for Claude
+self-documenting local REST API (1077 operations) — built for Claude
 Code and Grok first, and any agentic CLI works; the
 [AI setup guide](https://www.slowbookspro.com/ai/) has the paste-prompt.
 Settings → Connections → **Connect to AI assistant** connects Claude or
@@ -188,7 +188,7 @@ Full catalog in **[docs/features.md](docs/features.md)**. Highlights:
   Schedule C and the entity returns on tax lines you can edit, printable
   PDF pack
 - **Payroll & HR** — full US module with W-2/W-3/940/941, deductions,
-  garnishments, PTO, onboarding, and a token-accessed employee portal
+  garnishments, PTO, onboarding, and a token-accessed employee portal with [weekly timesheets](docs/weekly-timesheets.md)
   ([docs/payroll-hr-module.md](docs/payroll-hr-module.md))
 - **Inventory** — perpetual ledger, weighted-average cost, automatic
   COGS, reorder points
@@ -325,7 +325,7 @@ Production checklist: **[docs/release-checklist.md](docs/release-checklist.md)**
 | [Stripe](docs/setup-stripe.md) · [PayPal](docs/setup-paypal.md) · [Square](docs/setup-square.md) | Payment integrations |
 | [docs/migrate-from-myob.md](docs/migrate-from-myob.md) | MYOB migration walkthrough |
 | [docs/community-tools.md](docs/community-tools.md) | Tools written and published by people who use SlowBooks Pro: the list, and how to get one listed |
-| [docs/api-packs.md](docs/api-packs.md) | API packs: the operations a tax preparer's program, a payroll service's program or a receipt-capture program needs, in the order the job uses them, and the token each one takes |
+| [docs/api-packs.md](docs/api-packs.md) | API packs: the operations a tax preparer's program or a payroll service's program needs, in the order the job uses them, and the token each one takes |
 | [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md) | Policy, contributing, history |
 
 ---

@@ -599,6 +599,15 @@ ADMIN_ONLY_READS = ("/api/backups/download/", "/api/csv/export/employees")
 OWN_RACK_ROWS = ("FastRack.move(", "FastRack.remove(")
 
 
+def _check_weekly_access(admin, restricted):
+    """The server reserves weekly review and hours reports for administrators."""
+    page = "#/hr/time-entries"
+    controls = {"Weekly Review", "Hours Report"}
+    assert controls <= {c["text"] for c in admin[page]}
+    assert controls.isdisjoint(c["text"] for c in restricted[page])
+    return {**admin, page: [c for c in admin[page] if c["text"] not in controls]}
+
+
 def _lost_reads(admin, reader):
     """The reads the admin is offered that the read-only user is not."""
     out = {}
@@ -672,7 +681,7 @@ def test_no_page_offers_a_read_only_sign_in_a_write(
         for route, c in admin.items()
         if route not in hr and route not in REFUSED_READS
     }
-    assert _lost_reads(kept, ro) == {}
+    assert _lost_reads(_check_weekly_access(kept, ro), ro) == {}
     # the forms on a page are shown locked, with the sentence that says why
     assert ro_run["notes"] == {
         "#/settings": 1,
@@ -809,7 +818,13 @@ def test_no_page_offers_a_bookkeeper_an_administrators_control(
     # everything else stays: Settings' lists, every other page's reads and
     # writes
     assert (
-        _lost_to_keeper({r: c for r, c in admin.items() if r not in only}, kept) == {}
+        _lost_to_keeper(
+            _check_weekly_access(
+                {r: c for r, c in admin.items() if r not in only}, kept
+            ),
+            kept,
+        )
+        == {}
     )
     # a sentence says why, where the controls were
     assert {r: keeper_run["admin_notes"][r] for r in KEEPER_NOTES} == KEEPER_NOTES

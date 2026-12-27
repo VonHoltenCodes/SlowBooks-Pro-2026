@@ -337,9 +337,8 @@ _INTENTIONAL_BACKEND_ONLY: set[tuple[str, str]] = {
     # The Weekly Revenue card comes through /api/dashboard/data like every
     # card; this one answers any month (?month=YYYY-MM) for API readers.
     ("GET", "/api/dashboard/weekly-revenue"),
-    # Employee self-service "submit timecard" — meant to be called from
-    # the employee portal, not the admin TimeEntriesPage (which uses
-    # /approve and /reject). Portal time-entry UI is future work.
+    # Legacy individual time-entry submission for API users; the employee
+    # portal now submits its own entire week via /portal/timesheets/data.
     ("POST", "/api/time-entries/{entry_id}/submit"),
     # Year-end PTO carryover — annual admin batch job, scheduled via
     # cron or run manually by the operator at fiscal year-end.
