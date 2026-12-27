@@ -721,3 +721,26 @@ def test_a_tenant_with_two_leases_owes_once_and_each_lease_shows_its_own(
         ("Total in place", "2925.00"),
     ]
     assert len({len(r) for r in last}) == 1
+
+
+# -- rent per square foot ---------------------------------------------------
+
+
+def test_a_lease_with_no_square_feet_is_left_out_of_the_rent_per_foot(client, building):
+    for tenant, feet, rent in (
+        ("Acme Fence", "1000", "1000.00"),
+        ("Corner Auto", None, "5000.00"),
+    ):
+        _lease(
+            client,
+            customer_id=building["tenants"][tenant]["id"],
+            start_date="2027-01-01",
+            monthly_rent=rent,
+            square_feet=feet,
+        )
+    roll = _ok(client.get("/api/leases/rent-roll", params={"as_of": "2027-02-01"}))
+    own = [r["annual_rent_per_sf"] for r in roll["properties"][0]["leases"]]
+    assert sorted(own, key=str) == ["12.00", None]
+    # 12,000.00 a year over 1,000 square feet; it said 72.00
+    assert roll["totals"]["annual_rent_per_sf"] == "12.00"
+    assert roll["totals"]["annual_rent"] == "72000.00"

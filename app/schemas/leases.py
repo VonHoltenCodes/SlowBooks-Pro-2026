@@ -271,7 +271,9 @@ class RentRollTotals(BaseModel):
     square_feet: Decimal
     current_rent: Decimal
     annual_rent: Decimal
-    annual_rent_per_sf: Optional[Decimal] = None
+    annual_rent_per_sf: Optional[Decimal] = Field(
+        None, description="Over the leases with square feet entered, only."
+    )
     monthly_recoveries: Decimal
     security_deposit: Decimal
     balance: Decimal = Field(

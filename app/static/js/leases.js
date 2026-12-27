@@ -375,12 +375,12 @@ const RentRollPage = {
             <td><a href="#/leases" onclick="event.preventDefault(); LeasesPage.showForm(${r.id})">${escapeHtml(r.tenant_name || '')}</a></td>
             <td>${escapeHtml(r.lease_type_label)}</td>
             <td>${LeasesPage._status(r)}</td>
-            <td class="amount">${r.square_feet === null ? '' : Number(r.square_feet).toLocaleString()}</td>
+            <td class="amount">${r.square_feet === null ? '—' : Number(r.square_feet).toLocaleString()}</td>
             <td>${formatDate(r.start_date)}</td>
             <td>${r.end_date ? formatDate(r.end_date) : 'MTM'}</td>
             <td class="amount">${r.months_remaining === null ? '' : escapeHtml(String(r.months_remaining))}</td>
             <td class="amount">${formatCurrency(r.current_rent)}${step}</td>
-            <td class="amount">${r.annual_rent_per_sf === null ? '' : formatCurrency(r.annual_rent_per_sf)}</td>
+            <td class="amount">${r.annual_rent_per_sf === null ? '—' : formatCurrency(r.annual_rent_per_sf)}</td>
             <td class="amount">${formatCurrency(r.monthly_recoveries)}</td>
             <td class="amount">${formatCurrency(r.security_deposit)}</td>
             <td class="amount">${LeasesPage._balance(r)}</td>
@@ -394,7 +394,7 @@ const RentRollPage = {
             <td colspan="2"></td>
             <td class="amount">${t.walt_years === null ? '' : `WALT ${t.walt_years}y`}</td>
             <td class="amount"><strong>${formatCurrency(t.current_rent)}</strong></td>
-            <td class="amount">${t.annual_rent_per_sf === null ? '' : formatCurrency(t.annual_rent_per_sf)}</td>
+            <td class="amount">${t.annual_rent_per_sf === null ? '—' : formatCurrency(t.annual_rent_per_sf)}</td>
             <td class="amount">${formatCurrency(t.monthly_recoveries)}</td>
             <td class="amount">${formatCurrency(t.security_deposit)}</td>
             <td class="amount">${formatCurrency(t.balance)}${Number(t.other_balance) ? `<div class="lease-hint">${formatCurrency(t.other_balance)} of it not on a listed lease</div>` : ''}</td>

@@ -46,7 +46,6 @@ from app.models.recurring import RecurringInvoice, RecurringInvoiceLine
 from app.services.accounting import _q
 
 ZERO = Decimal("0")
-CENT = Decimal("0.01")
 TENTH = Decimal("0.1")
 
 TYPE_LABELS = {
@@ -290,9 +289,7 @@ def lease_out(db: Session, lease: Lease, on: date, balances) -> dict:
         "monthly_rent": _q(lease.monthly_rent),
         "current_rent": rent,
         "annual_rent": annual,
-        "annual_rent_per_sf": (
-            (annual / sf).quantize(CENT, rounding=ROUND_HALF_UP) if sf else None
-        ),
+        "annual_rent_per_sf": (_q(annual / sf) if sf else None),
         "monthly_recoveries": _q(lease.monthly_recoveries),
         "security_deposit": _q(lease.security_deposit),
         "next_step_date": nxt.effective_date if nxt else None,
@@ -426,9 +423,10 @@ def _totals(rows: list[dict]) -> dict:
         1 for r in in_place if r["status"] in ("month_to_month", "holdover")
     )
     sf = out["square_feet"]
-    out["annual_rent_per_sf"] = (
-        (out["annual_rent"] / sf).quantize(CENT, rounding=ROUND_HALF_UP) if sf else None
-    )
+    # only the rent of leases whose square feet are known: the rest have
+    # nothing to divide by, and counting it overstated the figure
+    measured = sum((r["annual_rent"] for r in in_place if r["square_feet"]), ZERO)
+    out["annual_rent_per_sf"] = _q(measured / sf) if sf else None
     # Weighted average lease term remaining, in years, weighted by annual
     # rent, over the in-place leases that have a term (a month-to-month
     # tenant has none to weigh)
