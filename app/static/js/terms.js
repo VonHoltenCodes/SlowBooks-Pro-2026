@@ -91,6 +91,9 @@ const TERMS_CONSTRUCTION = {
 
 // The dictionary for each non-business company type; business has none.
 const TERMS_DICTS = { nonprofit: TERMS_NONPROFIT, construction: TERMS_CONSTRUCTION };
+// Every company type; property management keeps the business words (no
+// dictionary) and adds Leases and the Rent Roll.
+const TERMS_MODES = ['business', 'nonprofit', 'construction', 'property_management'];
 
 // The company types that keep the business words (#1696), so they have no
 // dictionary; what they change is which areas they are offered.
@@ -104,7 +107,7 @@ const Terms = {
         const type = settings && settings.company_type;
         // own-key check: `'constructor' in TERMS_DICTS` is true by prototype
         const known = type && Object.prototype.hasOwnProperty.call(TERMS_DICTS, type);
-        Terms.mode = known || TERMS_PLAIN_TYPES.includes(type) ? type : 'business';
+        Terms.mode = known || TERMS_PLAIN_TYPES.includes(type) || TERMS_MODES.includes(type) ? type : 'business';
     },
 
     isNonprofit() { return Terms.mode === 'nonprofit'; },
@@ -112,6 +115,8 @@ const Terms = {
     isConstruction() { return Terms.mode === 'construction'; },
 
     isRealEstate() { return Terms.mode === 'real_estate'; },
+
+    isPropertyManagement() { return Terms.mode === 'property_management'; },
 
     _dict() { return TERMS_DICTS[Terms.mode] || null; },
 

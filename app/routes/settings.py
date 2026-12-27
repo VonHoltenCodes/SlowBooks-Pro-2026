@@ -87,7 +87,7 @@ _OAUTH_MANAGED_KEYS = frozenset(
 # Settings whose value is one of a fixed set. The SPA renders a <select>;
 # this is the server-side twin so an API token cannot store "banana".
 ENUM_SETTINGS = {
-    "company_type": frozenset(COMPANY_TYPES),
+    "company_type": frozenset({*COMPANY_TYPES, "property_management"}),
     "ocr_engine": frozenset({"auto", "tesseract"}),
     # Legal entity type (#488) — kept away from company_type so a sibling PR
     # that edits that line merges without a conflict. "" is unset and allowed
@@ -170,6 +170,7 @@ COMPANY_TYPE_WORDS = {
     "nonprofit": "nonprofit",
     "construction": "construction",
     "real_estate": "real estate",
+    "property_management": "property management",
 }
 COMPANY_TYPE_RESTART_NOTE = (
     "The company is now a {kind} company. An open SlowBooks Pro window keeps "

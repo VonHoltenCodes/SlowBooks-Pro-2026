@@ -1,0 +1,322 @@
+/**
+ * Leases and the rent roll — a landlord's tenants, what each one pays and for
+ * how long (app/services/leases.py).
+ *
+ * A property is a customer and each tenant a sub-customer under it (#638); a
+ * lease is the agreement with one tenant. The Leases page lists them and opens
+ * the form; Set up billing makes the lease's monthly recurring invoice, which
+ * bills the rent in effect on each bill's date. The Rent Roll page reads the
+ * leases as of a date, grouped by property, with the in-place totals.
+ */
+const LEASE_TYPES = [
+    ['gross', 'Gross'],
+    ['modified_gross', 'Modified gross'],
+    ['nnn', 'Triple net (NNN)'],
+];
+const LEASE_STATUSES = [
+    ['active', 'Active'],
+    ['month_to_month', 'Month to month'],
+    ['holdover', 'Holdover'],
+    ['upcoming', 'Upcoming'],
+    ['ended', 'Moved out'],
+];
+
+const LeasesPage = {
+    async render() {
+        const leases = await API.get('/leases');
+        return renderListPage({
+            title: 'Leases',
+            headerHtml: `<div class="btn-group">
+                    <button class="btn btn-primary" onclick="LeasesPage.showForm()">+ New Lease</button>
+                    <button class="btn btn-secondary" onclick="App.navigate('#/rent-roll')">Rent Roll</button>
+                </div>`,
+            filter: { id: 'lease-status-filter', rowSelector: '#leases-table tbody tr', options: LEASE_STATUSES },
+            empty: `<p>No leases yet. Keep each property as a customer and each tenant as a
+                sub-customer under it, then enter the tenant's lease here.</p>
+                <button class="btn btn-primary" onclick="LeasesPage.showForm()" style="margin-top:10px;">+ Enter your first lease</button>`,
+            columns: [
+                { label: 'Property', key: 'property_name' },
+                { label: 'Unit', key: 'unit' },
+                { label: 'Tenant', key: 'tenant_name' },
+                { label: 'Type', key: 'lease_type_label' },
+                { label: 'Start', key: 'start_date' },
+                { label: 'End', key: 'end_date' },
+                { label: 'Status', key: 'status_label' },
+                { label: 'Rent / mo', cls: 'amount', key: 'current_rent' },
+                { label: 'Balance', cls: 'amount', key: 'balance' },
+                'Billing',
+                'Actions',
+            ],
+            sort: { id: 'leases', column: 'property_name', direction: 'asc' },
+            items: leases,
+            row: l => `<tr data-status="${escapeHtml(l.status)}">
+                    <td>${escapeHtml(l.property_name || '')}</td>
+                    <td>${escapeHtml(l.unit || '')}</td>
+                    <td><strong>${escapeHtml(l.tenant_name || '')}</strong></td>
+                    <td>${escapeHtml(l.lease_type_label)}</td>
+                    <td>${formatDate(l.start_date)}</td>
+                    <td>${l.end_date ? formatDate(l.end_date) : (l.status === 'ended' ? '' : '<span class="lease-hint">Month to month</span>')}</td>
+                    <td>${escapeHtml(l.status_label)}</td>
+                    <td class="amount">${formatCurrency(l.current_rent)}</td>
+                    <td class="amount">${formatCurrency(l.balance)}</td>
+                    <td>${LeasesPage._billingCell(l)}</td>
+                    <td class="actions">
+                        <button class="btn btn-sm btn-secondary" onclick="LeasesPage.showForm(${l.id})">Edit</button>
+                    </td>
+                </tr>`,
+        });
+    },
+
+    _billingCell(l) {
+        if (l.billing_active) {
+            return `<a href="#/recurring" title="Its recurring invoice">Monthly · next ${formatDate(l.billing_next_due)}</a>`;
+        }
+        if (l.status === 'ended') return '';
+        return `<button class="btn btn-sm btn-secondary" onclick="LeasesPage.setUpBilling(${l.id})">Set up billing</button>`;
+    },
+
+    async showForm(id) {
+        const [lease, customers, items] = await Promise.all([
+            id ? API.get(`/leases/${id}`) : Promise.resolve(null),
+            API.get('/customers?active_only=true&tree=1'),
+            API.get('/items?active_only=true'),
+        ]);
+        const l = lease || { lease_type: 'gross', steps: [] };
+        const custOpts = customers.map(c => `<option value="${c.id}" ${l.customer_id === c.id ? 'selected' : ''}>${escapeHtml(c.full_name || c.name)}</option>`).join('');
+        const itemOpts = sel => items.map(i => `<option value="${i.id}" ${sel === i.id ? 'selected' : ''}>${escapeHtml(i.name)}</option>`).join('');
+        const typeOpts = LEASE_TYPES.map(([v, label]) => `<option value="${v}" ${l.lease_type === v ? 'selected' : ''}>${label}</option>`).join('');
+        const v = x => (x === null || x === undefined) ? '' : escapeHtml(String(x));
+        openModal(id ? 'Edit Lease' : 'New Lease', `
+            <form onsubmit="LeasesPage.save(event, ${id || 'null'})">
+                <div class="form-grid">
+                    <div class="form-group full-width"><label>Tenant *</label>
+                        <select name="customer_id" required><option value="">Choose the tenant…</option>${custOpts}</select>
+                        <div class="lease-hint">A tenant under its property (a sub-customer) groups on the rent roll by property.</div></div>
+                    <div class="form-group"><label>Unit / suite</label>
+                        <input name="unit" maxlength="100" value="${v(l.unit)}" placeholder="e.g. Bay 2"></div>
+                    <div class="form-group"><label>Square feet</label>
+                        <input name="square_feet" type="number" step="any" min="0" value="${v(l.square_feet)}"></div>
+                    <div class="form-group"><label>Lease type</label>
+                        <select name="lease_type">${typeOpts}</select></div>
+                    <div class="form-group"><label>Start *</label>
+                        <input name="start_date" type="date" required value="${v(l.start_date)}"></div>
+                    <div class="form-group"><label>End</label>
+                        <input name="end_date" type="date" value="${v(l.end_date)}">
+                        <div class="lease-hint">Blank: month to month.</div></div>
+                    <div class="form-group"><label>Monthly rent *</label>
+                        <input name="monthly_rent" class="money" type="number" step="any" required value="${v(l.monthly_rent)}"></div>
+                    <div class="form-group"><label>Monthly recoveries (CAM, taxes, insurance)</label>
+                        <input name="monthly_recoveries" class="money" type="number" step="any" value="${v(l.monthly_recoveries)}"></div>
+                    <div class="form-group"><label>Security deposit held</label>
+                        <input name="security_deposit" class="money" type="number" step="any" value="${v(l.security_deposit)}"></div>
+                    <div class="form-group"><label>Rent item</label>
+                        <select name="rent_item_id"><option value="">--</option>${itemOpts(l.rent_item_id)}</select></div>
+                    <div class="form-group"><label>Recoveries item</label>
+                        <select name="recoveries_item_id"><option value="">--</option>${itemOpts(l.recoveries_item_id)}</select></div>
+                    <div class="form-group"><label>Moved out</label>
+                        <input name="move_out_date" type="date" value="${v(l.move_out_date)}">
+                        <div class="lease-hint">Off the rent roll from this day; its monthly bill stops here.</div></div>
+                    <div class="form-group full-width"><label>Rent steps</label>
+                        <table id="lease-steps"><thead><tr><th scope="col">From</th><th scope="col" class="amount">Rent / mo</th><th scope="col"></th></tr></thead>
+                            <tbody>${(l.steps || []).map(s => LeasesPage._stepRow(s.effective_date, s.monthly_rent)).join('')}</tbody></table>
+                        <div class="btn-group" style="margin-top:6px;">
+                            <button type="button" class="btn btn-sm btn-secondary" onclick="LeasesPage.addStep()">Add step</button>
+                            <button type="button" class="btn btn-sm btn-secondary" onclick="LeasesPage.fillAnnualSteps()">Annual increase…</button>
+                        </div></div>
+                    <div class="form-group full-width"><label>Notes</label>
+                        <textarea name="notes" rows="2">${v(l.notes)}</textarea></div>
+                </div>
+                <div class="form-actions">
+                    ${id ? `<button type="button" class="btn btn-danger" data-destructive onclick="LeasesPage.remove(${id})">Delete</button>` : ''}
+                    <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Lease</button>
+                </div>
+            </form>`);
+    },
+
+    _stepRow(date, rent) {
+        return `<tr><td><input type="date" name="step_date" value="${escapeHtml(date || '')}"></td>
+            <td class="amount"><input type="number" class="money" step="any" name="step_rent" value="${escapeHtml(rent === undefined || rent === null ? '' : String(rent))}"></td>
+            <td><button type="button" class="btn btn-sm btn-secondary" onclick="this.closest('tr').remove()" aria-label="Remove step">&times;</button></td></tr>`;
+    },
+
+    addStep() {
+        $('#lease-steps tbody').insertAdjacentHTML('beforeend', LeasesPage._stepRow('', ''));
+    },
+
+    // A fixed increase every year on the start date's anniversary, through
+    // the end of the term: replaces the steps on the form (nothing is saved
+    // until Save Lease).
+    fillAnnualSteps() {
+        const form = $('#lease-steps').closest('form');
+        const start = form.start_date.value, end = form.end_date.value;
+        const rent = parseFloat(form.monthly_rent.value);
+        if (!start || !end || !(rent > 0)) {
+            toast('Enter the start, the end and the monthly rent first.', 'error');
+            return;
+        }
+        const pct = parseFloat(prompt('Increase each year, in percent', '3'));
+        if (!(pct > 0)) return;
+        const rows = [];
+        let current = rent;
+        const [y, m, d] = start.split('-').map(Number);
+        for (let year = y + 1; ; year++) {
+            const iso = `${year}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+            if (iso > end) break;
+            current = Math.round(current * (1 + pct / 100) * 100) / 100;
+            rows.push(LeasesPage._stepRow(iso, current.toFixed(2)));
+        }
+        $('#lease-steps tbody').innerHTML = rows.join('');
+    },
+
+    async save(e, id) {
+        e.preventDefault();
+        const f = e.target;
+        const num = x => x === '' ? null : x;
+        const intOrNull = x => x ? parseInt(x, 10) : null;
+        const steps = [...f.querySelectorAll('#lease-steps tbody tr')]
+            .map(tr => ({ effective_date: tr.querySelector('[name=step_date]').value, monthly_rent: tr.querySelector('[name=step_rent]').value }))
+            .filter(s => s.effective_date && s.monthly_rent !== '');
+        const body = {
+            customer_id: intOrNull(f.customer_id.value),
+            unit: f.unit.value,
+            square_feet: num(f.square_feet.value),
+            lease_type: f.lease_type.value,
+            start_date: f.start_date.value,
+            end_date: f.end_date.value || null,
+            monthly_rent: f.monthly_rent.value,
+            monthly_recoveries: num(f.monthly_recoveries.value),
+            security_deposit: num(f.security_deposit.value),
+            rent_item_id: intOrNull(f.rent_item_id.value),
+            recoveries_item_id: intOrNull(f.recoveries_item_id.value),
+            move_out_date: f.move_out_date.value || null,
+            notes: f.notes.value,
+            steps,
+        };
+        try {
+            if (id) await API.put(`/leases/${id}`, body);
+            else await API.post('/leases', body);
+            toast(id ? 'Lease saved' : 'Lease created');
+            closeModal();
+            App.navigate('#/leases');
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async setUpBilling(id) {
+        try {
+            const l = await API.post(`/leases/${id}/billing`, {});
+            toast(`Monthly billing set up: the first bill is dated ${formatDate(l.billing_next_due)}.`);
+            App.navigate('#/leases');
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async remove(id) {
+        if (!confirm('Delete this lease? A tenant who left gets a move-out date instead, which keeps the lease on past rent rolls.')) return;
+        try {
+            await API.del(`/leases/${id}`);
+            toast('Lease deleted');
+            closeModal();
+            App.navigate('#/leases');
+        } catch (err) { toast(err.message, 'error'); }
+    },
+};
+
+const RentRollPage = {
+    _params: null,
+
+    async render() {
+        const p = RentRollPage._params || { as_of: todayISO(), expiring: '', include_ended: false, property_id: '' };
+        RentRollPage._params = p;
+        const q = new URLSearchParams({ as_of: p.as_of });
+        if (p.expiring !== '') q.set('expiring_within_days', p.expiring);
+        if (p.include_ended) q.set('include_ended', 'true');
+        if (p.property_id) q.set('property_id', p.property_id);
+        const rr = await API.get(`/leases/rent-roll?${q}`);
+        const csv = `/api/leases/rent-roll?${q}&format=csv`;
+        const t = rr.totals;
+        const rows = rr.properties.map(prop => `
+            <tr class="rr-property"><td colspan="13"><strong>${escapeHtml(prop.property_name)}</strong></td></tr>
+            ${prop.leases.map(RentRollPage._row).join('')}
+            ${RentRollPage._totalRow(`Total ${escapeHtml(prop.property_name)}`, prop.totals)}`).join('');
+        return `
+            <div class="page-header">
+                <h2>Rent Roll</h2>
+                <div class="btn-group">
+                    <a class="btn btn-secondary" href="${csv}" download>Export CSV</a>
+                    <button class="btn btn-secondary" onclick="App.navigate('#/leases')">Leases</button>
+                </div>
+            </div>
+            <div class="toolbar">
+                <label>As of <input type="date" id="rr-as-of" value="${escapeHtml(p.as_of)}" onchange="RentRollPage.change()"></label>
+                <label>Expiring within
+                    <select id="rr-expiring" onchange="RentRollPage.change()">
+                        ${[['', 'Any time'], ['90', '90 days'], ['180', '180 days'], ['365', '12 months'], ['730', '24 months']]
+                            .map(([val, label]) => `<option value="${val}" ${p.expiring === val ? 'selected' : ''}>${label}</option>`).join('')}
+                    </select></label>
+                <label><input type="checkbox" id="rr-ended" ${p.include_ended ? 'checked' : ''} onchange="RentRollPage.change()"> Show moved out</label>
+            </div>
+            <div class="analytics-kpi-grid">
+                ${RentRollPage._card('Monthly rent in place', formatCurrency(t.current_rent))}
+                ${RentRollPage._card('Annual rent', formatCurrency(t.annual_rent))}
+                ${RentRollPage._card('Leased SF', Number(t.square_feet).toLocaleString())}
+                ${RentRollPage._card('WALT', t.walt_years === null ? '—' : `${t.walt_years} yrs`)}
+                ${RentRollPage._card('Month to month', `${t.month_to_month} of ${t.leases_in_place}`)}
+                ${RentRollPage._card('Tenants owe', formatCurrency(t.balance))}
+            </div>
+            ${rr.properties.length === 0 ? '<div class="empty-state"><p>No leases on this rent roll.</p></div>' : `
+            <div class="table-container"><table class="rent-roll">
+                <thead><tr><th scope="col">Unit</th><th scope="col">Tenant</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col" class="amount">SF</th>
+                    <th scope="col">Start</th><th scope="col">End</th><th scope="col" class="amount">Mo. left</th><th scope="col" class="amount">Rent / mo</th>
+                    <th scope="col" class="amount">$/SF/yr</th><th scope="col" class="amount">Recoveries</th><th scope="col" class="amount">Deposit</th><th scope="col" class="amount">Balance</th></tr></thead>
+                <tbody>${rows}</tbody>
+                <tfoot>${RentRollPage._totalRow('Total in place', t)}</tfoot>
+            </table></div>`}`;
+    },
+
+    _card(label, value) {
+        return `<div class="analytics-kpi"><div class="analytics-kpi-label">${label}</div><div class="analytics-kpi-value">${value}</div></div>`;
+    },
+
+    _row(r) {
+        const step = r.next_step_date ? `<div class="rr-step">→ ${formatCurrency(r.next_step_rent)} from ${formatDate(r.next_step_date)}</div>` : '';
+        return `<tr>
+            <td>${escapeHtml(r.unit || '')}</td>
+            <td><a href="#/leases" onclick="event.preventDefault(); LeasesPage.showForm(${r.id})">${escapeHtml(r.tenant_name || '')}</a></td>
+            <td>${escapeHtml(r.lease_type_label)}</td>
+            <td>${escapeHtml(r.status_label)}</td>
+            <td class="amount">${r.square_feet === null ? '' : Number(r.square_feet).toLocaleString()}</td>
+            <td>${formatDate(r.start_date)}</td>
+            <td>${r.end_date ? formatDate(r.end_date) : 'MTM'}</td>
+            <td class="amount">${r.months_remaining === null ? '' : escapeHtml(String(r.months_remaining))}</td>
+            <td class="amount">${formatCurrency(r.current_rent)}${step}</td>
+            <td class="amount">${r.annual_rent_per_sf === null ? '' : formatCurrency(r.annual_rent_per_sf)}</td>
+            <td class="amount">${formatCurrency(r.monthly_recoveries)}</td>
+            <td class="amount">${formatCurrency(r.security_deposit)}</td>
+            <td class="amount">${formatCurrency(r.balance)}</td>
+        </tr>`;
+    },
+
+    _totalRow(label, t) {
+        return `<tr class="rr-total">
+            <td colspan="4"><strong>${label}</strong> <span class="lease-hint">(${t.leases_in_place} in place${t.leases_upcoming ? `, ${t.leases_upcoming} upcoming` : ''})</span></td>
+            <td class="amount">${Number(t.square_feet).toLocaleString()}</td>
+            <td colspan="2"></td>
+            <td class="amount">${t.walt_years === null ? '' : `WALT ${t.walt_years}y`}</td>
+            <td class="amount"><strong>${formatCurrency(t.current_rent)}</strong></td>
+            <td class="amount">${t.annual_rent_per_sf === null ? '' : formatCurrency(t.annual_rent_per_sf)}</td>
+            <td class="amount">${formatCurrency(t.monthly_recoveries)}</td>
+            <td class="amount">${formatCurrency(t.security_deposit)}</td>
+            <td class="amount">${formatCurrency(t.balance)}</td>
+        </tr>`;
+    },
+
+    change() {
+        RentRollPage._params = {
+            ...RentRollPage._params,
+            as_of: $('#rr-as-of').value || todayISO(),
+            expiring: $('#rr-expiring').value,
+            include_ended: $('#rr-ended').checked,
+        };
+        App.navigate('#/rent-roll');
+    },
+};

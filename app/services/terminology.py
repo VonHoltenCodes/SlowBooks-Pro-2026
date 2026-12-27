@@ -113,7 +113,7 @@ CONSTRUCTION: dict[str, str] = {
 PROTECTED_WORDS = ("Sales", "Sales Tax", "Vendor", "Bill", "Estimate", "Payment")
 
 # real_estate (#1696) keeps the business words: it has no dictionary
-MODES = ("business", "nonprofit", "construction", "real_estate")
+MODES = ("business", "nonprofit", "construction", "real_estate", "property_management")
 
 # The dictionary for each non-business mode; business has none (identity).
 _DICTS: dict[str, dict[str, str]] = {
@@ -177,6 +177,11 @@ class Terms:
     @property
     def is_real_estate(self) -> bool:
         return self.mode == "real_estate"
+
+    @property
+    def is_property_management(self) -> bool:
+        """Leases and the rent roll; the business words otherwise."""
+        return self.mode == "property_management"
 
     @property
     def _dict(self) -> dict[str, str] | None:
