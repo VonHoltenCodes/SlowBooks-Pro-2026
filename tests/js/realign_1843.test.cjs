@@ -57,6 +57,10 @@ test('the list: those stored as paid under their own heading, then the rest', as
     assert.ok(html.includes('Invoice 1001') && html.includes('#/invoices/1'));
     assert.ok(html.includes('$&lt;b>') && !html.includes('$<b>'));
     assert.ok(html.includes('data-back-to="books-check"'));
+    assert.ok(!html.includes('Adjust Quantity'), 'no item moved');
+    const items = reports({ ...DONE, items: 1 });
+    await items.R.booksCheckUpdate();
+    assert.ok(items.opened[0].html.includes('enter it with Adjust Quantity'));
     assert.deepEqual(lists.map(l => l.id), ['books-update-unpaid', 'books-update-others']);
 });
 

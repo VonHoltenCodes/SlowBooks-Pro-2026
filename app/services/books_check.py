@@ -2513,8 +2513,16 @@ def _update_rows(db: Session, as_of: date, t) -> list[Check]:
                 f"{when} corrected the stored figures of {others:,} "
                 f"{'record' if one else 'records'} an older version had left "
                 "out of step, from the payments, credits, entries and stock "
-                "movements behind them. Nothing in the ledger changed and there "
-                "is nothing to fix; the list says what each said before.",
+                "movements behind them. Nothing in the ledger changed; the list "
+                "says what each said before."
+                + (
+                    " An item's count is now what its stock movements come to. "
+                    "Before 2.27.0 a starting quantity typed on a new item was "
+                    "not recorded as one: where the shelf holds more than the "
+                    "item says, enter it with Adjust Quantity."
+                    if found["items"]
+                    else ""
+                ),
             )
         )
     return rows

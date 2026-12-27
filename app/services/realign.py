@@ -172,6 +172,9 @@ def bring_to_definition(db: Session) -> int | None:
         "version": __version__,
         "changed": changed,
         "paid_with_nothing_behind": len(listed[0]),
+        # an item made with a starting quantity before 2.27.0 has no movement
+        # for it, so its count goes down here: Books Check says what to do
+        "items": sum(change["table"] == "items" for change in listed[1]),
         "save_id": save_id,
         "after": after,
         "seen": not changed,

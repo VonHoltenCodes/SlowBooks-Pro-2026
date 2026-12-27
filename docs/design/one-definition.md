@@ -189,6 +189,11 @@ definition says it is owed. The QuickBooks Online connector that 2.23.2 removed
 took an invoice's paid amount from QuickBooks Online and its payments in a
 separate step, so an invoice whose payment did not come across was left so.
 
+An item made with a starting quantity before 2.27.0 has no movement for it, and
+none is made up here: its count goes to what its movements come to, and Books
+Check says to enter what is on the shelf with Adjust Quantity. The ledger's
+Inventory never had that stock.
+
 Accounts are also brought to their definition at every start, as before.
 
 A build from before the triggers must not write to books that have them: it

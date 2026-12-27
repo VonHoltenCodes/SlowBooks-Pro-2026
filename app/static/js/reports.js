@@ -6050,6 +6050,7 @@ ReportsPage.booksCheckUpdate = async function () {
             })}` : '');
     const body = done.changed
         ? `<p style="margin-bottom:6px;">${escapeHtml(`The update to ${done.version} set these stored figures to what the payments, credits, entries and stock movements behind them make them. An older version had left them out of step. Nothing in the ledger changed.`)}</p>
+            ${done.items ? '<p style="margin-bottom:6px;">An item\'s count is now what its stock movements come to. Before 2.27.0 a starting quantity typed on a new item was not recorded as one: where the shelf holds more than the item says, enter it with Adjust Quantity.</p>' : ''}
             ${list('books-update-unpaid', 'Stored as paid, with no payment on record', first, unpaid)}
             ${list('books-update-others', 'Other figures corrected', others, done.changed - unpaid)}`
         : '<div class="empty-state"><p>The update found every stored figure right. There is nothing to list.</p></div>';

@@ -322,6 +322,7 @@ def test_what_moved_is_in_the_audit_log_and_on_books_check(url):
                 assert checks[key]["status"] == "pass", key
             unpaid = checks["update_paid_without_payment"]
             others = checks["update_corrected"]
+            assert "enter it with Adjust Quantity" in others["sentence"]
             assert unpaid["ok"] and others["ok"], "done, so not a difference"
             assert {(d["type"], d["number"]) for d in unpaid["documents"]} == {
                 (kind, f"{when}-{number}")
@@ -486,6 +487,7 @@ def test_the_app_says_so_once_and_keeps_the_list(client, off_by):
         "version": __version__,
         "changed": 33,
         "paid_with_nothing_behind": 30,
+        "items": 0,
         "notice": True,
     }
     unpaid = client.get(f"{UPDATE}/changes?paid_with_nothing_behind=true").json()
@@ -516,6 +518,10 @@ def test_the_app_says_so_once_and_keeps_the_list(client, off_by):
     got = client.get(UPDATE).json()
     assert (got["notice"], got["changed"]) == (False, 33)
     assert len(client.get(f"{UPDATE}/changes").json()) == 3
+    sentences = " ".join(
+        r["sentence"] for r in client.get("/api/reports/books-check").json()["rows"]
+    )
+    assert "Adjust Quantity" not in sentences, "no item is on the list"
     for kind in ("csv", "pdf"):
         r = client.get(f"/api/reports/books-check/{kind}")
         assert r.status_code == 200, r.text
@@ -529,6 +535,7 @@ def test_the_app_says_nothing_when_nothing_moved(client, db_session, off_by):
         "at": None,
         "changed": 0,
         "paid_with_nothing_behind": 0,
+        "items": 0,
         "notice": False,
     }
     assert client.get(UPDATE).json() == nothing  # it has not run

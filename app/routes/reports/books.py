@@ -64,7 +64,8 @@ def books_check_update(request: Request, db: Session = Depends(get_db)):
     """What the update from an older version corrected in these books:
     `version`, `at`, `changed` (how many documents, accounts and items) and
     `paid_with_nothing_behind`, those of them stored as paid with no payment
-    or credit on record. `changed` is 0 when nothing was out of step.
+    or credit on record; `items` is how many are items, whose count is now
+    what their stock movements come to. `changed` is 0 when nothing was out of step.
     `notice` is true until an administrator has read it."""
     from app.routes.backups import _signed_in_admin
     from app.services import realign
@@ -75,6 +76,7 @@ def books_check_update(request: Request, db: Session = Depends(get_db)):
         "at": found.get("at"),
         "changed": found.get("changed", 0),
         "paid_with_nothing_behind": found.get("paid_with_nothing_behind", 0),
+        "items": found.get("items", 0),
         "notice": bool(found) and not found["seen"] and _signed_in_admin(request),
     }
 
