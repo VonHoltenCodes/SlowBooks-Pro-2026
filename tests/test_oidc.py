@@ -326,9 +326,8 @@ def test_callback(flow, monkeypatch):
     )
     assert flow.callback(request=request, db=None).status_code == 303
     assert request.session["oidc_issuer"] == oidc.settings().issuer
-    with pytest.raises(flow.HTTPException) as err:
-        flow.callback(request=request, db=None)
-    assert err.value.status_code == 401
+    replayed = flow.callback(request=request, db=None)
+    assert replayed.headers["location"] == "/?sso=failed"
     assert attempts == [True, False]
 
 

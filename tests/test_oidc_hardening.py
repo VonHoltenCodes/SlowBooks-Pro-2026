@@ -5,10 +5,12 @@ import base64
 import json
 import os
 import secrets
+import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -424,3 +426,228 @@ def test_a_second_clash_is_an_error_not_a_loop(mapped, client, db_session):
     db_session.commit()
     with pytest.raises(IntegrityError):
         oidc_users.sign_in(db_session, oidc.settings(), _person())
+
+
+# -- a sign-in from the button to the books, and every way it can stop ---------
+
+LOGIN = "/api/auth/oidc/login"
+CALLBACK = "/api/auth/oidc/callback"
+
+
+class Visitor:
+    """A signed-out browser: it keeps the cookie that binds the sign-in to
+    it, and follows no redirect by itself."""
+
+    def __init__(self, client, provider):
+        self.client = client
+        self.provider = provider
+        self.code = secrets.token_urlsafe(24)
+        self.cookie = self.state = None
+
+    def get(self, url, cookie=None, **headers):
+        self.client.cookies.clear()
+        if cookie:
+            headers["cookie"] = cookie
+        return self.client.get(url, headers=headers, follow_redirects=False)
+
+    def start(self):
+        sent = self.get(LOGIN)
+        assert sent.status_code == 303
+        asked = parse_qs(urlsplit(sent.headers["location"]).query)
+        self.state = asked["state"][0]
+        self.provider.nonce = asked["nonce"][0]
+        self.cookie = sent.headers["set-cookie"].split(";")[0]
+        return self
+
+    def come_back(self, **params):
+        params = params or {"code": self.code}
+        query = "&".join(f"{k}={v}" for k, v in params.items())
+        return self.get(f"{CALLBACK}?state={self.state}&{query}", self.cookie)
+
+
+@pytest.fixture
+def visitor(mapped, provider, client, db_session, monkeypatch):
+    monkeypatch.setattr("app.routes.auth.password_is_set", lambda db: True)
+    monkeypatch.setattr(
+        oidc_client,
+        "discover",
+        lambda cfg: {
+            "authorization_endpoint": "https://id.example/auth",
+            "token_endpoint": "https://id.example/token",
+            "jwks_uri": provider.KEYS,
+        },
+    )
+    groups = ["boss"]
+    monkeypatch.setattr(
+        oidc_client,
+        "exchange",
+        lambda *args: {
+            "id_token": provider.sign(groups=groups, name="Maple User"),
+            "access_token": provider.access_token,
+        },
+    )
+    visitor = Visitor(client, provider)
+    visitor.groups = groups
+    return visitor
+
+
+def _session_cookie(response):
+    for cookie in response.headers.get_list("set-cookie"):
+        if cookie.startswith("slowbooks_session="):
+            return cookie.split(";")[0]
+    return None
+
+
+def _lands_on(response, reason):
+    assert response.status_code == 303
+    assert response.headers["location"] == "/?sso=" + reason
+    assert _session_cookie(response) is None  # whoever was signed in still is
+
+
+def test_a_sign_in_that_works(visitor):
+    back = visitor.start().come_back()
+    assert (back.status_code, back.headers["location"]) == (303, "/")
+    status = visitor.get("/api/auth/status", _session_cookie(back)).json()
+    assert status["user"]["role"] == "admin"
+
+
+@pytest.mark.parametrize(
+    "broken, stage, reason",
+    [
+        ("discover", "discovery", "unavailable"),
+        ("exchange", "token exchange", "failed"),
+        ("verify", "ID-token check", "failed"),
+    ],
+)
+def test_a_failure_is_logged_and_lands_on_the_sign_in_screen(
+    visitor, monkeypatch, caplog, broken, stage, reason
+):
+    visitor.start()
+    private = secrets.token_urlsafe(24)
+
+    class ProviderTrouble(Exception):
+        pass
+
+    def fail(*args):
+        raise ProviderTrouble(private)
+
+    monkeypatch.setattr(oidc_client, broken, fail)
+    _lands_on(visitor.come_back(), reason)
+    said = [r for r in caplog.records if r.name == "app.routes.oidc"]
+    assert [(r.levelname, r.getMessage()) for r in said] == [
+        ("WARNING", f"Single sign-on stopped at {stage}: ProviderTrouble")
+    ]
+    for hidden in (private, visitor.code, visitor.state, visitor.provider.nonce):
+        assert hidden not in said[0].getMessage()
+        assert said[0].exc_info is None
+
+
+def test_a_provider_that_cannot_be_reached_at_the_start(visitor, monkeypatch, caplog):
+    def fail(cfg):
+        raise OSError("no route")
+
+    monkeypatch.setattr(oidc_client, "discover", fail)
+    _lands_on(visitor.get(LOGIN), "unavailable")
+    assert "stopped at discovery: OSError" in caplog.text
+
+
+def test_other_refusals_land_on_the_sign_in_screen(visitor, monkeypatch):
+    # the provider says no
+    _lands_on(visitor.start().come_back(error="access_denied"), "failed")
+    # a sign-in this browser did not start
+    visitor.start()
+    visitor.cookie = None
+    _lands_on(visitor.come_back(), "failed")
+    # a person the provider maps to no role
+    visitor.groups[:] = ["elsewhere"]
+    _lands_on(visitor.start().come_back(), "denied")
+    # a restore under way
+    visitor.start()
+    monkeypatch.setattr("app.routes.auth.restore_under_way", lambda: True)
+    _lands_on(visitor.come_back(), "restoring")
+    _lands_on(visitor.get(LOGIN), "restoring")
+
+
+def test_trouble_with_the_books_is_a_server_error(visitor, monkeypatch, caplog):
+    from sqlalchemy.exc import OperationalError
+
+    private = secrets.token_urlsafe(24)
+
+    def fail(*args):
+        raise OperationalError("SELECT", {"subject": private}, Exception("gone"))
+
+    visitor.start()
+    with monkeypatch.context() as broken:
+        broken.setattr(oidc_users, "sign_in", fail)
+        answer = visitor.come_back()
+    assert answer.status_code == 500
+    assert "stopped at user lookup: OperationalError" in caplog.text
+    assert private not in caplog.text and private not in answer.text
+
+    # the record of the outstanding sign-in cannot be read
+    from app.services import oidc_state
+
+    visitor.start()
+    monkeypatch.setattr(oidc_state, "consume", fail)
+    with pytest.raises(OperationalError):
+        visitor.come_back()
+
+
+_SCREEN = """
+const fs = require("fs"), vm = require("vm");
+const box = { textContent: "" }, replaced = [];
+const element = () => ({
+  id: "", style: {}, children: [], innerHTML: "",
+  setAttribute(k, v) { if (k === "id") this.id = v; },
+  appendChild() {}, addEventListener() {}, focus() {}, remove() {},
+  querySelector: () => element(),
+});
+const ctx = {
+  URLSearchParams,
+  escapeHtml: String,
+  fetch: async () => ({ ok: true, json: async () => ({}) }),
+  window: {
+    addEventListener() {},
+    location: { pathname: "/", search: process.argv[1], hash: "#/invoices" },
+    history: { state: null, replaceState(s, t, url) { replaced.push(url); } },
+  },
+  document: {
+    body: element(), createElement: element, addEventListener() {},
+    getElementById: () => null,
+    querySelector: (q) => (q.endsWith("#auth-error") ? box : null),
+  },
+};
+vm.createContext(ctx);
+for (const f of ["hint.js", "auth.js"])
+  vm.runInContext(fs.readFileSync("app/static/js/" + f, "utf8"), ctx);
+ctx.window.SlowbooksAuth.promptAuth().then(() =>
+  console.log(JSON.stringify({ said: box.textContent, replaced })));
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@pytest.mark.parametrize(
+    "search, said, replaced",
+    [
+        ("?sso=failed", "Single sign-on did not finish.", ["/#/invoices"]),
+        ("?sso=unavailable", "The sign-in provider could not be", ["/#/invoices"]),
+        ("?sso=denied", "Your account has no access", ["/#/invoices"]),
+        ("?sso=restoring", "A backup is being restored.", ["/#/invoices"]),
+        ("?sso=Call+this+number", "", ["/#/invoices"]),
+        ("?sso=constructor", "", ["/#/invoices"]),
+        ("", "", []),
+    ],
+)
+def test_the_sign_in_screen_says_why(search, said, replaced):
+    ran = subprocess.run(
+        ["node", "-e", _SCREEN, search],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert ran.returncode == 0, ran.stderr
+    shown = json.loads(ran.stdout)
+    assert shown["replaced"] == replaced
+    assert shown["said"].startswith(said) and bool(shown["said"]) == bool(said)
