@@ -22,6 +22,7 @@ from app.models.credit_memos import (
     CreditApplication,
 )
 from app.models.invoices import Invoice, InvoiceStatus
+from app.services import whole_quantities
 from app.services.draft_invoices import refuse_if_draft
 from app.models.contacts import Customer
 from app.models.items import Item
@@ -180,6 +181,8 @@ def create_credit_memo(data: CreditMemoCreate, db: Session = Depends(get_db)):
     from app.services.job_costing import refuse_unknown_line_costs
 
     refuse_unknown_line_costs(db, data.lines)
+    # a whole-only item's quantity (#1885)
+    whole_quantities.refuse_fractional_lines(db, data.lines)
 
     # A memo that credits an invoice takes that invoice's tax rate unless
     # it states its own: the tax goes back the way it was charged. It

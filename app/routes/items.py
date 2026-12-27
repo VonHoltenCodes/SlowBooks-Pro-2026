@@ -18,6 +18,7 @@ from app.schemas.items import (
     LowStockResponse,
 )
 from app.routes._helpers import get_or_404, reject_null_updates
+from app.services import whole_quantities
 from app.services.settings_service import new_lines_taxable
 from app.services.inventory_service import (
     current_valuation,
@@ -299,14 +300,20 @@ def _flag_discounts(db: Session, items):
     """Item responses, each item a line may carry a negative price on
     marked (is_discount: its own "Discount or concession" flag, #639, or a
     QuickBooks Online discount came in on it) so the sales forms let its
-    line's price go negative."""
+    line's price go negative. Each also says whether it takes whole
+    quantities only (whole_quantities_only, #1885), so the forms hold its
+    line's quantity to a whole number."""
     from app.services.discount_items import negative_price_item_ids
 
     discounts = negative_price_item_ids(db)
+    fractions = whole_quantities.fractions_allowed(db)
     out = []
     for item in items:
         resp = ItemResponse.model_validate(item)
         resp.is_discount = item.id in discounts
+        resp.whole_quantities_only = whole_quantities.takes_whole_only(
+            db, item, fractions
+        )
         out.append(resp)
     return out
 
@@ -433,6 +440,9 @@ def adjust_inventory(
     if not item.track_inventory:
         raise HTTPException(status_code=400, detail="Item is not inventory-tracked")
 
+    problem = whole_quantities.change_sentence(db, item, data.quantity_delta)
+    if problem:
+        raise HTTPException(status_code=422, detail=problem)
     mv = record_adjustment(
         db,
         item,
@@ -464,6 +474,10 @@ def create_item(data: ItemCreate, db: Session = Depends(get_db)):
     cost_categories.check_choice(db, fields.get("cost_category_id"))
     if fields.get("is_taxable") is None:
         fields["is_taxable"] = new_lines_taxable(db)
+    if fields.get("allows_fractional_quantity") is None:
+        fields["allows_fractional_quantity"] = (
+            whole_quantities.new_items_allow_fractions(db)
+        )
     # as_of dates the opening entry only; it is not an Item column.
     as_of = fields.pop("as_of", None)
     opening_qty = Decimal("0")
@@ -475,6 +489,11 @@ def create_item(data: ItemCreate, db: Session = Depends(get_db)):
                 detail="A starting quantity on hand cannot be negative",
             )
     item = Item(**fields)
+    # a quantity to start with is a quantity entered (#1885)
+    starting = opening_qty if data.track_inventory else data.quantity_on_hand
+    problem = whole_quantities.change_sentence(db, item, starting, on_hand=0)
+    if problem:
+        raise HTTPException(status_code=422, detail=problem)
     db.add(item)
     db.flush()
     if opening_qty > 0:

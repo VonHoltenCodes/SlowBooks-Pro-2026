@@ -1025,6 +1025,9 @@ def import_vendors(db: Session, rows: list) -> dict:
 
 def import_items(db: Session, rows: list) -> dict:
     """Import item rows from IIF."""
+    from app.services.whole_quantities import new_items_allow_fractions
+
+    new_items_fractional = new_items_allow_fractions(db)
     imported = 0
     already_here = 0  # the row's record is in the books; left as it was
     errors = []
@@ -1067,6 +1070,8 @@ def import_items(db: Session, rows: list) -> dict:
                 is_active=not _hidden(row),
                 # QuickBooks' discount item takes a negative price (#639)
                 allows_negative_price=(iif_type == "DISC"),
+                # as a new item on the form starts (#1885)
+                allows_fractional_quantity=new_items_fractional,
             )
             db.add(item)
             db.flush()
@@ -1999,8 +2004,11 @@ def _import_invoice(
     # for any inventory-tracked line item. Without this, bulk historical
     # import leaves a phantom COGS gap.
     db.refresh(invoice)
+    from app.services import whole_quantities
     from app.services.inventory_hooks import post_sale_for_invoice
 
+    # another program's history comes in as it was kept (#1885)
+    whole_quantities.quantities_stand(db)
     post_sale_for_invoice(db, invoice, txn_date=invoice.date)
     return invoice
 

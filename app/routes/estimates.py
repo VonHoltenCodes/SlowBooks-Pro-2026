@@ -32,6 +32,7 @@ from app.routes._helpers import (
 )
 from app.routes.invoice_messages import default_message_body
 from app.services import attention
+from app.services import whole_quantities
 from app.services.audit import audited_bulk_delete
 from app.services import pending_attachments
 from app.services.payment_terms import DocumentTerms, term_id_for
@@ -510,6 +511,7 @@ def create_estimate(data: EstimateCreate, db: Session = Depends(get_db)):
     contact = attention.for_new(db, customer, data.contact_id)
     # The job, on the header or a line, is this customer's (NEW-36).
     refuse_other_customers_jobs(db, customer.id, data.job_id, data.lines, "estimate")
+    whole_quantities.refuse_fractional_lines(db, data.lines)
 
     cust_id = customer.id
     # The estimate is addressed to the customer, as an invoice is; it was
@@ -716,6 +718,9 @@ def update_estimate(
     # must leave the estimate on its customer's jobs (NEW-36); what it
     # leaves alone is not judged.
     refuse_other_customers_jobs_on_edit(db, estimate, changes, data.lines, "estimate")
+    if data.lines is not None:
+        # a line sent back as it was saved stands (#1885)
+        whole_quantities.refuse_fractional_lines(db, data.lines, estimate.lines)
     was_exempt = estimate.tax_exempt
     was_job = estimate.job_id
     for key, val in changes.items():
@@ -1331,6 +1336,8 @@ def convert_to_invoice(
     db.refresh(invoice)
     from app.services.inventory_hooks import post_sale_for_invoice
 
+    # the invoice carries the estimate's quantities as saved (#1885)
+    whole_quantities.quantities_stand(db)
     post_sale_for_invoice(db, invoice, txn_date=today)
 
     db.commit()

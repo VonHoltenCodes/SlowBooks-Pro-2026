@@ -2025,6 +2025,10 @@ input:is([type="checkbox"], [type="radio"], [type="file"]):focus-visible {
 .badge-hold    { background: #fef3c7; color: #92400e; border: 1px solid #fbbf24; }
 tbody tr.row--held > td { background: #fef3c7; }
 .hold-note { font-size: 11px; color: var(--text-warning); }
+/* A line's quantity that is not whole on an item that takes whole
+   quantities only (#1885): the sentence under the box, in the refusal red
+   both themes measure for text. It wraps inside the quantity column. */
+.line-whole-qty { font-size: 11px; color: var(--text-danger); margin-top: 2px; white-space: normal; min-width: 11em; }
 
 /* ========================================================================
  * MODAL — in the spirit of QB2003's popup data entry windows

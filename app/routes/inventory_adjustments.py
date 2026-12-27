@@ -22,6 +22,7 @@ from app.schemas.items import (
     InventoryAdjustmentLineIn,
     InventoryAdjustmentResponse,
 )
+from app.services import whole_quantities
 from app.services.accounting import _q
 from app.services.closing_date import check_closing_date
 from app.services.inventory_service import (
@@ -121,6 +122,16 @@ def _problems(db: Session, lines: list) -> tuple[list[str], list]:
                 continue
         if ln.unit_cost is not None and ln.unit_cost < 0:
             problems.append(f"{where}: a unit cost cannot be below zero.")
+            continue
+        # a whole-only item's count changes by a whole number, or to one
+        # (#1885)
+        if ln.new_quantity is not None:
+            # a count that is set is set to a whole number
+            fraction = whole_quantities.change_sentence(db, item, ln.new_quantity, 0)
+        else:
+            fraction = whole_quantities.change_sentence(db, item, delta, on_hand)
+        if fraction:
+            problems.append(f"Line {n}: " + fraction)
             continue
         memo = (ln.memo or "").strip() or None
         resolved.append((item, delta, ln.unit_cost, memo))

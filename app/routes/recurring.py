@@ -21,6 +21,7 @@ from app.schemas.recurring import (
     RecurringUpdate,
 )
 from app.services import leases
+from app.services import whole_quantities
 from app.services.accounting import compute_line_totals
 from app.services.jobs_service import (
     refuse_other_customers_jobs,
@@ -121,6 +122,7 @@ def create_recurring(data: RecurringCreate, db: Session = Depends(get_db)):
     # Refused here rather than skipped at every run: a template that adds up
     # to nothing generated $0.00 invoices that then showed as overdue.
     resolve_line_taxable(db, data.lines, customer)
+    whole_quantities.refuse_fractional_lines(db, data.lines)
     # No rate sent: the company's Default Tax Rate, as the form starts a
     # schedule (#1129); a rate sent, 0 included, is kept.
     if data.tax_rate is None:
@@ -189,6 +191,8 @@ def update_recurring(rec_id: int, data: RecurringUpdate, db: Session = Depends(g
 
     if data.lines is not None:
         resolve_line_taxable(db, data.lines, rec.customer)
+        # a line sent back as it was saved stands (#1885)
+        whole_quantities.refuse_fractional_lines(db, data.lines, rec.lines)
         tax_rate = changes.get("tax_rate", rec.tax_rate)
         # a lease's may be in a month of free rent
         if rec.lease_id is None:

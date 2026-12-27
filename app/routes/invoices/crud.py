@@ -7,6 +7,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy.exc import IntegrityError
 
+from app.services import whole_quantities
 from app.services.settings_service import default_sales_tax_rate
 from app.database import get_db
 from app.routes._helpers import (
@@ -250,6 +251,7 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
     due_date = data.due_date or _due_date_from_terms(db, data.date, data.terms)
     refuse_due_before_date(data.date, due_date)
     refuse_negative_lines(db, data.lines)
+    whole_quantities.refuse_fractional_lines(db, data.lines)
     refuse_unknown_line_costs(db, data.lines)
     # the Tax exempt switch: as sent, else the job's, else the customer's
     # (#864); on, no line is taxed
@@ -668,6 +670,8 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
         # Validate the proposed total before changing headers, lines or journals.
         if data.lines is not None:
             refuse_negative_lines(db, data.lines, invoice)
+            # a line sent back as it was saved stands (#1885)
+            whole_quantities.refuse_fractional_lines(db, data.lines, invoice.lines)
             refuse_unknown_line_costs(db, data.lines)
             customer = db.get(
                 Customer, update_data.get("customer_id", invoice.customer_id)

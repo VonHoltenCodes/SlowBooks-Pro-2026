@@ -24,6 +24,109 @@
  * Tab goes on to the next cell. Cancel and Save put the focus back on the
  * line's item picker, Save with the new item showing in it.
  */
+// Whole quantities (#1885). An item that takes whole quantities only (its
+// own box is off, or the company's "Allow fractional quantities" setting
+// is: the server says which, whole_quantities_only on an item) is marked
+// on its option in every line's item picker. A line's quantity box then
+// steps by whole numbers, and a quantity that is not whole says so under
+// the box, in the sentence the server would refuse it with, before the
+// server is asked. A quantity the line was saved with is left alone: it is
+// what the line shows when the form opens, and only a changed one is held
+// to whole numbers, as on the server.
+//
+// One listener for every document form: a line is a table row with a
+// .line-item picker and a .line-qty box.
+const WholeQuantities = {
+    // The option's mark: the item's name, for the sentence.
+    optionAttr(item) {
+        return item && item.whole_quantities_only ? ` data-whole-qty="${escapeHtml(item.name || '')}"` : '';
+    },
+
+    isWhole(value) {
+        const n = Number(value);
+        return String(value).trim() === '' || !Number.isFinite(n) || Math.abs(n - Math.round(n)) < 1e-9;
+    },
+
+    // 'Widget takes whole quantities, and 2.5 is not one.'
+    sentence(name, quantity) {
+        return `${name} takes whole quantities, and ${Number(quantity)} is not one.`;
+    },
+
+    _row(el) {
+        const row = el && typeof el.closest === 'function' ? el.closest('tr') : null;
+        return row && row.querySelector('.line-item') && row.querySelector('.line-qty') ? row : null;
+    },
+
+    _key(row) {
+        return `${row.querySelector('.line-item').value}|${Number(row.querySelector('.line-qty').value)}`;
+    },
+
+    // What the line held before anyone changed it: taken when the line is
+    // first entered, before the change.
+    remember(row) {
+        if (row && row.dataset.wholeQtyStart === undefined) row.dataset.wholeQtyStart = WholeQuantities._key(row);
+    },
+
+    // The name of the whole-only item picked on the row, or ''.
+    wholeOnly(row) {
+        const picker = row.querySelector('.line-item');
+        const option = picker.selectedOptions ? picker.selectedOptions[0] : picker.options[picker.selectedIndex];
+        return option && option.dataset.wholeQty !== undefined ? option.dataset.wholeQty : null;
+    },
+
+    check(row) {
+        if (!row) return;
+        const box = row.querySelector('.line-qty');
+        if (box.dataset.wholeQtyStep === undefined) box.dataset.wholeQtyStep = box.getAttribute('step') || '';
+        const name = WholeQuantities.wholeOnly(row);
+        const saved = row.dataset.wholeQtyStart === WholeQuantities._key(row);
+        const fraction = name !== null && !WholeQuantities.isWhole(box.value);
+        const problem = fraction && !saved ? WholeQuantities.sentence(name, box.value) : '';
+        // whole steps for a whole-only item; a saved fraction keeps the
+        // box's own step, so the browser does not refuse the line as it is
+        const step = name !== null && !(fraction && saved) ? '1' : box.dataset.wholeQtyStep;
+        if (step) box.setAttribute('step', step); else box.removeAttribute('step');
+        if (typeof box.setCustomValidity === 'function') box.setCustomValidity(problem);
+        let note = row.querySelector('.line-whole-qty');
+        if (!problem) {
+            if (note) note.remove();
+            box.removeAttribute('aria-invalid');
+            if (box.dataset.wholeQtyNote) {
+                const rest = (box.getAttribute('aria-describedby') || '').split(' ').filter(id => id && id !== box.dataset.wholeQtyNote);
+                if (rest.length) box.setAttribute('aria-describedby', rest.join(' ')); else box.removeAttribute('aria-describedby');
+                delete box.dataset.wholeQtyNote;
+            }
+            return;
+        }
+        if (!note) {
+            note = document.createElement('div');
+            note.className = 'line-whole-qty';
+            note.id = `line-whole-qty-${++WholeQuantities._seq}`;
+            note.setAttribute('role', 'alert');
+            box.insertAdjacentElement('afterend', note);
+            box.dataset.wholeQtyNote = note.id;
+            box.setAttribute('aria-describedby', [box.getAttribute('aria-describedby'), note.id].filter(Boolean).join(' '));
+        }
+        if (note.textContent !== problem) note.textContent = problem;
+        box.setAttribute('aria-invalid', 'true');
+    },
+    _seq: 0,
+
+    _on(event) {
+        const target = event.target;
+        if (!target || !target.classList) return;
+        if (!target.classList.contains('line-qty') && !target.classList.contains('line-item')) return;
+        const row = WholeQuantities._row(target);
+        if (!row) return;
+        if (event.type === 'focusin') { WholeQuantities.remember(row); WholeQuantities.check(row); return; }
+        WholeQuantities.remember(row);
+        WholeQuantities.check(row);
+    },
+};
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    ['focusin', 'input', 'change'].forEach(type => document.addEventListener(type, WholeQuantities._on));
+}
+
 const ItemQuickAdd = {
     NEW: '__new__',
     TYPES: ['service', 'product', 'material', 'labor'],
@@ -79,13 +182,13 @@ const ItemQuickAdd = {
     options(items, selectedId = null) {
         const picked = selectedId === null || selectedId === undefined || selectedId === '' ? null : String(selectedId);
         const opts = (items || []).map(i =>
-            `<option value="${i.id}"${picked === String(i.id) ? ' selected' : ''}>${escapeHtml(ItemQuickAdd.label(i))}</option>`).join('');
+            `<option value="${i.id}"${WholeQuantities.optionAttr(i)}${picked === String(i.id) ? ' selected' : ''}>${escapeHtml(ItemQuickAdd.label(i))}</option>`).join('');
         const add = ItemQuickAdd.canAdd() ? `<option value="${ItemQuickAdd.NEW}" data-explicit>+ Add item</option>` : '';
         let own = '';
         if (picked !== null && /^\d+$/.test(picked) && !(items || []).some(i => String(i.id) === picked)) {
             const held = ItemQuickAdd._held[picked];
             const name = held ? ItemQuickAdd.label(held) : `Item #${picked}`;
-            own = `<option value="${picked}" selected>${escapeHtml(name)} (inactive)</option>`;
+            own = `<option value="${picked}"${held ? WholeQuantities.optionAttr(held) : ''} selected>${escapeHtml(name)} (inactive)</option>`;
         }
         return `<option value="">--</option>${add}${opts}${own}`;
     },
@@ -277,7 +380,7 @@ const ItemQuickAdd = {
         // This line gets the item picked; the other lines get it to choose,
         // their own choice untouched.
         const tbody = selectEl.closest('tbody');
-        const option = `<option value="${item.id}">${escapeHtml(ItemQuickAdd.label(item))}</option>`;
+        const option = `<option value="${item.id}"${WholeQuantities.optionAttr(item)}>${escapeHtml(ItemQuickAdd.label(item))}</option>`;
         (tbody ? [...tbody.querySelectorAll('select.line-item')] : []).forEach(s => {
             if (s !== selectEl && !s.querySelector(`option[value="${item.id}"]`)) s.insertAdjacentHTML('beforeend', option);
         });

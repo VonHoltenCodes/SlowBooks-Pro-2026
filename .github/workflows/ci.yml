@@ -925,7 +925,9 @@ jobs:
           # 659 with LedgerSync's statements and check images: the browser
           # module test_browser_ledgersync_documents.py and the PostgreSQL
           # step of test_migration_bank_feed_documents.py
-          MAX_SKIPS: "659"
+          # 660 with the PostgreSQL step of
+          # test_migration_whole_quantities_1885.py (#1885)
+          MAX_SKIPS: "660"
         run: |
           total=0
           for f in shards/*/skips.txt; do

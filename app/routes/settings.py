@@ -144,6 +144,8 @@ ENUM_SETTINGS = {
     "warn_duplicate_check_number": frozenset({"true", "false"}),
     "warn_edit_transaction": frozenset({"true", "false"}),
     "inventory_refuse_oversell": frozenset({"true", "false"}),
+    "allow_fractional_quantities": frozenset({"true", "false"}),
+    "new_items_allow_fractional_quantities": frozenset({"true", "false"}),
     # SlowBooks Pro puts a Sub's bill on payment hold from the paperwork
     # facts (#1569, app/services/program_holds.py); off, it only suggests.
     "program_payment_holds": frozenset({"true", "false"}),

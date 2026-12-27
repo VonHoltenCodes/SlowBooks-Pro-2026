@@ -38,6 +38,7 @@ from app.schemas.memorized import (
     ScheduleRow,
 )
 from app.services import scheduler
+from app.services import whole_quantities
 from app.services.accounting import compute_line_totals
 from app.services.payment_terms import picked_term_id, retie
 from app.services.purchase_posting import _line_label, refuse_control_account
@@ -86,7 +87,10 @@ def _response(
 
 
 def _check_with_books(
-    db: Session, data: MemorizedCreate, kept_accounts: frozenset = frozenset()
+    db: Session,
+    data: MemorizedCreate,
+    kept_accounts: frozenset = frozenset(),
+    saved_lines=(),
 ) -> None:
     """What the schema cannot know: the vendor exists, a bill adds up to
     more than $0.00 (a template that did not made $0.00 documents, as
@@ -96,6 +100,8 @@ def _check_with_books(
     if data.kind == KIND_BILL:
         if not db.query(Vendor).filter(Vendor.id == data.vendor_id).first():
             raise HTTPException(status_code=404, detail="Vendor not found")
+        # a whole-only item's quantity (#1885); an edit's saved lines stand
+        whole_quantities.refuse_fractional_lines(db, data.lines, saved_lines)
         for n, ln in enumerate(data.lines, 1):
             if not ln.account_id or ln.account_id in kept_accounts:
                 continue
@@ -332,7 +338,10 @@ def update_memorized(mem_id: int, data: MemorizedUpdate, db: Session = Depends(g
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     _check_with_books(
-        db, checked, frozenset(ln.account_id for ln in mem.lines if ln.account_id)
+        db,
+        checked,
+        frozenset(ln.account_id for ln in mem.lines if ln.account_id),
+        saved_lines=list(mem.lines),
     )
 
     terms_before = mem.terms

@@ -832,6 +832,13 @@ const SettingsPage = {
         }
     },
 
+    // "New items allow fractional quantities" is asked only while "Allow
+    // fractional quantities" is on (#1885); hidden, it keeps what it was.
+    syncFractionalQuantities(box) {
+        const group = document.getElementById('new-items-fractional-group');
+        if (group) group.hidden = !box.checked;
+    },
+
     // A Transaction Warnings checkbox (#481): sent as "true" or "false"
     // (data-bool), off unless the setting says "true". `extra` is the
     // days box that finishes its sentence.
@@ -1082,6 +1089,8 @@ const SettingsPage = {
                     <div class="settings-h-row"><h3 id="settings-h-invoice-defaults">${T('Invoice')} Defaults</h3>${hintList(`${T('Invoice')} Defaults`, [
                         { name: 'New lines and items are taxable', id: 'new-lines-taxable-help', text: `For a company that charges no sales tax. A line still takes its item's own setting, you can tick Tax on any line, and a tax-exempt ${T('customer')} is never charged.` },
                         { name: 'Refuse a sale of more than is on hand', id: 'inventory-refuse-oversell-help', text: `Off, ${Terms.text('an invoice or sales receipt')} that sells more of a stock item than is on hand is saved and the form says so; the count goes below zero until the receiving bill is entered. On, the sale is refused, naming the item and how many short.` },
+                        { name: 'Allow fractional quantities', id: 'allow-fractional-quantities-help', text: 'On, a line can carry part of an item, such as 2.5, unless the item itself says whole quantities only. Off, every quantity of every item is a whole number wherever it is entered. This includes services and hours billed, so 1.5 hours can no longer be entered. Quantities already saved are left as they are.' },
+                        { name: 'New items allow fractional quantities', id: 'new-items-fractional-help', text: 'What the Allow fractional quantities box on a new item starts as. Each item can be changed on its own form.' },
                     ])}</div>
                     <div class="form-grid">
                         <div class="form-group"><label>Default Terms</label>
@@ -1107,6 +1116,18 @@ const SettingsPage = {
                             <label for="inventory-refuse-oversell" style="font-weight:normal;">
                                 <input type="checkbox" id="inventory-refuse-oversell" name="inventory_refuse_oversell" value="true" data-bool aria-describedby="inventory-refuse-oversell-help" style="width:auto; vertical-align:middle; margin-right:6px;" ${s.inventory_refuse_oversell === 'true' ? 'checked' : ''}>
                                 Refuse a sale of more than is on hand
+                            </label>
+                        </div>
+                        <div class="form-group full-width">
+                            <label for="allow-fractional-quantities" style="font-weight:normal;">
+                                <input type="checkbox" id="allow-fractional-quantities" name="allow_fractional_quantities" value="true" data-bool aria-describedby="allow-fractional-quantities-help" aria-controls="new-items-fractional-group" style="width:auto; vertical-align:middle; margin-right:6px;" ${s.allow_fractional_quantities !== 'false' ? 'checked' : ''} onchange="SettingsPage.syncFractionalQuantities(this)">
+                                Allow fractional quantities
+                            </label>
+                        </div>
+                        <div class="form-group full-width" id="new-items-fractional-group" ${s.allow_fractional_quantities !== 'false' ? '' : 'hidden'}>
+                            <label for="new-items-fractional" style="font-weight:normal;">
+                                <input type="checkbox" id="new-items-fractional" name="new_items_allow_fractional_quantities" value="true" data-bool aria-describedby="new-items-fractional-help" style="width:auto; vertical-align:middle; margin-right:6px;" ${s.new_items_allow_fractional_quantities !== 'false' ? 'checked' : ''}>
+                                New items allow fractional quantities
                             </label>
                         </div>
                         <div class="form-group"><label>${`${T('Invoice')} Prefix`}</label>
