@@ -378,3 +378,49 @@ def test_a_local_administrators_token_does_not_ask_the_provider(client, db_sessi
     db_session.add(User(username="oak.user", password_hash="!", role="admin"))
     bearer = _assistant_token(db_session, "oak.user")
     assert api_token_service.resolve(bearer)["role"] == "readonly"
+
+
+# -- usernames -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "asked", ["operator", "System", "ADMIN", "token", "sso-" + "0" * 32]
+)
+def test_the_apps_own_names_are_not_given_out(mapped, client, db_session, asked):
+    user = oidc_users.sign_in(
+        db_session, oidc.settings(), _person(preferred_username=asked)
+    )
+    assert user.username == oidc_users.fallback_username(
+        "https://id.example", "subject-1"
+    )
+
+
+def test_two_people_arriving_with_one_name(mapped, client, db_session, monkeypatch):
+    cfg = oidc.settings()
+    first = oidc_users.sign_in(
+        db_session, cfg, _person(preferred_username="maple.user")
+    )
+    # the second looked the name up before the first one's row was there
+    monkeypatch.setattr(oidc_users, "username", lambda *args: "maple.user")
+    second = oidc_users.sign_in(
+        db_session, cfg, _person("subject-2", preferred_username="maple.user")
+    )
+    assert first.username == "maple.user"
+    assert second.username == oidc_users.fallback_username(cfg.issuer, "subject-2")
+    assert second.id != first.id and second.oidc_subject == "subject-2"
+
+
+def test_a_second_clash_is_an_error_not_a_loop(mapped, client, db_session):
+    from sqlalchemy.exc import IntegrityError
+
+    issuer = oidc.settings().issuer
+    db_session.add(
+        User(
+            username=oidc_users.fallback_username(issuer, "subject-1"),
+            password_hash="!",
+            role="readonly",
+        )
+    )
+    db_session.commit()
+    with pytest.raises(IntegrityError):
+        oidc_users.sign_in(db_session, oidc.settings(), _person())
