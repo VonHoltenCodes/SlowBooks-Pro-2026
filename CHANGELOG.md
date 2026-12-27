@@ -121,6 +121,8 @@ Release candidate 1 (`v2.34.0-rc.1`) is a pre-release for trying the next versio
 
 **The AI assistant's profit and loss is for the period you ask about (#1843, @jeremyrnelson).** Its profit and loss and balance sheet added up every account's balance for all time, whatever the question. They are now the Profit & Loss and Balance Sheet reports' own totals, for the dates asked, on your company's basis; the P&L analysis on the Analytics page follows the page's period.
 
+**An API token's "Last used" on a PostgreSQL server outside UTC.** Where the database server's time zone is not UTC, a token's last-used time was stored in the server's local time and read back as UTC, so it showed hours off and was written again on every request the token made, not once every few minutes. It is stored the same way everywhere now. Company files, and servers in UTC, which is how the Docker setup runs, were not affected.
+
 ### Unreleased
 
 ### v2.33.6 — An expense entered for a 1099 vendor counts on the 1099
