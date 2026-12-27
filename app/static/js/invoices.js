@@ -278,6 +278,11 @@ const InvoicesPage = {
     nounArg(inv) {
         return escapeHtml(JSON.stringify(InvoicesPage.viewNoun(inv)));
     },
+    // the invoice's number as an argument of an inline handler, escaped for
+    // the attribute it sits in
+    numberArg(inv) {
+        return escapeHtml(JSON.stringify(String(inv.invoice_number)));
+    },
     savedToast(updated, form, draft = false) {
         const pledge = !!(form && form.is_pledge && form.is_pledge.checked);
         if (draft) return `${Terms.isNonprofit() ? InvoicesPage.docLabel({ is_pledge: pledge }) : T('Invoice')} saved as a draft. It is not in the books until you post it.`;
@@ -502,7 +507,7 @@ const InvoicesPage = {
                 <button class="btn btn-secondary" onclick="InvoicesPage.duplicate(${inv.id})">Duplicate</button>
                 ${InvoicesPage.canRecur(inv) ? `<button class="btn btn-secondary" data-write onclick="InvoicesPage.makeRecurring(${inv.id})">New ${T('Recurring Invoices').replace(/s$/, '')}</button>` : ''}
                 ${draft ? `<button class="btn btn-primary" data-write onclick="InvoicesPage.postDraft(${inv.id}, ${InvoicesPage.nounArg(inv)})">Post ${InvoicesPage.viewNoun(inv)}</button>
-                <button data-destructive data-write class="btn btn-danger" onclick="InvoicesPage.deleteDraft(${inv.id}, ${escapeHtml(JSON.stringify(String(inv.invoice_number)))}, ${InvoicesPage.nounArg(inv)})">Delete Draft</button>`
+                <button data-destructive data-write class="btn btn-danger" onclick="InvoicesPage.deleteDraft(${inv.id}, ${InvoicesPage.numberArg(inv)}, ${InvoicesPage.nounArg(inv)})">Delete Draft</button>`
                 : inv.stripe_invoice_number ? '' : `<button class="btn btn-secondary" data-invoice-logo-action onclick="InvoicesPage.emailInvoice(${inv.id})">Email ${InvoicesPage.viewNoun(inv)}</button>`}
                 ${draft || inv.no_online_payment || !featureOn('online_payments') ? '' : `<button class="btn btn-secondary" onclick="InvoicesPage.copyPaymentLink(${inv.id})">Copy Payment Link</button>`}
                 ${!draft && inv.checkout_provider && inv.status !== 'paid' && inv.status !== 'void' ? `<button class="btn btn-secondary" onclick="InvoicesPage.checkPaymentStatus(${inv.id}, '${inv.checkout_provider}')">Check Payment Status</button>` : ''}
