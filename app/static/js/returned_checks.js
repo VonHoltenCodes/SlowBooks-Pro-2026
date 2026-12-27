@@ -39,7 +39,7 @@ const ReturnedChecks = {
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="PaymentsPage.view(${Number(id)})">Back</button>
-                    <button type="submit" class="btn btn-primary">Record Return</button>
+                    <button type="submit" class="btn btn-primary">Save Returned Check</button>
                 </div>
             </form>`);
     },
