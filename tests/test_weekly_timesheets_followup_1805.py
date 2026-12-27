@@ -1,11 +1,14 @@
 """An administrator can always put a portal week right (#1805): return an
 approved one, code a row for pay, clear away one nobody can finish."""
 
+from types import SimpleNamespace
+
 from fastapi.testclient import TestClient
 
 from app.main import app
 from app.models.jobs import Job
 from app.models.time_entries import TimeEntry, TimeEntryStatus
+from app.services import job_costing, nonprofit
 from tests.test_prevailing_wage_1654 import book
 from tests.test_union_options_1654 import mini, set_options
 from tests.test_weekly_timesheets_1805 import (
@@ -298,3 +301,38 @@ def test_only_a_draft_or_returned_week_is_deleted(client, db_session):
     assert empty["editable"] and not empty["entries"]
     assert _delete_week(client, eid, empty["version"]).status_code == 409
     assert _delete_week(client, 10**6, empty["version"]).status_code == 404
+
+
+def test_portal_time_weighs_an_allocation_only_once_approved(client, db_session):
+    eid, portal = employee(client, "Weights")
+    a, _, work, _, _, job = dimensions(db_session)
+    office = {"employee_id": eid, "date": "2026-09-15", "job_id": job}
+    r = client.post("/api/time-entries", json={**office, "hours_regular": 2})
+    assert r.status_code == 201, r.text
+    office_id = r.json()["id"]
+
+    def weights():
+        rule = SimpleNamespace(
+            basis="hours", targets=[SimpleNamespace(id=1, job_id=job)]
+        )
+        db_session.expire_all()
+        functional = nonprofit.allocation_weights(db_session, rule, None, None)
+        overhead = job_costing.allocation_weights(
+            db_session, "hours", [job], None, None
+        )
+        return functional[1], overhead[job]
+
+    # the office's draft counts, as it always has
+    assert weights() == (2, 2)
+    rows = [row(work, 8, a, job)]
+    r = save(portal, get_week(portal)["version"], rows)
+    assert weights() == (2, 2)
+    r = save(portal, r.json()["version"], rows, True)
+    assert weights() == (2, 2)
+    client.post(f"/api/time-entries/{office_id}/approve", json={})
+    version = get_week(portal)["version"]
+    r = review(client, eid, version, True)
+    assert r.status_code == 200, r.text
+    assert weights() == (10, 10)
+    r = review(client, eid, r.json()["version"], False, "Wrong job")
+    assert weights() == (2, 2)
