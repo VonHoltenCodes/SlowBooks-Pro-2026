@@ -12,14 +12,18 @@
 # in a calendar year through 2025, and at $2,000 from 2026 (the One Big
 # Beautiful Bill Act, section 70433, for payments made after December 31,
 # 2025; indexed for inflation after 2026). Each 1099-MISC box has a
-# threshold of its own (MISC_BOXES). Vendor payments are recorded as
-# BillPayment rows (vendor_id, date, amount), register entries naming the
-# vendor and expenses entered for it (Enter Expense).
+# threshold of its own (MISC_BOXES). A threshold is for each person paid:
+# vendor records with one tax ID, the same form and the same box are measured
+# against it together (reporting), and each keeps its own form. Vendor
+# payments are recorded as BillPayment rows (vendor_id, date, amount),
+# register entries naming the vendor and expenses entered for it (Enter
+# Expense).
 #
 # DISCLAIMER: IRS thresholds and form layouts change. Verify against the
 # current-year IRS instructions before filing.
 # ============================================================================
 
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -382,18 +386,133 @@ def vendor_payment_totals(db: Session, year: int) -> dict[int, Decimal]:
 _vendor_payment_totals = vendor_payment_totals  # its name before #1801
 
 
+def _payee(vendor: Vendor) -> tuple | None:
+    """(tax ID, form, box): what two vendor records must share to be counted
+    together. None for one that is never counted with another: a tax ID that
+    is blank or not nine digits (one typed masked, "applied for", all
+    zeros), or a type SlowBooks Pro prints no form for (INT, DIV)."""
+    digits = re.sub(r"\D", "", vendor.tax_id or "")
+    if len(digits) != 9 or not digits.strip("0"):
+        return None
+    if _files_misc(vendor):
+        return digits, "MISC", misc_box(vendor)
+    return (digits, "NEC", None) if _files_nec(vendor) else None
+
+
+def _threshold(vendor: Vendor, year: int) -> Decimal:
+    if _files_misc(vendor):
+        return misc_threshold(misc_box(vendor), year)
+    return nec_threshold(year)
+
+
+def _meets(vendor: Vendor, paid: Decimal, year: int) -> bool:
+    """Whether `paid` is reportable for the vendor: at or over its form's
+    threshold, and over zero (Box 5 has a $0 threshold from 2026)."""
+    return paid > 0 and paid >= _threshold(vendor, year)
+
+
+def _payee_groups(vendors, totals: dict[int, Decimal]) -> list[list[Vendor]]:
+    """The 1099 vendors paid in the year that are one payee: each group of
+    two or more records with the same _payee."""
+    groups: dict[tuple, list[Vendor]] = {}
+    for vendor in vendors:
+        key = _payee(vendor)
+        if key is not None and totals.get(vendor.id):
+            groups.setdefault(key, []).append(vendor)
+    return [group for group in groups.values() if len(group) > 1]
+
+
+def reporting(vendors, totals: dict[int, Decimal], year: int) -> dict[int, dict]:
+    """{vendor id: {"reportable", "with_others"}} for the year's 1099
+    vendors: the one rule for the 1099-NEC, the 1099-MISC, their 1096s and
+    the 1099 Summary.
+
+    The instructions ask for a form "for each person in the course of your
+    business" paid the threshold, so vendor records that are one payee are
+    added together. `with_others` is True when a record is reportable only
+    because of that. A record paid nothing, or refunded more than it was
+    paid, has no form of its own."""
+    zero = Decimal("0.00")
+    together: dict[int, Decimal] = {}
+    for group in _payee_groups(vendors, totals):
+        paid = sum((totals[v.id] for v in group), zero)
+        together.update({v.id: paid for v in group})
+    out = {}
+    for vendor in vendors:
+        own = totals.get(vendor.id, zero)
+        alone = _meets(vendor, own, year)
+        joined = own > 0 and _meets(vendor, together.get(vendor.id, zero), year)
+        out[vendor.id] = {
+            "reportable": alone or joined,
+            "with_others": joined and not alone,
+        }
+    return out
+
+
+def counted_together(
+    vendors, totals: dict[int, Decimal], year: int, form: str | None = None
+) -> list[str]:
+    """One sentence per payee with several vendor records: which were counted
+    together toward the threshold, and why. `form` is "NEC" or "MISC", None
+    for both. A box with no threshold needs none."""
+    out = []
+    for group in _payee_groups(vendors, totals):
+        first = group[0]
+        misc = _files_misc(first)
+        threshold = _threshold(first, year)
+        if not threshold or form not in (None, "MISC" if misc else "NEC"):
+            continue
+        ordered = sorted(group, key=lambda v: ((v.name or "").lower(), v.id))
+        said = [f"{v.name} ({_dollars(totals[v.id])})" for v in ordered]
+        names = ", ".join(said[:-1]) + " and " + said[-1]
+        box = misc_box(first)
+        where = (
+            f"1099-MISC Box {box}, {misc_box_title(box)}" if misc else "the 1099-NEC"
+        )
+        paid = sum((totals[v.id] for v in group), Decimal("0.00"))
+        out.append(
+            f"{names} have the same tax ID, so they are counted together for "
+            f"{where}: {_dollars(paid)} against the {_dollars(threshold)} "
+            "threshold, which is for each person paid, not each vendor record. "
+            + (
+                "Each gets its own form with its own amount."
+                if _meets(first, paid, year)
+                or any(_meets(v, totals[v.id], year) for v in group)
+                else "Together they are under it, so no form is due."
+            )
+        )
+    return sorted(out, key=str.lower)
+
+
+def _dollars(amount: Decimal) -> str:
+    return f"-${-amount:,.2f}" if amount < 0 else f"${amount:,.2f}"
+
+
+def all_1099_vendors(db: Session) -> list[Vendor]:
+    """Every 1099 vendor, active or not: an inactive one was still paid."""
+    return db.query(Vendor).filter(is_1099_vendor()).order_by(Vendor.name).all()
+
+
+def counted_together_notes(db: Session, year: int, form: str) -> list[str]:
+    """counted_together for one form, from the year's books."""
+    return counted_together(
+        all_1099_vendors(db), vendor_payment_totals(db, year), year, form
+    )
+
+
 def compute_1099_data(db: Session, year: int) -> list[dict]:
     """Return 1099-NEC data for every 1099 vendor paid nonemployee
     compensation (see is_1099_vendor and _files_nec).
 
     One dict per eligible vendor with vendor id, name, address, tax_id, the
     total amount paid in `year`, whether they cross that year's reporting
-    threshold (`reportable`, see nec_threshold), and whether a W-9 is on
-    file.
+    threshold (`reportable`, see reporting and nec_threshold), and whether a
+    W-9 is on file. `with_others` is there, True, only on a vendor over it
+    together with other records of the same payee.
     """
     totals = _vendor_payment_totals(db, year)
-    threshold = nec_threshold(year)
-    vendors = db.query(Vendor).filter(is_1099_vendor()).order_by(Vendor.name).all()
+    vendors = all_1099_vendors(db)
+    status = reporting(vendors, totals, year)
 
     results: list[dict] = []
     for vendor in filter(_files_nec, vendors):
@@ -406,12 +525,17 @@ def compute_1099_data(db: Session, year: int) -> list[dict]:
                 "address": _vendor_address(vendor),
                 "tax_id": vendor.tax_id,
                 "total_paid": total,
-                "reportable": total >= threshold,
+                "reportable": status[vendor.id]["reportable"],
                 "w9_on_file": bool(vendor.w9_on_file),
                 "year": year,
+                **_with_others(status[vendor.id]),
             }
         )
     return results
+
+
+def _with_others(status: dict) -> dict:
+    return {"with_others": True} if status["with_others"] else {}
 
 
 def compute_1096(db: Session, year: int) -> dict:
@@ -458,6 +582,7 @@ def generate_1096_pdf(db: Session, year: int, payer: dict) -> bytes:
     html_str = template.render(
         summary=summary,
         vendors=reportable,
+        counted_together=counted_together_notes(db, year, "NEC"),
         payer=payer,
         year=year,
         threshold=nec_threshold(year),
@@ -472,10 +597,11 @@ def compute_1099_misc_data(db: Session, year: int) -> list[dict]:
 
     `reportable` needs a payment over zero as well as at or above the box's
     threshold: a box whose 2026 threshold is $0 (Box 5) would otherwise
-    report a vendor paid nothing.
+    report a vendor paid nothing. `with_others` is as compute_1099_data has it.
     """
     totals = vendor_payment_totals(db, year)
-    vendors = db.query(Vendor).filter(is_1099_vendor()).order_by(Vendor.name).all()
+    vendors = all_1099_vendors(db)
+    status = reporting(vendors, totals, year)
 
     results: list[dict] = []
     for vendor in filter(_files_misc, vendors):
@@ -490,12 +616,13 @@ def compute_1099_misc_data(db: Session, year: int) -> list[dict]:
                 "address": _vendor_address(vendor),
                 "tax_id": vendor.tax_id,
                 "total_paid": float(total),
-                "reportable": total > Decimal("0.00") and total >= thresh,
+                "reportable": status[vendor.id]["reportable"],
                 "w9_on_file": bool(vendor.w9_on_file),
                 "year": year,
                 "misc_box": box,
                 "box_title": misc_box_title(box),
                 "threshold": float(thresh),
+                **_with_others(status[vendor.id]),
             }
         )
     return results
@@ -559,6 +686,7 @@ def generate_1096_misc_pdf(db: Session, year: int, payer: dict) -> bytes:
         left_out_total=sum(
             (Decimal(str(d["total_paid"])) for d in left_out), Decimal("0.00")
         ),
+        counted_together=counted_together_notes(db, year, "MISC"),
         payer=payer,
         year=year,
     )

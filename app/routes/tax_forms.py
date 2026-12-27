@@ -159,15 +159,19 @@ def get_1099(year: TaxYear, db: Session = Depends(get_db)):
     """The year's 1099-NEC vendors and the 1096. A 1099 vendor paid nothing
     in the year, or paid only by card (#1756), has no form to file and is left off the list and the Tax
     Forms picker; `unpaid` counts them, so the picker can say why it is
-    empty (2.31.3 gate, #813)."""
+    empty (2.31.3 gate, #813). `counted_together` is there when several
+    vendor records are one payee: a sentence for each, saying which were
+    counted together toward the threshold."""
     every = form_1099.compute_1099_data(db, year)
     paid = [v for v in every if v["total_paid"] > 0]
+    together = form_1099.counted_together_notes(db, year, "NEC")
     return {
         "year": year,
         "threshold": float(form_1099.nec_threshold(year)),
         "transmittal": form_1099.compute_1096(db, year),
         "vendors": paid,
         "unpaid": len(every) - len(paid),
+        **({"counted_together": together} if together else {}),
     }
 
 
@@ -195,14 +199,16 @@ def get_1096_pdf(year: TaxYear, db: Session = Depends(get_db)):
 def get_1099_misc(year: TaxYear, db: Session = Depends(get_db)):
     """The year's 1099-MISC vendors and the 1096 transmittal for them, as
     /1099 does for the NEC: vendors paid nothing in the year are left off
-    the list and counted in `unpaid`."""
+    the list and counted in `unpaid`, and `counted_together` is as there."""
     every = form_1099.compute_1099_misc_data(db, year)
     paid = [v for v in every if v["total_paid"] > 0]
+    together = form_1099.counted_together_notes(db, year, "MISC")
     return {
         "year": year,
         "transmittal": form_1099.compute_1096_misc(db, year),
         "vendors": paid,
         "unpaid": len(every) - len(paid),
+        **({"counted_together": together} if together else {}),
     }
 
 

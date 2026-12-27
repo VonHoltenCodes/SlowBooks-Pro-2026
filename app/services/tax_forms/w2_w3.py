@@ -19,6 +19,7 @@ from app.services.earnings_types import box14
 from app.services.local_tax import stub_total
 from app.services.payroll_service import (
     SS_WAGE_BASE,
+    box_1_wages,
     ss_wage_base,
     stub_taxable_wages,
 )
@@ -159,9 +160,10 @@ def _employee_box_totals(
             medicare_wages += stub_gross
         else:
             wages = stub_taxable_wages(s)
-            federal_wages += wages["federal"]
             ss_wages += wages["ss"]
             medicare_wages += wages["medicare"]
+    if not legacy:
+        federal_wages = box_1_wages(stubs)
 
     if opening is not None:
         from app.services.payroll_opening import amount
@@ -170,7 +172,7 @@ def _employee_box_totals(
         o_pretax = amount(opening, "pretax_deductions")
         gross += o_gross
         pretax += o_pretax
-        federal_wages += o_gross - o_pretax
+        federal_wages += box_1_wages((), opening.quarters)
         federal_tax += amount(opening, "federal_tax")
         ss_tax += amount(opening, "ss_tax")
         medicare_tax += amount(opening, "medicare_tax")

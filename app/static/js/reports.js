@@ -3512,7 +3512,10 @@ const ReportsPage = {
             // each 1099-MISC box has its own threshold, so with one listed no
             // single figure describes the count
             const misc = data.items.some(i => (i.vendor_1099_type || '').toUpperCase() === 'MISC');
-            const reportable = `${data.vendors_above_threshold} vendor(s) ${misc ? 'to report' : `above $${data.threshold}`}`;
+            // records of one payee are counted together, so a vendor to report
+            // may be under the figure by itself: the sentences say which
+            const together = data.counted_together || [];
+            const reportable = `${data.vendors_above_threshold} vendor(s) ${misc || together.length ? 'to report' : `above $${data.threshold}`}`;
             rows += `<tr style="font-weight:700; background:var(--gray-50);">
                 <td colspan="3">TOTAL</td><td class="amount">${formatCurrency(data.total)}</td>
                 <td>${data.vendors_missing_w9 ? `${data.vendors_missing_w9} with no W-9` : ''}</td>
@@ -3521,7 +3524,8 @@ const ReportsPage = {
                 <div class="table-container"><table>
                     <thead><tr><th scope="col">Vendor</th><th scope="col">Tax ID</th><th scope="col">Type</th><th scope="col" class="amount">Total Paid</th><th scope="col">W-9</th><th scope="col">Status</th></tr></thead>
                     <tbody>${rows}</tbody>
-                </table></div>`;
+                </table></div>${together.map(said => `
+                <p style="font-size:11px; margin:8px 0 0;">${escapeHtml(said)}</p>`).join('')}`;
             const restored = ReportsPage._refocusRow(content);
             ReportsPage._spotlight(content, { vendor_id: vendorId }, first && !restored);
         } catch (err) { content.innerHTML = `<div style="color:var(--danger);">${escapeHtml(err.message)}</div>`; }

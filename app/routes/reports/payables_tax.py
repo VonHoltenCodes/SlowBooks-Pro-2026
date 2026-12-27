@@ -1197,22 +1197,27 @@ def report_1099_summary(
     ),
     db: Session = Depends(get_db),
 ):
-    """1099 Summary: total payments to 1099 vendors for a year."""
+    """1099 Summary: total payments to 1099 vendors for a year. A threshold
+    is for each person paid, so vendor records with the same tax ID, form and
+    box are counted together toward it; `counted_together`, there only when
+    some were, says which in a sentence each."""
     if not year:
         year = date.today().year
 
     from app.services.form_1099 import (
         _files_misc,
-        is_1099_vendor,
+        all_1099_vendors,
+        counted_together,
         misc_box,
         misc_box_title,
         misc_threshold,
+        reporting,
         vendor_payment_totals,
     )
 
     # The same rule as the 1099-NEC / 1096, so a vendor on this summary is
     # on those forms too (NEC type).
-    vendors_1099 = db.query(Vendor).filter(is_1099_vendor()).all()
+    vendors_1099 = all_1099_vendors(db)
     if not vendors_1099:
         return {"year": year, "items": [], "total": 0, "vendors_above_threshold": 0}
 
@@ -1227,6 +1232,7 @@ def report_1099_summary(
     from app.services.form_1099 import nec_threshold
 
     threshold = nec_threshold(year)  # $600 through 2025, $2,000 from 2026
+    status = reporting(vendors_1099, totals_by_vendor, year)
     items = []
     total = Decimal(0)
     above_threshold = 0
@@ -1238,17 +1244,14 @@ def report_1099_summary(
         if _files_misc(vendor):
             box = misc_box(vendor)
             row_threshold = misc_threshold(box, year)
-            row_above_threshold = (
-                vendor_total > Decimal("0.00") and vendor_total >= row_threshold
-            )
             misc_box_value = box
             misc_box_title_value = misc_box_title(box)
             row_threshold_value = float(row_threshold)
         else:
-            row_above_threshold = vendor_total >= threshold
             misc_box_value = None
             misc_box_title_value = None
             row_threshold_value = float(threshold)
+        row_above_threshold = status[vendor.id]["reportable"]
         if row_above_threshold:
             above_threshold += 1
             if not vendor.w9_on_file:
@@ -1270,11 +1273,13 @@ def report_1099_summary(
         )
 
     items.sort(key=lambda x: x["total_paid"], reverse=True)
+    together = counted_together(vendors_1099, totals_by_vendor, year)
 
     return {
         "year": year,
         "items": items,
         "total": float(total),
+        **({"counted_together": together} if together else {}),
         "vendors_above_threshold": above_threshold,
         "vendors_missing_w9": missing_w9,
         "threshold": float(threshold),
