@@ -5,6 +5,7 @@ import pytest
 pytest.importorskip("playwright.sync_api")
 
 from tests.test_browser_keyboard import _no_splash  # noqa: E402
+from tests.test_register_edit_entry import _entry  # noqa: E402
 from tests.test_theme_contrast import (  # noqa: E402,F401
     _open,
     _served_by,
@@ -360,5 +361,38 @@ def test_deleting_the_file_on_show_closes_its_preview(browser, company, books):
         delete("Kept.png")
         assert panel.count() == 0
         assert page.locator("#modal-overlay").is_visible()
+    finally:
+        page.close()
+
+
+def test_escape_closes_an_open_list_before_the_preview(
+    browser, company, books, seed_accounts
+):
+    entry = _entry(company, seed_accounts)
+    page, handled = _open(browser, company)
+    try:
+        _attach(company, "bank_entry", entry["id"], "Receipt.png")
+        _no_splash(page)
+        _visit(page, handled, "#/banking")
+        page.evaluate(
+            "ids => BankingPage.editEntry(ids[0], ids[1])",
+            [entry["id"], books["checking"]],
+        )
+        settle(page, handled)
+        page.get_by_text("Receipt.png", exact=True).click()
+        page.wait_for_function(DRAWN)
+        panel = page.locator(".file-preview")
+        box = page.locator("#modal-body [role=combobox]:visible").first
+        box.focus()
+        page.keyboard.press("ArrowDown")
+        assert box.get_attribute("aria-expanded") == "true"
+        page.keyboard.press("Escape")
+        assert box.get_attribute("aria-expanded") == "false"
+        assert panel.count() == 1
+        page.keyboard.press("Escape")
+        assert panel.count() == 0
+        assert page.locator("#modal-overlay").is_visible()
+        page.keyboard.press("Escape")
+        assert page.locator("#modal-overlay").is_hidden()
     finally:
         page.close()

@@ -1866,6 +1866,18 @@ function closeModal(opts) {
     if (wasOpen && onClose) onClose(!!(opts && opts.chosen === true));
 }
 
+// Escape closes an attachment's preview, and the dialog under it stays. On
+// the way up, so whatever has the key first (an open type-ahead list, a
+// note, a question, a date field's calendar) closes first, as it does with
+// no preview open; and before modalKeydown and app.js's Escape, below.
+function previewEscape(e) {
+    if (e.key !== 'Escape' || e.isComposing || !AttachmentPreview.active || _hasSegments(e.target)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    AttachmentPreview.close();
+}
+document.addEventListener('keydown', previewEscape);
+
 // Keys inside an open dialog. Escape closes it. Tab and Shift+Tab are
 // moved in script, through every control the browser's own Tab would
 // reach, in its order, wrapping at the ends: WebKit's Tab, under macOS's
@@ -5024,13 +5036,6 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
         e.preventDefault();
         e.stopPropagation();
         AttachmentPreview.open(link);
-    }, true);
-    window.addEventListener('keydown', e => {
-        if (AttachmentPreview.active && e.key === 'Escape' && !e.isComposing) {
-            e.preventDefault();
-            e.stopPropagation();
-            AttachmentPreview.close();
-        }
     }, true);
     // A PDF viewer that takes the focus as it loads would leave Escape dead:
     // focus goes back to Close, unless the pointer put it there.
