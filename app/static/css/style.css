@@ -5050,7 +5050,7 @@ select {
     position: fixed;
     inset: 0 0 0 auto;
     z-index: 205;
-    width: calc(var(--preview-width, 45vw) / var(--ui-scale, 1));
+    width: calc(var(--preview-width, 45) * 1vw / var(--ui-scale, 1));
     background: var(--panel-bg);
     border-left: 1px solid var(--panel-border);
     box-shadow: -4px 0 16px #0002;
@@ -5073,7 +5073,7 @@ select {
 .file-preview [role="status"] { flex: 1; min-height: 120px; overflow: auto; }
 .file-preview iframe, .file-preview img { width: 100%; height: 100%; object-fit: contain; border: 0; display: block; }
 @media screen and (min-width: 900px) {
-    #modal.has-file-preview { margin-right: calc(var(--preview-width, 45vw) / var(--ui-scale, 1)); min-width: 0; }
+    #modal.has-file-preview { margin-right: calc(var(--preview-width, 45) * 1vw / var(--ui-scale, 1)); min-width: 0; }
 }
 @media screen and (max-width: 899px) {
     .file-preview { width: 100%; }
