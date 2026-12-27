@@ -2461,8 +2461,9 @@ const BankingPage = {
         if (!list.length) return '';
         const words = list.length === 1 ? 'Check image' : `${list.length} images`;
         return `<button type="button" class="btn btn-sm btn-secondary" data-readonly-ok data-check-images="${list.length}"
+            data-images-of="${kind}" data-images-key="${escapeHtml(String(key))}"
             aria-label="${escapeHtml(`${words} for ${said}`)}"
-            onclick="BankingPage.showCheckImages('${kind}', '${escapeHtml(String(key))}')">${words}</button> `;
+            onclick="BankingPage.showCheckImages(this.dataset.imagesOf, this.dataset.imagesKey)">${words}</button> `;
     },
 
     // The images the bank has that LedgerSync matched to no line here:
@@ -2482,7 +2483,7 @@ const BankingPage = {
                 <td class="amount">${image.amount === null ? '' : formatCurrency(image.amount)}</td>
                 <td class="actions"><button type="button" class="btn btn-sm btn-secondary" data-readonly-ok
                     aria-label="View the check image${image.transaction_date ? ` of ${formatDate(image.transaction_date)}` : ''}${image.check_number ? `, check ${escapeHtml(image.check_number)}` : ''}"
-                    onclick="BankingPage.showCheckImages('unmatched', '${image.id}')">View</button></td>
+                    data-images-key="${Number(image.id)}" onclick="BankingPage.showCheckImages('unmatched', this.dataset.imagesKey)">View</button></td>
             </tr>`,
         });
         return `<div class="unmatched-images" style="margin-bottom:16px;">

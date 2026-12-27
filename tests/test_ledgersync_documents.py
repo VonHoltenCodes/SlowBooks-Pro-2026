@@ -532,6 +532,24 @@ def test_a_statement_is_served_as_a_download_that_is_never_a_page(client, both):
     assert r.status_code == 404
 
 
+def test_a_served_file_says_its_own_type_and_is_not_to_be_guessed_at(
+    client, db_session, both
+):
+    """The answer as the function builds it, before the app's own headers
+    are added to every answer: it says not to guess the type, and the type
+    is the one read off the bytes, whatever the row was told."""
+    sync(client)
+    row = db_session.query(BankFeedStatement).one()
+    row.content_type = "text/html"
+    db_session.commit()
+    answer = documents.file_response(db_session, row, KIND_BANK_STATEMENT, "statement")
+    assert answer.headers["x-content-type-options"] == "nosniff"
+    assert answer.headers["cache-control"] == "no-store"
+    assert answer.headers["content-type"] == "application/pdf"
+    r = client.get(f"/api/ledgersync/documents/statements/{row.id}/file")
+    assert r.status_code == 200 and r.headers["content-type"] == "application/pdf"
+
+
 # ---- images and the lines they belong to -----------------------------------
 
 
