@@ -311,6 +311,39 @@ def get_payroll_accounts(db: Session = Depends(get_db)):
     return payroll_accounts.describe(db)
 
 
+@router.get("/closing-date/unapplied")
+def closing_date_unapplied(through: date, db: Session = Depends(get_db)):
+    """What closing the books through `through` would leave on the cash
+    basis's two unapplied accounts (#1843).
+
+    A period is filed, on the cash basis, as it reads on the day it is
+    closed. Money received from a customer and not applied to an invoice by
+    then is income of that period (Unapplied Cash Payment Income), money paid
+    to a vendor and not applied to a bill is expense of it (Unapplied Cash
+    Bill Payment Expense), and both stay there once the period is closed,
+    even if the payment is applied to a document later. The Settings page
+    asks this before it saves a later closing date, and says so.
+
+    `received` and `paid` cover the dates after the closing date in force
+    (every date, when there is none) through `through`; both are "0.00" when
+    `through` closes nothing new. Reads only.
+    """
+    from app.services import cash_basis
+    from app.services.closing_date import get_closing_date
+
+    current = get_closing_date(db)
+    if current is not None and through <= current:
+        amounts = {"received": 0, "paid": 0}
+    else:
+        amounts = cash_basis.unapplied_through(db, current, through)
+    return {
+        "through": through.isoformat(),
+        "after": current.isoformat() if current else None,
+        "received": f"{amounts['received']:.2f}",
+        "paid": f"{amounts['paid']:.2f}",
+    }
+
+
 def _guard_closing_period(request: Request, db: Session, fields: dict):
     """The closing-date lock is only a control if the principal it constrains
     cannot switch it off. A token could previously clear closing_date, post
