@@ -189,9 +189,10 @@ const TaxPage = {
         // Tax is paid out of a bank or card account — never Accounts
         // Receivable, Inventory or Undeposited Funds, which the old
         // every-asset list offered (the server refuses those too).
-        const [accounts, balSheet] = await Promise.all([
+        const [accounts, balSheet, income] = await Promise.all([
             API.get('/accounts?bank=1&active_only=true'),
             API.get('/reports/balance-sheet'),
+            API.get('/accounts?account_type=income&active_only=true'),
         ]);
 
         // Find Sales Tax Payable balance
@@ -200,6 +201,9 @@ const TaxPage = {
 
         const bankOpts = accounts.map(a => `<option value="${a.id}">${escapeHtml(a.name)} (${formatCurrency(a.balance)})</option>`).join('');
         const noBank = accounts.length ? '' : '<small style="color:var(--danger);">No bank or credit card account yet. Add one on Bank Accounts first.</small>';
+        // the collection allowance (#1830) goes to an income account
+        const incomeOpts = income.map(a => `<option value="${a.id}">${escapeHtml(accountLabel(a, a.name, ' '))}</option>`).join('');
+        TaxPage._taxBalance = taxBalance;
 
         openModal('Pay Sales Tax', `
             <form onsubmit="TaxPage.submitPaySalesTax(event)" data-amount-form>
@@ -208,13 +212,17 @@ const TaxPage = {
                 </div>
                 <div class="form-grid">
                     <div class="form-group"><label>Amount *</label>
-                        <input name="amount" class="money" type="number" step="any" required value="${taxBalance.toFixed(2)}"></div>
+                        <input name="amount" class="money" type="number" step="any" required value="${taxBalance.toFixed(2)}" oninput="this.dataset.touched = '1'"></div>
                     <div class="form-group"><label>Date *</label>
                         <input name="date" type="date" required value="${todayISO()}"></div>
                     <div class="form-group"><label>Pay From Account *</label>
                         <select name="pay_from_account_id" required><option value="">Select...</option>${bankOpts}</select>${noBank}</div>
                     <div class="form-group"><label>Check #</label>
                         <input name="check_number"></div>
+                    <div class="form-group"><label>Collection allowance ${hint('The part of the tax your state lets you keep for collecting it, when it has one. It leaves Sales Tax Payable with this payment and goes to the income account you pick, so Amount is what you send. Leave it empty when there is none.', 'Collection allowance')}</label>
+                        <input name="collection_allowance" class="money" type="number" step="any" oninput="TaxPage.allowanceChanged(this.form)"></div>
+                    <div class="form-group"><label>Allowance income account</label>
+                        <select name="allowance_account_id"><option value="">Select...</option>${incomeOpts}</select></div>
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
@@ -223,15 +231,29 @@ const TaxPage = {
             </form>`);
     },
 
+    // The amount sent is the balance less the allowance kept, until the
+    // amount has been typed over (#1830).
+    allowanceChanged(form) {
+        if (form.amount.dataset.touched) return;
+        const kept = parseFloat(form.collection_allowance.value) || 0;
+        const balance = TaxPage._taxBalance || 0;
+        form.amount.value = Math.max(0, Math.round((balance - kept) * 100) / 100).toFixed(2);
+    },
+
     async submitPaySalesTax(e) {
         e.preventDefault();
         const form = e.target;
+        const kept = parseFloat(form.collection_allowance.value) || 0;
         try {
             await API.post('/reports/sales-tax/pay', {
                 amount: parseFloat(form.amount.value),
                 date: form.date.value,
                 pay_from_account_id: parseInt(form.pay_from_account_id.value),
                 check_number: form.check_number.value || null,
+                ...(kept > 0 ? {
+                    collection_allowance: kept,
+                    allowance_account_id: parseInt(form.allowance_account_id.value) || null,
+                } : {}),
             });
             toastPosted('Sales tax payment recorded');
             App.refresh();
