@@ -35,6 +35,7 @@ TRANSPORT: Optional[httpx.BaseTransport] = None
 # A restricted key starts with rk_live_ or rk_test_
 # (https://docs.stripe.com/keys/restricted-api-keys).
 _RESTRICTED = re.compile(r"rk_(live|test)_[A-Za-z0-9_-]+")
+_PERMISSION = re.compile(r"\brak_([a-z_]{3,60})\b")
 _SECRET_SHAPED = re.compile(r"\b(?:sk|rk|pk|whsec)_[^\s\"',;]+")
 
 
@@ -111,9 +112,13 @@ def _problem(status: int, body: Any) -> StripeProblem:
             code=code,
         )
     if status == 403:
+        # Stripe's sentence quotes the key; the permission's name is taken out
+        # of it by its shape and nothing else is
+        named = _PERMISSION.search(str(error.get("message") or ""))
+        which = f" (Stripe calls it {named.group(1)})" if named else ""
         return StripeProblem(
-            "The restricted key does not have a permission this needs. The setup "
-            "guide lists them; change the key's permissions in the Stripe "
+            f"The restricted key does not have a permission this needs{which}. The "
+            "setup guide lists them; change the key's permissions in the Stripe "
             "Dashboard and try again.",
             status=status,
             code=code,

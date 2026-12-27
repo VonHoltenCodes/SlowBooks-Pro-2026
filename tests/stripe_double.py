@@ -60,6 +60,7 @@ class FakeStripe(httpx.BaseTransport):
             {"id": "taxreg_1", "country_options": {"us": {"state": "IL"}}}
         ]
         self.emailed = []
+        self.no_tax_rates = False  # a key that may not read them
         # [(method, path ending, what)]: used once, in order
         self.trouble = []
         self.next_id = 0
@@ -120,7 +121,9 @@ class FakeStripe(httpx.BaseTransport):
         self.refunds[refund["id"]] = refund
         return refund
 
-    def credit(self, invoice, before, tax, pre=0, refunds=(), taxable=None):
+    def credit(self, invoice, before, tax, pre=0, refunds=(), taxed=None):
+        """`taxed` is [(tax, amount taxed)], a line each; one line by itself
+        when it is not given, and none at all for a note by its amount."""
         note = {
             "id": self._id("cn"),
             "number": f"CN-{self.next_id}",
@@ -129,8 +132,9 @@ class FakeStripe(httpx.BaseTransport):
             "created": int(datetime.now().timestamp()),
             "total": before + tax,
             "total_excluding_tax": before,
-            "total_taxes": [
-                {"amount": tax, "taxable_amount": taxable or before},
+            "lines": [
+                {"id": self._id("cnli"), "taxes": [{"amount": t, "taxable_amount": a}]}
+                for t, a in ([(tax, before)] if taxed is None else taxed)
             ],
             "pre_payment_amount": pre,
             "refunds": [
@@ -222,6 +226,14 @@ class FakeStripe(httpx.BaseTransport):
             raise Fail(404, "resource_missing", f"No such object: '{key}'")
         return rows[key]
 
+    def _fits(self, params, name, most):
+        if len(params.get(name) or "") > most:
+            raise Fail(
+                400,
+                message=f"Invalid string: xxxx...xxxx; must be at most {most} "
+                "characters",
+            )
+
     # -- each resource
 
     def get_tax(self, rest, params):
@@ -244,6 +256,8 @@ class FakeStripe(httpx.BaseTransport):
             assert params["collection_method"] == "send_invoice"
             assert params["auto_advance"] == "false"
             assert params["automatic_tax"] == {"enabled": "true"}
+            self._fits(params, "description", 500)
+            self._fits(params, "footer", 5000)
             invoice = {
                 **params,
                 "id": self._id("in"),
@@ -291,14 +305,29 @@ class FakeStripe(httpx.BaseTransport):
             ]
             return self._list(reversed(found), params)
         invoice = self._figured(self._get(self.invoices, rest[0]))
+        if self.no_tax_rates and any("tax_rate" in x for x in params.get("expand", [])):
+            raise Fail(
+                403,
+                message=f"The provided key '{self.key[:12]}***' does not have the "
+                "required permissions. Having the 'rak_tax_rate_read' permission "
+                "would allow this request to continue.",
+            )
         if rest[1:] == ["lines"]:
-            return self._list(self._lines(invoice), params)
+            # the newest line comes first, there and on the invoice
+            return self._list(reversed(self._lines(invoice)), params)
         return invoice
 
     def post_invoiceitems(self, rest, params):
         invoice = self._get(self.invoices, params["invoice"])
         if invoice["status"] != "draft":
             raise Fail(400, "invoice_not_editable", "not a draft")
+        if "price_data" in params and "tax_code" in params:
+            raise Fail(
+                400,
+                message="You may only specify one of these parameters: "
+                "price_data, tax_code.",
+            )
+        self._fits(params, "description", 500)
         price = params.get("price_data") or params
         assert price["tax_behavior"] == "exclusive" and price["currency"] == "usd"
         item = {
@@ -313,7 +342,18 @@ class FakeStripe(httpx.BaseTransport):
         rows = [p for p in self.payments.values() if p["invoice"] == params["invoice"]]
         return self._list(rows, params)
 
+    def get_balance_transactions(self, rest, params):
+        return self._list([], params)
+
+    def get_tax_rates(self, rest, params):
+        return self._list([], params)
+
+    def get_customers(self, rest, params):
+        return self._list(self.customers.values(), params)
+
     def get_payment_intents(self, rest, params):
+        if not rest:
+            return self._list([], params)
         return self._get(self.intents, rest[0])
 
     def get_charges(self, rest, params):
@@ -330,6 +370,8 @@ class FakeStripe(httpx.BaseTransport):
         return self._list(rows, params)
 
     def get_credit_notes(self, rest, params):
+        if rest[1:] == ["lines"]:
+            return self._list(self._get(self.credit_notes, rest[0])["lines"], params)
         rows = [
             n
             for n in self.credit_notes.values()

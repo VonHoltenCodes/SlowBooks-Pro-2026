@@ -97,7 +97,8 @@ class StripeInvoiceCredit(Base):
     kind = Column(String(20), nullable=False)  # refund | credit_note
     external_id = Column(String(100), nullable=False, unique=True)
     amount = Column(Numeric(15, 2), nullable=False)
-    # what a credit note's tax was taken back on
+    # what the tax given back was on; None for the refund of a credit note,
+    # which is on the note's own row
     taxable = Column(Numeric(15, 2), nullable=True)
     credit_memo_id = Column(Integer, nullable=True)
     transaction_id = Column(Integer, nullable=True)

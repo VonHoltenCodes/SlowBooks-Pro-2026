@@ -155,7 +155,7 @@ const StripeInvoicing = {
         if (!StripeInvoicing.on()) return '';
         return `<div class="form-group"><label>Stripe tax code ${hint('What Stripe Tax decides the sales tax by on an invoice sent through Stripe. Blank uses General - Services (txcd_20030000) for a service or labor item and General - Tangible Goods (txcd_99999999) for a product or material. A shipping code (txcd_92010001) makes the line the invoice\'s shipping cost.', 'Stripe tax code')}</label>
                         <input name="stripe_tax_code" maxlength="13" placeholder="txcd_..." value="${escapeHtml(item.stripe_tax_code || '')}"></div>
-                    <div class="form-group"><label>Stripe product id ${hint('Optional: the product this item is in your Stripe account.', 'Stripe product id')}</label>
+                    <div class="form-group"><label>Stripe product id ${hint('Optional: the product this item is in your Stripe account. Its own tax code there then decides the tax, so leave Stripe tax code blank; with a tax code entered here, that code is sent and the line is not tied to the product.', 'Stripe product id')}</label>
                         <input name="stripe_product_id" maxlength="100" placeholder="prod_..." value="${escapeHtml(item.stripe_product_id || '')}"></div>`;
     },
 

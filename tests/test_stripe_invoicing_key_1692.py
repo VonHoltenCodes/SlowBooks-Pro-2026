@@ -179,6 +179,9 @@ def test_the_connection_check_names_what_is_missing(client, stripe, key):
     stripe.fail("GET", "/settings", 403, "", f"key {key} may not")
     r = client.post("/api/stripe-invoicing/check-connection")
     assert "permission" in r.text and not holds(r.text, key)
+    stripe.fail("GET", "/tax_rates", 403, "", f"{key}: 'rak_tax_rate_read' would do")
+    r = client.post("/api/stripe-invoicing/check-connection")
+    assert "(Stripe calls it tax_rate_read)" in r.text and not holds(r.text, key)
 
 
 @pytest.mark.parametrize("role", ["bookkeeper", "accountant", "readonly"])

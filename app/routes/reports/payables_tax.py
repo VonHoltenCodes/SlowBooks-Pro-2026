@@ -48,7 +48,7 @@ class _StripeTax:
         self.memos = dict(
             db.query(
                 StripeInvoiceCredit.credit_memo_id, StripeInvoiceCredit.taxable
-            ).filter(StripeInvoiceCredit.kind == "credit_note")
+            ).filter(StripeInvoiceCredit.taxable.is_not(None))
         )
 
     def _found(self, kind: str) -> dict:

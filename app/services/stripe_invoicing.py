@@ -73,6 +73,10 @@ CODE_BY_TYPE = {
 # the most lines Stripe takes on an invoice, and the least it charges
 MOST_LINES = 250
 LEAST_TOTAL = Decimal("0.50")
+# the longest a line's words, the invoice's description and its footer may be;
+# Stripe refuses the request over them
+MOST_WORDS = 500
+MOST_FOOTER = 5000
 # A request takes at most a minute, so a step begun longer ago than this has
 # no one working on it.
 STALE = timedelta(minutes=10)
@@ -374,7 +378,28 @@ def remarks(db: Session, invoice) -> list[str]:
             f"The ${invoice.tax_amount:,.2f} of tax on this invoice was worked "
             "out here. What Stripe Tax works out will take its place."
         )
+    if any(len(line.description or "") > MOST_WORDS for line in invoice.lines):
+        out.append(
+            f"Stripe takes {MOST_WORDS} characters for a line's description. The "
+            "rest of a longer one is left off the invoice it sends."
+        )
+    if len(_footer(invoice)) > MOST_FOOTER:
+        out.append(
+            "The notes are longer than Stripe takes, so the end of them is left "
+            "off the invoice it sends."
+        )
     return out
+
+
+def _notes(invoice) -> str:
+    return (invoice.notes or "").strip()
+
+
+def _footer(invoice) -> str:
+    """Our number, and the notes when they are too long for the description."""
+    out = f"Our invoice number: {invoice.invoice_number}"
+    notes = _notes(invoice)
+    return f"{out}\n\n{notes}" if len(notes) > MOST_WORDS else out
 
 
 # ── the requests ─────────────────────────────────────────────────────────────
@@ -471,6 +496,11 @@ def _plain(number: Decimal) -> str:
     return format(Decimal(number).normalize(), "f")
 
 
+def _cut(words: str, told: str) -> str:
+    """The line's words, cut so that the quantity told after them stays."""
+    return words[: MOST_WORDS - len(told)] + told
+
+
 def _items(invoice) -> tuple[list[dict], Optional[dict]]:
     """The invoice's lines as Stripe's, and its shipping cost. A whole
     quantity at a whole-cent price goes as it is. Anything else goes as one,
@@ -480,6 +510,7 @@ def _items(invoice) -> tuple[list[dict], Optional[dict]]:
     for number, line in enumerate(invoice.lines, start=1):
         amount = _q(line.amount or 0)
         code = tax_code(line)
+        told = ""
         words = (line.description or "").strip() or (
             line.item.name if line.item else "Invoice line"
         )
@@ -501,14 +532,17 @@ def _items(invoice) -> tuple[list[dict], Optional[dict]]:
         else:
             count, unit = 1, amount
             if quantity != 1:
-                words += f" ({_plain(quantity)} at ${_plain(rate)})"
+                told = f" ({_plain(quantity)} at ${_plain(rate)})"
         params = {
-            "description": words[:500],
+            "description": _cut(words, told),
             "quantity": count,
             "metadata": {"slowbooks_line": number},
         }
+        # Stripe takes a product or a tax code on a line, never both, and a code
+        # put on afterwards changes the product itself. The item's own code is
+        # what decides the tax, so it goes, and the product is only noted.
         product = line.item.stripe_product_id if line.item else None
-        if product:
+        if product and not line.item.stripe_tax_code:
             params["price_data"] = {
                 "currency": "usd",
                 "product": product,
@@ -519,8 +553,9 @@ def _items(invoice) -> tuple[list[dict], Optional[dict]]:
             params["currency"] = "usd"
             params["unit_amount_decimal"] = cents(unit)
             params["tax_behavior"] = "exclusive"
-        if not product or line.item.stripe_tax_code:
             params["tax_code"] = code
+            if product:
+                params["metadata"]["stripe_product"] = product
         items.append(params)
     return items, shipping
 
@@ -560,8 +595,10 @@ def _draft(db: Session, api: StripeApi, row: StripeInvoice, invoice) -> str:
         # none of the customer's discounts, and none of its waiting items
         "discounts": "",
         "pending_invoice_items_behavior": "exclude",
-        "description": (invoice.notes or "").strip() or None,
-        "footer": f"Our invoice number: {invoice.invoice_number}",
+        "description": (
+            _notes(invoice) if 0 < len(_notes(invoice)) <= MOST_WORDS else None
+        ),
+        "footer": _footer(invoice)[:MOST_FOOTER],
         "metadata": _metadata(db, invoice, row),
         "shipping_cost": shipping,
     }
@@ -572,7 +609,8 @@ def _draft(db: Session, api: StripeApi, row: StripeInvoice, invoice) -> str:
     row.stripe_invoice_id = made["id"]
     row.stripe_status = made.get("status")
     db.commit()
-    for number, item in enumerate(items, start=1):
+    # the last line first: Stripe shows the newest on top
+    for number, item in reversed(list(enumerate(items, start=1))):
         _post(
             db,
             api,
@@ -601,18 +639,24 @@ def _delete_draft(db: Session, api: StripeApi, row: StripeInvoice) -> None:
     api.delete(f"/v1/invoices/{row.stripe_invoice_id}")
 
 
-def _tax_parts(api: StripeApi, at_stripe: dict) -> tuple[Decimal, list[dict]]:
-    """(the amount that was taxed, the tax by jurisdiction). Several
-    jurisdictions tax the same line, so a line counts once, at the most any
-    of them taxed."""
+def taxed_amount(api: StripeApi, kind: str, document: dict) -> Decimal:
+    """How much of an invoice or a credit note was taxed (`kind` is "invoices"
+    or "credit_notes"). Several jurisdictions tax the same line, so a line
+    counts once, at the most any of them taxed."""
     taxable = 0
-    shares = []
-    for line in api.every(f"/v1/invoices/{at_stripe['id']}/lines"):
+    for line in api.every(f"/v1/{kind}/{document['id']}/lines"):
         taxed = [t for t in line.get("taxes") or [] if int(t.get("amount") or 0)]
         taxable += max([int(t.get("taxable_amount") or 0) for t in taxed], default=0)
-    shipping = at_stripe.get("shipping_cost") or {}
+    shipping = document.get("shipping_cost") or {}
     if int(shipping.get("amount_tax") or 0):
         taxable += int(shipping.get("amount_subtotal") or 0)
+    return dollars(taxable)
+
+
+def _tax_parts(api: StripeApi, at_stripe: dict) -> tuple[Decimal, list[dict]]:
+    """(the amount that was taxed, the tax as Stripe breaks it down)."""
+    taxable = taxed_amount(api, "invoices", at_stripe)
+    shares = []
     for tax in at_stripe.get("total_taxes") or []:
         if not int(tax.get("amount") or 0):
             continue
@@ -629,17 +673,20 @@ def _tax_parts(api: StripeApi, at_stripe: dict) -> tuple[Decimal, list[dict]]:
                 "amount": str(dollars(tax["amount"])),
             }
         )
-    return dollars(taxable), shares
+    return taxable, shares
 
 
 def read_invoice(api: StripeApi, stripe_id: str) -> dict:
-    return api.get(
-        f"/v1/invoices/{stripe_id}",
-        expand=[
-            "total_taxes.tax_rate_details.tax_rate",
-            "amount_paid_off_stripe",
-        ],
-    )
+    path = f"/v1/invoices/{stripe_id}"
+    expand = ["amount_paid_off_stripe"]
+    try:
+        return api.get(path, expand=[*expand, "total_taxes.tax_rate_details.tax_rate"])
+    except StripeProblem as exc:
+        if exc.status != 403:
+            raise
+        # The key may read invoices and not tax rates, which only name the tax:
+        # no reason to leave a final invoice out of the books.
+        return api.get(path, expand=expand)
 
 
 def note_status(row: StripeInvoice, at_stripe: dict) -> None:
@@ -1125,6 +1172,9 @@ def write_off_first(db: Session, invoice, amount: Decimal) -> Optional[StripeInv
         return row
     api = connection_for(db, row)
     path = f"/v1/invoices/{row.stripe_invoice_id}"
+    # The caller read the balance under a lock, which on SQLite is the whole
+    # file's: it is let go while Stripe is asked, and the balance read again.
+    db.commit()
 
     def mark():
         try:
@@ -1137,6 +1187,17 @@ def write_off_first(db: Session, invoice, amount: Decimal) -> Optional[StripeInv
 
     _ask("marked uncollectible", mark)
     row.stripe_status = "uncollectible"
+    db.commit()
+    from app.routes.invoices.lifecycle import _locked_invoice
+
+    if _q(_locked_invoice(db, invoice.id).balance_due or ZERO) != amount:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="The invoice's balance changed while Stripe was asked, so "
+            "nothing was written off here. Open the invoice again, and press "
+            "Check Stripe.",
+        )
     return row
 
 
@@ -1175,11 +1236,18 @@ def view(db: Session, invoice, sees_link: bool = True) -> dict:
         sent_at=row.sent_at.isoformat() if row.sent_at else None,
         checked_at=row.checked_at.isoformat() if row.checked_at else None,
     )
+    if row.stripe_status == "uncollectible" and row.stripe_tax:
+        out["remarks"] = [
+            "Stripe Tax takes the sales tax of an uncollectible invoice off its "
+            f"reports. The ${row.stripe_tax:,.2f} is still in Sales Tax Payable "
+            "here, because each state has its own rule for tax on a bad debt."
+        ]
     if row.state in IN_THE_BOOKS and not row.stripe_tax and not invoice.tax_exempt:
         out["remarks"] = [
             "Stripe Tax added no sales tax. That is right when these items are "
-            "not taxed there, or you are not registered in that state. "
-            "Registrations are kept in the Stripe Dashboard, under Tax."
+            "not taxed there, or you were not registered in that state on the "
+            "invoice's date. Registrations are kept in the Stripe Dashboard, "
+            "under Tax."
         ]
     return out
 

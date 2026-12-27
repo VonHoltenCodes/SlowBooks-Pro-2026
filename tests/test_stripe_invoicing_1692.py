@@ -160,7 +160,8 @@ def test_the_requests_say_what_the_invoice_says(client, stripe, invoice):
     assert head["pending_invoice_items_behavior"] == "exclude"
     assert head["metadata"]["slowbooks_invoice"] == invoice["invoice_number"]
     assert "effective_at" not in head
-    shelf, fitting = [r[2] for r in stripe.posts("/invoiceitems")]
+    # the last line goes first, since Stripe shows the newest on top
+    fitting, shelf = [r[2] for r in stripe.posts("/invoiceitems")]
     assert (shelf["quantity"], shelf["unit_amount_decimal"]) == ("2", "10000")
     assert shelf["tax_code"] == "txcd_99999999"
     # a fraction of a unit goes as one, at the line's own amount
@@ -180,6 +181,15 @@ def test_an_items_own_code_product_and_a_shipping_line(client, stripe, customer)
             "stripe_product_id": "prod_valve1",
         },
     ).json()
+    seal = client.post(
+        "/api/items",
+        json={
+            "name": "Seal",
+            "item_type": "material",
+            "rate": "5",
+            "stripe_product_id": "prod_seal1",
+        },
+    ).json()
     freight = client.post(
         "/api/items",
         json={
@@ -195,18 +205,58 @@ def test_an_items_own_code_product_and_a_shipping_line(client, stripe, customer)
         customer,
         [
             {"item_id": part["id"], "quantity": "3", "rate": "10"},
+            {"item_id": seal["id"], "quantity": "1", "rate": "5"},
             {"item_id": freight["id"], "quantity": "1", "rate": "8"},
         ],
     )
     out = send(client, inv)
     assert out["state"] == "sent"
-    ((_, _, item, _),) = stripe.posts("/invoiceitems")
-    assert item["price_data"]["product"] == "prod_valve1"
-    assert item["tax_code"] == "txcd_00000000"
+    seal_line, part_line = [r[2] for r in stripe.posts("/invoiceitems")]
+    # Stripe takes a product or a tax code on a line, never both
+    assert seal_line["price_data"]["product"] == "prod_seal1"
+    assert "tax_code" not in seal_line
+    assert part_line["tax_code"] == "txcd_00000000" and "price_data" not in part_line
+    assert part_line["metadata"]["stripe_product"] == "prod_valve1"
     rate = stripe.only_invoice()["shipping_cost"]["shipping_rate_data"]
     assert rate["fixed_amount"] == {"amount": "800", "currency": "usd"}
     assert rate["tax_code"] == "txcd_92010001"
-    assert out["stripe_pretax"] == "38.00" and out["stripe_tax"] == "0.50"
+    assert out["stripe_pretax"] == "43.00" and out["stripe_tax"] == "0.50"
+
+
+def test_long_words_fit_what_stripe_takes(client, stripe, customer, goods, labor):
+    inv = make(
+        client,
+        customer,
+        [
+            {"item_id": goods["id"], "quantity": "1", "rate": "100"},
+            {
+                "item_id": labor["id"],
+                "quantity": "2.25",
+                "rate": "33.33",
+                "description": "w" * 900,
+            },
+        ],
+        notes="n" * 1200,
+    )
+    seen = client.get(f"/api/stripe-invoicing/invoices/{inv['id']}").json()
+    assert any("500 characters" in r for r in seen["remarks"])
+    assert not any("notes" in r for r in seen["remarks"])
+    out = send(client, inv)
+    assert out["state"] == "sent", out
+    words = stripe.posts("/invoiceitems")[0][2]["description"]
+    # the quantity is what the amount is understood by, so it is never cut
+    assert len(words) == 500 and words.endswith("w (2.25 at $33.33)")
+    # notes too long for the description go whole into the footer
+    head = stripe.only_invoice()
+    assert "description" not in head
+    assert head["footer"].startswith(f"Our invoice number: {inv['invoice_number']}")
+    assert head["footer"].endswith("n" * 1200)
+
+
+def test_a_key_that_may_not_read_tax_rates_still_sends(client, stripe, invoice):
+    stripe.no_tax_rates = True
+    out = send(client, invoice)
+    assert out["state"] == "sent" and out["stripe_tax"] == "12.50"
 
 
 @pytest.mark.parametrize(
@@ -705,8 +755,52 @@ def test_a_write_off_here_marks_it_there(client, db_session, stripe, invoice):
     )
     assert r.status_code == 201, r.text
     assert stripe.only_invoice()["status"] == "uncollectible"
-    send(client, invoice, "check")
+    out = send(client, invoice, "check")
     assert db_session.query(CreditMemo).count() == 1
+    assert "still in Sales Tax Payable" in out["remarks"][0]
+
+
+def test_a_write_off_holds_no_lock_while_stripe_is_asked(
+    client, stripe, invoice, monkeypatch
+):
+    """On SQLite the row's lock is the whole file's: held through a request
+    to a slow Stripe, every other save would wait for it."""
+    from sqlalchemy import event
+    from sqlalchemy.orm import Session
+
+    import app.database as database
+
+    send(client, invoice)
+    locked = set()
+    took = database.begin_write
+
+    def begin_write(session):
+        locked.add(id(session))
+        took(session)
+
+    def let_go(session):
+        locked.discard(id(session))
+
+    monkeypatch.setattr(database, "begin_write", begin_write)
+    event.listen(Session, "after_commit", let_go)
+    event.listen(Session, "after_rollback", let_go)
+    answer, during = stripe.handle_request, []
+
+    def handle_request(request):
+        during.append(len(locked))
+        return answer(request)
+
+    monkeypatch.setattr(stripe, "handle_request", handle_request)
+    try:
+        r = client.post(
+            f"/api/invoices/{invoice['id']}/write-off",
+            json={"date": date.today().isoformat()},
+        )
+    finally:
+        event.remove(Session, "after_commit", let_go)
+        event.remove(Session, "after_rollback", let_go)
+    assert r.status_code == 201, r.text
+    assert during == [0]
 
 
 def test_uncollectible_there_is_written_off_here_once(
@@ -822,23 +916,53 @@ def test_paid_outside_stripe_is_entered_by_a_person(
     assert send(client, invoice, "check")["notices"] == []
 
 
-def test_a_refund_without_a_credit_note_gives_no_tax_back(
+def test_a_refund_without_a_credit_note_gives_its_share_of_the_tax_back(
     client, db_session, stripe, invoice
 ):
+    """As Stripe Tax does it: $12.50 of $287.50 is tax, so $2.17 of $50.00."""
     send(client, invoice)
     paid = stripe.pay(stripe.only_invoice(), 28750, 864)
     send(client, invoice, "check")
-    stripe.refund(paid, 5000, fee=25)
-    out = send(client, invoice, "check")
-    assert "without a credit note" in out["notices"][0]
+    first = stripe.refund(paid, 5000, fee=25)
+    assert send(client, invoice, "check")["notices"] == []
     send(client, invoice, "check")
     (memo,) = db_session.query(CreditMemo).all()
-    assert (memo.total, memo.tax_amount, memo.balance_remaining) == (50, 0, 0)
+    assert (memo.total, memo.balance_remaining) == (50, 0)
+    assert memo.tax_amount == Decimal("2.17")
     # the first fee stays spent, and the refund's own is added to it
     assert balance(db_session, "6210") == Decimal("8.89")
     assert clearing(db_session) == Decimal("278.86") - Decimal("50.25")
-    assert balance(db_session, "2200") == Decimal("-12.50")
+    assert balance(db_session, "2200") == Decimal("-10.33")
     assert balance(db_session, "1100") == 0
+    (row,) = [r for r in _report(client, "accrual")["items"] if r["tax_amount"] < 0]
+    assert row["taxable"] == -34.78 and row["tax_worked_out_by"] == "Stripe Tax"
+
+    # a credit note made for that refund afterwards is the same event
+    note = stripe.credit(stripe.only_invoice(), 4783, 217, refunds=[first])
+    assert send(client, invoice, "check")["notices"] == []
+    note["total_excluding_tax"] = 5000
+    lines, note["lines"] = note["lines"], []
+    assert send(client, invoice, "check")["notices"] == []
+    note["lines"] = lines
+    assert "Enter the difference" in send(client, invoice, "check")["notices"][0]
+    stripe.credit_notes.clear()
+
+    # the rest of the money takes the rest of the tax, to the cent
+    stripe.refund(paid, 23750)
+    send(client, invoice, "check")
+    assert db_session.query(CreditMemo).count() == 2
+    assert balance(db_session, "2200") == 0
+
+
+def test_a_dispute_that_comes_later_is_told_and_stays_told(client, stripe, invoice):
+    send(client, invoice)
+    paid = stripe.pay(stripe.only_invoice(), 28750, 864)
+    assert send(client, invoice, "check")["notices"] == []
+    stripe.intents[paid["payment"]["payment_intent"]]["latest_charge"][
+        "disputed"
+    ] = True
+    for _ in range(2):
+        assert "disputed" in send(client, invoice, "check")["notices"][0]
 
 
 def test_a_credit_note_with_a_refund_gives_its_tax_back(
@@ -868,6 +992,44 @@ def test_a_credit_note_before_payment_lowers_what_is_owed(
     send(client, invoice, "check")
     assert Decimal(look(client, invoice)["balance_due"]) == Decimal("181.25")
     assert balance(db_session, "1100") == Decimal("181.25")
+
+
+def test_a_credit_note_for_an_amount_gives_its_share_of_the_tax_back(
+    client, db_session, stripe, invoice
+):
+    """Stripe's answer shows no tax on one, and Stripe Tax divides it."""
+    send(client, invoice)
+    stripe.credit(stripe.only_invoice(), 5000, 0, pre=5000, taxed=[])
+    assert send(client, invoice, "check")["notices"] == []
+    (memo,) = db_session.query(CreditMemo).all()
+    assert (memo.total, memo.tax_amount) == (50, Decimal("2.17"))
+    assert balance(db_session, "2200") == Decimal("-10.33")
+    assert balance(db_session, "1100") == Decimal("237.50")
+
+
+@pytest.mark.parametrize("with_note", [True, False])
+def test_a_refund_that_fails_later_is_told(client, stripe, invoice, with_note):
+    send(client, invoice)
+    at_stripe = stripe.only_invoice()
+    paid = stripe.pay(at_stripe, 28750, 864)
+    refund = stripe.refund(paid, 10625)
+    if with_note:
+        stripe.credit(at_stripe, 10000, 625, refunds=[refund])
+    assert send(client, invoice, "check")["notices"] == []
+    refund["status"] = "failed"
+    (told,) = send(client, invoice, "check")["notices"]
+    assert ("credit note stands" in told) is with_note
+
+
+def test_a_credit_note_over_two_rates_counts_what_each_line_was_taxed_on(
+    client, stripe, invoice
+):
+    send(client, invoice)
+    at_stripe = stripe.only_invoice()
+    stripe.credit(at_stripe, 13000, 655, pre=13655, taxed=[(625, 10000), (30, 3000)])
+    send(client, invoice, "check")
+    (row,) = [r for r in _report(client, "accrual")["items"] if r["tax_amount"] < 0]
+    assert row["taxable"] == -130.0
 
 
 def test_a_pending_refund_waits_and_a_failed_one_is_told(
@@ -942,6 +1104,23 @@ def test_check_all_reads_every_open_invoice(client, db_session, stripe, invoice)
     out = client.post("/api/stripe-invoicing/check-all").json()
     assert out == {"checked": 1, "problems": []}
     assert look(client, invoice)["status"] == "paid"
+
+
+@pytest.mark.parametrize("trouble", ["unreachable", "refused"])
+def test_a_round_ends_when_stripe_does_not_answer(
+    client, stripe, customer, goods, trouble
+):
+    lines = [{"item_id": goods["id"], "quantity": "1", "rate": "100"}]
+    for _ in range(3):
+        send(client, make(client, customer, lines))
+    if trouble == "unreachable":
+        stripe.unreachable("GET", "")
+    else:
+        stripe.key = make_key()
+    asked = len(stripe.requests)
+    out = client.post("/api/stripe-invoicing/check-all").json()
+    assert out["checked"] == 1 and len(out["problems"]) == 1
+    assert len(stripe.requests) == asked + 1
 
 
 def test_the_hourly_round(client, stripe, invoice, TestSession, monkeypatch):

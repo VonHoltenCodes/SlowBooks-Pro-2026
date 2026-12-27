@@ -71,7 +71,16 @@ def check_stripe_connection(request: Request, db: Session = Depends(get_db)):
                 "no sales tax to any invoice. Add yours in the Stripe Dashboard, "
                 "under Tax."
             )
-        for path in ("/v1/invoices", "/v1/credit_notes", "/v1/charges"):
+        # one read of each thing the key must reach; writing is not tried
+        for path in (
+            "/v1/customers",
+            "/v1/invoices",
+            "/v1/credit_notes",
+            "/v1/charges",
+            "/v1/payment_intents",
+            "/v1/balance_transactions",
+            "/v1/tax_rates",
+        ):
             api.get(path, limit=1)
     except StripeProblem as exc:
         problems.append(exc.sentence)
