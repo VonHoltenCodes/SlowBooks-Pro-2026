@@ -208,6 +208,7 @@ def update_lease(lease_id: int, data: LeaseUpdate, db: Session = Depends(get_db)
     le = _get(db, lease_id)
     unit_before = le.unit
     term_before = (le.end_date, le.move_out_date)
+    start_before = le.start_date
     billing_before = svc.billing_state(le)
     sent = data.model_dump(exclude_unset=True)
     steps = sent.pop("steps", None)
@@ -227,7 +228,7 @@ def update_lease(lease_id: int, data: LeaseUpdate, db: Session = Depends(get_db)
         else:
             # the steps the lease has still have to fall after its start
             svc.check_steps(le)
-        svc.sync_billing(le)
+        svc.sync_billing(le, start_before)
         if le.unit != unit_before:
             svc.rename_unit(le, unit_before)
     said = []

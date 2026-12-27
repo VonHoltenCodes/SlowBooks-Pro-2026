@@ -370,3 +370,38 @@ def test_a_renewal_that_bills_nothing_says_why(client, building, db_session):
     assert "no monthly bill" in unbilled["billing_notes"][0]
     # a save that leaves the term alone says nothing
     assert _put(client, le, notes="Two keys")["billing_notes"] == []
+
+
+# -- nothing before the lease starts ----------------------------------------
+
+
+def test_nothing_is_billed_for_a_date_before_the_start(client, building, db_session):
+    le = _lease(
+        client,
+        customer_id=building["tenants"]["Acme Fence"]["id"],
+        start_date="2027-03-01",
+        monthly_rent="1000.00",
+        rent_item_id=building["rent"]["id"],
+    )
+    url = f"/api/leases/{le['id']}/billing"
+    r = client.post(url, json={"first_due": "2027-01-01"})
+    assert r.status_code == 422 and "before the lease starts" in r.json()["detail"]
+    le = _ok(client.post(url, json={}))
+    assert le["billing_next_due"] == "2027-03-01"
+    assert _run(db_session, D(2027, 2, 28)) == []
+    # nor by dating the invoice back
+    r = client.post(
+        f"/api/recurring/{le['recurring_invoice_id']}/generate?dated=2027-02-01"
+    )
+    assert r.status_code == 409 and "from its start" in r.json()["detail"]
+
+
+def test_a_changed_start_moves_a_first_bill_not_yet_made(client, building, db_session):
+    le = _billed(client, building, start_date="2027-02-01")
+    # later, then earlier: the first bill is the start's each time
+    assert _put(client, le, start_date="2027-04-01")["billing_next_due"] == "2027-04-01"
+    assert _put(client, le, start_date="2027-03-01")["billing_next_due"] == "2027-03-01"
+    assert [i.date for i in _run(db_session, D(2027, 4, 1))] == [
+        D(2027, 3, 1),
+        D(2027, 4, 1),
+    ]

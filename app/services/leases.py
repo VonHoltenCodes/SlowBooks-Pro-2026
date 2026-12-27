@@ -552,6 +552,12 @@ def set_up_billing(
     if rec is None:
         if first_due is None:
             first_due = max(lease.start_date, _first_of_next_month(date.today()))
+        if first_due < lease.start_date:
+            raise HTTPException(
+                status_code=422,
+                detail=f"The first bill ({_day(first_due)}) can't be dated before "
+                f"the lease starts ({_day(lease.start_date)}).",
+            )
         if lease.move_out_date is not None and first_due > lease.move_out_date:
             raise HTTPException(
                 status_code=409,
@@ -575,16 +581,24 @@ def set_up_billing(
     return rec
 
 
-def sync_billing(lease: Lease) -> None:
+def sync_billing(lease: Lease, start_before: Optional[date] = None) -> None:
     """Bring a billed lease's schedule in step with it: its tenant, its lines
     at the rent in effect on its next bill, and its end. Only the move-out
     ends it, never the end of the term. One the move-out had ended runs again
     from where it stopped when that date is cleared or moved later: the
-    recurring run had made it inactive, and it stayed so."""
+    recurring run had made it inactive, and it stayed so. A changed start
+    (`start_before`, what it was) takes the next bill with it: never a bill
+    dated before the lease starts, and a first bill not yet made that was
+    dated the old start is dated the new one."""
     rec = lease.recurring_invoice
     if rec is None:
         return
     ended = billing_state(lease) == "ended"
+    first = not rec.invoices_created
+    if rec.next_due < lease.start_date or (first and rec.next_due == start_before):
+        rec.next_due = lease.start_date
+        if first:
+            rec.start_date = lease.start_date
     rec.customer_id = lease.customer_id
     rec.end_date = lease.move_out_date
     if ended and billing_state(lease) != "ended":
