@@ -142,7 +142,10 @@ def _reset_file(filename: str) -> dict:
         ),
         None,
     )
-    path = companies.company_db_path(filename) if entry else None
+    # from here on the file is named by the company list's own entry, never
+    # by the words of the request
+    listed = entry["file"] if entry else None
+    path = companies.company_db_path(listed) if listed else None
     if path is None or not path.exists():
         return _refused(NOT_LISTED)
     if not _file_is_sandbox(path):

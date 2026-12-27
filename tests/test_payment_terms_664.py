@@ -916,8 +916,10 @@ def test_no_form_keeps_its_own_terms_or_days():
         ("vendors.js", "PaymentTerms.optionsHtml(v.terms)"),
         (
             "recurring.js",
+            # a schedule started from an invoice (#1391) brings that invoice's
+            # terms, so it is not taken for a blank new one
             "PaymentTerms.optionsHtml(rec.terms, null, "
-            "!id || rec.payment_term_id != null)",
+            "(!id && !prefill) || rec.payment_term_id != null)",
         ),
         (
             "memorized.js",
