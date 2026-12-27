@@ -697,9 +697,7 @@ def test_the_migration_is_the_head():
     script = ScriptDirectory.from_config(_cfg("sqlite://"))
     assert script.get_revision(REVISION).down_revision == BELOW
     # union pay runs (#1654) are the head, after the full SSN
-    assert script.get_heads() == [
-        "a7c3e9f1b5d2"
-    ]  # foreign-key indexes on the large tables
+    assert len(script.get_heads()) == 1  # one chain; test_migration_chain_770 walks it
     assert script.get_revision("16742564bf34").down_revision == REVISION
 
 

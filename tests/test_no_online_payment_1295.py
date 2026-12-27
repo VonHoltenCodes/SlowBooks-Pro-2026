@@ -285,9 +285,7 @@ def test_the_migration_adds_the_column_false_everywhere(tmp_path):
     cfg.set_main_option("script_location", str(root / "migrations"))
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == [
-        "a7c3e9f1b5d2"
-    ]  # foreign-key indexes on the large tables
+    assert len(script.get_heads()) == 1  # one chain; test_migration_chain_770 walks it
     assert script.get_revision("c1295b4d6e8a").down_revision == "c1128e5a7d0f"
     command.upgrade(cfg, "c1128e5a7d0f")
     with sqlite3.connect(db) as conn:
