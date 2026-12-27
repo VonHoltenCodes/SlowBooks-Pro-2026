@@ -656,7 +656,11 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
     payment at what it took off A/R (each part applied to an invoice at
     that invoice's rate, the rest at the payment's own). A EUR 850.00
     invoice was summed as 850 dollars beside the dollar ones (explore
-    2.17.3, A11). A foreign line names its own amount ("EUR 850.00")."""
+    2.17.3, A11). A foreign line names its own amount ("EUR 850.00").
+
+    Each line also says which document it opens (`kind`, `document_id`), for
+    the customer page's Account History (#1391): a refund and a returned
+    check open the payment or credit memo they are about."""
     from app.models.credit_memos import CreditApplication, CreditMemo, CreditMemoStatus
     from app.models.payments import PaymentAllocation
     from app.services.contact_balances import home_amount
@@ -876,6 +880,8 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
                 0,
                 inv.id,
                 {
+                    "kind": "invoice",
+                    "document_id": inv.id,
                     "date": inv.date,
                     "type": document_label(inv, words),
                     "number": inv.invoice_number,
@@ -887,7 +893,7 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
         )
     refunded = Decimal(0)
 
-    def add_refunds(doc, refunds, of_what: str) -> None:
+    def add_refunds(kind, doc, refunds, of_what: str) -> None:
         nonlocal refunded
         for r in refunds:
             refunded += r.amount
@@ -897,6 +903,8 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
                     3,
                     r.id,
                     {
+                        "kind": kind,
+                        "document_id": doc.id,
                         "date": r.date,
                         "type": "Refund",
                         "number": r.reference,
@@ -949,6 +957,8 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
                         3,
                         returns[p.id].id,
                         {
+                            "kind": "payment",
+                            "document_id": p.id,
                             "date": returns[p.id].date,
                             "type": "Returned Check",
                             "number": p.check_number or p.reference or "",
@@ -969,7 +979,12 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
         if paid:
             parts.append(f"applied to {paid}")
         given_back = payment_refunds.get(p.id, [])
-        add_refunds(p, given_back, f"of the payment of {p.date.strftime('%b %d, %Y')}")
+        add_refunds(
+            "payment",
+            p,
+            given_back,
+            f"of the payment of {p.date.strftime('%b %d, %Y')}",
+        )
         back = sum((r.amount for r in given_back), Decimal(0))
         if back:
             parts.append(f"${back:,.2f} refunded")
@@ -989,6 +1004,8 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
                 1,
                 p.id,
                 {
+                    "kind": "payment",
+                    "document_id": p.id,
                     "date": p.date,
                     "type": "Payment",
                     "number": p.check_number or p.reference or "",
@@ -1010,7 +1027,12 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
         if amount == 0:
             continue
         credited += amount
-        add_refunds(cm, memo_refunds.get(cm.id, []), f"of credit memo {cm.memo_number}")
+        add_refunds(
+            "credit_memo",
+            cm,
+            memo_refunds.get(cm.id, []),
+            f"of credit memo {cm.memo_number}",
+        )
         for a in here:
             pair(a)
         applied_to = numbers(a.invoice for a in here)
@@ -1020,6 +1042,8 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
                 2,
                 cm.id,
                 {
+                    "kind": "credit_memo",
+                    "document_id": cm.id,
                     "date": cm.date,
                     "type": "Credit Memo",
                     "number": cm.memo_number,
@@ -1044,6 +1068,8 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
                 0,
                 inv.id,
                 {
+                    "kind": "invoice",
+                    "document_id": inv.id,
                     "date": inv.date,
                     "type": document_label(inv, words),
                     "number": inv.invoice_number,
