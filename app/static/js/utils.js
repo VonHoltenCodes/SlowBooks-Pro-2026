@@ -5176,7 +5176,9 @@ const AttachmentPreview = {
         </header><div role="status">Loading preview…</div>`;
         const current = { host, panel, link, controller: new AbortController() };
         this.active = current;
-        panel.querySelector('strong').textContent = link.textContent;
+        // a link whose words are an action ("View") names its file apart
+        const name = link.dataset.previewName || link.textContent;
+        panel.querySelector('strong').textContent = name;
         const [tab, download] = panel.querySelectorAll('a');
         download.href = link.href;
         const close = panel.querySelector('button');
@@ -5216,11 +5218,11 @@ const AttachmentPreview = {
             }
             if (this.active !== current) return;
             const view = document.createElement(pdf ? 'iframe' : 'img');
-            view.title = link.textContent;
+            view.title = name;
             // No key pressed inside a PDF viewer reaches the app, Escape
             // included, so Tab passes it by; New tab gives it the keyboard.
             if (pdf) view.tabIndex = -1;
-            else view.alt = link.textContent;
+            else view.alt = name;
             view.onerror = () => { status.textContent = 'Preview unavailable. Try downloading the file.'; };
             view.src = current.url;
             status.replaceChildren(view);
@@ -5237,7 +5239,9 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
         const link = e.target.closest?.('a[data-preview-file]');
         // a PDF in the desktop window opens in the app's own viewer window
         if (link?.dataset.previewFile === 'application/pdf' && AttachmentPreview.inDesktop()) return;
-        if (!link || link.origin !== location.origin || !/^\/api\/attachments\/download\/\d+$/.test(link.pathname)) return;
+        // an attachment, or a bank's statement a bank feed has kept
+        if (!link || link.origin !== location.origin
+            || !/^\/api\/(attachments\/download\/\d+|ledgersync\/documents\/statements\/\d+\/file)$/.test(link.pathname)) return;
         if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.defaultPrevented) return;
         e.preventDefault();
         e.stopPropagation();

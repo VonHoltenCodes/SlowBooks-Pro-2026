@@ -218,6 +218,43 @@ def decrypt_value(stored: str) -> str:
         raise
 
 
+# A file kept encrypted (a bank's statement, an image of a check): the same
+# keys as the settings, the token as Fernet writes it under a prefix of its
+# own, so stored bytes say what they are.
+CIPHERTEXT_BYTES_PREFIX = b"fernet:v1:"
+
+
+def encrypt_bytes(data: bytes) -> bytes:
+    """A file's bytes for at-rest storage."""
+    return CIPHERTEXT_BYTES_PREFIX + _fernet().encrypt(data)
+
+
+def decrypt_bytes(stored: bytes | None) -> Optional[bytes]:
+    """The file's bytes, or None when no key here decrypts them (kept under
+    a key this install does not have) or they are not ciphertext at all."""
+    if not stored or not bytes(stored).startswith(CIPHERTEXT_BYTES_PREFIX):
+        return None
+    try:
+        return _fernet().decrypt(bytes(stored)[len(CIPHERTEXT_BYTES_PREFIX) :])
+    except (InvalidToken, ValueError):
+        return None
+
+
+def rewrap_bytes(stored: bytes) -> Optional[bytes]:
+    """As rewrap_value, for a file's bytes."""
+    token = bytes(stored)[len(CIPHERTEXT_BYTES_PREFIX) :]
+    fernet = _fernet()
+    try:
+        _cached_primary.decrypt(token)
+        return bytes(stored)
+    except (InvalidToken, ValueError):
+        pass
+    try:
+        return CIPHERTEXT_BYTES_PREFIX + fernet.rotate(token)
+    except (InvalidToken, ValueError):
+        return None
+
+
 def is_encrypted(stored: str) -> bool:
     """True if the given stored value carries the Fernet prefix."""
     return bool(stored) and stored.startswith(CIPHERTEXT_PREFIX)

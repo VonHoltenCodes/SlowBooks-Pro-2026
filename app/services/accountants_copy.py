@@ -234,6 +234,17 @@ def _strip_owner(plain_db: Path, copy: dict) -> None:
                 "UPDATE bank_check_details "
                 "SET account_number_enc = NULL, account_last_four = NULL"
             )
+        # A bank feed's statements and check images show whole account
+        # numbers and signatures, and are encrypted under a key the copy
+        # does not carry: the rows and their bytes stay with the owner.
+        for table in ("bank_feed_statements", "bank_feed_check_images"):
+            if table in tables:
+                cur.execute(f"DELETE FROM {table}")  # table names from our own list
+        if "stored_files" in tables:
+            cur.execute(
+                "DELETE FROM stored_files "
+                "WHERE kind IN ('bank_statement', 'check_image')"
+            )
         # An address that takes a payment from whoever holds it stays with
         # the owner: an invoice's Pay Online token, and Stripe's page for an
         # invoice sent through Stripe Invoicing (#1692).

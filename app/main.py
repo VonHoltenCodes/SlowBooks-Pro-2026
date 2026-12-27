@@ -1314,6 +1314,8 @@ _ADMIN_WRITE_PREFIXES = (
     "/api/ledgersync/connect",
     "/api/ledgersync/map",
     "/api/ledgersync/disconnect",
+    # which bank account a bank's statements and check images belong to
+    "/api/ledgersync/documents/link",
     "/api/backups",
     # Turning company-file encryption on or off is an administrator's
     # decision (#290); the route asks for the company's name as well.
@@ -1447,6 +1449,12 @@ def _role_allows(role: str, method: str, path: str) -> bool:
 # list them, download one. Restore is not here, and is refused to every
 # token before the role is asked.
 _TOKEN_BACKUP_DOWNLOAD_RE = _re.compile(r"^/api/backups/download/[^/]+$")
+BANK_DOCUMENTS_PREFIX = "/api/ledgersync/documents"
+BANK_DOCUMENTS_TOKEN_REFUSAL = (
+    "An API token cannot read bank statements or check images: they show "
+    "full account numbers and signatures, so they stay with a person signed "
+    "in to SlowBooks Pro."
+)
 TOKEN_RESTORE_REFUSAL = (
     "An API token cannot restore a backup: restoring replaces the whole "
     "company, so it stays with an administrator signed in to SlowBooks Pro."
@@ -1760,6 +1768,15 @@ async def _require_session(request: Request, call_next):
                 content={
                     "detail": "An API token cannot reach the AI assistant connection."
                 },
+            )
+        # A bank's statements and its check images show whole account and
+        # routing numbers and signatures: a signed-in person's to open, never
+        # a token's and so never the AI assistant's, whatever its role. The
+        # lists go with the files (payees, check numbers).
+        if _under(path, BANK_DOCUMENTS_PREFIX):
+            return JSONResponse(
+                status_code=403,
+                content={"detail": BANK_DOCUMENTS_TOKEN_REFUSAL},
             )
         # Restoring a backup replaces the whole company: a signed-in
         # administrator's, never a token's, whatever its role (#434).

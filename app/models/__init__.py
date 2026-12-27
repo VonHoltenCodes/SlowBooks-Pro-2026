@@ -137,6 +137,12 @@ from app.models.stripe_invoices import (  # noqa: F401 — registers the tables
     StripeInvoiceCredit,
 )
 
+# A bank feed's statements and check images
+from app.models.bank_feed_documents import (  # noqa: F401 — registers the tables
+    BankFeedCheckImage,
+    BankFeedStatement,
+)
+
 # Phase 8: QuickBooks Online
 from app.models.qbo_mapping import QBOMapping
 
