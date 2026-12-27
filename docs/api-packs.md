@@ -431,6 +431,7 @@ The bank and card register, to see whether a receipt's payment is already record
 
 ### Not in the receipt capture pack
 
+- A vendor's tax ID: a token limited to this pack reads every vendor without it.
 - Deleting a vendor, an expense, an account or anything else.
 - Changing a vendor or deleting one: the pack adds a vendor it cannot find, and leaves the rest to the bookkeeper.
 - CSV and bank imports, and matching a bank-feed line to what is in the books.

@@ -50,7 +50,10 @@ class Bill(Base):
     vendor_id = Column(Integer, ForeignKey("vendors.id"), nullable=False, index=True)
     status = Column(Enum(BillStatus), default=BillStatus.UNPAID, index=True)
     po_id = Column(
-        Integer, ForeignKey("purchase_orders.id", ondelete="SET NULL"), nullable=True
+        Integer,
+        ForeignKey("purchase_orders.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
     )
 
     date = Column(Date, nullable=False)
@@ -99,12 +102,14 @@ class Bill(Base):
     # person let go.
     hold_placed_by = Column(String(16), nullable=True)
     hold_facts = Column(String(500), nullable=True)
-    transaction_id = Column(Integer, ForeignKey("transactions.id"), nullable=True)
+    transaction_id = Column(
+        Integer, ForeignKey("transactions.id"), nullable=True, index=True
+    )
 
     # Class tracking dimension (QB-style); NULL groups with Uncategorized
-    class_id = Column(Integer, ForeignKey("classes.id"), nullable=True)
+    class_id = Column(Integer, ForeignKey("classes.id"), nullable=True, index=True)
     # Job-costing dimension (QB "Customer:Job"); NULL = no job
-    job_id = Column(Integer, ForeignKey("jobs.id"), nullable=True)
+    job_id = Column(Integer, ForeignKey("jobs.id"), nullable=True, index=True)
 
     # Multi-currency: document currency + rate it was booked at (GL is home)
     currency = Column(String(3), nullable=True)
@@ -133,18 +138,20 @@ class BillLine(Base):
     bill_id = Column(
         Integer, ForeignKey("bills.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    item_id = Column(Integer, ForeignKey("items.id"), nullable=True)
+    item_id = Column(Integer, ForeignKey("items.id"), nullable=True, index=True)
     account_id = Column(
-        Integer, ForeignKey("accounts.id"), nullable=True
+        Integer, ForeignKey("accounts.id"), nullable=True, index=True
     )  # expense account
     description = Column(Text, nullable=True)
     quantity = Column(Numeric(12, 4), default=1)
     rate = Column(Numeric(17, 4), default=0)  # unit price, to 4 places
     amount = Column(Numeric(15, 2), default=0)
     # Per-line job / class; NULL falls back to the transaction header
-    job_id = Column(Integer, ForeignKey("jobs.id"), nullable=True)
-    class_id = Column(Integer, ForeignKey("classes.id"), nullable=True)
-    cost_code_id = Column(Integer, ForeignKey("cost_codes.id"), nullable=True)
+    job_id = Column(Integer, ForeignKey("jobs.id"), nullable=True, index=True)
+    class_id = Column(Integer, ForeignKey("classes.id"), nullable=True, index=True)
+    cost_code_id = Column(
+        Integer, ForeignKey("cost_codes.id"), nullable=True, index=True
+    )
     # Per-line cost type; NULL falls back to the cost code's default.
     cost_type = Column(String(20), nullable=True)
     # Construction (#553): the commitment line this bill line draws on, so
@@ -153,6 +160,7 @@ class BillLine(Base):
         Integer,
         ForeignKey("purchase_order_lines.id", ondelete="SET NULL"),
         nullable=True,
+        index=True,
     )
     function = Column(String(20), nullable=True)  # nonprofit function
     # Construction (#1568): the piece of equipment this cost is for (a
@@ -164,7 +172,7 @@ class BillLine(Base):
     # Cost billable to the job's customer; set when it is pulled onto an invoice
     is_billable = Column(Boolean, nullable=False, default=False)
     billed_invoice_line_id = Column(
-        Integer, ForeignKey("invoice_lines.id"), nullable=True
+        Integer, ForeignKey("invoice_lines.id"), nullable=True, index=True
     )
     line_order = Column(Integer, default=0)
     # Use tax on the line (construction): None follows the job's sales tax
@@ -185,17 +193,21 @@ class BillPayment(Base):
     __tablename__ = "bill_payments"
 
     id = Column(Integer, primary_key=True, index=True)
-    vendor_id = Column(Integer, ForeignKey("vendors.id"), nullable=False)
+    vendor_id = Column(Integer, ForeignKey("vendors.id"), nullable=False, index=True)
     date = Column(Date, nullable=False)
     amount = Column(Numeric(15, 2), nullable=False)
     method = Column(String(50), nullable=True)
     check_number = Column(String(50), nullable=True)
-    pay_from_account_id = Column(Integer, ForeignKey("accounts.id"), nullable=True)
+    pay_from_account_id = Column(
+        Integer, ForeignKey("accounts.id"), nullable=True, index=True
+    )
     notes = Column(Text, nullable=True)
     # Multi-currency: payment currency + rate it settled at (GL is home)
     currency = Column(String(3), nullable=True)
     exchange_rate = Column(Numeric(18, 8), nullable=True)
-    transaction_id = Column(Integer, ForeignKey("transactions.id"), nullable=True)
+    transaction_id = Column(
+        Integer, ForeignKey("transactions.id"), nullable=True, index=True
+    )
     is_voided = Column(Boolean, default=False, nullable=False)
     # Construction (#553): paid to a Sub whose certificate of insurance had
     # expired, by explicit override; the note says which certificate.
@@ -211,7 +223,7 @@ class BillPayment(Base):
     discount_override_note = Column(Text, nullable=True)
     # The class the payment's own posted lines carry (#686): the bank, A/P
     # and any early-payment discount taken with it. None posts as before.
-    class_id = Column(Integer, ForeignKey("classes.id"), nullable=True)
+    class_id = Column(Integer, ForeignKey("classes.id"), nullable=True, index=True)
     # Void-and-replace (#689): a posted bill payment with no edit of its own is
     # changed by voiding it and posting a new one; each names the other.
     # Plain ids, no foreign key: both rows always stay (a void keeps the

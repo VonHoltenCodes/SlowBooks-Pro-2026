@@ -131,11 +131,16 @@ class Invoice(Base):
     retainage_held = Column(Numeric(15, 2), nullable=False, default=0)
     retainage_released = Column(Numeric(15, 2), nullable=False, default=0)
     pay_application_id = Column(
-        Integer, ForeignKey("pay_applications.id", ondelete="SET NULL"), nullable=True
+        Integer,
+        ForeignKey("pay_applications.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
     )
 
     notes = Column(Text, nullable=True)
-    transaction_id = Column(Integer, ForeignKey("transactions.id"), nullable=True)
+    transaction_id = Column(
+        Integer, ForeignKey("transactions.id"), nullable=True, index=True
+    )
 
     # Online payments (Stripe / any registered provider)
     payment_token = Column(
@@ -162,9 +167,9 @@ class Invoice(Base):
     checkout_external_id = Column(String(255), nullable=True, index=True)
 
     # Class tracking dimension (QB-style); NULL groups with Uncategorized
-    class_id = Column(Integer, ForeignKey("classes.id"), nullable=True)
+    class_id = Column(Integer, ForeignKey("classes.id"), nullable=True, index=True)
     # Job-costing dimension (QB "Customer:Job"); NULL = no job
-    job_id = Column(Integer, ForeignKey("jobs.id"), nullable=True)
+    job_id = Column(Integer, ForeignKey("jobs.id"), nullable=True, index=True)
 
     # Sales receipt = invoice + payment entered as one step (QB's "Enter
     # Sales Receipts"). Stored as a regular Invoice so reports, PDFs, and
@@ -302,7 +307,7 @@ class InvoiceLine(Base):
     invoice_id = Column(
         Integer, ForeignKey("invoices.id", ondelete="CASCADE"), nullable=False
     )
-    item_id = Column(Integer, ForeignKey("items.id"), nullable=True)
+    item_id = Column(Integer, ForeignKey("items.id"), nullable=True, index=True)
     description = Column(Text, nullable=True)
     quantity = Column(Numeric(12, 4), default=1)
     # Unit price to four places: bulk goods are priced like $0.045 a box.
@@ -311,9 +316,11 @@ class InvoiceLine(Base):
     amount = Column(Numeric(15, 2), default=0)
     class_name = Column(String(100), nullable=True)
     # Per-line job / class; NULL falls back to the transaction header
-    job_id = Column(Integer, ForeignKey("jobs.id"), nullable=True)
-    class_id = Column(Integer, ForeignKey("classes.id"), nullable=True)
-    cost_code_id = Column(Integer, ForeignKey("cost_codes.id"), nullable=True)
+    job_id = Column(Integer, ForeignKey("jobs.id"), nullable=True, index=True)
+    class_id = Column(Integer, ForeignKey("classes.id"), nullable=True, index=True)
+    cost_code_id = Column(
+        Integer, ForeignKey("cost_codes.id"), nullable=True, index=True
+    )
     # Per-line cost type and unit cost, carried over from the estimate a
     # converted invoice came from (#551) so the cost basis isn't lost; NULL
     # on an ordinary invoice line.

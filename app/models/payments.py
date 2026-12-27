@@ -32,9 +32,13 @@ class Payment(Base):
     method = Column(String(50), nullable=True)  # check, cash, credit_card, etc.
     check_number = Column(String(50), nullable=True)
     reference = Column(String(100), nullable=True)
-    deposit_to_account_id = Column(Integer, ForeignKey("accounts.id"), nullable=True)
+    deposit_to_account_id = Column(
+        Integer, ForeignKey("accounts.id"), nullable=True, index=True
+    )
     notes = Column(Text, nullable=True)
-    transaction_id = Column(Integer, ForeignKey("transactions.id"), nullable=True)
+    transaction_id = Column(
+        Integer, ForeignKey("transactions.id"), nullable=True, index=True
+    )
     is_voided = Column(Boolean, default=False)
     # An early-payment discount taken against the terms (#664): the payment
     # said allow_discount_override, and the note says who and on what.
@@ -44,7 +48,7 @@ class Payment(Base):
     discount_override_note = Column(Text, nullable=True)
     # The class the payment's own posted lines carry (#686): the bank, A/R
     # and any early-payment discount taken with it. None posts as before.
-    class_id = Column(Integer, ForeignKey("classes.id"), nullable=True)
+    class_id = Column(Integer, ForeignKey("classes.id"), nullable=True, index=True)
     # Void-and-replace (#689): a posted payment with no edit of its own is
     # changed by voiding it and posting a new one; each names the other.
     # Plain ids, no foreign key: both rows always stay (a void keeps the

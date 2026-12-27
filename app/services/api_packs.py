@@ -67,6 +67,9 @@ class Pack:
     groups: tuple[Group, ...]
     # what the pack leaves out on purpose, in a sentence each
     not_in_it: tuple[str, ...] = ()
+    # fields a token limited to this pack reads blank, though the operation
+    # that carries them is in the pack (see ``withheld``)
+    withholds: tuple[str, ...] = ()
 
     def operations(self) -> tuple[tuple[str, str], ...]:
         return tuple(op for g in self.groups for op in g.operations)
@@ -76,6 +79,10 @@ class Pack:
 
     def writes(self) -> tuple[tuple[str, str], ...]:
         return tuple(op for op in self.operations() if op[0] not in READ_METHODS)
+
+
+# a field a pack can withhold
+VENDOR_TAX_ID = "vendor_tax_id"
 
 
 def _with_files(path: str, *kinds: str) -> tuple[tuple[str, str], ...]:
@@ -448,7 +455,11 @@ RECEIPT_CAPTURE = Pack(
             (("GET", "/api/banking/check-register"),),
         ),
     ),
+    # a receipt tool matches a vendor by name; it has no use for the number
+    withholds=(VENDOR_TAX_ID,),
     not_in_it=(
+        "A vendor's tax ID: a token limited to this pack reads every vendor "
+        "without it.",
         "Deleting a vendor, an expense, an account or anything else.",
         "Changing a vendor or deleting one: the pack adds a vendor it "
         "cannot find, and leaves the rest to the bookkeeper.",
@@ -515,6 +526,14 @@ def allows(p: Pack, method: str, path: str) -> bool:
 
 
 # What a token limited to a pack is told, in the gate's 403.
+def withheld(request, field: str) -> bool:
+    """Whether the caller is a token limited to a pack that reads ``field``
+    blank. A sign-in, and a token with no pack, are never held back here."""
+    principal = getattr(request.state, "token_principal", None) or {}
+    its_pack = pack(principal.get("pack") or "")
+    return bool(its_pack and field in its_pack.withholds)
+
+
 PACK_REFUSAL = (
     'The API token "{label}" is limited to the {title} pack, and this is not '
     "in the pack. GET /api/packs/{key} lists what is."
