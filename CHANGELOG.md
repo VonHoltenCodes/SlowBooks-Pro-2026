@@ -13,7 +13,8 @@ Release candidate 1 (`v2.34.0-rc.1`) is a pre-release for trying the next versio
 
 **Form 1099-MISC and Form 1096 (1099-MISC), with a box chosen per vendor.** A vendor marked as a 1099 vendor of type MISC now has a **1099-MISC Box** on the vendor form (Box 1, Rents, by default), and Tax Forms generates the 1099-MISC for that vendor and the 1096 transmittal for the year. The 1099 Summary names the box on each MISC row, and a vendor is reportable only at or over the IRS threshold for that box.
 
-**Preview a bill’s attachments (#1565).** Open a PDF or image beside its record. Adjust the width or open the file in a new tab. Escape returns to the filename. Other file types still download.
+**Preview a bill’s attachments (#1565).** Open a PDF or image beside its record. Adjust the width or open the file in a new tab. Escape returns to the filename. Other file types still download. In the desktop app an image opens beside the record, and a PDF opens in its own window, as before.
+
 
 **API packs: the operations one kind of outside service needs, listed together (#1792).** A program that prepares taxes or runs payroll from outside the app had the whole API to read through, more than a thousand operations, to find the seventy it needs. `docs/api-packs.md` now lists them by job, in the order the job uses them. The first two packs are **Tax preparation** (the year's statements, tax lines, tax forms, fixed assets, and posting adjusting entries: 73 operations, 2 of them writes) and **Payroll servicer** (employees, earnings and benefits, hours, pay runs, what is owed, and the quarter's and the year's forms: 77 operations). Each pack names the narrowest API token that reaches all of it, an Accountant token with Can read tax forms and a Bookkeeper token with Can run payroll, and says what it leaves out. No pack holds a full Social Security number, the direct deposit bank file, a restore, or anything that deletes. The tokens you have now reach what they did.
 

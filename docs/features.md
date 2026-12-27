@@ -635,7 +635,7 @@ The words are the company's own (a nonprofit reads Pledge and Donor); a customer
 
 ## Attachment preview
 
-On a saved bill, invoice or other record, choose a PDF, PNG, JPEG, GIF or WebP attachment to see it beside the record. Use the Width slider or its arrow keys. On a narrow screen the preview fills the window. Close or Escape returns to the file link. New tab opens the preview separately. Download saves the original. If the browser has no PDF viewer, use Download.
+On a saved bill, invoice or other record, choose a PDF, PNG, JPEG, GIF or WebP attachment to see it beside the record. Use the Width slider or its arrow keys. On a narrow screen the preview fills the window. Close or Escape returns to the file link. New tab opens the preview separately. Download saves the original. If the browser has no PDF viewer, or won't show a PDF inside the page (Safari), the pane says so: use Download. In the desktop app images open beside the record and a PDF opens in its own window.
 
 The preview reads the same authorized download as the original link. It checks the file type and signature before making a temporary local URL. The app allows blob frames for the browser’s PDF viewer. The server still sends the original download with its restrictive file policy. Other formats keep their download links.
 
