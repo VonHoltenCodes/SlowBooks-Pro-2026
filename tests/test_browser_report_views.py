@@ -1486,6 +1486,76 @@ def test_the_balance_sheet_steps_its_as_of_date_by_fiscal_year(browser, company,
         page.close()
 
 
+SHOWN = """() => {
+    const seen = (el) => !!el && getComputedStyle(el).display !== 'none'
+        && el.getBoundingClientRect().width > 0;
+    const label = (id) => document.querySelector(`label[for="${id}"]`);
+    return {
+        from_box: seen(document.querySelector('#report-custom-start')),
+        from_label: seen(label('report-custom-start')),
+        to_box: seen(document.querySelector('#report-custom-end')),
+        to_label: label('report-custom-end').textContent.trim(),
+    };
+}"""
+
+
+@pytest.mark.parametrize(
+    "view", ["books-check", "balance-sheet", "ar-aging"], ids=lambda v: v
+)
+def test_a_report_of_one_day_has_one_date_box(browser, company, books, view):
+    """#1882: Books Check, a balance sheet and an aging read one day. Their
+    Custom Date used to show From and To, and From did nothing. They show
+    one box, named As of, and it still sets the day."""
+    page, handled = _open_at(browser, company, f"#/reports/{view}")
+    try:
+        page.wait_for_selector("#report-content table")
+        page.select_option("#report-period-select", "custom")
+        page.wait_for_function(
+            "() => document.querySelector('#report-custom-range').style.display"
+            " === 'flex'"
+        )
+        assert page.evaluate(SHOWN) == {
+            "from_box": False,
+            "from_label": False,
+            "to_box": True,
+            "to_label": "As of:",
+        }
+        day = dt.date.today().replace(day=1).isoformat()
+        page.evaluate(
+            """(day) => {
+                const box = document.querySelector('#report-custom-end');
+                box.value = day;
+                box.dispatchEvent(new Event('change', { bubbles: true }));
+            }""",
+            day,
+        )
+        page.wait_for_function(
+            "(day) => location.hash.includes('as_of_date=' + day)", arg=day
+        )
+        assert page.evaluate(AS_OF) == day
+    finally:
+        page.close()
+
+
+def test_a_report_of_a_period_keeps_from_and_to(browser, company, books):
+    page, handled = _open_at(browser, company, "#/reports/profit-loss")
+    try:
+        page.wait_for_selector("#report-content table")
+        page.select_option("#report-period-select", "custom")
+        page.wait_for_function(
+            "() => document.querySelector('#report-custom-range').style.display"
+            " === 'flex'"
+        )
+        assert page.evaluate(SHOWN) == {
+            "from_box": True,
+            "from_label": True,
+            "to_box": True,
+            "to_label": "To:",
+        }
+    finally:
+        page.close()
+
+
 def test_a_balance_sheet_line_drills_from_its_fiscal_year_start(
     browser, company, books
 ):
