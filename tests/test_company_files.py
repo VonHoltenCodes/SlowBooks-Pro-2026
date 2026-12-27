@@ -773,8 +773,28 @@ def test_each_attachment_list_shows_the_note_and_links_only_real_files(page):
     source = (JS / page).read_text(encoding="utf-8")
     loader = _js_function(source, r"async loadAttachments\(.*?\n    \},")
     assert "storedFileNote(a)" in loader
-    # a missing file is named, not linked to a download that would 404
-    assert "a.missing ?" in loader
+    # the name, linked or not, is AttachmentPreview.link's to draw (below)
+    assert "${AttachmentPreview.link(a)}" in loader
+    assert "/api/attachments/download/" not in loader
+
+
+def test_a_missing_file_is_named_not_linked():
+    """Not linked to a download that would 404; a file that is there is."""
+    import json
+
+    utils = (JS / "utils.js").read_text(encoding="utf-8")
+    escape = _js_function(utils, r"function escapeHtml\(str\) \{.*?\n\}")
+    link = _js_function(utils, r"    link\(a\) \{.*?\n    \},")
+    out = _node(
+        f"{escape}\nconst page = {{ {link} }};\n"
+        "const file = {id: 7, filename: 'Bill <1>.pdf', mime_type: 'application/pdf'};\n"
+        "console.log(JSON.stringify([page.link({...file, missing: true}), "
+        "page.link({...file, missing: false})]));"
+    )
+    missing, there = json.loads(out)
+    assert missing == "<span>Bill &lt;1&gt;.pdf</span>"
+    assert there.startswith('<a href="/api/attachments/download/7"')
+    assert _text(there) == "Bill <1>.pdf"
 
 
 def test_the_employee_document_list_shows_the_note_and_its_size():
