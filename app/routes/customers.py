@@ -27,6 +27,7 @@ from app.services.contacts import (
     send_addresses,
 )
 from app.services.sub_customers import (
+    billed_balance,
     check_parent,
     likely_duplicates,
     refuse_inactivating_a_parent,
@@ -103,7 +104,11 @@ def _tree_order(customers: list[Customer]) -> list[Customer]:
 
 
 def _response(db: Session, customer: Customer) -> CustomerResponse:
-    return _responses(db, [customer])[0]
+    """One customer, with the balance as of today beside the balance: the two
+    differ when a document is dated ahead, and the page says so (#1843)."""
+    resp = _responses(db, [customer])[0]
+    resp.balance_today = billed_balance(db, customer.id, as_of=date.today())
+    return resp
 
 
 @router.get("", response_model=list[CustomerResponse])

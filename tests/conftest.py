@@ -640,6 +640,36 @@ def db_session(TestSession):
 
 
 @pytest.fixture
+def figures_agree(db_session):
+    """At the end of the test, every figure stored on a row is the one its
+    definition gives (app/db_definitions.py, #1843), every customer's
+    statement ends on their balance, every vendor's balance is their aging's,
+    and the cash-basis lines fit the payments. For scenarios whose rows the
+    app itself wrote; asked for by a file with `pytestmark`."""
+    yield
+    from datetime import date
+
+    from app.services import books_check, stored_figures
+    from app.services.terminology import terms_from_db
+
+    db_session.flush()
+    db_session.expire_all()
+    off = [
+        f"{kind} {d.row.id} {d.column}: stored {d.stored}, defined {d.defined}"
+        for kind, found in stored_figures.every(db_session).items()
+        for d in found
+    ]
+    today, terms = date.today(), terms_from_db(db_session)
+    for row in (
+        books_check.check_customer_statements(db_session, today, today, terms),
+        books_check.check_vendor_aging_rows(db_session, today, today, terms),
+        books_check.check_cash_basis(db_session, date.max, terms),
+    ):
+        off += [f"{row.key}: {d['type']} {d['id']} {d['why']}" for d in row.documents]
+    assert not off, "\n".join(off)
+
+
+@pytest.fixture
 def legacy_admin_token(db_session):
     """make(label) → the secret of an admin-role API token, written to the
     database the way one made before 2.29.0 is. None are made now (#434),

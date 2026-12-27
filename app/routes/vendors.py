@@ -83,7 +83,13 @@ def _responses(db: Session, vendors: list[Vendor]) -> list[VendorResponse]:
 
 
 def _response(db: Session, vendor: Vendor) -> VendorResponse:
-    return _responses(db, [vendor])[0]
+    """One vendor, with the balance as of today beside the balance: the two
+    differ when a document is dated ahead, and the page says so (#1843)."""
+    resp = _responses(db, [vendor])[0]
+    resp.balance_today = vendor_balances(db, [vendor.id], as_of=date.today()).get(
+        vendor.id, ZERO
+    )
+    return resp
 
 
 def _for_caller(request: Request, vendors: list[VendorResponse]) -> list:

@@ -5946,7 +5946,7 @@ ReportsPage._booksCheckKind = function (kind, label) {
     const words = {
         credit_memo: 'Credit memo', bill: 'Bill', bill_payment: 'Bill payment', payment: 'Payment',
         vendor_credit: 'Vendor credit', deposit: 'Deposit', journal: 'Journal entry', pay_run: 'Pay run',
-        expense: 'Expense', cc_charge: 'Card charge', vendor: 'Vendor', item: 'Item',
+        expense: 'Expense', cc_charge: 'Card charge', vendor: 'Vendor', item: 'Item', account: 'Account',
     };
     // the server's label first (#950): it already carries the company's
     // words, and an invoice-kind document's own face (Invoice, Pledge, Sales
@@ -5954,10 +5954,11 @@ ReportsPage._booksCheckKind = function (kind, label) {
     // would overwrite
     return label || own[kind] || words[kind] || String(kind || '').replace(/_/g, ' ');
 };
-// The address a named document opens at; an item opens the Item List, a
-// job-less row ("No job") opens nothing.
+// The address a named document opens at; an item opens the Item List, an
+// account the Chart of Accounts, a job-less row ("No job") opens nothing.
 ReportsPage.booksCheckHref = function (doc) {
     if (doc.type === 'item') return '#/items';
+    if (doc.type === 'account') return '#/accounts';
     const page = ReportsPage._BOOKS_CHECK_PAGES[doc.type];
     return page && doc.id !== null && doc.id !== undefined ? `#${page}/${doc.id}` : null;
 };

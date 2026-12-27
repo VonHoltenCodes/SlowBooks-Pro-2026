@@ -13,12 +13,13 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from decimal import Decimal
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
-from app.models.accounts import AccountType
+from app.models.accounts import Account, AccountType
 from app.models.bills import Bill, BillPayment, BillPaymentAllocation, BillStatus
 from app.models.invoices import Invoice, InvoiceStatus
 from app.models.payments import Payment, PaymentAllocation
@@ -1981,6 +1982,310 @@ def rewrite_retainage_cash_lines(db: Session, on_progress=None) -> dict:
         set_setting(db, RETAINAGE_REWRITE_KEY, _date.today().isoformat())
     db.commit()
     return out
+
+
+@dataclass(frozen=True)
+class LineProblem:
+    """One payment, invoice or entry the cash basis reads wrongly. It is
+    named by its entry when it has one, else by its own kind and id."""
+
+    amount: Decimal
+    why: str
+    transaction: Transaction | None = None
+    kind: str = ""
+    document_id: int | None = None
+    number: str = ""
+
+
+def _money(amount) -> str:
+    return f"${abs(_q(amount)):,.2f}"
+
+
+def line_problems(db: Session, as_of) -> list[LineProblem]:
+    """Where the cash-basis lines on file do not fit the payments, on entries
+    dated on or before `as_of`. Reads only, a few grouped queries however
+    many payments there are. Asked:
+
+    - an invoice's, bill's or credit's entry still counted on both bases;
+    - a payment with no cash-basis lines;
+    - a payment whose lines recognize of an invoice or bill something other
+      than what it paid of it;
+    - lines naming an invoice or bill that is not there;
+    - an invoice or bill whose own entry counts on both bases although its
+      payments recognize it too, so its income or expense is counted twice.
+
+    Not asked: whether a payment's share is split among the document's own
+    income, tax and cost accounts as it would be today. That takes every
+    settled document's recognition worked out again (`recognition_pool`, some
+    queries each), and a right answer can differ from today's by design: a
+    late fee added after a payment, and a payment on or before the closing
+    date, keep the split they were given."""
+    out = _entries_on_both_bases(db, as_of)
+    out += _payments_missing_lines(db, as_of)
+    out += _lines_beside_what_was_paid(db, as_of, invoice=True)
+    out += _lines_beside_what_was_paid(db, as_of, invoice=False)
+    out += _lines_of_no_document(db, as_of)
+    out += _counted_twice(db, as_of, invoice=True)
+    out += _counted_twice(db, as_of, invoice=False)
+    return out
+
+
+def _entries_on_both_bases(db: Session, as_of) -> list[LineProblem]:
+    rows = (
+        db.query(Transaction, func.sum(TransactionLine.debit))
+        .join(TransactionLine, TransactionLine.transaction_id == Transaction.id)
+        .filter(
+            Transaction.source_type.in_(tuple(ACCRUAL_SOURCE_TYPES)),
+            Transaction.date <= as_of,
+            TransactionLine.basis == BASIS_BOTH,
+        )
+        .group_by(Transaction.id)
+        .order_by(Transaction.date, Transaction.id)
+        .execution_options(**reading(READ_ALL))
+    )
+    return [
+        LineProblem(
+            Decimal(str(amount or 0)),
+            "Its entry counts on the cash basis as well as the accrual basis; it "
+            "should count there only when it is paid. The next start of "
+            "SlowBooks Pro puts it right.",
+            transaction=txn,
+        )
+        for txn, amount in rows
+    ]
+
+
+def _payments_missing_lines(db: Session, as_of) -> list[LineProblem]:
+    out = []
+    for kind, payments in (
+        ("payment", _payments_without_cash_lines(db)),
+        ("bill_payment", _bill_payments_without_cash_lines(db)),
+    ):
+        for p in payments:
+            if p.date > as_of or not p.amount:
+                continue
+            if kind == "payment" and _only_on_imported_invoices(db, p):
+                continue
+            out.append(
+                LineProblem(
+                    Decimal(str(p.amount)),
+                    "It has no cash-basis lines, so the cash-basis reports leave "
+                    "it out. The next start of SlowBooks Pro writes them.",
+                    kind=kind,
+                    document_id=p.id,
+                    number=p.check_number or "",
+                )
+            )
+    return out
+
+
+def _only_on_imported_invoices(db: Session, payment: Payment) -> bool:
+    """Every dollar of it is on invoices the QuickBooks ledger import posted,
+    which count on both bases already: it has nothing to recognize."""
+    applied = sum((Decimal(str(a.amount)) for a in payment.allocations), Decimal("0"))
+    return applied >= Decimal(str(payment.amount)) and all(
+        a.invoice is not None and _ledger_posted(db, a.invoice)
+        for a in payment.allocations
+    )
+
+
+def _lines_beside_what_was_paid(db: Session, as_of, *, invoice: bool):
+    """Per payment and document: what its cash-basis lines recognize beside
+    what it was applied for, at the document's own rate."""
+    from app.services.accounting import get_ap_account_id, get_ar_account_id
+    from app.services.control_accounts import MissingControlAccount
+    from app.services.currency import to_home
+    from app.services.returned_checks import returned_ids
+
+    if invoice:
+        payment, allocation, document = Payment, PaymentAllocation, Invoice
+        payment_id, document_id = allocation.payment_id, allocation.invoice_id
+        link, kind = TransactionLine.recognizes_invoice_id, "payment"
+        other, sign = "invoice", 1
+    else:
+        payment, allocation, document = BillPayment, BillPaymentAllocation, Bill
+        payment_id, document_id = allocation.bill_payment_id, allocation.bill_id
+        link, kind = TransactionLine.recognizes_bill_id, "bill_payment"
+        other, sign = "bill", -1
+    try:
+        control_id = get_ar_account_id(db) if invoice else get_ap_account_id(db)
+    except MissingControlAccount:
+        return []
+    standing = [
+        payment.is_voided.isnot(True),
+        payment.transaction_id.isnot(None),
+        payment.date <= as_of,
+    ]
+    if invoice:
+        # a returned payment's lines were taken back by the return's entry
+        standing.append(payment.id.notin_(returned_ids()))
+
+    recognized: dict[int, dict] = {}
+    for pid, doc_id, amount in (
+        db.query(
+            payment.id, link, func.sum(TransactionLine.credit - TransactionLine.debit)
+        )
+        .join(TransactionLine, TransactionLine.transaction_id == payment.transaction_id)
+        .filter(
+            *standing,
+            TransactionLine.basis == BASIS_CASH,
+            TransactionLine.account_id != control_id,
+        )
+        .group_by(payment.id, link)
+        .execution_options(**reading(READ_ALL))
+    ):
+        recognized.setdefault(pid, {})[doc_id] = sign * _q(amount)
+    applied: dict[tuple, Decimal] = {}
+    for pid, doc_id, amount, rate in (
+        db.query(payment_id, document_id, allocation.amount, document.exchange_rate)
+        .join(payment, payment.id == payment_id)
+        .join(document, document.id == document_id)
+        .filter(*standing)
+    ):
+        key = (pid, doc_id)
+        applied[key] = applied.get(key, Decimal("0")) + _q(
+            to_home(amount, rate or Decimal("1"))
+        )
+    wrong = []
+    for (pid, doc_id), paid in applied.items():
+        lines = recognized.get(pid)
+        if not lines:
+            continue  # no lines at all: named as missing them
+        named = {d for d in lines if d is not None}
+        if not named and None in lines:
+            # written before a line named its document, or all unapplied
+            if len(lines) == 1 and not _all_unapplied(db, pid, invoice):
+                continue
+        found = lines.get(doc_id, Decimal("0"))
+        if found != paid:
+            wrong.append((pid, doc_id, paid, found))
+    for pid, lines in recognized.items():
+        for doc_id, found in lines.items():
+            if doc_id is not None and found and (pid, doc_id) not in applied:
+                wrong.append((pid, doc_id, Decimal("0"), found))
+    out = []
+    for pid, doc_id, paid, found in wrong:
+        doc = db.get(document, doc_id)
+        if doc is None:
+            continue  # named by _lines_of_no_document
+        if invoice and not found and _ledger_posted(db, doc):
+            continue
+        p = db.get(payment, pid)
+        number = doc.invoice_number if invoice else doc.bill_number
+        out.append(
+            LineProblem(
+                found - paid,
+                f"It paid {_money(paid)} of {other} {number}; its cash-basis "
+                f"lines count {_money(found)} of it.",
+                kind=kind,
+                document_id=pid,
+                number=p.check_number or "",
+            )
+        )
+    return out
+
+
+def _all_unapplied(db: Session, payment_id: int, invoice: bool) -> bool:
+    """Whether the payment's cash lines are all on the unapplied account."""
+    from app.services import system_accounts
+
+    unapplied = system_accounts.find(
+        db,
+        (
+            system_accounts.UNAPPLIED_INCOME_ROLE
+            if invoice
+            else system_accounts.UNAPPLIED_EXPENSE_ROLE
+        ),
+    )
+    if unapplied is None:
+        return False
+    payment = db.get(Payment if invoice else BillPayment, payment_id)
+    return {
+        ln.account_id
+        for ln in _cash_lines_of(db, payment.transaction_id)
+        if ln.account.account_type
+        in (AccountType.INCOME, AccountType.EXPENSE, AccountType.COGS)
+    } == {unapplied.id}
+
+
+def _lines_of_no_document(db: Session, as_of) -> list[LineProblem]:
+    out = []
+    for link, document, word in (
+        (TransactionLine.recognizes_invoice_id, Invoice, "an invoice"),
+        (TransactionLine.recognizes_bill_id, Bill, "a bill"),
+    ):
+        net = func.round(func.sum(TransactionLine.credit - TransactionLine.debit), 2)
+        rows = (
+            db.query(Transaction, net)
+            .join(TransactionLine, TransactionLine.transaction_id == Transaction.id)
+            .filter(
+                link.isnot(None),
+                link.notin_(select(document.id)),
+                TransactionLine.basis == BASIS_CASH,
+                Transaction.date <= as_of,
+            )
+            .group_by(Transaction.id)
+            .having(net != 0)
+            .order_by(Transaction.date, Transaction.id)
+            .execution_options(**reading(READ_ALL))
+        )
+        out += [
+            LineProblem(
+                Decimal(str(amount)),
+                f"Its cash-basis lines count {_money(amount)} of {word} that is "
+                "not in the books.",
+                transaction=txn,
+            )
+            for txn, amount in rows
+        ]
+    return out
+
+
+def _counted_twice(db: Session, as_of, *, invoice: bool) -> list[LineProblem]:
+    """A document whose own entry was not posted as one (a program wrote it,
+    under another source): its income or expense counts on both bases, and
+    its payments recognize it on the cash basis again."""
+    document = Invoice if invoice else Bill
+    link = (
+        TransactionLine.recognizes_invoice_id
+        if invoice
+        else TransactionLine.recognizes_bill_id
+    )
+    paid = select(link).where(link.isnot(None), TransactionLine.basis == BASIS_CASH)
+    net = func.round(func.sum(TransactionLine.credit - TransactionLine.debit), 2)
+    rows = (
+        db.query(document, Transaction, net)
+        .join(Transaction, Transaction.id == document.transaction_id)
+        .join(TransactionLine, TransactionLine.transaction_id == Transaction.id)
+        .join(Account, Account.id == TransactionLine.account_id)
+        .filter(
+            Transaction.date <= as_of,
+            func.coalesce(Transaction.source_type, "").notin_(
+                tuple(ACCRUAL_SOURCE_TYPES)
+            ),
+            TransactionLine.basis == BASIS_BOTH,
+            Account.account_type.in_(
+                (AccountType.INCOME, AccountType.EXPENSE, AccountType.COGS)
+            ),
+            document.id.in_(paid),
+        )
+        .group_by(document.id, Transaction.id)
+        .having(net != 0)
+        .order_by(document.date, document.id)
+        .execution_options(**reading(READ_ALL))
+    )
+    return [
+        LineProblem(
+            Decimal(str(amount)),
+            f"Its own entry counts {_money(amount)} on the cash basis, and so do "
+            "the payments on it: it is counted twice there.",
+            kind="invoice" if invoice else "bill",
+            document_id=doc.id,
+            number=doc.invoice_number if invoice else doc.bill_number,
+        )
+        for doc, _txn, amount in rows
+        if not (invoice and _ledger_posted(db, doc))
+    ]
 
 
 def pending_backfill(db: Session) -> bool:

@@ -149,6 +149,16 @@ item_on_hand = _view(
     Column("quantity", Numeric(14, 4)),
 )
 
+
+def before_reading(db) -> None:
+    """Say, before a session reads a view on PostgreSQL, that this query is
+    not worth compiling: the planner prices one lookup per document as a long
+    query and spends seconds compiling what runs in a fraction of one. For
+    the rest of the transaction only."""
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SET LOCAL jit = off"))
+
+
 # ── the SQL ──────────────────────────────────────────────────────────────
 
 
@@ -262,8 +272,10 @@ def _journal(number: str, documents, amount: str, party: str) -> str:
 
 def _settlement(dialect: str, side: dict) -> str:
     """What is still owed on an invoice or a bill: its total, less the
-    retainage it holds back, plus any it releases, less the payments and
-    credits applied to it. A payment the bank returned is no payment."""
+    retainage it holds back, less the payments and credits applied to it. An
+    invoice bills the retainage it releases on top of its total, so that is
+    added; a release bill's total IS what it releases, so there it is only
+    told. A payment the bank returned is no payment."""
     doc, s = side["table"], side
 
     def home(amount: str) -> str:
@@ -281,7 +293,11 @@ def _settlement(dialect: str, side: dict) -> str:
         f"{s['applications']} ca JOIN {s['credits']} c ON c.id = ca.{s['credit_id']} "
         f"WHERE ca.{s['id']} = d.id AND {_status('c')} <> 'VOID'"
     )
-    due = "x.total - x.retainage_held + x.retainage_released"
+    due = "x.total - x.retainage_held"
+    home_released = ""
+    if s["released_on_top"]:
+        due += " + x.retainage_released"
+        home_released = f"+ {home('COALESCE(d.retainage_released, 0)')} "
     nothing = f"x.status {s['not_owed']}"
     returned_inner = f"{returned} AS payments_returned, " if returned else ""
     returned_outer = "ROUND(x.payments_returned, 2) AS payments_returned, "
@@ -302,7 +318,7 @@ def _settlement(dialect: str, side: dict) -> str:
         "COALESCE(d.retainage_held, 0) AS retainage_held, "
         "COALESCE(d.retainage_released, 0) AS retainage_released, "
         f"{home('COALESCE(d.total, 0)')} - {home('COALESCE(d.retainage_held, 0)')} "
-        f"+ {home('COALESCE(d.retainage_released, 0)')} AS home_billed, "
+        f"{home_released}AS home_billed, "
         f"{_sum('pa.amount', paid)} AS payments_applied, "
         # each payment relieved the control account at the document's own rate
         f"{_sum(home('pa.amount'), paid)} AS home_paid, "
@@ -323,6 +339,7 @@ _INVOICES = {
     "credits": "credit_memos",
     "credit_id": "credit_memo_id",
     "returns": True,
+    "released_on_top": True,
     "not_owed": "= 'VOID'",
 }
 _BILLS = {
@@ -336,6 +353,7 @@ _BILLS = {
     "credits": "vendor_credits",
     "credit_id": "vendor_credit_id",
     "returns": False,
+    "released_on_top": False,
     # a draft bill is not a payable yet; a draft invoice is posted
     "not_owed": "IN ('VOID', 'DRAFT')",
 }
