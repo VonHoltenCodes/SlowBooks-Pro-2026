@@ -34,6 +34,7 @@ from app.services.contact_balances import customer_balances, vendor_balances
 from app.services.statement_source import StatementSource
 from tests.test_cash_basis import _invoice
 from tests.test_customer_refunds_1840 import _memo, _pay, _refund, _report
+from tests.older_books import triggers_off
 from tests.test_late_fee_job_and_void import _apply_late_fees, _overdue_job_invoice
 
 TODAY = date.today()
@@ -309,9 +310,12 @@ def test_rows_a_program_wrote_read_the_same_everywhere(
     cid = seed_customer.id
     inv = _invoice(client, cid, "2026-03-01", [{"rate": 100}])
     payment = _raw_payment(db_session, seed_accounts, cid, 100)
-    db_session.add(
-        PaymentAllocation(payment_id=payment.id, invoice_id=inv["id"], amount=D(100))
-    )
+    with triggers_off(db_session):  # a build from before them had the books
+        db_session.add(
+            PaymentAllocation(
+                payment_id=payment.id, invoice_id=inv["id"], amount=D(100)
+            )
+        )
     db_session.commit()
     _customer(client, db_session, cid, "0")
     rows = _rows(db_session)
@@ -333,10 +337,11 @@ def test_a_figure_stored_on_an_invoice_moves_no_balance(
 ):
     cid = seed_customer.id
     _invoice(client, cid, "2026-03-01", [{"rate": 100}])
-    db_session.execute(
-        text("UPDATE invoices SET balance_due = :b, amount_paid = 100 - :b"),
-        {"b": float(stored)},
-    )
+    with triggers_off(db_session):
+        db_session.execute(
+            text("UPDATE invoices SET balance_due = :b, amount_paid = 100 - :b"),
+            {"b": float(stored)},
+        )
     db_session.commit()
     _customer(client, db_session, cid, "100")
     assert _rows(db_session)["invoice_balances"]["difference"] == 100 - float(stored)
@@ -412,7 +417,8 @@ def test_each_stored_figure_that_is_off_is_named(
         )
     )
     assert stored_figures.every(db_session) == {}
-    db_session.execute(text("UPDATE credit_memos SET balance_remaining = 25"))
+    with triggers_off(db_session):
+        db_session.execute(text("UPDATE credit_memos SET balance_remaining = 25"))
     db_session.execute(
         text("UPDATE accounts SET balance = COALESCE(balance, 0) + 9 WHERE id = :a"),
         {"a": seed_accounts["1000"].id},

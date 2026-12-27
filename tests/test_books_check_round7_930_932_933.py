@@ -22,6 +22,7 @@ from app.models.transactions import Transaction, TransactionLine
 from app.services.accounting import rebuild_stored_balances
 from app.services.books_check import _doc_words, _words, books_check
 from app.services.terminology import Terms
+from tests.older_books import triggers_off
 
 
 def _rows(db):
@@ -145,7 +146,8 @@ def test_an_invoice_whose_balance_drifted_is_named(client, db_session, seed_acco
     db_session.commit()
     # a balance moved by hand is named on the invoice it is stored on; the
     # customer's own balance reads the payments and is right (#1843)
-    inv.balance_due = Decimal(str(inv.balance_due)) + Decimal("50")
+    with triggers_off(db_session):
+        inv.balance_due = Decimal(str(inv.balance_due)) + Decimal("50")
     db_session.commit()
     rows = _rows(db_session)
     assert _all_pass(rows) == ["invoice_balances"]
