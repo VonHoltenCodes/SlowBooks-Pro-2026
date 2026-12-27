@@ -1820,8 +1820,9 @@ const ReportsPage = {
         ReportsPage._live = { view, params: paramsObj, render, select, step, content, fileOnly: !!opts.fileOnly };
 
         if (select) select.addEventListener("change", () => { stepUnit = null; render(); });
-        if (startInput) startInput.addEventListener("change", () => { stepUnit = null; if (select.value === "custom" && !useAsOfOnly) render(); });
-        if (endInput) endInput.addEventListener("change", () => { stepUnit = null; if (select.value === "custom") render(); });
+        // not on a date half typed (#1866)
+        if (startInput) startInput.addEventListener("change", () => { if (dateStillTyped(startInput)) return; stepUnit = null; if (select.value === "custom" && !useAsOfOnly) render(); });
+        if (endInput) endInput.addEventListener("change", () => { if (dateStillTyped(endInput)) return; stepUnit = null; if (select.value === "custom") render(); });
 
         if (reportType) {
             const sb = $("#report-save-btn");

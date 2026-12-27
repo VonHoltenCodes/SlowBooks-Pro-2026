@@ -862,6 +862,64 @@ def test_from_after_to_is_refused_and_the_dates_before_it_are_kept(
 REFUSED = "() => [...document.querySelectorAll('#toast-container .toast')].some(t => t.textContent.includes('is after To'))"
 
 
+def test_a_to_date_can_be_typed_straight_through(browser, company, books):
+    """A browser gives a date box's value after every keystroke: typing
+    12/31/2027 over 09/30/2026 reads 01/30/2026 after the first digit and
+    the year 0002, 0020 and 0202 on the way to 2027. Each was taken as the
+    date asked for, refused as earlier than From, and the old To put back
+    under the typing (#1866). The report waits for the year's last digit,
+    for Enter, or for the box to be left; a date left half typed is read
+    then, and refused as any date before From is."""
+    page, handled = _open_at(browser, company, PL_URL)
+    try:
+        page.wait_for_selector("#report-content table")
+        box = page.locator("#report-custom-end")
+        box.focus()
+        box.press_sequentially("12312027")
+        page.wait_for_function("() => location.hash.includes('end_date=2027-12-31')")
+        # the report on it drawn, and its boxes with it
+        page.wait_for_function(
+            "(d) => document.getElementById('report-content').textContent.includes(d)",
+            arg="Dec 31, 2027",
+        )
+        assert not page.evaluate(REFUSED), _toasts(page)
+        assert page.evaluate(PERIOD) == {
+            "period": "custom",
+            "start": SEPT[0],
+            "end": "2027-12-31",
+        }
+
+        # the month and day alone, then Enter (the box is left and come back
+        # to, so the typing starts at the month)
+        page.evaluate("() => document.activeElement.blur()")
+        box.focus()
+        box.press_sequentially("1115")
+        assert "end_date=2027-12-31" in _hash(page)
+        box.press("Enter")
+        page.wait_for_function("() => location.hash.includes('end_date=2027-11-15')")
+        page.wait_for_function(
+            "(d) => document.getElementById('report-content').textContent.includes(d)",
+            arg="Nov 15, 2027",
+        )
+        assert not page.evaluate(REFUSED), _toasts(page)
+
+        # left with the year half typed: read as it stands, and refused
+        page.evaluate("() => document.activeElement.blur()")
+        box.focus()
+        box.press_sequentially("1231020")
+        assert page.input_value("#report-custom-end") == "0020-12-31"
+        assert not page.evaluate(REFUSED), _toasts(page)
+        page.locator("#report-custom-start").focus()
+        page.wait_for_function(REFUSED)
+        assert page.evaluate(PERIOD) == {
+            "period": "custom",
+            "start": SEPT[0],
+            "end": "2027-11-15",
+        }
+    finally:
+        page.close()
+
+
 def test_the_classes_list_and_a_class_page_refuse_from_after_to_typed(
     browser, company, books
 ):
