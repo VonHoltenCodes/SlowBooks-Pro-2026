@@ -381,10 +381,6 @@ def applied_by(
     return out
 
 
-def of_payment(db: Session, payment) -> list[Application]:
-    return applied_by(db, side_of(payment), [payment.id]).get(payment.id, [])
-
-
 def unapplied(db: Session, payment_ids: Iterable[int]) -> dict[int, Decimal]:
     """{payment id: what is left of it} by its definition
     (sbp_payment_remaining), of these customer payments."""
