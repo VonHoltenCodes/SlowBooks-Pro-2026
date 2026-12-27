@@ -35,7 +35,7 @@ function load(settings, kind = 'business') {
     return ctx;
 }
 
-const OFF_UNTIL_ON = ['union_payroll', 'portal_timesheets'];
+const OFF_UNTIL_ON = ['union_payroll', 'portal_timesheets', 'brokerage'];
 const OFF = (keys) => Object.fromEntries(keys.map(k => [`feature_${k}`, 'false']));
 
 test('every area is on by default, and on for a setting left out', () => {
