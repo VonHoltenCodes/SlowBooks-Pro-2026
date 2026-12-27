@@ -3472,10 +3472,14 @@ const ReportsPage = {
                     <td>${i.above_threshold ? '<span style="color:var(--danger); font-weight:700;">REPORT</span>' : ''}</td>
                 </tr>`
             ).join('');
+            // each 1099-MISC box has its own threshold, so with one listed no
+            // single figure describes the count
+            const misc = data.items.some(i => (i.vendor_1099_type || '').toUpperCase() === 'MISC');
+            const reportable = `${data.vendors_above_threshold} vendor(s) ${misc ? 'to report' : `above $${data.threshold}`}`;
             rows += `<tr style="font-weight:700; background:var(--gray-50);">
                 <td colspan="3">TOTAL</td><td class="amount">${formatCurrency(data.total)}</td>
                 <td>${data.vendors_missing_w9 ? `${data.vendors_missing_w9} with no W-9` : ''}</td>
-                <td>${data.vendors_above_threshold} vendor(s) above $${data.threshold}</td></tr>`;
+                <td>${reportable}</td></tr>`;
             content.innerHTML = `
                 <div class="table-container"><table>
                     <thead><tr><th scope="col">Vendor</th><th scope="col">Tax ID</th><th scope="col">Type</th><th scope="col" class="amount">Total Paid</th><th scope="col">W-9</th><th scope="col">Status</th></tr></thead>

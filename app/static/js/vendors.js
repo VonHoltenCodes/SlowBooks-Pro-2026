@@ -3,6 +3,29 @@
  * share their layout on purpose.
  */
 const VendorsPage = {
+    // The 1099-MISC boxes by the IRS's own names, which read the same in
+    // every company type, as they do on the form's PDF.
+    MISC_BOXES: [
+        ['1', 'Rents'],
+        ['2', 'Royalties'],
+        ['3', 'Other Income'], // literal face
+        ['5', 'Fishing Boat Proceeds'],
+        ['6', 'Medical and Health Care Payments'],
+        ['8', 'Substitute Payments in Lieu of Dividends or Interest'],
+        ['9', 'Crop Insurance Proceeds'],
+        ['10', 'Gross Proceeds Paid to an Attorney'],
+        ['11', 'Fish Purchased for Resale'],
+        ['12', 'Section 409A Deferrals'],
+        ['15', 'Nonqualified Deferred Compensation'],
+    ],
+
+    // A vendor with no box stored files in Box 1, so blank shows as Box 1.
+    miscBoxOptions(stored) {
+        const box = stored || '1';
+        return VendorsPage.MISC_BOXES.map(([value, name]) =>
+            `<option value="${value}" ${value === box ? 'selected' : ''}>${value} — ${name}</option>`).join('');
+    },
+
     async render() {
         const vendors = await API.get(`/vendors${ActiveLists.query('vendors')}`);
         ActiveLists.remember('vendors', vendors);
@@ -454,22 +477,11 @@ const VendorsPage = {
                             <option value="DIV" ${v.vendor_1099_type==='DIV' ? 'selected' : ''}>DIV (Dividends)</option>
                         </select></div>
                     <div class="form-group" id="vendor-1099-misc-box-group" style="${v.is_1099_vendor && String(v.vendor_1099_type || '').toUpperCase() === 'MISC' ? '' : 'display:none'}"><label>1099-MISC Box</label>
-                        <select name="vendor_1099_misc_box" ${v.is_1099_vendor && String(v.vendor_1099_type || '').toUpperCase() === 'MISC' ? '' : 'disabled'} title="Set 1099 Type to MISC to choose a box; blank defaults to Box 1 (Rents)">
-                            <option value="" ${!v.vendor_1099_misc_box ? 'selected' : ''}>1 — Rents (default)</option>
-                            <option value="1" ${v.vendor_1099_misc_box === '1' ? 'selected' : ''}>1 — Rents</option>
-                            <option value="2" ${v.vendor_1099_misc_box === '2' ? 'selected' : ''}>2 — Royalties</option>
-                            <option value="3" ${v.vendor_1099_misc_box === '3' ? 'selected' : ''}>3 — ${T('Other Income')}</option>
-                            <option value="5" ${v.vendor_1099_misc_box === '5' ? 'selected' : ''}>5 — Fishing Boat Proceeds</option>
-                            <option value="6" ${v.vendor_1099_misc_box === '6' ? 'selected' : ''}>6 — Medical and Health Care Payments</option>
-                            <option value="8" ${v.vendor_1099_misc_box === '8' ? 'selected' : ''}>8 — Substitute Payments in Lieu of Dividends or Interest</option>
-                            <option value="9" ${v.vendor_1099_misc_box === '9' ? 'selected' : ''}>9 — Crop Insurance Proceeds</option>
-                            <option value="10" ${v.vendor_1099_misc_box === '10' ? 'selected' : ''}>10 — Gross Proceeds Paid to an Attorney</option>
-                            <option value="11" ${v.vendor_1099_misc_box === '11' ? 'selected' : ''}>11 — Fish Purchased for Resale</option>
-                            <option value="12" ${v.vendor_1099_misc_box === '12' ? 'selected' : ''}>12 — Section 409A Deferrals</option>
-                            <option value="15" ${v.vendor_1099_misc_box === '15' ? 'selected' : ''}>15 — Nonqualified Deferred Compensation</option>
+                        <select name="vendor_1099_misc_box" ${v.is_1099_vendor && String(v.vendor_1099_type || '').toUpperCase() === 'MISC' ? '' : 'disabled'} title="Set 1099 Type to MISC to choose a box">
+                            ${VendorsPage.miscBoxOptions(v.vendor_1099_misc_box)}
                         </select></div>
                     <div class="form-group"><label>W-9 on file</label>
-                        <select name="w9_on_file" title="The 1099-NEC prints this; the 1099 Summary names a reportable vendor without one">
+                        <select name="w9_on_file" title="The 1099-NEC and the 1099-MISC print this; the 1099 Summary names a reportable vendor without one">
                             <option value="false" ${!v.w9_on_file ? 'selected' : ''}>No</option>
                             <option value="true" ${v.w9_on_file ? 'selected' : ''}>Yes</option>
                         </select></div>

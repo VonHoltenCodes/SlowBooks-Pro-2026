@@ -1,14 +1,18 @@
 # ============================================================================
-# Form 1099-NEC / 1096 Service — contractor tax-form generation
+# Form 1099-NEC, 1099-MISC and 1096 Service — vendor tax-form generation
 # ----------------------------------------------------------------------------
-# Sums vendor payments (bill_payments) per calendar year and produces:
-#   - 1099-NEC data / PDF for each eligible vendor
-#   - 1096 transmittal summary / PDF aggregating the NEC forms
+# Sums vendor payments per calendar year and produces:
+#   - 1099-NEC data / PDF for each NEC vendor
+#   - 1099-MISC data / PDF for each MISC vendor, in the box chosen on the
+#     vendor form (Box 1, Rents, when none is)
+#   - a 1096 transmittal summary / PDF for each of the two: the IRS takes a
+#     separate Form 1096 for each type of form
 #
 # A vendor crosses the IRS 1099-NEC reporting threshold at $600 of payments
 # in a calendar year through 2025, and at $2,000 from 2026 (the One Big
 # Beautiful Bill Act, section 70433, for payments made after December 31,
-# 2025; indexed for inflation after 2026). Vendor payments are recorded as
+# 2025; indexed for inflation after 2026). Each 1099-MISC box has a
+# threshold of its own (MISC_BOXES). Vendor payments are recorded as
 # BillPayment rows (vendor_id, date, amount), register entries naming the
 # vendor and expenses entered for it (Enter Expense).
 #
