@@ -17,19 +17,21 @@ and the tenants' balances, as of a date, and nothing is stored:
   each tenant's balance as of the date.
 
 A lease's monthly bill is an ordinary recurring invoice set up from the
-lease (``set_up_billing``) and tied to it. The recurring run asks
-``price_installment`` before each installment of such a schedule, which
-puts the rent in effect on the installment's date on its rent line: a rent
-step takes effect on its own, and the schedule's form shows the rent being
-billed now. Nothing here posts.
+lease (``set_up_billing``) and tied to it. The recurring run asks ``bill_on``
+what each installment of such a schedule covers and comes to: a calendar
+month, by the day where the tenant has the space for part of it or the rent
+changes inside it. ``Lease.billed_through`` keeps the last day billed, so no
+day is billed twice. Nothing here posts.
 """
 
 from __future__ import annotations
 
 import csv
 import io
+from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
+from types import SimpleNamespace
 from typing import Iterable, Optional
 
 from dateutil.relativedelta import relativedelta
@@ -161,15 +163,7 @@ def check_lease(db: Session, lease: Lease) -> None:
     customer = db.get(Customer, lease.customer_id)
     if customer is None:
         raise HTTPException(status_code=404, detail="Tenant (customer) not found")
-    if lease.end_date is not None and lease.end_date < lease.start_date:
-        raise HTTPException(
-            status_code=422, detail="The lease can't end before it starts."
-        )
-    if lease.move_out_date is not None and lease.move_out_date < lease.start_date:
-        raise HTTPException(
-            status_code=422,
-            detail="The move-out date can't be before the lease starts.",
-        )
+    check_dates(lease)
     _item(db, lease.rent_item_id, "Rent")
     _item(db, lease.recoveries_item_id, "Recoveries")
     if (
@@ -180,6 +174,18 @@ def check_lease(db: Session, lease: Lease) -> None:
             status_code=422,
             detail="Recoveries are billed on an item of their own, not the "
             "rent item, so each bill's rent line can follow the rent steps.",
+        )
+
+
+def check_dates(lease: Lease) -> None:
+    if lease.end_date is not None and lease.end_date < lease.start_date:
+        raise HTTPException(
+            status_code=422, detail="The lease can't end before it starts."
+        )
+    if lease.move_out_date is not None and lease.move_out_date < lease.start_date:
+        raise HTTPException(
+            status_code=422,
+            detail="The move-out date can't be before the lease starts.",
         )
 
 
@@ -292,6 +298,8 @@ def lease_out(db: Session, lease: Lease, on: date, balance=None) -> dict:
         "next_step_rent": _q(nxt.monthly_rent) if nxt else None,
         "months_remaining": months_remaining(lease, on),
         "balance": _q(balance) if balance is not None else None,
+        "prorate": lease.prorate,
+        "billed_through": lease.billed_through,
         "rent_item_id": lease.rent_item_id,
         "recoveries_item_id": lease.recoveries_item_id,
         "recurring_invoice_id": rec.id if rec else None,
@@ -302,6 +310,7 @@ def lease_out(db: Session, lease: Lease, on: date, balance=None) -> dict:
             rec.next_due if billing not in ("none", "ended") else None
         ),
         "billing_problem": cannot_bill(lease) if rec else None,
+        "unbilled": unbilled_words(lease),
         "notes": lease.notes,
         "steps": [
             {"effective_date": s.effective_date, "monthly_rent": _q(s.monthly_rent)}
@@ -517,8 +526,153 @@ def rent_roll_csv(report: dict) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _first_of_next_month(on: date) -> date:
-    return (on.replace(day=1) + relativedelta(months=1)).replace(day=1)
+def _month_end(d: date) -> date:
+    return d.replace(day=1) + relativedelta(months=1) - timedelta(days=1)
+
+
+@dataclass(frozen=True)
+class Bill:
+    """One monthly bill of a lease: the days it covers and what they come
+    to. `next_due` is the date of the bill after it."""
+
+    date: date
+    first_day: date
+    last_day: date
+    rent: Decimal
+    recoveries: Decimal
+    rent_changes: Optional[date]  # a rent step inside the days covered
+    part_month: bool  # billed for its days, not for the whole month
+
+    @property
+    def days(self) -> int:
+        return (self.last_day - self.first_day).days + 1
+
+    @property
+    def month_days(self) -> int:
+        return _month_end(self.date).day
+
+    @property
+    def total(self) -> Decimal:
+        return self.rent + self.recoveries
+
+    @property
+    def next_due(self) -> date:
+        return self.last_day + timedelta(days=1)
+
+
+def bill_on(lease: Lease, on: date) -> Bill:
+    """The lease's bill dated `on`. A bill is for the calendar month it is
+    dated in: from the first of it, or the lease's start, or the day after
+    the last one billed (`billed_through`), whichever is latest, so no day is
+    billed twice; through the month's end, or the move-out day.
+
+    By the day (`prorate`, the usual), a part-month is the days the tenant
+    has the space, the first and the last included, over the days in the
+    month, and a term ending part way through a month is billed to its last
+    day: a tenant still in after it is billed the rest of that month next.
+    A lease that is not prorated owes every month it touches whole."""
+    month = on.replace(day=1)
+    first = max(month, lease.start_date)
+    if lease.billed_through is not None:
+        first = max(first, lease.billed_through + timedelta(days=1))
+    last = _month_end(on)
+    if lease.prorate:
+        for end in (lease.move_out_date, lease.end_date):
+            if end is not None and first <= end and on <= end:
+                last = min(last, end)
+    if first > last:  # every day of it is billed: nothing, and on to the next
+        return Bill(on, last, last, ZERO, ZERO, None, True)
+    steps = [s.effective_date for s in lease.steps if first < s.effective_date <= last]
+    return Bill(
+        on,
+        first,
+        last,
+        _charge(lease, first, last, lambda day: rent_on(lease, day)),
+        _charge(lease, first, last, lambda day: _q(lease.monthly_recoveries)),
+        min(steps, default=None) if lease.prorate else None,
+        (last - first).days + 1 < _month_end(on).day
+        and (lease.prorate or first > max(month, lease.start_date)),
+    )
+
+
+def _charge(lease: Lease, first: date, last: date, monthly) -> Decimal:
+    """What `first` to `last`, inside one month, come to at `monthly(day)` a
+    month. Counted from the tenant's first day in the month, less what the
+    days before `first` came to, so the bills of one month always add up to
+    that month's charge to the cent."""
+    begins = max(first.replace(day=1), lease.start_date)
+
+    def through(day: date) -> Decimal:
+        days = range((day - begins).days + 1)
+        owed = sum((monthly(begins + timedelta(days=n)) for n in days), ZERO)
+        return _q(owed / _month_end(day).day)
+
+    whole = through(last) if lease.prorate else monthly(begins)
+    return whole - through(first - timedelta(days=1))
+
+
+def _days_words(first: date, last: date) -> str:
+    if first == last:
+        return _day(first)
+    return f"{first:%B} {first.day} to {last.day}, {last.year}"
+
+
+def installment_lines(rec: RecurringInvoice, bill: Bill) -> list:
+    """The lines of one of a lease's invoices: the schedule's, with the
+    lease's own at what `bill` comes to and, for a part-month, its days. The
+    schedule's stored lines are not touched, so its words stay whole."""
+    out = []
+    for ln in rec.lines:
+        rate, words = ln.rate, ln.description
+        if ln.lease_role is not None:
+            rate = bill.rent if ln.lease_role == "rent" else bill.recoveries
+            said = [_days_words(bill.first_day, bill.last_day)] * bill.part_month
+            if ln.lease_role == "rent" and bill.rent_changes:
+                said.append(f"rent changes {_day(bill.rent_changes)}")
+            if said:
+                words = f"{words or ''} ({'; '.join(said)})".strip()
+            if not rate:
+                continue
+        out.append(
+            SimpleNamespace(
+                item_id=ln.item_id,
+                description=words,
+                quantity=ln.quantity,
+                rate=rate,
+                is_taxable=ln.is_taxable,
+                line_order=ln.line_order,
+            )
+        )
+    return out
+
+
+def installment_made(rec: RecurringInvoice, lease: Lease, bill: Bill) -> None:
+    """After a bill is claimed, in the same transaction: its days are billed,
+    and the schedule shows what the next one comes to."""
+    lease.billed_through = bill.last_day
+    _set_lines(rec, lease, bill.next_due)
+
+
+def preview(lease: Lease) -> dict:
+    """The first and the last bill of a lease as it stands on the form, for
+    the person to read before it is saved. The last is the one with the
+    move-out day, or the term's last day; None for month to month."""
+    end = lease.move_out_date or lease.end_date
+    first = bill_on(lease, lease.start_date)
+    last = None
+    if end is not None and end >= lease.start_date:
+        last = bill_on(lease, max(end.replace(day=1), lease.start_date))
+    return {"first": first, "last": last}
+
+
+def _usual_first_bill(lease: Lease, today: date) -> date:
+    """The lease's start when it is in this month or ahead; for a tenant
+    already in, the coming first of the month (their months before it were
+    billed some other way)."""
+    this_month = today.replace(day=1)
+    if lease.start_date >= this_month:
+        return lease.start_date
+    return today if today == this_month else this_month + relativedelta(months=1)
 
 
 def set_up_billing(
@@ -532,8 +686,10 @@ def set_up_billing(
     tenant's move-out. The end of the term does not stop it: a tenant still
     in is holding over and still owes rent. A lease already billed has its
     schedule brought in step instead. Rent is billed without sales tax; a company that must tax
-    rent ticks the line on the schedule. `first_due` defaults to the later
-    of the lease start and the first of next month."""
+    rent ticks the line on the schedule. `first_due` defaults to the lease's
+    start, or the coming first of the month for a tenant already in. The bill
+    is for the month it is dated in; months before it are taken as billed
+    some other way."""
     from app.services.payment_terms import picked_term_id
 
     if lease.rent_item_id is None:
@@ -551,7 +707,7 @@ def set_up_billing(
     rec = lease.recurring_invoice
     if rec is None:
         if first_due is None:
-            first_due = max(lease.start_date, _first_of_next_month(date.today()))
+            first_due = _usual_first_bill(lease, date.today())
         if first_due < lease.start_date:
             raise HTTPException(
                 status_code=422,
@@ -567,7 +723,7 @@ def set_up_billing(
         rec = RecurringInvoice(
             customer_id=lease.customer_id,
             frequency="monthly",
-            start_date=first_due,
+            start_date=first_due.replace(day=1),
             next_due=first_due,
             terms=terms,
             payment_term_id=picked_term_id(db, terms, None),
@@ -577,6 +733,8 @@ def set_up_billing(
         )
         db.add(rec)
         lease.recurring_invoice = rec
+        before = first_due.replace(day=1) - timedelta(days=1)
+        lease.billed_through = before if before >= lease.start_date else None
     sync_billing(lease)
     return rec
 
@@ -598,7 +756,9 @@ def sync_billing(lease: Lease, start_before: Optional[date] = None) -> None:
     if rec.next_due < lease.start_date or (first and rec.next_due == start_before):
         rec.next_due = lease.start_date
         if first:
-            rec.start_date = lease.start_date
+            # every bill after the first is dated the first of its month
+            rec.start_date = lease.start_date.replace(day=1)
+            lease.billed_through = None
     rec.customer_id = lease.customer_id
     rec.end_date = lease.move_out_date
     if ended and billing_state(lease) != "ended":
@@ -616,22 +776,23 @@ def _rent_words(unit: Optional[str]) -> str:
 
 
 def _set_lines(rec: RecurringInvoice, lease: Lease, on: date) -> None:
-    """The schedule's lines as the lease bills on `on`. The lease writes two
+    """The schedule's lines as the lease's bill dated `on` comes to. The lease writes two
     lines and knows them by their role, not by their item: a changed item
     changes its line, a cleared one takes the line away, and neither is ever
     there twice. Lines the bookkeeper added stay as they are, and so do the
     words and the sales tax tick on the lease's own."""
+    bill = bill_on(lease, on)
     wanted = (
         (
             "rent",
             lease.rent_item_id,
-            rent_on(lease, max(on, lease.start_date)),
+            bill.rent,
             _rent_words(lease.unit),
         ),
         (
             "recoveries",
             lease.recoveries_item_id if _q(lease.monthly_recoveries) > 0 else None,
-            _q(lease.monthly_recoveries),
+            bill.recoveries,
             RECOVERIES_LINE,
         ),
     )
@@ -682,6 +843,66 @@ def term_notes(lease: Lease, state_before: str) -> list[str]:
 
 def _day(d: date) -> str:
     return f"{d:%B} {d.day}, {d.year}"
+
+
+def unbilled_words(lease: Lease) -> Optional[str]:
+    """The days between the last bill and the next that no bill will cover:
+    a paused schedule skips the months it was paused when it is resumed."""
+    if billing_state(lease) in ("none", "ended"):
+        return None
+    since = lease.start_date
+    if lease.billed_through is not None:
+        since = max(since, lease.billed_through + timedelta(days=1))
+    until = bill_on(lease, lease.recurring_invoice.next_due).first_day
+    if until <= since:
+        return None
+    return (
+        f"Not billed: {_day(since)} through {_day(until - timedelta(days=1))}, "
+        "while its recurring invoice was paused. Enter an invoice for those "
+        "days if the tenant owes them."
+    )
+
+
+def billed_so_far(lease: Lease) -> Optional[Decimal]:
+    """What the lease, as it stands, says the days already billed come to;
+    None before the first bill. Read before and after an edit, it tells
+    whether bills already made still agree with the lease."""
+    rec = lease.recurring_invoice
+    if rec is None or not rec.invoices_created or lease.billed_through is None:
+        return None
+    owed = ZERO
+    month = rec.start_date.replace(day=1)
+    while month <= lease.billed_through:
+        first = max(month, lease.start_date)
+        last = min(_month_end(month), lease.billed_through)
+        if lease.move_out_date is not None and (
+            lease.prorate or lease.move_out_date < first
+        ):
+            last = min(last, lease.move_out_date)
+        if first <= last:
+            owed += _charge(lease, first, last, lambda day: rent_on(lease, day))
+            owed += _charge(
+                lease, first, last, lambda day: _q(lease.monthly_recoveries)
+            )
+        month += relativedelta(months=1)
+    return owed
+
+
+def billed_notes(lease: Lease, before: Optional[Decimal]) -> list[str]:
+    """An edit that changes what days already billed come to: those bills
+    are not changed, and the person is told which way they are out."""
+    now = billed_so_far(lease)
+    if before is None or now is None or now == before:
+        return []
+    out = (
+        "more than the lease now says. Enter a credit memo"
+        if now < before
+        else "less than the lease now says. Enter an invoice"
+    )
+    return [
+        f"The bills already made, through {_day(lease.billed_through)}, stay as "
+        f"they are, and they come to {out} for the difference if it is owed."
+    ]
 
 
 def rename_unit(lease: Lease, before: Optional[str]) -> None:
@@ -750,7 +971,8 @@ def lease_for_schedule(db: Session, rec: RecurringInvoice) -> Optional[Lease]:
     rent."""
     if rec.lease_id is None:
         return None
-    lease = db.get(Lease, rec.lease_id)
+    # as it is now, not as this session read it earlier
+    lease = db.get(Lease, rec.lease_id, populate_existing=True)
     if lease is None or lease.customer_id != rec.customer_id:
         raise NotItsLease(
             "It was set up from a lease that is no longer this customer's. Set "
@@ -800,21 +1022,3 @@ def refuse_schedule_edit(rec: RecurringInvoice, changes: dict) -> None:
                 detail=f"This recurring invoice bills a lease, which {words}. "
                 "Change the lease instead, under Leases.",
             )
-
-
-def price_installment(
-    db: Session, rec: RecurringInvoice, lease: Lease, on: date
-) -> bool:
-    """Before the recurring run makes an installment of a lease's schedule:
-    put what the lease bills on `on` on its lines, so a rent step bills from
-    its date. True when a line changed (the caller commits it)."""
-
-    def shown():
-        return [
-            (ln.lease_role, ln.item_id, ln.quantity, _q(ln.rate), ln.description)
-            for ln in rec.lines
-        ]
-
-    before = shown()
-    _set_lines(rec, lease, on)
-    return shown() != before

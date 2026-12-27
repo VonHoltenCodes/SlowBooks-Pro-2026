@@ -10,6 +10,7 @@ from decimal import Decimal
 from app.models.invoices import Invoice
 from app.models.recurring import RecurringInvoice
 from app.services.recurring_service import generate_due_invoices
+from app.services.scheduler import catch_up_recurring
 from tests.test_leases_rent_roll import (  # noqa: F401
     _customer,
     _item,
@@ -42,12 +43,8 @@ def _billed(client, building, first_due=None, tenant="Acme Fence", **over):
 
 def _run(db, through):
     """The recurring run on `through`, caught up; the invoices it made."""
-    made = []
-    while True:
-        ids = generate_due_invoices(db, as_of=through)
-        if not ids:
-            return [db.get(Invoice, i) for i in made]
-        made += ids
+    made, _skipped = catch_up_recurring(db, through)
+    return [db.get(Invoice, i) for i in made]
 
 
 def _bills(invoices):
@@ -405,3 +402,215 @@ def test_a_changed_start_moves_a_first_bill_not_yet_made(client, building, db_se
         D(2027, 3, 1),
         D(2027, 4, 1),
     ]
+
+
+# -- part-months, by the day ------------------------------------------------
+
+
+def _amounts(invoices):
+    return [(i.date.isoformat(), str(i.total)) for i in invoices]
+
+
+def test_the_first_and_the_last_part_month_are_billed_by_the_day(
+    client, building, db_session
+):
+    le = _billed(
+        client,
+        building,
+        start_date="2027-01-10",
+        end_date="2027-03-20",
+        monthly_recoveries="310.00",
+        unit="Bay 1",
+    )
+    made = _run(db_session, D(2027, 3, 15))
+    assert _amounts(made) == [
+        ("2027-01-10", "929.68"),  # 22 of 31 days: 709.68 and 220.00
+        ("2027-02-01", "1310.00"),
+        ("2027-03-01", "845.16"),  # 20 of 31 days: 645.16 and 200.00
+    ]
+    assert [(ln.description, str(ln.amount)) for ln in made[0].lines] == [
+        ("Rent — Bay 1 (January 10 to 31, 2027)", "709.68"),
+        ("Recoveries (CAM, taxes, insurance) (January 10 to 31, 2027)", "220.00"),
+    ]
+    assert made[1].lines[0].description == "Rent — Bay 1"
+    # still in the day after the term: the rest of March, and the two bills
+    # of the month come to the month's rent
+    rest = _run(db_session, D(2027, 4, 1))
+    assert _amounts(rest) == [("2027-03-21", "464.84"), ("2027-04-01", "1310.00")]
+    assert made[2].total + rest[0].total == Decimal("1310.00")
+    # each books what it bills
+    from app.models.transactions import Transaction
+
+    for inv in made + rest:
+        entry = db_session.get(Transaction, inv.transaction_id)
+        assert sum(ln.debit for ln in entry.lines) == inv.total
+    assert le["prorate"] is True
+
+
+def test_the_move_out_day_is_the_last_one_billed(client, building, db_session):
+    # moved out on the last of the month: the whole month
+    le = _billed(client, building, move_out_date="2027-02-28")
+    assert _amounts(_run(db_session, D(2027, 6, 1))) == [
+        ("2027-01-01", "1000.00"),
+        ("2027-02-01", "1000.00"),
+    ]
+    # part way through one: its days
+    _put(client, le, move_out_date="2027-03-10")
+    assert _amounts(_run(db_session, D(2027, 6, 1))) == [("2027-03-01", "322.58")]
+
+
+def test_a_lease_that_is_not_prorated_owes_whole_months(client, building, db_session):
+    _billed(
+        client,
+        building,
+        start_date="2027-01-10",
+        end_date="2027-02-28",
+        move_out_date="2027-03-20",
+        prorate=False,
+    )
+    assert _amounts(_run(db_session, D(2027, 6, 1))) == [
+        ("2027-01-10", "1000.00"),
+        ("2027-02-01", "1000.00"),
+        ("2027-03-01", "1000.00"),
+    ]
+
+
+def test_a_rent_step_inside_a_month_is_billed_from_its_day(
+    client, building, db_session
+):
+    _billed(
+        client,
+        building,
+        steps=[{"effective_date": "2027-04-16", "monthly_rent": "1300.00"}],
+    )
+    made = _run(db_session, D(2027, 5, 1))
+    assert _amounts(made)[2:] == [
+        ("2027-03-01", "1000.00"),
+        ("2027-04-01", "1150.00"),  # 15 days at each
+        ("2027-05-01", "1300.00"),
+    ]
+    assert made[3].lines[0].description == "Rent (rent changes April 16, 2027)"
+
+
+def test_every_day_is_billed_once_whatever_the_dates():
+    """Across starts, term ends and steps on any day, the bills run end to end
+    and each calendar month's bills come to that month's own rent."""
+    from datetime import timedelta
+
+    from app.models.leases import Lease, LeaseRentStep
+    from app.services import leases as svc
+
+    for day in range(1, 29):
+        for end in (D(2028, 2, day), D(2027, 12, 31), None):
+            lease = Lease(
+                start_date=D(2027, 11, day),
+                end_date=end,
+                monthly_rent=Decimal("987.65"),
+                monthly_recoveries=Decimal("123.45"),
+                prorate=True,
+            )
+            lease.steps = [
+                LeaseRentStep(
+                    effective_date=D(2028, 1, 15), monthly_rent=Decimal("1001.01")
+                )
+            ]
+            on, covered, months = lease.start_date, [], {}
+            while on < D(2028, 6, 1):
+                b = svc.bill_on(lease, on)
+                assert b.first_day == on and b.last_day >= on
+                covered.append((b.first_day, b.last_day))
+                month = on.replace(day=1)
+                months[month] = months.get(month, 0) + b.rent
+                lease.billed_through = b.last_day
+                on = b.next_due
+            for (_, last), (first, _) in zip(covered, covered[1:]):
+                assert first == last + timedelta(days=1)
+            assert months[D(2027, 12, 1)] == Decimal("987.65")
+            assert months[D(2028, 1, 1)] == Decimal("994.98")  # 14 and 17 days
+            for m in (2, 3, 4, 5):
+                assert months[D(2028, m, 1)] == Decimal("1001.01")
+
+
+def test_months_of_free_rent_are_passed_and_the_next_paid_one_is_billed(
+    client, building, db_session
+):
+    """A $0.00 schedule kept its date, so the months after free rent were
+    never billed."""
+    le = _billed(
+        client,
+        building,
+        monthly_rent="0",
+        steps=[{"effective_date": "2027-03-01", "monthly_rent": "1000.00"}],
+    )
+    assert _amounts(_run(db_session, D(2027, 4, 1))) == [
+        ("2027-03-01", "1000.00"),
+        ("2027-04-01", "1000.00"),
+    ]
+    assert _schedule(db_session, le).invoices_created == 2
+
+
+def test_the_first_bill_of_a_tenant_already_in(client, building, db_session):
+    le = _billed(client, building, start_date="2025-01-01", first_due="2027-05-20")
+    # May whole, dated the day asked, then the 1st of every month
+    assert le["billed_through"] == "2027-04-30" and le["unbilled"] is None
+    assert _amounts(_run(db_session, D(2027, 6, 1))) == [
+        ("2027-05-20", "1000.00"),
+        ("2027-06-01", "1000.00"),
+    ]
+
+
+def test_months_a_pause_skipped_are_said(client, building, db_session):
+    le = _billed(client, building, start_date="2026-01-01")
+    _run(db_session, D(2026, 1, 1))
+    url = f"/api/recurring/{le['recurring_invoice_id']}"
+    _ok(client.put(url, json={"is_active": False}))
+    _ok(client.put(url, json={"is_active": True}))
+    now = _ok(client.get(f"/api/leases/{le['id']}"))
+    assert now["unbilled"].startswith("Not billed: February 1, 2026 through")
+    assert now["billing_next_due"].endswith("-01")
+
+
+def test_an_edit_that_changes_what_is_already_billed_says_so(
+    client, building, db_session
+):
+    le = _billed(client, building)
+    _run(db_session, D(2027, 3, 1))
+    more = _put(client, le, monthly_rent="900.00")["billing_notes"]
+    assert "through March 31, 2027, stay as they are" in more[0]
+    assert "more than the lease now says. Enter a credit memo" in more[0]
+    less = _put(client, le, monthly_rent="1000.00")["billing_notes"]
+    assert "Enter an invoice for the difference" in less[0]
+    assert (
+        "credit memo"
+        in _put(client, le, move_out_date="2027-03-10")["billing_notes"][0]
+    )
+    # a change ahead of the bills made says nothing
+    le = _put(client, le, move_out_date=None)
+    ahead = [{"effective_date": "2027-04-01", "monthly_rent": "1100.00"}]
+    assert _put(client, le, steps=ahead)["billing_notes"] == []
+
+
+def test_the_form_shows_the_first_and_the_last_bill(client, building):
+    url = "/api/leases/billing-preview"
+    body = {
+        "start_date": "2027-01-10",
+        "end_date": "2028-02-15",
+        "monthly_rent": "1000.00",
+        "monthly_recoveries": "310.00",
+        "steps": [{"effective_date": "2028-01-01", "monthly_rent": "1100.00"}],
+    }
+    p = _ok(client.post(url, json=body))
+    first, last = p["first"], p["last"]
+    assert (first["days"], first["month_days"], first["total"]) == (22, 31, "929.68")
+    assert (first["first_day"], first["last_day"]) == ("2027-01-10", "2027-01-31")
+    # 15 of the 29 days of February 2028
+    assert (last["days"], last["month_days"], last["rent"]) == (15, 29, "568.97")
+    whole = _ok(client.post(url, json={**body, "prorate": False}))
+    assert whole["first"]["total"] == "1310.00" and not whole["first"]["part_month"]
+    # in and out in one month: one bill, both first and last
+    short = _ok(client.post(url, json={**body, "end_date": "2027-01-19", "steps": []}))
+    assert short["first"] == short["last"] and short["first"]["days"] == 10
+    assert _ok(client.post(url, json={**body, "end_date": None}))["last"] is None
+    r = client.post(url, json={**body, "end_date": "2026-12-31"})
+    assert r.status_code == 422
+    assert client.get("/api/leases").json() == []

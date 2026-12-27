@@ -109,7 +109,7 @@ const RecurringPage = {
                     <div class="form-group"><label>${T('Customer')} *</label>
                         <select name="customer_id" id="rec-customer-select" required ${locked} onchange="RecurringPage.customerSelected(this.value)"><option value="">Select...</option>${custOpts}</select></div>
                     <div class="form-group"><label>Frequency *</label>
-                        <select name="frequency" ${ofLease}>
+                        <select name="frequency">
                             ${RecurringPage.FREQUENCIES.map(([f, words]) =>
                                 `<option value="${f}" ${rec.frequency===f?'selected':''}>${words}</option>`).join('')}
                         </select></div>
@@ -148,6 +148,7 @@ const RecurringPage = {
                 </div>
             </form>`);
         typeof LineOrder !== 'undefined' && LineOrder.attach('#rec-lines', { add: () => RecurringPage.addLine(), changed: () => RecurringPage.recalc() });
+        if (ofLease) $('#rec-form [name="frequency"]').disabled = true;
         if (!id && rec.customer_id) RecurringPage.customerSelected(rec.customer_id);
         RecurringPage.recalc();
     },

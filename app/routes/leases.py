@@ -17,6 +17,8 @@ from app.routes._helpers import refuse_unknown_filters
 from app.schemas.common import choice_error
 from app.schemas.leases import (
     BillingIn,
+    BillingPreviewIn,
+    BillingPreviewOut,
     LeaseCreate,
     LeaseOut,
     LeaseUpdate,
@@ -189,6 +191,7 @@ def create_lease(data: LeaseCreate, db: Session = Depends(get_db)):
         rent_item_id=data.rent_item_id,
         recoveries_item_id=data.recoveries_item_id,
         move_out_date=data.move_out_date,
+        prorate=data.prorate is not False,
         notes=data.notes,
     )
     svc.check_lease(db, le)
@@ -197,6 +200,16 @@ def create_lease(data: LeaseCreate, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(le)
     return _out(db, le)
+
+
+@router.post("/billing-preview", response_model=BillingPreviewOut)
+def billing_preview(data: BillingPreviewIn):
+    """What the first and the last bill of a lease come to, by the day where
+    they are for part of a month, before it is saved. Nothing is kept."""
+    le = Lease(**data.model_dump(exclude={"steps"}))
+    svc.check_dates(le)
+    svc.set_steps(le, data.steps)
+    return svc.preview(le)
 
 
 @router.put("/{lease_id}", response_model=LeaseOut)
@@ -209,10 +222,11 @@ def update_lease(lease_id: int, data: LeaseUpdate, db: Session = Depends(get_db)
     unit_before = le.unit
     term_before = (le.end_date, le.move_out_date)
     start_before = le.start_date
+    billed_before = svc.billed_so_far(le)
     billing_before = svc.billing_state(le)
     sent = data.model_dump(exclude_unset=True)
     steps = sent.pop("steps", None)
-    for field in ("customer_id", "start_date", "monthly_rent", "lease_type"):
+    for field in ("customer_id", "start_date", "monthly_rent", "lease_type", "prorate"):
         if field in sent and sent[field] is None:
             raise HTTPException(status_code=422, detail=f"{field} can't be cleared.")
     if "customer_id" in sent:
@@ -231,7 +245,7 @@ def update_lease(lease_id: int, data: LeaseUpdate, db: Session = Depends(get_db)
         svc.sync_billing(le, start_before)
         if le.unit != unit_before:
             svc.rename_unit(le, unit_before)
-    said = []
+    said = svc.billed_notes(le, billed_before)
     if (le.end_date, le.move_out_date) != term_before:
         said += svc.term_notes(le, billing_before)
     db.commit()

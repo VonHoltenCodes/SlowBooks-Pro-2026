@@ -19,6 +19,7 @@ Revises: b7e2a4c61d90
 Create Date: 2026-12-26
 """
 
+from datetime import timedelta
 from typing import Sequence, Union
 
 from alembic import op
@@ -96,6 +97,35 @@ def _move_the_ties() -> None:
         "AND l.customer_id = recurring_invoices.customer_id) "
         "WHERE lease_id IS NULL"
     )
+    # one that has billed went a month at a time from its first bill's day:
+    # it is billed up to its next one. Bills are for calendar months now, so
+    # its steps hold to the first.
+    schedules = sa.table(
+        "recurring_invoices",
+        sa.column("id", sa.Integer),
+        sa.column("lease_id", sa.Integer),
+        sa.column("start_date", sa.Date),
+        sa.column("next_due", sa.Date),
+        sa.column("invoices_created", sa.Integer),
+    )
+    leases = sa.table(
+        "leases", sa.column("id", sa.Integer), sa.column("billed_through", sa.Date)
+    )
+    bind = op.get_bind()
+    for r in bind.execute(
+        sa.select(schedules).where(schedules.c.lease_id.isnot(None))
+    ).fetchall():
+        bind.execute(
+            schedules.update()
+            .where(schedules.c.id == r.id)
+            .values(start_date=r.start_date.replace(day=1))
+        )
+        if r.invoices_created:
+            bind.execute(
+                leases.update()
+                .where(leases.c.id == r.lease_id)
+                .values(billed_through=r.next_due - timedelta(days=1))
+            )
     for role, column in (
         ("rent", "rent_item_id"),
         ("recoveries", "recoveries_item_id"),

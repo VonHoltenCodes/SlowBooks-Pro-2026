@@ -297,7 +297,13 @@ class InstallmentBusy(HTTPException):
         )
 
 
-def claim_installment(db: Session, rec: RecurringInvoice, expected: date) -> date:
+def claim_installment(
+    db: Session,
+    rec: RecurringInvoice,
+    expected: date,
+    following: date | None = None,
+    made: bool = True,
+) -> date:
     """Move the schedule past `expected` in one statement that succeeds only
     while that date is still its next due date, as memorized_service's
     claim_occurrence does for a memorized schedule (2.31.1 gate W-71: two
@@ -311,8 +317,11 @@ def claim_installment(db: Session, rec: RecurringInvoice, expected: date) -> dat
     the lock and answers "database is locked" at once. The date it moves
     to holds to the schedule's start day (anchor_day_of, W-85); the start
     date was loaded with the row before the SAVEPOINT, so reading it here
-    sends nothing to the database."""
-    following = _advance_next_due(expected, rec.frequency, anchor_day_of(rec))
+    sends nothing to the database. A lease's schedule passes `following`, the
+    day after the ones the bill covers, and `made` False for a month with
+    nothing to bill."""
+    if following is None:
+        following = _advance_next_due(expected, rec.frequency, anchor_day_of(rec))
     try:
         moved = (
             db.query(RecurringInvoice)
@@ -324,7 +333,7 @@ def claim_installment(db: Session, rec: RecurringInvoice, expected: date) -> dat
                 {
                     RecurringInvoice.next_due: following,
                     RecurringInvoice.invoices_created: (
-                        func.coalesce(RecurringInvoice.invoices_created, 0) + 1
+                        func.coalesce(RecurringInvoice.invoices_created, 0) + int(made)
                     ),
                 },
                 synchronize_session=False,
@@ -432,10 +441,8 @@ def generate_due_invoices(
         # The invoice's date: the scheduled one, or the day Enter now asked for
         on = dated if (dated is not None and only_id is not None) else expected
 
-        # A lease's schedule bills the rent in effect on the installment's
-        # date: a rent step takes effect on its own (app/services/leases.py).
-        # The new rate is committed on its own, before the claim, which has
-        # to open its SAVEPOINT with nothing waiting to be flushed.
+        # A lease's schedule bills what the lease says, for that lease's
+        # tenant only (app/services/leases.py)
         from app.services import leases
 
         try:
@@ -454,27 +461,13 @@ def generate_due_invoices(
                 }
             )
             continue
-        if lease is not None and leases.price_installment(db, rec, lease, expected):
-            try:
-                db.commit()
-            except OperationalError as e:
-                if not _locked(e):
-                    raise
-                db.rollback()
-                if only_id is not None:
-                    raise InstallmentBusy(rec) from e
-                skipped.append(
-                    {
-                        "recurring_id": rec.id,
-                        "customer_name": rec.customer.name if rec.customer else None,
-                        "message": (
-                            f"The schedule for {_who(rec)} (due {on}) was not "
-                            "generated this time: the company file was busy "
-                            "saving another change. Run it again in a moment."
-                        ),
-                    }
-                )
-                continue
+        # what this installment of a lease covers and comes to
+        bill = leases.bill_on(lease, expected) if lease is not None else None
+        lines = rec.lines if bill is None else leases.installment_lines(rec, bill)
+        # A month with nothing to bill (free rent) moves the schedule on
+        # with no invoice; it used to keep its date, and the paid months after
+        # it were never billed.
+        nothing_due = bill is not None and bill.total == 0 and not lines
 
         # Compute totals via the shared helper: each line is rounded to 2dp
         # before summing so the stored subtotal matches the sum of stored
@@ -486,7 +479,7 @@ def generate_due_invoices(
         from app.services.tax_exemption import default_tax_exempt
 
         copied = taxed_copy_lines(
-            rec.lines,
+            lines,
             rec.customer,
             default_tax_exempt(db, rec.customer, rec.job_id),
         )
@@ -514,7 +507,7 @@ def generate_due_invoices(
                 }
             )
             continue
-        if total <= 0:
+        if total <= 0 and not nothing_due:
             skipped.append(
                 {
                     "recurring_id": rec.id,
@@ -536,7 +529,8 @@ def generate_due_invoices(
         from app.services.closing_date import check_closing_date
 
         try:
-            check_closing_date(db, on)
+            if not nothing_due:
+                check_closing_date(db, on)
         except HTTPException as e:
             if e.status_code != 403:
                 raise
@@ -559,11 +553,36 @@ def generate_due_invoices(
         # installment is committed as it is made.
         nested = db.begin_nested()
         try:
-            claim_installment(db, rec, expected)
+            claim_installment(
+                db, rec, expected, bill and bill.next_due, made=not nothing_due
+            )
+            if bill is not None:
+                leases.installment_made(rec, lease, bill)
+            if nothing_due:
+                nested.commit()
+                db.commit()
+                # as with a claim lost to another run: it has moved on, and
+                # its next installment may be due as well
+                if taken is not None:
+                    taken.append(rec.id)
+                if only_id is not None:
+                    skipped.append(
+                        {
+                            "recurring_id": rec.id,
+                            "customer_name": rec.customer.name,
+                            "message": (
+                                f"The lease has nothing to bill for {on:%B %Y}, "
+                                "so no invoice was made. Its next bill is dated "
+                                f"{bill.next_due.isoformat()}."
+                            ),
+                        }
+                    )
+                continue
             invoice = _post_installment(
                 db,
                 rec,
                 on,
+                lines,
                 copied,
                 (subtotal, tax_amount, total),
                 accounts,
@@ -647,6 +666,7 @@ def _post_installment(
     db: Session,
     rec: RecurringInvoice,
     on: date,
+    lines,
     copied,
     totals,
     accounts,
@@ -654,8 +674,8 @@ def _post_installment(
     nonprofit: bool,
     document_label,
 ):
-    """The invoice for one claimed installment, dated `on`, with its lines,
-    its journal entry and its stock; None when no invoice number could be
+    """The invoice for one claimed installment, dated `on`, with its `lines`
+    (the schedule's, or a lease's for the days it bills), its journal entry and its stock; None when no invoice number could be
     had (the caller unwinds the claim). The schedule was already moved on
     by the claim; a schedule that has now passed its end date is marked
     inactive."""
@@ -734,7 +754,7 @@ def _post_installment(
     if invoice is None:
         return None
 
-    for rline, cline in zip(rec.lines, copied):
+    for rline, cline in zip(lines, copied):
         db.add(
             InvoiceLine(
                 invoice_id=invoice.id,
@@ -758,7 +778,7 @@ def _post_installment(
                 "description": f"Recurring {document_label(invoice, words)} #{invoice_number}",
             }
         ]
-        for rline in rec.lines:
+        for rline in lines:
             # Must round per-line BEFORE summing to match compute_line_totals;
             # otherwise stored credits drift from the rounded A/R debit.
             line_amt = _q(Decimal(str(rline.quantity)) * Decimal(str(rline.rate)))

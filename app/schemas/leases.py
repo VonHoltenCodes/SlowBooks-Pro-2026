@@ -79,6 +79,13 @@ class _LeaseFields(StrictModel):
         description="The day the tenant left: off the rent roll from then, and "
         "the one thing that ends its billing.",
     )
+    prorate: Optional[bool] = Field(
+        None,
+        description="Bill a part-month by the day: the days the tenant has the "
+        "space over the days in that month (the default). False: every month "
+        "the lease touches is owed whole, and a rent step inside a month "
+        "starts with the next bill.",
+    )
     notes: Optional[str] = None
     steps: Optional[List[RentStepIn]] = Field(
         None,
@@ -143,11 +150,51 @@ class LeaseUpdate(_LeaseFields):
 class BillingIn(StrictModel):
     first_due: Optional[dt_date] = Field(
         None,
-        description="The first bill's date. Left out: the later of the lease "
-        "start and the first of next month. Ignored when the lease is already "
-        "billed (its schedule is brought in step instead).",
+        description="The first bill's date, not before the lease start. It "
+        "bills the month it is in; every bill after it is dated the first. Left "
+        "out: the lease start, or for a tenant already in the coming first of "
+        "the month. Ignored when the lease is already billed (its schedule is "
+        "brought in step instead).",
     )
     terms: Optional[str] = Field(None, description='Default "Due on receipt".')
+
+
+class BillingPreviewIn(StrictModel):
+    """The parts of a lease its bills are worked out from."""
+
+    start_date: dt_date
+    end_date: Optional[dt_date] = None
+    move_out_date: Optional[dt_date] = None
+    monthly_rent: WholeCents("The monthly rent")
+    monthly_recoveries: Optional[WholeCents("Monthly recoveries")] = None
+    prorate: bool = True
+    steps: List[RentStepIn] = []
+
+    @field_validator("monthly_rent", "monthly_recoveries")
+    @classmethod
+    def _money(cls, v, info):
+        return _not_negative(v, info.field_name.replace("_", " ").capitalize())
+
+
+class BillOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    date: dt_date
+    first_day: dt_date = Field(description="The first day it covers.")
+    last_day: dt_date
+    days: int
+    month_days: int = Field(description="The days in that month.")
+    part_month: bool
+    rent: Decimal
+    recoveries: Decimal
+    total: Decimal
+
+
+class BillingPreviewOut(BaseModel):
+    first: BillOut
+    last: Optional[BillOut] = Field(
+        None, description="None for a lease with no end date and no move-out date."
+    )
 
 
 class RentStepOut(BaseModel):
@@ -184,6 +231,10 @@ class LeaseOut(BaseModel):
     balance: Optional[Decimal] = Field(
         None, description="What the tenant owed on the date asked."
     )
+    prorate: bool = True
+    billed_through: Optional[dt_date] = Field(
+        None, description="The last day its bills have covered."
+    )
     rent_item_id: Optional[int] = None
     recoveries_item_id: Optional[int] = None
     recurring_invoice_id: Optional[int] = None
@@ -197,6 +248,9 @@ class LeaseOut(BaseModel):
     billing_next_due: Optional[dt_date] = None
     billing_problem: Optional[str] = Field(
         None, description="Why the next bill can't be made until the lease is fixed."
+    )
+    unbilled: Optional[str] = Field(
+        None, description="Days no bill covers, after a pause; None when all are."
     )
     billing_notes: List[str] = Field(
         [],

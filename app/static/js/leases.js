@@ -76,7 +76,8 @@ const LeasesPage = {
 
     _billingCell(l) {
         const said = escapeHtml(l.billing_state_label);
-        const why = l.billing_problem ? `<div class="lease-hint">${escapeHtml(l.billing_problem)}</div>` : '';
+        const why = [l.billing_problem, l.unbilled].filter(Boolean)
+            .map(w => `<div class="lease-hint">${escapeHtml(w)}</div>`).join('');
         if (l.billing_state === 'none') {
             if (l.status === 'ended') return '';
             return `${said} <button class="btn btn-sm btn-secondary" onclick="LeasesPage.setUpBilling(${l.id})">Set up billing</button>`;
@@ -98,7 +99,7 @@ const LeasesPage = {
         const typeOpts = LEASE_TYPES.map(([v, label]) => `<option value="${v}" ${l.lease_type === v ? 'selected' : ''}>${label}</option>`).join('');
         const v = x => (x === null || x === undefined) ? '' : escapeHtml(String(x));
         openModal(id ? 'Edit Lease' : 'New Lease', `
-            <form onsubmit="LeasesPage.save(event, ${id || 'null'})">
+            <form id="lease-form" oninput="LeasesPage.preview()" onsubmit="LeasesPage.save(event, ${id || 'null'})">
                 <div class="form-grid">
                     <div class="form-group full-width"><label>Tenant *</label>
                         <select name="customer_id" required><option value="">Choose the tenant…</option>${custOpts}</select>
@@ -126,7 +127,7 @@ const LeasesPage = {
                         <select name="recoveries_item_id"><option value="">--</option>${itemOpts(l.recoveries_item_id)}</select></div>
                     <div class="form-group"><label>Moved out</label>
                         <input name="move_out_date" type="date" value="${v(l.move_out_date)}">
-                        <div class="lease-hint">Off the rent roll from this day; its monthly bill stops here.</div></div>
+                        <div class="lease-hint">Off the rent roll from this day; its last bill is through this day.</div></div>
                     <div class="form-group full-width"><label>Rent steps</label>
                         <table id="lease-steps"><thead><tr><th scope="col">From</th><th scope="col" class="amount">Rent / mo</th><th scope="col"></th></tr></thead>
                             <tbody>${(l.steps || []).map(s => LeasesPage._stepRow(s.effective_date, s.monthly_rent)).join('')}</tbody></table>
@@ -134,6 +135,10 @@ const LeasesPage = {
                             <button type="button" class="btn btn-sm btn-secondary" onclick="LeasesPage.addStep()">Add step</button>
                             <button type="button" class="btn btn-sm btn-secondary" onclick="LeasesPage.fillAnnualSteps()">Annual increase…</button>
                         </div></div>
+                    <div class="form-group full-width">
+                        <label><input type="checkbox" name="prorate" ${l.prorate === false ? '' : 'checked'}> Bill part-months by the day</label>
+                        ${hint('A first or last month the tenant is in for only part of is billed for those days over the days in that month, and so is a rent step inside a month. Unticked, every month the lease touches is billed whole.', 'Part-months')}
+                        <div id="lease-preview" class="lease-hint" aria-live="polite"></div></div>
                     <div class="form-group full-width"><label>Notes</label>
                         <textarea name="notes" rows="2">${v(l.notes)}</textarea></div>
                 </div>
@@ -143,12 +148,51 @@ const LeasesPage = {
                     <button type="submit" class="btn btn-primary">Save Lease</button>
                 </div>
             </form>`);
+        LeasesPage.preview();
+    },
+
+    // The first and the last bill as the form stands, worked out by the
+    // server with the rules it bills by. Not yet enough to go on: blank.
+    _previewTurn: 0,
+    async preview() {
+        const turn = ++LeasesPage._previewTurn;
+        await new Promise(done => setTimeout(done, 300));
+        const f = $('#lease-form'), box = $('#lease-preview');
+        if (!f || !box || turn !== LeasesPage._previewTurn) return;
+        if (!f.start_date.value || f.monthly_rent.value === '') { box.textContent = ''; return; }
+        let said;
+        try {
+            const p = await API.post('/leases/billing-preview', {
+                start_date: f.start_date.value,
+                end_date: f.end_date.value || null,
+                move_out_date: f.move_out_date.value || null,
+                monthly_rent: f.monthly_rent.value,
+                monthly_recoveries: f.monthly_recoveries.value || null,
+                prorate: f.prorate.checked,
+                steps: LeasesPage._steps(f),
+            });
+            said = [LeasesPage._billWords('First bill', p.first), p.last ? LeasesPage._billWords('Last bill', p.last) : '']
+                .filter(Boolean).join(' ');
+        } catch (err) { said = err.message; }
+        if (turn === LeasesPage._previewTurn) box.textContent = said;
+    },
+
+    _billWords(which, b) {
+        const parts = Number(b.recoveries) ? ` (rent ${formatCurrency(b.rent)}, recoveries ${formatCurrency(b.recoveries)})` : '';
+        const days = b.part_month ? `, ${b.days} of ${b.month_days} days` : '';
+        return `${which}: ${formatCurrency(b.total)}${parts} for ${formatDate(b.first_day)} to ${formatDate(b.last_day)}${days}.`;
+    },
+
+    _steps(f) {
+        return [...f.querySelectorAll('#lease-steps tbody tr')]
+            .map(tr => ({ effective_date: tr.querySelector('[name=step_date]').value, monthly_rent: tr.querySelector('[name=step_rent]').value }))
+            .filter(s => s.effective_date && s.monthly_rent !== '');
     },
 
     _stepRow(date, rent) {
         return `<tr><td><input type="date" name="step_date" value="${escapeHtml(date || '')}"></td>
             <td class="amount"><input type="number" class="money" step="any" name="step_rent" value="${escapeHtml(rent === undefined || rent === null ? '' : String(rent))}"></td>
-            <td><button type="button" class="btn btn-sm btn-secondary" onclick="this.closest('tr').remove()" aria-label="Remove step">&times;</button></td></tr>`;
+            <td><button type="button" class="btn btn-sm btn-secondary" onclick="this.closest('tr').remove(); LeasesPage.preview()" aria-label="Remove step">&times;</button></td></tr>`;
     },
 
     addStep() {
@@ -178,6 +222,7 @@ const LeasesPage = {
             rows.push(LeasesPage._stepRow(iso, current.toFixed(2)));
         }
         $('#lease-steps tbody').innerHTML = rows.join('');
+        LeasesPage.preview();
     },
 
     async save(e, id) {
@@ -185,9 +230,6 @@ const LeasesPage = {
         const f = e.target;
         const num = x => x === '' ? null : x;
         const intOrNull = x => x ? parseInt(x, 10) : null;
-        const steps = [...f.querySelectorAll('#lease-steps tbody tr')]
-            .map(tr => ({ effective_date: tr.querySelector('[name=step_date]').value, monthly_rent: tr.querySelector('[name=step_rent]').value }))
-            .filter(s => s.effective_date && s.monthly_rent !== '');
         const body = {
             customer_id: intOrNull(f.customer_id.value),
             unit: f.unit.value,
@@ -201,8 +243,9 @@ const LeasesPage = {
             rent_item_id: intOrNull(f.rent_item_id.value),
             recoveries_item_id: intOrNull(f.recoveries_item_id.value),
             move_out_date: f.move_out_date.value || null,
+            prorate: f.prorate.checked,
             notes: f.notes.value,
-            steps,
+            steps: LeasesPage._steps(f),
         };
         try {
             const saved = id ? await API.put(`/leases/${id}`, body) : await API.post('/leases', body);
@@ -219,10 +262,33 @@ const LeasesPage = {
         if (notes.length) sayNotice(notes.join(' '));
     },
 
+    // Asks for the first bill's date: a tenant already in was billed some
+    // other way until now, and only the person knows through when.
     async setUpBilling(id) {
+        const l = await API.get(`/leases/${id}`);
+        const today = todayISO(), thisMonth = `${today.slice(0, 8)}01`;
+        const [y, m] = today.split('-').map(Number);
+        const nextMonth = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
+        const usual = l.start_date >= thisMonth ? l.start_date : (today === thisMonth ? today : nextMonth);
+        openModal('Set Up Monthly Billing', `
+            <form onsubmit="LeasesPage.saveBilling(event, ${id})">
+                <p style="margin-bottom:8px;">${escapeHtml(l.tenant_name || '')} is billed every month until a move-out date is entered on the lease.</p>
+                <div class="form-group"><label>First bill dated *</label>
+                    <input name="first_due" type="date" required min="${escapeHtml(l.start_date)}" value="${escapeHtml(usual)}">
+                    <div class="lease-hint">It bills the month it is in; every bill after it is dated the 1st. Months before it are not billed here.</div></div>
+                <div class="form-actions">
+                    <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Set Up Billing</button>
+                </div>
+            </form>`);
+    },
+
+    async saveBilling(e, id) {
+        e.preventDefault();
         try {
-            const l = await API.post(`/leases/${id}/billing`, {});
+            const l = await API.post(`/leases/${id}/billing`, { first_due: e.target.first_due.value });
             toast(`Monthly billing set up: the first bill is dated ${formatDate(l.billing_next_due)}.`);
+            closeModal();
             App.navigate('#/leases');
         } catch (err) { toast(err.message, 'error'); }
     },

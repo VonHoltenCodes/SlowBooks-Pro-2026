@@ -190,9 +190,11 @@ def update_recurring(rec_id: int, data: RecurringUpdate, db: Session = Depends(g
     if data.lines is not None:
         resolve_line_taxable(db, data.lines, rec.customer)
         tax_rate = changes.get("tax_rate", rec.tax_rate)
-        refuse_zero_total(
-            compute_line_totals(data.lines, tax_rate)[2], _schedule_noun(db)
-        )
+        # a lease's may be in a month of free rent
+        if rec.lease_id is None:
+            refuse_zero_total(
+                compute_line_totals(data.lines, tax_rate)[2], _schedule_noun(db)
+            )
 
     was_active = rec.is_active
     stored_end = rec.end_date

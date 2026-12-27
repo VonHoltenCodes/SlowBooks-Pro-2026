@@ -20,8 +20,8 @@ BOOKS = (
     "INSERT INTO items (id, name, item_type) VALUES (1, 'Rent', 'SERVICE')",
     "INSERT INTO items (id, name, item_type) VALUES (2, 'Recoveries', 'SERVICE')",
     "INSERT INTO recurring_invoices (id, customer_id, frequency, start_date,"
-    " next_due, is_active, tax_rate) VALUES"
-    " (1, 1, 'monthly', '2026-01-01', '2026-02-01', {t}, 0)",
+    " next_due, is_active, tax_rate, invoices_created) VALUES"
+    " (1, 1, 'monthly', '2026-01-15', '2026-02-15', {t}, 0, 1)",
     "INSERT INTO recurring_invoices (id, customer_id, frequency, start_date,"
     " next_due, is_active, tax_rate) VALUES"
     " (2, 2, 'monthly', '2026-01-01', '2026-02-01', {t}, 0)",
@@ -71,6 +71,10 @@ def _walk(url):
         assert "recurring_invoice_id" not in _columns(engine, "leases")
         ties = _rows(engine, "SELECT id, lease_id FROM recurring_invoices ORDER BY id")
         assert ties == [(1, 7), (2, None)]
+        starts = _rows(
+            engine, "SELECT id, start_date FROM recurring_invoices ORDER BY id"
+        )
+        assert [str(d) for _, d in starts] == ["2026-01-01", "2026-01-01"]
         roles = _rows(
             engine, "SELECT id, lease_role FROM recurring_invoice_lines ORDER BY id"
         )
@@ -78,9 +82,9 @@ def _walk(url):
         kept = _rows(
             engine, "SELECT id, prorate, billed_through FROM leases ORDER BY id"
         )
-        assert [(i, bool(p), b) for i, p, b in kept] == [
-            (7, True, None),
-            (8, True, None),
+        assert [(i, bool(p), str(b)) for i, p, b in kept] == [
+            (7, True, "2026-02-14"),  # billed to its next bill
+            (8, True, "None"),
         ]
         # one schedule a lease
         with pytest.raises(sa.exc.IntegrityError):

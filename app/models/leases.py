@@ -71,8 +71,8 @@ class Lease(Base):
     # A month the tenant is in for only part of is billed by the day, unless
     # the lease says a whole month is owed
     prorate = Column(Boolean, nullable=False, default=True, server_default=true())
-    # The last day the lease's bills have covered, so no day is billed twice
-    # (NULL: billing not set up)
+    # The last day the lease's bills have covered (or that was billed some
+    # other way before they began), so no day is billed twice
     billed_through = Column(Date, nullable=True)
     # The day the tenant left: the lease is off the rent roll from then on,
     # and its billing ends. Nothing else ends it.
