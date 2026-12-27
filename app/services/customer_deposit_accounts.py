@@ -74,7 +74,7 @@ def payroll_ids(db: Session, pending: Optional[dict] = None) -> set[int]:
     Settings save's cleaned values, is laid over the saved settings, so a
     save is judged by the settings as they will be after it."""
     from app.models.accounts import Account
-    from app.services import payroll_accounts
+    from app.services import local_tax, payroll_accounts
     from app.services.settings_service import get_setting_raw
 
     out = {
@@ -91,7 +91,8 @@ def payroll_ids(db: Session, pending: Optional[dict] = None) -> set[int]:
         acct_id = payroll_accounts.parse_id(value or "")
         if acct_id is not None:
             out.add(acct_id)
-    return out
+    # and what the local taxes are owed from (#1691)
+    return out | local_tax.account_ids(db)
 
 
 # Why a construction liability the app posts to on its own cannot be ticked

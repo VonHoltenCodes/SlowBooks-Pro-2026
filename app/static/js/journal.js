@@ -153,21 +153,20 @@ const JournalPage = {
         } else {
             out += `<div class="table-container"><table>
                 <thead><tr><th scope="col">ID</th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Reference</th><th scope="col">Posted by</th>
-                <th scope="col" class="amount">Debit</th><th scope="col" class="amount">Credit</th><th scope="col">Actions</th></tr></thead><tbody>`;
+                <th scope="col" class="amount">Debit</th><th scope="col" class="amount">Credit</th><th scope="col" class="actions">Actions</th></tr></thead><tbody>`;
             for (const e of entries) {
                 out += `<tr>
                     <td>${e.id}</td>
                     <td>${formatDate(e.date)}</td>
-                    <td>${escapeHtml(e.description)}${JournalPage.adjustingMark(e)}</td>
+                    <td>${escapeHtml(e.description)}${JournalPage.adjustingMark(e)}${e.voided ? ' <span class="journal-voided" style="color:var(--danger);font-weight:700;">Voided</span>' : ''}</td>
                     <td>${escapeHtml(e.reference || '')}</td>
                     <td>${escapeHtml(e.posted_by || '')}</td>
                     <td class="amount">${formatCurrency(e.total_debit)}</td>
                     <td class="amount">${formatCurrency(e.total_credit)}</td>
                     <td class="actions">
                         <button class="btn btn-sm btn-secondary" onclick="JournalPage.view(${e.id})">View</button>
-                        ${JournalPage.canEdit(e) ? `<button class="btn btn-sm btn-secondary" data-write onclick="JournalPage.editEntry(${e.id})">Edit</button>` : ''}
-                        ${e.voided ? '<span class="journal-voided" style="color:var(--danger);font-weight:700;">Voided</span>' : ''}
-                        ${JournalPage.canVoid(e) ? `<button data-destructive data-accountant-ok class="btn btn-sm btn-danger" onclick="JournalPage.void(${e.id})">Void</button>` : ''}
+                        ${JournalPage.rowEditHtml(e)}
+                        ${JournalPage.rowVoidHtml(e)}
                     </td>
                 </tr>`;
             }
@@ -267,6 +266,28 @@ const JournalPage = {
     canEdit(e) {
         if (typeof App !== 'undefined' && App.isAccountant && App.isAccountant()) return false;
         return !!e.editable && !e.voided;
+    },
+
+    // The list's Edit and Void (#1647): on every row, in their places; one
+    // the entry rules out is unavailable and says why. The accountant's
+    // sign-in still sees neither where its rules leave them out.
+    rowEditHtml(e) {
+        if (typeof App !== 'undefined' && App.isAccountant && App.isAccountant()) return '';
+        const off = e.voided ? 'A void entry cannot be edited'
+            : e.editable ? '' : 'Only a hand-entered entry is edited here: an imported entry or a document\'s posting is corrected where it came from';
+        return rowAction('Edit', `JournalPage.editEntry(${e.id})`, { attrs: 'data-write', off });
+    },
+
+    rowVoidHtml(e) {
+        const live = JournalPage.canVoid(e);
+        // the accountant's sign-in voids only its own entries: no grayed Void
+        if (!live && typeof App !== 'undefined' && App.isAccountant && App.isAccountant()) return '';
+        const source = e.source_type || '';
+        const off = live ? '' : e.voided ? 'This entry is already void'
+            : source.endsWith('_void') ? 'This entry is a reversal: it voids another entry'
+                : source === 'item_opening' ? 'An item\'s opening stock is corrected with an inventory adjustment'
+                    : 'A document\'s posting is voided from its document';
+        return rowAction('Void', `JournalPage.void(${e.id})`, { cls: 'btn-danger', attrs: 'data-destructive data-accountant-ok', off });
     },
 
     // The register an entry was posted from, opened with the entry in its
@@ -369,7 +390,7 @@ const JournalPage = {
         const formData = new FormData();
         formData.append('file', fileInput.files[0]);
         try {
-            const resp = await fetch(`/api/attachments/journal_entry/${id}`, { method: 'POST', body: formData });
+            const resp = await API.fetch(`/api/attachments/journal_entry/${id}`, { method: 'POST', body: formData });
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Upload failed'));
             toast('Attachment uploaded');
             fileInput.value = '';
@@ -378,7 +399,7 @@ const JournalPage = {
     },
 
     async deleteAttachment(attachmentId, id) {
-        if (!confirm('Delete this attachment?')) return;
+        if (!(await askConfirm('Delete this attachment?', { danger: true }))) return;
         try {
             await API.del(`/attachments/${attachmentId}`);
             toast('Attachment deleted');
@@ -457,9 +478,9 @@ const JournalPage = {
                 <h3 style="margin:12px 0 8px; font-size:14px;">Lines</h3>
                 <table class="line-items-table je-lines-table">
                     <thead><tr><th scope="col">Account</th><th scope="col">Description</th>${CostCodes.headHtml()}${CostTypes.headHtml()}${JournalPage.jobHeadHtml()}${Nonprofit.headHtml()}<th scope="col" class="col-rate">Debit</th><th scope="col" class="col-rate">Credit</th><th scope="col" class="col-actions"></th></tr></thead>
-                    <tbody id="je-lines">
+                    <tbody id="je-lines" oninput="JournalPage.keepBlankLine(event.target)" onchange="JournalPage.keepBlankLine(event.target)">
                         <tr data-jeline="0">
-                            <td><select class="je-account" onchange="JournalPage.titleAccount(this)"><option value="">--</option>${acctOpts}</select></td>
+                            <td>${AccountQuickAdd.picker(`<select class="je-account" onchange="JournalPage.titleAccount(this)"><option value="">--</option>${acctOpts}</select>`, 'journal')}</td>
                             <td><input class="je-desc"></td>
                             ${CostCodes.cellHtml('je-cost-code')}${CostTypes.cellHtml('je-cost-type')}${JournalPage.jobCellHtml()}${Nonprofit.cellHtml('je-function')}
                             <td><input class="je-debit money" type="number" step="any" value="0" oninput="JournalPage.recalc()"></td>
@@ -467,7 +488,7 @@ const JournalPage = {
                             <td><button type="button" class="btn btn-sm btn-danger" aria-label="Remove line" onclick="JournalPage.removeLine(this)">X</button></td>
                         </tr>
                         <tr data-jeline="1">
-                            <td><select class="je-account" onchange="JournalPage.titleAccount(this)"><option value="">--</option>${acctOpts}</select></td>
+                            <td>${AccountQuickAdd.picker(`<select class="je-account" onchange="JournalPage.titleAccount(this)"><option value="">--</option>${acctOpts}</select>`, 'journal')}</td>
                             <td><input class="je-desc"></td>
                             ${CostCodes.cellHtml('je-cost-code')}${CostTypes.cellHtml('je-cost-type')}${JournalPage.jobCellHtml()}${Nonprofit.cellHtml('je-function')}
                             <td><input class="je-debit money" type="number" step="any" value="0" oninput="JournalPage.recalc()"></td>
@@ -512,6 +533,7 @@ const JournalPage = {
             const row = body ? body.lastElementChild : null;
             if (row) JournalPage.fillLine(row, l);
         });
+        JournalPage.keepBlankLine();
         JournalPage.recalc();
         if (entry.reconciled_note) {
             const grid = form.querySelector('.form-grid');
@@ -612,9 +634,12 @@ const JournalPage = {
     // in the 700px dialog a line with Job and Class left the Account box
     // about 112px (#1502). The Account column takes its share in the
     // stylesheet (.je-lines-table). Decided by the same heads the grid
-    // draws. Shared with the memorized journal form.
+    // draws. Shared with the memorized journal form. A heading kept in the
+    // row but not drawn (the Class column with Classes turned off, #1648)
+    // is not a column shown: it widens nothing.
     wideLines() {
-        return !!(CostCodes.headHtml() + CostTypes.headHtml() + JournalPage.jobHeadHtml() + Nonprofit.headHtml());
+        const heads = CostCodes.headHtml() + CostTypes.headHtml() + JournalPage.jobHeadHtml() + Nonprofit.headHtml();
+        return /<th\b(?![^>]*\shidden\b)[^>]*>/.test(heads);
     },
 
     // The accounts a line's picker offers: the active ones, in the chart's
@@ -632,18 +657,54 @@ const JournalPage = {
             .join('');
     },
 
+    // An account just added to the chart, put on every line's picker at its
+    // place in the tree. Each line keeps its choice, an inactive account's
+    // own option included: nothing is redrawn.
+    _offerAccount(made) {
+        const all = JournalPage._accounts || [];
+        const order = App._accountTreeOrder(all, false).map(({ a }) => a).filter(a => a.is_active !== false);
+        const after = order.slice(order.findIndex(a => a.id === made.id) + 1).map(a => String(a.id));
+        const html = `<option value="${made.id}">${accountLabel(made, App._accountTree(all).path(made))}</option>`;
+        $$('#je-lines select.je-account').forEach(sel => {
+            const options = Array.from(sel.options);
+            if (options.some(o => o.value === String(made.id))) return;
+            const next = after.map(id => options.find(o => o.value === id)).find(Boolean);
+            if (next) next.insertAdjacentHTML('beforebegin', html);
+            else sel.insertAdjacentHTML('beforeend', html);
+        });
+    },
+
     addLine() {
         const idx = JournalPage._lineCount++;
         const acctOpts = JournalPage._accountOptions();
         $('#je-lines').insertAdjacentHTML('beforeend', `
             <tr data-jeline="${idx}">
-                <td><select class="je-account" onchange="JournalPage.titleAccount(this)"><option value="">--</option>${acctOpts}</select></td>
+                <td>${AccountQuickAdd.picker(`<select class="je-account" onchange="JournalPage.titleAccount(this)"><option value="">--</option>${acctOpts}</select>`, 'journal')}</td>
                 <td><input class="je-desc"></td>
                             ${CostCodes.cellHtml('je-cost-code')}${CostTypes.cellHtml('je-cost-type')}${JournalPage.jobCellHtml()}${Nonprofit.cellHtml('je-function')}
                 <td><input class="je-debit money" type="number" step="any" value="0" oninput="JournalPage.recalc()"></td>
                 <td><input class="je-credit money" type="number" step="any" value="0" oninput="JournalPage.recalc()"></td>
                 <td><button type="button" class="btn btn-sm btn-danger" aria-label="Remove line" onclick="JournalPage.removeLine(this)">X</button></td>
             </tr>`);
+    },
+
+    // Has anything been put on a line: an account, a description, an amount?
+    lineStarted(row) {
+        const value = cls => String(row.querySelector(cls)?.value || '').trim();
+        return !!(value('.je-account') || value('.je-desc')
+            || parseFloat(value('.je-debit')) || parseFloat(value('.je-credit')));
+    },
+
+    // A blank line waits under the last one, so Tab goes on to it and Add
+    // Line is not pressed for each: starting the last line (`el`, the box
+    // just changed, is on it) opens the next. The keyboard stays where it
+    // is, and a line left blank is not saved (collectLines). With no `el`,
+    // a form just filled from an entry gets its blank line.
+    keepBlankLine(el = null) {
+        const body = $('#je-lines');
+        const last = body && body.lastElementChild;
+        if (!last || (el && !last.contains(el)) || !JournalPage.lineStarted(last)) return;
+        JournalPage.addLine();
     },
 
     // Split support (nonprofit): the line's amount, and the expansion of
@@ -696,12 +757,12 @@ const JournalPage = {
         e.preventDefault();
         const form = e.target;
         const lines = JournalPage.collectLines();
-        if (!ZeroTotal.ask('Journal Entry', lines.reduce((sum, l) => sum + l.debit + l.credit, 0))) return;
+        if (!(await ZeroTotal.ask('Journal Entry', lines.reduce((sum, l) => sum + l.debit + l.credit, 0)))) return;
         if (lines.length < 2) { toast('At least 2 lines required', 'error'); return; }
         // an entry already saved (opened from the journal or the register,
         // #388) asks before its changes save, as every edit does (#481)
         if (!(await TxnWarn.ok(form, { editing: !!form.dataset.entryId }))) return;
-        if (!(await ClassWarn.ok(form, { rows: '#je-lines tr', cls: 'je-function' }))) return;
+        if (!(await ClassWarn.ok(form, { rows: '#je-lines tr', cls: 'je-function', used: JournalPage.lineStarted }))) return;
 
         const data = {
             date: form.date.value,
@@ -772,7 +833,7 @@ const JournalPage = {
     },
 
     async void(id) {
-        if (!confirm('Void this journal entry? A reversing entry will be created.')) return;
+        if (!(await askConfirm('Void this journal entry? A reversing entry will be created.', { danger: true }))) return;
         try {
             await API.post(`/journal/${id}/void`);
             toast('Journal entry voided');
@@ -783,3 +844,14 @@ const JournalPage = {
         } catch (err) { toast(err.message, 'error'); }
     },
 };
+
+// A line's Account cell adds an account of any type, here and on the
+// memorized journal entry, which draws its lines from this page.
+if (typeof AccountQuickAdd !== 'undefined') {
+    AccountQuickAdd.register('journal', {
+        compact: true,
+        change: true,  // the box's tooltip follows the pick (titleAccount)
+        chart: () => JournalPage._accounts,
+        added: (made) => JournalPage._offerAccount(made),
+    });
+}

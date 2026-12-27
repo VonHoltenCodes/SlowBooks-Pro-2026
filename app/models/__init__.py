@@ -74,7 +74,12 @@ from app.models.memorized import (  # noqa: F401 — registers the tables
 from app.models.email_log import EmailLog
 
 # Phase 5: Advanced Integration
-from app.models.tax import TaxCategoryMapping
+from app.models.tax import (  # noqa: F401 — registers the tables
+    TaxCategoryMapping,
+    TaxLine,
+    TaxLineAssignment,
+    TaxWorksheet,
+)
 from app.models.backups import Backup
 
 # Phase 6: Ambitious
@@ -173,6 +178,9 @@ __all__ = [
     "EmailLog",
     # Phase 5
     "TaxCategoryMapping",
+    "TaxWorksheet",
+    "TaxLine",
+    "TaxLineAssignment",
     "Backup",
     # Phase 6
     "Company",
@@ -231,6 +239,9 @@ from app.models.accountants_copies import AccountantsCopy  # noqa: E402,F401
 from app.models.pay_applications import PayApplication  # noqa: E402,F401
 from app.models.pay_applications import PayApplicationLine  # noqa: E402,F401
 from app.models.lien_waivers import LienWaiver  # noqa: E402,F401
+from app.models.lien_waivers import IncomingLienWaiver  # noqa: E402,F401
+from app.models.lien_waivers import LienNotice  # noqa: E402,F401
+from app.models.bills import BillHoldRelease  # noqa: E402,F401
 from app.models.job_deposits import JobDeposit  # noqa: E402,F401
 from app.models.collections import (  # noqa: F401 — registers the tables
     CustomerStatement,
@@ -239,3 +250,47 @@ from app.models.collections import (  # noqa: F401 — registers the tables
 )
 from app.models.bank_check_details import BankCheckDetails  # noqa: E402,F401
 from app.models.deposit_lines import DepositOtherLine  # noqa: E402,F401
+
+# Union payroll (#1654): the locals, their classifications and funds, and
+# the dated rate sheets; employees.union_local_id names union_locals. Piece
+# 2: what a pay stub was paid and charged from a sheet (PayStubUnion*).
+# Piece 3: the account number with each fund office, for fund reports.
+# Piece 4: the burden setups the labor rate sheet is figured with.
+from app.models.union_payroll import (  # noqa: E402,F401
+    PayStubUnionFund,
+    PayStubUnionWage,
+    UnionClassification,
+    UnionFund,
+    UnionFundOfficeAccount,
+    UnionFundRate,
+    UnionLaborRateSetup,
+    UnionLocal,
+    UnionRateSheet,
+    UnionSheetExtra,
+    UnionWageRow,
+)
+
+# Union payroll, piece 5 (#1654): certified payroll jobs and weekly reports,
+# prevailing-wage plan credits, and each time entry as a stub paid it.
+from app.models.certified_payroll import (  # noqa: E402,F401
+    CertifiedPayrollClass,
+    CertifiedPayrollJob,
+    CertifiedPayrollReport,
+    PayStubCertifiedEntry,
+    PrevailingPlanCredit,
+)
+
+# Earnings types (#1690): the pay items a company sets up itself, and a pay
+# stub's lines of them.
+from app.models.earnings_types import (  # noqa: E402,F401
+    EarningsType,
+    PayStubEarning,
+)
+
+# Local payroll taxes (#1691): the jurisdictions, their dated rates, and what
+# each pay stub was charged from them. employees.*_tax_jurisdiction_id name them.
+from app.models.local_tax import (  # noqa: E402,F401
+    LocalTaxJurisdiction,
+    LocalTaxRate,
+    PayStubLocalTax,
+)

@@ -22,7 +22,7 @@ from app.routes._helpers import refuse_unknown_filters
 from app.routes._roles import current_role
 from app.routes.reports._router import router
 from app.schemas.common import BIGINT_MAX, BIGINT_MIN, StrictModel
-from app.routes.reports.nonprofit import _cash_words
+from app.routes.reports.nonprofit import _basis_words
 from app.routes.reports.financial import (
     _company_name,
     _csv_download,
@@ -1402,7 +1402,7 @@ def job_profitability_pdf(
         {
             "title": t("Job Profitability"),
             "period": f"{data['start_date']} — {data['end_date']}"
-            + _cash_words(data)
+            + _basis_words(data)
             + _unbilled_words(data),
             "columns": [t(c["label"]) for c in cols],
             "text_columns": 2,
@@ -1437,7 +1437,7 @@ def job_profitability_csv(
         _company_name(db),
         t("Job Profitability"),
         f"{data['start_date']} to {data['end_date']}"
-        + _cash_words(data)
+        + _basis_words(data)
         + _unbilled_words(data),
     )
     w.writerow([t(c["label"]) for c in cols])

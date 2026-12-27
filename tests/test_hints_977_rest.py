@@ -64,12 +64,12 @@ MOVED = [
     # Payroll and HR
     (
         "payroll.js",
-        "What each employee was paid this year before the first SlowBooks pay run: the",
+        "What each employee was paid this year before the first SlowBooks Pro pay run: the",
         "'File'",
     ),
     (
         "payroll.js",
-        "Other: state taxes withheld besides income tax (disability, family leave, transit) and garnishments.",
+        "Other: state and local taxes withheld besides state income tax (disability, family leave, transit, local taxes) and garnishments.",
         "'Other'",
     ),
     (
@@ -84,7 +84,7 @@ MOVED = [
     ),
     (
         "employees.js",
-        "What the old payroll paid this year before the first SlowBooks pay run, quarter by quarter,",
+        "What the old payroll paid this year before the first SlowBooks Pro pay run, quarter by quarter,",
         "'Opening YTD'",
     ),
     (
@@ -197,7 +197,10 @@ STAY = [
     ("benefits.js", "set a remittance vendor on the code to bill it"),
     ("tax_forms.js", "<strong>Note:</strong> Tax forms are for reference."),
     ("reseller_permits.js", "No active permits expire within 30 days."),
-    ("tax.js", "<strong>Disclaimer:</strong> This report is for reference only."),
+    (
+        "tax.js",
+        "<strong>Disclaimer:</strong> This is a worksheet for preparing a tax return.",
+    ),
     ("nonprofit.js", "Pick a rule to preview what would move."),
     ("dashboard.js", "Nothing waiting. Scan a receipt from a Bill or Expense form."),
     (
@@ -220,8 +223,11 @@ TORTOISES = {
     "auth.js": (0, 1),
     "companies.js": (4, 0),
     "payroll.js": (2, 0),
-    "employees.js": (0, 1),
-    "benefits.js": (2, 0),
+    # the two hints are the employee number's and the S corporation
+    # shareholder mark's (#1729), on the form
+    "employees.js": (2, 1),
+    # two of them only on a code taxable to the employee (#1729)
+    "benefits.js": (6, 0),
     "deductions.js": (1, 0),
     "tax_forms.js": (2, 0),
     "time_entries.js": (1, 0),

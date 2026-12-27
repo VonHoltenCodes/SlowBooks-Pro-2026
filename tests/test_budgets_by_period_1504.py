@@ -610,7 +610,9 @@ def test_the_migration_is_the_head_on_the_review_row_cost_fields():
 
     script = ScriptDirectory.from_config(_cfg("sqlite://"))
     assert script.get_revision(REVISION).down_revision == BELOW
-    assert script.get_heads() == ["f31a1f780ca0"]
+    # payment holds on bills (#1555) sits on this one and is the head
+    assert script.get_heads() == ["e1792a7c3b50"]  # a token's API pack (#1792)
+    assert script.get_revision("c2a7e4b9d1f3").down_revision == REVISION
 
 
 def test_the_migration_on_a_sqlite_file(tmp_path):

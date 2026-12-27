@@ -12,6 +12,7 @@ from app.models.banking import BankTransaction
 from app.models.settings import Settings
 from app.models.transactions import Transaction
 from app.services import mercury_balances as balances
+from app.services import mercury_service
 from app.services.settings_service import get_setting_raw
 from tests.test_mercury import (
     ACCOUNT,
@@ -254,9 +255,24 @@ def test_snapshot_merge_does_not_roll_back_a_webhook_or_a_newer_poll():
 
 
 def test_refresh_preserves_a_webhook_that_arrives_during_its_snapshot_window(
-    configured, unauthed_client
+    configured, unauthed_client, monkeypatch
 ):
-    assert deliver(unauthed_client, event()).json()["status"] == "updated"
+    # The refresh took its snapshot a second before the event happened and
+    # saves it after the event was delivered. The times are given, not read
+    # from the clock on either side: the event was stamped a second ahead
+    # and the refresh stamped its own snapshot when it ran, so a runner that
+    # took longer than that second between the two calls had the poll win
+    # (#1760).
+    occurred = datetime.now(timezone.utc)
+    fetch = mercury_service.fetch_accounts
+
+    def taken_before_the_event(token):
+        at = (occurred - timedelta(seconds=1)).isoformat()
+        return [{**account, "_snapshot_at": at} for account in fetch(token)]
+
+    monkeypatch.setattr(mercury_service, "fetch_accounts", taken_before_the_event)
+    change = event(occurredAt=occurred.isoformat())
+    assert deliver(unauthed_client, change).json()["status"] == "updated"
     assert configured.post("/api/mercury/refresh").status_code == 200
     assert (
         configured.get("/api/mercury/status").json()["accounts"][0]["balance"]

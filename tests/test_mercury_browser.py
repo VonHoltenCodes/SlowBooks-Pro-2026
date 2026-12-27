@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 import pytest
 
 from app.models.banking import BankTransaction
+from tests.app_questions import on_question
 from tests.test_mercury import TOKEN, bank as bank, transport as transport
 from tests.test_mercury_webhooks import SECRET, deliver, event
 
@@ -141,7 +142,7 @@ def test_connect_map_sync_review_and_disconnect_in_browser(
             assert (
                 page.locator(".mercury-map").input_value() == f"acct:{bank.account_id}"
             )
-            page.on("dialog", lambda dialog: dialog.accept())
+            on_question(page, lambda dialog: dialog.accept())
             page.get_by_role("button", name="Disconnect", exact=True).click()
             page.get_by_label("Mercury read-only API token").wait_for()
             assert db_session.query(BankTransaction).count() == 1

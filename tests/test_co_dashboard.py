@@ -651,14 +651,30 @@ _RETAINAGE = {
 
 @requires_node
 def test_job_overview_labels_and_retainage_tiles_for_a_contractor():
-    got = _probe({"tree": _TREE, "job": _JOB, "retainage": _RETAINAGE})
+    pending = {
+        "count": 2,
+        "cost": 2500,
+        "price": 2775,
+        "contract_price": 2775,
+        "contract": 100000,
+        "contract_if_all_approved": 102775,
+    }
+    got = _probe(
+        {"tree": _TREE, "job": _JOB, "retainage": _RETAINAGE, "pending": pending}
+    )
     text = got["overview"]
+    # the job's pending change orders (#1570), beside the contract
+    assert "Pending change orders 2 · $2,775.00" in text
+    assert "Contract if all approved $102,775.00" in text
     assert "Billed margin" in text and "Revenue billed (gross of retainage)" in text
     assert "Retainage owed to me $6,000.00" in text
     assert "Retainage I owe $2,500.00" in text
     assert "Budget not yet committed $50,000.00" in text
     assert "Actual + committed + budget not yet committed" in got["overviewHtml"]
-    assert got["calls"] == ["/reports/retainage?as_of=2026-11-07&job_id=7"]
+    assert got["calls"] == [
+        "/change-orders/pending-summary?job_id=7",
+        "/reports/retainage?as_of=2026-11-07&job_id=7",
+    ]
     # the retainage tiles open the report
     assert "#/reports/retainage?as_of_date=2026-11-07" in got["overviewHtml"]
 

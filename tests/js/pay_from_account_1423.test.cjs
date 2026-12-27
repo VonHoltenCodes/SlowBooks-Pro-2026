@@ -129,6 +129,32 @@ test('the Make Deposits default does not choose the pay-from account', async () 
     assert.ok(!opts.some(o => o[2]));
 });
 
+function expensePaidFrom(settings) {
+    const src = fs.readFileSync(path.join(JS, 'expenses.js'), 'utf8');
+    const pick = (name) => {
+        const start = src.indexOf(name + '(');
+        const open = src.indexOf('{', start);
+        let depth = 0, i = open;
+        for (; i < src.length; i++) { if (src[i] === '{') depth++; else if (src[i] === '}') { depth--; if (!depth) break; } }
+        return 'function ' + src.slice(start, i + 1);
+    };
+    const context = {
+        App: { settings },
+        PayFromAccounts: payFromAccounts({ settings }),
+        DepositAccounts: { startId: (banks, s) => { const d = String((s || {}).default_deposit_account_id || ''); return banks.some(a => String(a.id) === d && a.is_active !== false) ? d : ''; } },
+    };
+    vm.createContext(context);
+    vm.runInContext(pick('startPaidFrom') + '; this.startPaidFrom = startPaidFrom;', context);
+    const list = [CHECKING, SAVINGS, CARD];
+    const start = context.startPaidFrom(list, settings);
+    return list.map(a => [String(a.id), a.name, start && String(start.id) === String(a.id)]);
+}
+
+test('Enter Expense opens Paid From on the default pay-from account', () => {
+    const opts = expensePaidFrom({ default_pay_from_account_id: '2' });
+    assert.deepEqual(opts.filter(o => o[2]).map(o => o[0]), ['2']);
+});
+
 // Settings → Connections → Bill Payments
 function settingsPage() {
     const context = {
@@ -175,4 +201,12 @@ test('Settings: an account name reaches the page escaped', () => {
     const html = settingsPage()._payFromAccountsHtml({}, [{ ...CHECKING, name: '<b>Chk</b>' }]);
     assert.ok(!html.includes('<b>Chk</b>'));
     assert.ok(html.includes('&lt;b&gt;Chk&lt;/b&gt;'));
+});
+
+test('Settings: the default pay-from hint says Enter Expense and the API follow it', () => {
+    const src = fs.readFileSync(path.join(JS, 'settings.js'), 'utf8');
+    const line = src.split('\n').find(l => l.includes("id: 'settings-default-pay-from-account-help'"));
+    assert.ok(line, 'the hint is on the Settings page');
+    assert.match(line, /Enter Expense/);
+    assert.match(line, /API/);
 });

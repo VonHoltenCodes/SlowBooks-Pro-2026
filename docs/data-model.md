@@ -22,8 +22,8 @@ and job-cost tables are described in their own sections below the table.
 | `transactions` | Journal entry headers: `date`, `reference`, `description`, `memo`, `source_type`/`source_id` (the document that posted it), `class_id`, `job_id`, `vendor_id`, `is_adjusting`, `posted_by`; from an imported ledger (2.31.2) `source_ref` (QuickBooks' Num), `source_kind` (its Type) and `source_difference` (what posted to 3950 Import Differences) |
 | `transaction_lines` | Journal entry splits (debit OR credit); `cleared` / `reconciliation_id` on bank-account lines |
 | `accounts.bank_kind` | `bank` / `credit_card` — which chart accounts the register, pickers and transfers use |
-| `bank_accounts` | A bank feed: the statement identity of a ledger account (`account_id`); `legacy_balance` = the pre-2.10 register balance until posted or dismissed |
-| `bank_transactions` | Statement lines (feeds, OFX/CSV imports) with `match_status` and the ledger line they match (`transaction_line_id`); `pick_*` hold what the To review row picked until the line is added (#904), `pick_memo` its memo (#1049, migration `f1049c2a7e5b`), `pick_cost_code_id` and `pick_cost_type` the cost code and cost type picked beside its job (#1501, migration `c1501d7a4e2b`; plain ids, no foreign key, as the other picks) |
+| `bank_accounts` | A bank feed: the bank details of a ledger account (`account_id`), where its statement lines land; `legacy_balance` = the pre-2.10 register balance until posted or dismissed |
+| `bank_transactions` | Statement lines (feeds, OFX/CSV imports) with `match_status` and the ledger line they match (`transaction_line_id`); `pick_*` hold what the To review row picked until the line is added (#904), `pick_memo` its memo (#1049, migration `f1049c2a7e5b`), `pick_cost_code_id` and `pick_cost_type` the cost code and cost type picked beside its job (#1501, migration `c1501d7a4e2b`; plain ids, no foreign key, as the other picks); `category_rule_id` (FK bank_rules, ON DELETE SET NULL, indexed) the bank rule that set `category_account_id`, null when the category was picked by hand (#1578, migration `e7b3c1d9a5f2`) |
 | `reconciliations` | Reconciliation sessions over a ledger account's lines (`account_id`, `beginning_balance`, `cleared_total`) |
 | `settings` | Company settings key-value store |
 | `audit_log` | Automatic change tracking for all entities |
@@ -42,7 +42,10 @@ and job-cost tables are described in their own sections below the table.
 | `recurring_invoices` | Recurring invoice templates |
 | `recurring_invoice_lines` | Recurring invoice line items |
 | `email_log` | Email delivery history |
-| `tax_category_mappings` | Account-to-tax-line mappings; one string per account, read against the return the entity type files (Schedule C, Form 1065, 1120 or 1120-S) (#488) |
+| `tax_category_mappings` | Account-to-tax-line mappings from before 2.33.0; one string per account, read against the return the entity type files (Schedule C, Form 1065, 1120 or 1120-S) (#488) by a worksheet the company has not changed |
+| `tax_worksheets` | A company's saved tax worksheet (#1574): `slug` (schedule_c, form_1065, form_1120, form_1120s, own), the `starting_set` its lines came from, and `draws_report` for the one the Tax Reports page draws. No row: the worksheet as shipped |
+| `tax_lines` | A saved worksheet's lines: `key` (the starting set's line number, or u1, u2… for one the company added; never changes), `code` and `label` as printed, `kind` (receipts, returns, cost, income, expense) and `position` |
+| `tax_line_assignments` | The accounts placed by hand on a saved worksheet: `line_key`, or null for no tax line; an account with no row takes its default line |
 | `backups` | Backup file records |
 | `companies` | Multi-company database list |
 | `employees` | Employee records for payroll |
@@ -50,7 +53,7 @@ and job-cost tables are described in their own sections below the table.
 | `pay_stubs` | Individual pay stubs with withholding breakdowns |
 | `qbo_mappings` | Which local record a QuickBooks Online record became, written by the connector retired in 2.23.2; read so those documents still void and edit right |
 | `attachments` | File attachments linked to invoices, bills, etc. |
-| `bank_rules` | Pattern-matching rules for auto-categorizing bank imports; a rule may name a category, vendor, class and job (#675), and a customer for money in and a memo (`customer_id`, `memo`, #1075, migration `a1075c4d8e2f`), the cost code and cost type a line goes on the rule's job with (`cost_code_id` FK cost_codes, `cost_type`, #1501, migration `c1501d7a4e2b`), and the amount a matched line has (`amount_min`, `amount_max` Numeric(15,2), compared without the sign; `amount_direction` `in`/`out`; all nullable = any amount; #1351, migration `b1351d4e7a2c`); a star the bank prints is written `\*` in a pattern, `*` alone is the wildcard (migration `c1064a5e7b2d` escaped the stars of rules made before it, NEW-259) |
+| `bank_rules` | Pattern-matching rules for auto-categorizing bank imports; a rule may name a category, vendor, class and job (#675), and a customer for money in and a memo (`customer_id`, `memo`, #1075, migration `a1075c4d8e2f`), the cost code and cost type a line goes on the rule's job with (`cost_code_id` FK cost_codes, `cost_type`, #1501, migration `c1501d7a4e2b`), and the amount a matched line has (`amount_min`, `amount_max` Numeric(15,2), compared without the sign; `amount_direction` `in`/`out`; all nullable = any amount; #1351, migration `b1351d4e7a2c`); a pattern for the description, joined to the payee pattern (`description_pattern`, `description_rule_type`, `description_join` `none`/`and`/`or`, NOT NULL default `none` = the payee alone; #1576, migration `d3a5f19c0e42`); a star the bank prints is written `\*` in a pattern, `*` alone is the wildcard (migration `c1064a5e7b2d` escaped the stars of rules made before it, NEW-259) |
 | `budgets` | Budget amounts by account and period: a monthly row has `month` (1-12) of calendar `year`; on a period fiscal calendar a row has `period` (1 to the year's period count) of the fiscal year named `year` (FY2026 is 2026) and no month; unique on account, year and month, and on account, year and period (#1504, migration `b1504a7c3e91`; monthly rows from before kept as entered) |
 | `email_templates` | Customizable email templates |
 | `inventory_movements` | Per-item qty/cost ledger (purchases, sales, adjustments) |
@@ -60,7 +63,7 @@ and job-cost tables are described in their own sections below the table.
 | `login_attempts` | Authentication-attempt audit log |
 | `reseller_permits` | Per-entity sales-tax reseller permits with expiration + verification trail |
 | `users`, `user_preferences` | Named sign-ins with a role (administrator, bookkeeper, accountant, read-only), end date, one-time-password flag; per-user preferences |
-| `api_tokens` | Scoped API tokens: label, role (never administrator), `allow_backups`, `allow_payroll`, `allow_imports`, hash and hint, revoked flag |
+| `api_tokens` | Scoped API tokens: label, role (never administrator), `allow_backups`, `allow_payroll`, `allow_imports`, `allow_tax_forms`, `pack` (the key of the API pack it is limited to, null for none; #1792, migration `e1792a7c3b50`), hash and hint, revoked flag |
 | `request_keys` | Idempotency keys seen on write requests |
 | `classes` | Classes (funds in a nonprofit) with the Uncategorized default |
 | `invoice_messages` | Saved messages for emailed invoices |

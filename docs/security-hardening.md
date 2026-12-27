@@ -160,6 +160,36 @@ Ciphertext is now prefixed with `v1:` so older unversioned blobs still
 decrypt cleanly. Decrypt tries the current key first, then any
 configured previous key.
 
+### Fields encrypted with the payroll key
+
+`app/services/encryption.py` encrypts these columns with a Fernet key
+derived from `PAYROLL_ENCRYPTION_SECRET` (PBKDF2-HMAC-SHA256, 480,000
+rounds); the key never lives in the database. The rewrap tool
+(`python -m app.services.encryption rewrap`) re-encrypts the bank and
+Social Security columns under a new key after a rotation:
+
+| Column | What it holds | Shown as |
+|---|---|---|
+| `employee_bank_accounts.routing_number_enc`, `.account_number_enc` | Direct-deposit routing and account numbers | Last four of the account |
+| `employees.ssn_enc` | The full Social Security number (#1654) | `•••-••-` and the last four |
+| `employees.portal_token_enc` | The self-service link an administrator can copy again | The link |
+
+The full Social Security number is read only through
+`app/services/employee_ssn.py`: `POST /api/employees/{id}/ssn` (an
+administrator signed in; never an API token, the way no token reaches an
+employee's bank accounts) and `full_ssn_for_document()`, the one function
+a document that must print it calls. Each read writes an audit row (action
+`REVEAL`, the employee, the user, and `purpose`: `view`, `print` or
+`export`) that holds no number. An audit snapshot of the employee shows
+the column as `***`, a 422 never repeats a field named `ssn`, the
+accountant's copy clears the column, and the built-in AI assistant's tools
+never read employees. With the key missing (the app refuses to start on
+the dev default or an empty one in production) or changed without
+`PAYROLL_ENCRYPTION_SECRET_PREV`, the number reads as unreadable (a 409
+that says so), the record keeps `has_full_ssn` and the last four, and
+entering the number again saves it under the current key. A backup is a
+copy of the database: it carries the ciphertext, never the key.
+
 ### Company file encryption (SQLCipher, #290)
 
 A desktop company is one SQLite file. Turned on, it is a SQLCipher file:

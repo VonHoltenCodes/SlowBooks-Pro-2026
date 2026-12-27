@@ -134,6 +134,11 @@ const scenarios = {
     await p.get('FieldTickets').upload(1);
     return last(p.toasts);
   },
+  // the signed paper of a lien waiver received (#1569)
+  async 'lien_papers.js attachment'() {
+    const p = page(['app/static/js/lien_papers.js']);
+    return thrown(() => p.get('LienPapers')._uploadPaper('incoming_lien_waiver', 1, { files: [{}] }));
+  },
   // the Accountant's Copy (#346): the copy opened, the changes file previewed
   async 'companies.js open accountant\'s copy'() {
     const p = page(['app/static/js/companies.js']);
@@ -159,9 +164,17 @@ const scenarios = {
     await p.get('EmployeesPage')._uploadDocument(1);
     return last(p.toasts);
   },
+  async 'iif.js QuickBooks report CSV dry run'() {
+    const p = page(['app/static/js/iif.js']);
+    await p.get('IIFPage').dryRunQbReport();
+    return last(p.toasts);
+  },
   async 'iif.js QuickBooks report CSV'() {
     const p = page(['app/static/js/iif.js']);
-    await p.get('IIFPage').importQbReportCsv();
+    const IIF = p.get('IIFPage');
+    IIF._qbReport = { file: { name: 'report.csv' } };
+    IIF._qbDryRunOk = true;
+    await IIF.importQbReportCsv();
     return last(p.toasts);
   },
   async 'iif.js export'() {

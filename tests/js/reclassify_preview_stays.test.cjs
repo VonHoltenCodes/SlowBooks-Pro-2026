@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
 const vm = require('node:vm');
+const classPickSource = require('./class_pick_source.cjs');
 
 const JS = path.join(__dirname, '../../app/static/js');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -63,6 +64,8 @@ function load() {
         Terms: { text: (s) => s, isNonprofit: () => false, isConstruction: () => false },
     };
     vm.createContext(ctx);
+    // the class pickers the page draws through (#1648)
+    vm.runInContext(classPickSource(), ctx);
     vm.runInContext(fs.readFileSync(path.join(JS, 'api.js'), 'utf8') + '\nthis.API = API;', ctx);
     vm.runInContext(fs.readFileSync(path.join(JS, 'reports.js'), 'utf8') + '\nthis.ReportsPage = ReportsPage;', ctx);
     const R = ctx.ReportsPage;

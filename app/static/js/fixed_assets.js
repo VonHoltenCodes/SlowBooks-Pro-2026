@@ -11,6 +11,7 @@ const FixedAssetsPage = {
                     <button class="btn btn-primary" onclick="FixedAssetsPage.showAssetForm()">+ Register Asset</button>
                     <button class="btn btn-secondary" onclick="FixedAssetsPage.showTypeForm()">+ Asset Type</button>
                     <button class="btn btn-secondary" onclick="FixedAssetsPage.showDepreciationForm()">Run Depreciation</button>
+                    <button class="btn btn-secondary" onclick="ReportsPage.fixedAssetReconciliation()">Register vs. Ledger</button>
                     <button class="btn btn-secondary" onclick="FixedAssetsPage.showImportForm()">Import CSV</button>
                 </div>`,
             empty: `<p>No fixed assets registered yet.</p>
@@ -28,7 +29,7 @@ const FixedAssetsPage = {
             ],
             sort: { id: 'fixed-assets', column: 'asset_number', direction: 'asc' },
             items: assets,
-            row: a => `<tr data-status="${a.status}">
+            row: a => `<tr data-status="${a.status}" data-id="${Number(a.id)}">
                     <td><strong>${escapeHtml(a.asset_number)}</strong></td>
                     <td>${escapeHtml(a.name)}</td>
                     <td>${escapeHtml(a.asset_type_name || '')}</td>
@@ -38,8 +39,9 @@ const FixedAssetsPage = {
                     <td class="amount">${formatCurrency(a.accumulated_depreciation)}</td>
                     <td class="amount">${formatCurrency(a.book_value)}</td>
                     <td class="actions">
-                        ${a.status === 'registered' && !a.posted ? `<button class="btn btn-sm btn-secondary" title="This asset's purchase has no posting of its own" onclick="FixedAssetsPage.showPostPurchaseForm(${a.id})">Post purchase…</button>` : ''}
-                        ${a.status === 'registered' ? `<button class="btn btn-sm btn-danger" onclick="FixedAssetsPage.showDisposeForm(${a.id})">Dispose</button>` : ''}
+                        ${rowAction('Post purchase…', `FixedAssetsPage.showPostPurchaseForm(${a.id})`, { attrs: `title="This asset's purchase has no posting of its own"`,
+                            off: a.status !== 'registered' ? 'This asset is disposed' : (a.posted ? "This asset's purchase is already posted" : '') })}
+                        ${rowAction('Dispose', `FixedAssetsPage.showDisposeForm(${a.id})`, { cls: 'btn-danger', off: a.status === 'registered' ? '' : 'This asset is already disposed' })}
                     </td>
                 </tr>`,
         });
@@ -329,7 +331,7 @@ const FixedAssetsPage = {
         const formData = new FormData();
         formData.append('file', file);
         try {
-            const resp = await fetch('/api/fixed-assets/import-csv', { method: 'POST', body: formData });
+            const resp = await API.fetch('/api/fixed-assets/import-csv', { method: 'POST', body: formData });
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Import failed'));
             const data = await resp.json();
             const errs = data.errors.length ? ` (${data.errors.length} rows failed)` : '';

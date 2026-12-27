@@ -321,6 +321,11 @@ html, body { height: 100%; }
     padding-bottom: 8px;
     margin-bottom: -8px;
 }
+/* A section of a dialog that ends in its own row of buttons (the
+   employee window's Opening YTD) keeps that row's negative margin inside
+   it: pulled up by it, the rule and the next heading (Bank Accounts) sat
+   under the row's opaque ground and were clipped. */
+#modal-body .emp-section { padding-bottom: 8px; }
 /* A field the keyboard moves to comes into view clear of the two */
 .modal { scroll-padding-top: 40px; scroll-padding-bottom: 56px; }
 /* A width rule (@media max-width) reads the window, not the page: at
@@ -1011,6 +1016,26 @@ body.sidebar-hidden #sidebar { display: none; }
     opacity: 0.85;
 }
 
+/* Update now (#765): under the notice, for an administrator who turned on
+   installing updates from inside the app. */
+.update-install {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 4px 0 2px;
+}
+
+.update-install__status {
+    flex: 1 0 100%;
+    color: #e8b64c;
+    font-size: 10px;
+    line-height: 1.4;
+}
+
+.update-install__status:empty { display: none; }
+
+.update-install__status a { color: inherit; text-decoration: underline; }
+
 /* Respect a reduced-motion preference by having no motion to begin with —
    this notice never animates, pulses or slides. */
 
@@ -1178,6 +1203,20 @@ body.sidebar-hidden #sidebar { display: none; }
     cursor: not-allowed;
 }
 
+/* A record list's action the row cannot use (rowAction, #1647): in its
+   place, grayed, flat and dashed, whatever its kind (primary, danger), at
+   the live one's weight so it is as wide and the row's buttons line up. It
+   stays a Tab stop that says why (aria-disabled, not disabled), so its words
+   keep AA contrast rather than the disabled button's dimming. */
+.btn.btn-unavailable[aria-disabled="true"],
+.btn.btn-unavailable[aria-disabled="true"]:hover,
+.btn.btn-unavailable[aria-disabled="true"]:active {
+    background: var(--gray-100);
+    color: var(--text-muted);
+    border: 1px dashed var(--gray-300);
+    cursor: not-allowed;
+}
+
 .btn-group {
     display: flex;
     gap: 4px;
@@ -1309,6 +1348,15 @@ tbody td {
 
 tbody td:last-child { border-right: none; }
 
+/* the ground a held buttons column takes from its row (#1682, below), under
+   the row's own stripe, hover and selection */
+@media screen {
+    .tf-pinned tbody tr, .tf-pinned tfoot tr { background: var(--panel-bg); }
+}
+
+/* The local tax report's row headings sit with their columns (#1691) */
+.ltr-report .ltr-row { padding: 3px 10px; font-size: 11px; font-weight: 600; text-align: left; }
+
 tbody tr:nth-child(even) { background: #f7f9fb; }
 tbody tr:hover { background: #e8f0f8; }
 /* Status text on a row under the pointer (W-227): the reds were 4.46:1 on
@@ -1412,6 +1460,278 @@ td.amount, th.amount {
     /* an amount is one piece: a negative balance in a narrowed column broke
        after its minus sign and read as positive (2.23.5 round 3, NEW-147) */
     white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------------
+ * Record lists (#1647): every list of records is drawn by listViewHtml()
+ * (utils.js) and looks and behaves the same.
+ * ------------------------------------------------------------------------ */
+/* An amount's heading is a heading: the headings' typeface and size,
+   right-aligned over its figures, which keep the figures' typeface. */
+thead th.amount {
+    font-family: var(--font);
+    font-size: 10px;
+}
+/* The buttons' column is only as wide as its buttons, so the other columns
+   get the room; its heading lines up with them. */
+td.actions, th.actions { width: 1%; }
+th.actions { text-align: right; }
+/* A list's buttons stay in view (#1682, table_fit.js): a table wider than
+   its box gives way a step at a time, each a class on the box. The columns
+   stand closer (tf-tight), the row's buttons go under its More (tf-fold),
+   and then the table scrolls sideways under its last column, held at the
+   right with a shadow on what passes under it (tf-pinned). Screen only:
+   a page is printed as it always was. */
+.row-more[data-tf-more] { display: none; }
+@media screen {
+    .tf-tight th, .tf-tight td { padding-left: 4px; padding-right: 4px; }
+    /* not at the table's two ends: the box would cut the keyboard's halo */
+    .tf-tight tr > :first-child:not([colspan]) { padding-left: 10px; }
+    .tf-tight tr > :last-child:not([colspan]) { padding-right: 10px; }
+    /* the register's words: a long one breaks, in a column still wide
+       enough to read */
+    .tf-tight .reg-table tr[data-txn] > td:nth-child(2),
+    .tf-tight .reg-table tr[data-txn] > td:nth-child(3),
+    .tf-tight .reg-table tr[data-txn] > td:nth-child(6) { min-width: 72px; overflow-wrap: anywhere; }
+    .tf-tight .reg-table tr > :first-child:not([colspan]) { padding-left: 4px; }
+    .tf-tight .reg-table #qe-ref { width: 48px !important; }
+    .tf-tight .reg-table #qe-out,
+    .tf-tight .reg-table #qe-in { width: 74px !important; }
+    .tf-tight .reg-table #qe-category,
+    .tf-tight .reg-table #qe-class { max-width: 90px !important; }
+    .tf-fold .row-more[data-tf-more] { display: inline-block; }
+    .tf-fold .row-more[data-tf-more].hidden { display: none; }
+    .tf-fold .tf-away { display: none; }
+    /* positioned from the start, where it moves nothing: a browser takes
+       seconds to start positioning one cell in each of 5,000 rows, and
+       next to nothing to hold cells it already has */
+    :where(.reg-table, .list-scroll) :where(tbody) td:last-child { position: relative; }
+    :where(.tf-pinned) tr > :last-child:not([colspan]) {
+        position: sticky;
+        right: 0;
+        z-index: 1;
+    }
+    :where(.tf-pinned) :is(tbody, tfoot) > tr > :last-child:not([colspan]) { background: inherit; }
+    /* over the headings that pass under it (they are held too, at the
+       top: .list-scroll thead th), so as strong as the rule above */
+    :where(.tf-pinned) thead > tr > th:last-child:not([colspan]) { z-index: 3; }
+    :where(.tf-pinned) tr > .row-more-open:last-child { z-index: 4; }
+    :where(.tf-pinned) tr > :last-child:not([colspan])::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: -8px;
+        width: 8px;
+        border-right: 1px solid var(--panel-border);
+        background: linear-gradient(to right, transparent, rgba(0,0,0,0.16));
+        pointer-events: none;
+    }
+}
+/* A void row struck through: its buttons in one box, so the line runs
+   through the row's words and not the gaps between its buttons. */
+td.actions > .actions-set { display: inline-block; }
+/* A job's change order log has eleven columns (NEW-321: at 1280 and text
+   size 115% the table ran past its box, PDF and More with it). Its cells
+   stand closer together at every size, and on a page narrower than 1280
+   the row leaves its next step (Submit, Approve, Promote) to More, where
+   every step always is, keeping Edit or View, PDF and More. A width rule
+   reads the window, not the page, so the rule is given again at each text
+   size, at the window width where the page is that narrow (as "TEXT
+   SIZE", above). */
+#co-log th, #co-log td { padding-left: 6px; padding-right: 6px; }
+/* NEW-325: the title is the log's one column of free text, and a long
+   word in it ("Countertop replacement") set the column wider than the
+   room the table had left at 1280 and 115%: the table scrolled sideways.
+   The title gives way instead: a word longer than the room breaks. */
+#co-log td.co-title { overflow-wrap: anywhere; }
+@media screen and (max-width: 1279px) {
+    #co-log [data-co-step] { display: none; }
+}
+@media screen and (max-width: 1471px) {
+    html[data-text-size="115"] #co-log [data-co-step] { display: none; }
+}
+@media screen and (max-width: 1599px) {
+    html[data-text-size="125"] #co-log [data-co-step] { display: none; }
+}
+@media screen and (max-width: 1919px) {
+    html[data-text-size="150"] #co-log [data-co-step] { display: none; }
+}
+/* The list scrolls inside its own box with its headings held at its top,
+   and the box takes the window's height that is left (App.pageWidth puts
+   page-content--list on a page that has a list), the pager always in view
+   under it. A list inside another box has at most the window's height. */
+#page-content.page-content--list {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 360px;
+}
+#page-content.page-content--list > * { flex-shrink: 0; }
+#page-content.page-content--list > .list-view,
+#page-content.page-content--list > .list-host {
+    flex: 0 1 auto;
+    display: flex;
+    flex-direction: column;
+}
+/* a longer list keeps room for a few rows; a short one is as tall as it is */
+#page-content.page-content--list > .list-view--tall,
+.list-host > .list-view--tall {
+    min-height: 160px;
+}
+/* a box filled in later is as tall as the room left, not its rows */
+#page-content.page-content--list > .list-host { min-height: 0; }
+/* a box the page fills in later (the audit log's results, a job list
+   drawn again on a filter): marked data-list-view and list-host */
+.list-host > .list-view {
+    flex: 0 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+.list-view > .table-container.list-scroll {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow: auto;
+    max-height: max(240px, calc(100vh / var(--ui-scale, 1) - 120px));
+    /* a row Tab reaches is never left under the held headings */
+    scroll-padding-top: 32px;
+}
+/* A list marked as wider than its box (the Payroll Register): WebKit does
+   not count a sideways bar that shows only when needed in the box's height,
+   and drew it over the lower half of the Total row (2.33.2 gate, PM3-9).
+   One that is always there it counts. On the screen only. */
+@media screen {
+    .list-view > .table-container.list-scroll--wide { overflow-x: scroll; }
+}
+.list-scroll thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    box-shadow: inset 0 -1px 0 var(--panel-border);
+}
+.list-none td {
+    text-align: center;
+    color: var(--text-secondary);
+    padding: 12px;
+}
+/* The pager under every list: Rows per page, the count, the page buttons */
+.list-pager {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    padding: 5px 8px;
+    background: var(--toolbar-bg);
+    border: 1px solid var(--panel-border);
+    border-top: 0;
+    font-size: 11px;
+}
+.list-pager__rows { display: flex; align-items: center; gap: 6px; }
+.list-pager__rows label { font-weight: 700; color: var(--text-secondary); }
+.list-pager__count { color: var(--text-secondary); }
+.list-pager__turn { display: flex; gap: 4px; margin-left: auto; }
+/* A document list's status filter sits in its heading row, beside the
+   title; the page's buttons stay at the right. */
+.page-header.page-header--filters { flex-wrap: wrap; gap: 6px 12px; }
+.page-header__filters {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-right: auto;
+}
+.page-header__filters select { font-size: 11px; padding: 3px 6px; }
+/* A row's More and its menu (#1647, rowMore in utils.js): the menu opens
+   fixed to the window (RowMore.place sets where), so the list's scrolling
+   box never clips it; drawn as the toolbar's More list is (.tb-more-menu),
+   an unavailable item as a row's unavailable button is (.btn-unavailable:
+   muted words, no hover), its reason under its words. */
+.row-more { display: inline-block; }
+.row-more-btn::after {
+    /* a caret drawn, not written, so the button's name is "More" */
+    content: '';
+    display: inline-block;
+    margin-left: 5px;
+    vertical-align: middle;
+    border-style: solid;
+    border-width: 4px 4px 0;
+    border-color: currentColor transparent transparent;
+}
+.row-more-menu {
+    position: fixed;
+    z-index: 250;
+    min-width: 160px;
+    max-width: 280px;
+    max-height: calc(100vh / var(--ui-scale) - 16px);
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    padding: 4px 0;
+    text-align: left;
+    white-space: nowrap;
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-border);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.18);
+}
+.row-more-menu[hidden] { display: none; }
+/* open in the top layer (RowMore.lift): a popover's own centering and
+   colors are not the menu's */
+.row-more-menu[popover] { margin: 0; color: inherit; }
+.row-more-item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 6px 12px;
+    font: inherit;
+    font-size: 12px;
+    color: var(--text-primary);
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+}
+.row-more-item:hover,
+.row-more-item:focus-visible { background: var(--primary-light); }
+/* the keyboard's ring, inside the item as the toolbar's More draws it: an
+   item takes focus by the arrows (tabindex -1), which the rule for a place
+   taking focus by script ([tabindex="-1"]:focus) would leave unmarked */
+.row-more-item:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -4px;
+    box-shadow: none;
+}
+.row-more-item--danger,
+.row-more-item[data-destructive] { color: var(--text-danger); }
+.row-more-item[aria-disabled="true"],
+.row-more-item[aria-disabled="true"]:hover {
+    color: var(--text-muted);
+    background: transparent;
+    cursor: not-allowed;
+}
+.row-more-why {
+    display: block;
+    margin-top: 1px;
+    font-size: 11px;
+    white-space: normal;
+}
+/* Printed, a list is every row of it (ListView.printing draws them all)
+   in a box that clips nothing, headings repeated on each sheet. */
+@media print {
+    body.prints-list #app,
+    body.prints-list #main-area,
+    body.prints-list #content {
+        display: block;
+        height: auto;
+        max-height: none;
+        overflow: visible;
+    }
+    #page-content.page-content--list,
+    #page-content.page-content--list > .list-view,
+    #page-content.page-content--list > .list-host,
+    .list-host > .list-view { display: block; height: auto; min-height: 0; }
+    .list-view > .table-container.list-scroll { overflow: visible; max-height: none; }
+    .list-scroll thead { display: table-header-group; }
+    .list-scroll thead th { position: static; box-shadow: none; }
+    .list-pager { display: none; }
 }
 
 /* ========================================================================
@@ -1524,6 +1844,37 @@ a.card-link:focus-visible { box-shadow: 0 0 0 8px var(--focus-halo); }
     grid-column: 1 / -1;
 }
 
+/* The bank rule form's "Look for" and "Change to" groups: the patterns a
+   line is matched by, and what a matched line is given. A row of Look for
+   is a match type, a pattern and (the payee's row) the Description box. */
+.rule-section {
+    border: 1px solid var(--panel-border);
+    border-radius: 6px;
+    padding: 8px 12px 12px;
+    margin: 10px 0;
+}
+.rule-section > legend { font-weight: 700; font-size: 12px; padding: 0 4px; }
+.rule-look-row {
+    display: grid;
+    grid-template-columns: minmax(0, 9em) minmax(0, 1fr) minmax(0, 11em);
+    gap: 8px 12px;
+    align-items: start;
+}
+.rule-look-row + .rule-look-row { margin-top: 8px; }
+/* the amount a rule asks for (#1351): from, to, direction */
+.rule-amount-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px 12px;
+    margin-top: 8px;
+}
+.rule-look-row[hidden] { display: none; }
+
+/* A file box's focus halo is 8px of solid color, and its label sits 2px
+   above it: the halo covered a two-line label's second line (Import Bank
+   File, PN1-2 of the 2.33.3 gate). The box keeps room for its halo. */
+.form-group > input[type="file"] { margin: 8px 0; }
+
 .form-group label {
     font-size: 10px;
     font-weight: 700;
@@ -1553,6 +1904,17 @@ a.card-link:focus-visible { box-shadow: 0 0 0 8px var(--focus-halo); }
     background: #ffffff;
     /* WS_EX_CLIENTEDGE sunken effect */
     box-shadow: inset 1px 1px 2px rgba(0,0,0,0.12);
+}
+
+/* A placeholder ("blank = any payee", "Pick a category…") had the browser's
+   own light grey, about 2.6:1 on the white field. The light text token is
+   4.5:1 or more on the field at rest (#ffffff) and in focus (#fffff8), and
+   still well lighter than typed text; opacity 1, or a browser that fades a
+   placeholder (Firefox) would take it under AA again. The dark theme's rule
+   (dark.css) uses the same token, its own value there. */
+::placeholder {
+    color: var(--text-light);
+    opacity: 1;
 }
 
 /* A checkbox and a radio are not fields: the border and ground here do not
@@ -1651,6 +2013,13 @@ input:is([type="checkbox"], [type="radio"], [type="file"]):focus-visible {
 .badge-service { background: #d1fae5; color: #065f46; border: 1px solid #6ee7b7; }
 .badge-material{ background: #fef3c7; color: #92400e; border: 1px solid #fbbf24; }
 .badge-labor   { background: #ede9fe; color: #5b21b6; border: 1px solid #c4b5fd; }
+/* A bill on payment hold (#1555): the caution amber of a part-paid badge,
+   beside its status. On Pay Bills its row takes the Find highlight's tint
+   (measured for text in both themes) and its controls are disabled; the
+   text keeps its own colour, never faded. */
+.badge-hold    { background: #fef3c7; color: #92400e; border: 1px solid #fbbf24; }
+tbody tr.row--held > td { background: #fef3c7; }
+.hold-note { font-size: 11px; color: var(--text-warning); }
 
 /* ========================================================================
  * MODAL — in the spirit of QB2003's popup data entry windows
@@ -1740,6 +2109,20 @@ a:hover { text-decoration: underline; }
     width: calc(100% - 12px);
     max-width: 1348px;
 }
+/* A report asked to fill the window (#1785, ReportsPage.toggleFill): as
+   wide as the window, and as tall as it when the report is that long; a
+   short report is still only as tall as it is. It starts below the bar
+   like every dialog (the overlay keeps its 40px at the top): the bar's
+   Back stands above a report's overlay, and over a report that began
+   higher it covered the title. 6px of the page shows at the sides and
+   the foot. After .modal--wide, so a report that is both (a comparison,
+   a grid by class) fills too. Percentages, so it holds at every text
+   size. Screen only. */
+.modal.modal--fill {
+    width: calc(100% - 12px);
+    max-width: none;
+    max-height: calc(100% - 6px);
+}
 /* The register entry's split lines (NEW-204, 2.31.6 gate): six columns
    share the dialog's width, the controls filling their cells, so the table
    never scrolls sideways while the dialog is wide. */
@@ -1811,6 +2194,31 @@ a:hover { text-decoration: underline; }
 .pay-run-table tbody tr:nth-child(even) td:first-child { background: #f7f9fb; }
 .pay-run-table tbody tr:hover td:first-child { background: #e8f0f8; }
 
+/* Allocate a Cost's preview (NEW-306's round): a column per way of
+   spreading is wider than the dialog at a 1280-wide window, so the Job
+   column stays put while the ways scroll, and the chosen way comes first
+   (JobCostsPage.previewHtml). The held cell takes its row's ground: an odd
+   row is given the panel's (an even one has the theme's stripe, a row under
+   the pointer its highlight), and the Total row the panel's, so no column
+   shows through it in either theme. */
+.alloc-preview-table tbody tr:nth-child(odd):not(:hover),
+.alloc-preview-table tfoot tr { background: var(--panel-bg); }
+.alloc-preview-table thead th:first-child,
+.alloc-preview-table tbody th:first-child,
+.alloc-preview-table tfoot th:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    min-width: 12em;
+    max-width: 20em;
+    text-align: left;
+    box-shadow: inset -1px 0 0 var(--panel-border);
+}
+.alloc-preview-table tbody th:first-child,
+.alloc-preview-table tfoot th:first-child { background: inherit; }
+.alloc-preview-table thead th:first-child { z-index: 2; }
+.alloc-preview-table .alloc-chosen { font-weight: 700; }
+
 /* The P&L by Class / by Job grid (R1, #231): a column per class or job
    inside the wide dialog. The container scrolls both ways and has a height
    of its own, so the header row (sticky top) and the Account column
@@ -1849,6 +2257,10 @@ a:hover { text-decoration: underline; }
    grid's top, and below the last row (the grid's own padding, as a plain
    table's container has, above) */
 .pivot-grid thead th { padding-top: 8px; }
+/* A scroll lands on a whole pixel and a heading's width need not be one
+   (an amount heading in the headings' own type, #1647): a pixel more
+   than the ring and halo, so neither ends a fraction past the edge */
+.pivot-grid a { scroll-margin: 9px; }
 .pivot-grid tbody th {
     font-weight: inherit;
     text-align: left;
@@ -1980,6 +2392,77 @@ a:hover { text-decoration: underline; }
 .table--frozen tbody tr:nth-child(even) td:first-child { background: #f7f9fb; }
 .table--frozen tbody tr:hover td:first-child { background: #e8f0f8; }
 .table--frozen tbody td input { scroll-margin: 8px; }
+/* A grid whose row heads are th (the union rate sheet, #1654): the frozen
+   first column has a cell's padding and a ground of its own, as a td there
+   has. Without one the columns scrolled under it showed through the name. */
+.table--frozen tbody th:first-child {
+    padding: 3px 10px;
+    border-bottom: 1px solid #e8ecf0;
+    font-size: 11px;
+    font-weight: 600;
+    text-align: left;
+    background: var(--panel-bg);
+}
+.table--frozen tbody tr:nth-child(even) th:first-child { background: #f7f9fb; }
+.table--frozen tbody tr:hover th:first-child { background: #e8f0f8; }
+/* A frozen table's footer rows (a report's rate, who pays and totals) are
+   set as its body rows are, the first cell frozen with them. */
+.table--frozen tfoot td,
+.table--frozen tfoot th {
+    padding: 3px 10px;
+    border-top: 1px solid #e8ecf0;
+    font-size: 11px;
+    white-space: nowrap;
+}
+.table--frozen tfoot th:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    text-align: left;
+    background: var(--panel-bg);
+    box-shadow: inset -1px 0 0 var(--panel-border);
+}
+/* The union rate sheet (#1654): a local's sheet runs to a dozen funds or
+   more across, so the grid is set close and takes the wide page
+   (data-page-wide): a rate's box is 62px with no spinner (four decimals
+   fit), a fund's heading wraps to its box's width or its longest word, a
+   wage figured from another classification names it on a second line, and
+   the apprentice's next-step columns are off the sheet until a row needs
+   them (UnionPage.showAdv). */
+.union-grid thead th,
+.union-grid tbody td { padding-left: 5px; padding-right: 5px; }
+.union-grid thead th.union-fund {
+    white-space: normal;
+    vertical-align: bottom;
+}
+.union-grid .union-fund-head {
+    width: min-content;
+    min-width: 62px;
+    margin-left: auto;
+}
+.union-grid .union-fund-unit { font-weight: 400; font-size: 10px; }
+.union-grid input.union-rate { width: 62px; text-align: right; }
+.union-grid input[type="number"] {
+    appearance: textfield;
+    -moz-appearance: textfield;
+}
+.union-grid input[type="number"]::-webkit-inner-spin-button,
+.union-grid input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+.union-grid td.union-wage,
+.union-grid td.union-adv { white-space: nowrap; }
+.union-grid .union-wage-from { margin-top: 2px; }
+.union-grid .union-wage-from select { max-width: 118px; }
+.union-grid .union-resolved { font-size: 11px; color: var(--text-muted); margin-left: 4px; }
+.union-grid td.union-adv select { max-width: 130px; }
+.union-grid .union-defaults-note {
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: normal;
+    max-width: 200px;
+}
 /* the budget grid: the account's name at most 280px, all of it in its
    tooltip; each month's box 80px */
 .budget-grid { font-size: 11px; }
@@ -2516,11 +2999,8 @@ tr.clickable { cursor: pointer; }
     justify-content: center;
     z-index: 500;
     animation: splash-fade-in 0.3s ease;
-    /* A window shorter than the splash (the terms and What's New on a
-       700px window) scrolls it, so its button is always within reach: the
-       box's auto margins centre it when it fits and keep its top in view
-       when it does not, where align-items: center would push the top and
-       the button both off screen. */
+    /* The box is never taller than the window: what is in it scrolls above
+       its button (.splash-scroll, #1704). */
     overflow-y: auto;
     padding: 16px;
 }
@@ -2535,6 +3015,11 @@ tr.clickable { cursor: pointer; }
 .splash-box {
     width: 420px;
     max-width: 100%;
+    max-height: 100%;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
     margin: auto;
     flex-shrink: 0;
     background: linear-gradient(180deg, var(--qb-navy) 0%, #001a33 100%);
@@ -2545,6 +3030,24 @@ tr.clickable { cursor: pointer; }
     position: relative;
     overflow: hidden;
 }
+
+/* Everything on the splash but its button. It reaches the box's sides, so
+   its scroll bar sits at the edge and not over the text. */
+.splash-scroll {
+    align-self: stretch;
+    flex: 0 1 auto;
+    min-height: 0;
+    margin: 0 -24px;
+    padding: 0 24px;
+    overflow-y: auto;
+}
+.splash-scroll > :last-child { margin-bottom: 4px; }
+/* Its focus ring is drawn inside it: it reaches the frame's sides, so a
+   ring outside it lost its two sides to the frame and showed as two bands
+   (PM1-3, 2.33.3 gate). The ring's halo is left off here: it lies outside
+   the ring, where the frame cut its sides and left two white bands above
+   and below (PM2-2), and the gold needs none on the splash's navy. */
+.splash-scroll:focus-visible { outline-offset: -3px; box-shadow: none; }
 
 .splash-box::before {
     content: '';
@@ -2662,6 +3165,8 @@ tr.clickable { cursor: pointer; }
 .splash-legal a { color: #fff; font-weight: 600; text-decoration: underline; }
 
 .splash-btn {
+    flex: none;
+    margin-top: 12px;
     padding: 6px 28px;
     background: linear-gradient(180deg, var(--qb-gold) 0%, #b8862e 100%);
     border: 1px solid #8a6420;
@@ -3201,6 +3706,29 @@ td > select[class$="-fund"] { min-width: 124px; }
 .bill-lines-table .cbx--line-item { min-width: 110px; }
 .bill-lines-table .cbx--line-account { min-width: 200px; }
 .bill-lines-table .cbx--line-cost-code { min-width: 110px; }
+/* Bill Quick Entry's per-line Job (#1587): its cell took what the others
+   left, about 90px at a 1280-wide window and 33px with a Class column on
+   the line, and a job read "N…" or "O…" (round 12). 110px, as the Item and
+   Cost Code boxes beside it: with a Class column too the row still fits at
+   1280, the move column folding its controls as it does at the dialog's
+   cap; wider than this it scrolled the Amount away. And the page held
+   1100px however wide the window, so with a Class column the box stayed
+   110px up to 1920 (round 15, NEW-312): the line table asks for the wide
+   page (data-page-wide, bill_quick_entry.js), and from about 1366 every
+   column, the Job's too, takes a share of the window's spare room, up to
+   the wide page's 1600px. At 1280 nothing changes.
+   Round 16 (P16-1, P16-2): the Account column was the grid's widest and
+   the Job box at 110 to 152px read two jobs that differ in the middle
+   alike. On Bill Quick Entry alone the Account box gives 30px of its
+   200px least width to the Job box (170 and 140): an account's
+   "6400 - Office Supplies" still reads whole, and the row still fits at
+   1280 with a Class column. Enter Bill's Account box keeps its 200px. */
+.bill-lines-table .cbx--line-job { min-width: 140px; }
+#bqe-form .bill-lines-table .cbx--line-account { min-width: 170px; }
+/* The wide page is for the line table. The bill's own boxes above it keep
+   the usual page's width: on the wide page a date box ran to 790px at 1920
+   (round 16, both boxes' point). */
+#bqe-form > .form-grid { max-width: 1098px; }
 /* The per-line cost type (#550) is a plain select; keep it narrow so the
    ninth/tenth column doesn't push the line table into a scrollbar at the
    agent's window width. It truncates a long type name rather than widen. */
@@ -3352,6 +3880,23 @@ td > select[class$="-fund"] { min-width: 124px; }
     border: 1px solid #fca5a5;
     padding: 6px 8px;
     color: var(--qb-red);
+}
+
+/* Test mode for outgoing email (#1556): "every email goes to <address>",
+   wherever the app sends mail. The theme's own warning text on its own
+   panel ground (7:1 or better in light and dark), so no theme needs a
+   color of its own. */
+.email-test-mode-notice {
+    margin: 0 0 10px 0;
+    padding: 8px 10px;
+    border: 1px solid var(--warning);
+    border-left-width: 4px;
+    border-radius: 4px;
+    background: var(--panel-bg);
+    color: var(--text-warning);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
 }
 
 .iif-warnings {
@@ -4167,6 +4712,26 @@ tbody tr.row--dim > td.amount { color: var(--text-muted); }
     text-overflow: ellipsis;
 }
 
+/* A closed box that opts in to the "Customer: Job" cut (data-cbx-fit,
+   combobox.js _fit; Bill Quick Entry's line Job, round 14 NEW-309): the cut
+   is drawn over the box, whose own words (still the whole name, for a
+   screen reader) are made transparent. With the keyboard in the box the
+   copy goes and the box reads as every other. In forced colors the box's
+   words can't be hidden, so the box keeps its plain end cut. */
+.cbx-short {
+    position: absolute;
+    display: none;
+    overflow: hidden;
+    white-space: pre;
+    pointer-events: none;
+    color: var(--text-primary);
+}
+.cbx--shortened > .cbx-input:not(:focus) { color: transparent; }
+.cbx--shortened > .cbx-input:not(:focus) ~ .cbx-short { display: block; }
+@media (forced-colors: active) {
+    .cbx--shortened > .cbx-input:not(:focus) ~ .cbx-short { display: none; }
+}
+
 .cbx-popup {
     position: fixed;
     z-index: 450;   /* over a dialog (200) and a toast (300), under the splash */
@@ -4471,4 +5036,11 @@ input,
 select {
     -webkit-user-select: text;
     user-select: text;
+}
+/* The labor rate sheet on screen (#1654): its line names are row heads,
+   set with a cell's padding so they do not touch the table's edge. */
+#lr-out tbody th[scope="row"] {
+    padding: 3px 10px;
+    border-bottom: 1px solid #e8ecf0;
+    font-size: 12px;
 }

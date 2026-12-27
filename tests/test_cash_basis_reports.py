@@ -59,6 +59,12 @@ def pdf_sections_fixture(monkeypatch):
     return seen
 
 
+def _says_accrual(text):
+    """An accrual report names its basis as a cash one does (#1630)."""
+    assert "(accrual basis)" in text and "(cash basis)" not in text, text
+    return True
+
+
 def _pdf(client, path, sections, **params):
     sections.clear()
     r = _get(client, f"{path}/pdf", **params)
@@ -137,10 +143,10 @@ def test_general_ledger_pdf_and_csv_say_cash_basis(client, scene, pdf_sections):
     assert "(cash basis)" in _pdf(
         client, "general-ledger", pdf_sections, basis="cash", **qs
     )
-    assert "(cash basis)" not in _pdf(client, "general-ledger", pdf_sections, **qs)
+    assert _says_accrual(_pdf(client, "general-ledger", pdf_sections, **qs))
     csv = _get(client, "general-ledger/csv", basis="cash", **qs).text
     assert "(cash basis)" in csv
-    assert "(cash basis)" not in _get(client, "general-ledger/csv", **qs).text
+    assert _says_accrual(_get(client, "general-ledger/csv", **qs).text)
     client.put("/api/settings", json={"report_basis": "cash"})
     assert "(cash basis)" in _get(client, "general-ledger/csv", **qs).text
 
@@ -168,9 +174,12 @@ def test_drill_down_lines_follow_the_basis(client, scene):
     assert cash["period_credit"] == 200.0 and cash["basis"] == "cash"
     assert [e["date"] for e in cash["entries"]] == ["2026-04-10"]
     assert cash["entries"][0]["source_type"] == "payment"
-    # the opening balance is on the same basis
-    assert drill("accrual", start_date="2026-04-01")["opening_balance"] == 1600.0
+    # an income account brings nothing forward on either basis (#1635): the
+    # running total ends on the period's own figure
+    late = drill("accrual", start_date="2026-04-01")
+    assert late["from_zero"] is True and late["opening_balance"] == 0.0
     assert drill("cash", start_date="2026-04-01")["opening_balance"] == 0.0
+    assert cash["entries"][-1]["running_balance"] == 200.0
 
     # a P&L total's drill-down ends on the statement's figure
     pl = _get(
@@ -206,14 +215,12 @@ def test_drill_down_pdf_and_csv_say_cash_basis(client, scene, pdf_sections):
         assert "(cash basis)" in _pdf(
             client, "account-transactions", pdf_sections, basis="cash", **qs
         )
-        assert "(cash basis)" not in _pdf(
-            client, "account-transactions", pdf_sections, **qs
-        )
+        assert _says_accrual(_pdf(client, "account-transactions", pdf_sections, **qs))
         assert (
             "(cash basis)"
             in _get(client, "account-transactions/csv", basis="cash", **qs).text
         )
-        assert "(cash basis)" not in _get(client, "account-transactions/csv", **qs).text
+        assert _says_accrual(_get(client, "account-transactions/csv", **qs).text)
 
 
 # ---------------------------------------------------------------------------
@@ -245,14 +252,12 @@ def test_pl_detail_lines_are_the_payments_on_the_cash_basis(
     assert "(cash basis)" in _pdf(
         client, "profit-loss-detail", pdf_sections, basis="cash", **april
     )
-    assert "(cash basis)" not in _pdf(
-        client, "profit-loss-detail", pdf_sections, **april
-    )
+    assert _says_accrual(_pdf(client, "profit-loss-detail", pdf_sections, **april))
     assert (
         "(cash basis)"
         in _get(client, "profit-loss-detail/csv", basis="cash", **april).text
     )
-    assert "(cash basis)" not in _get(client, "profit-loss-detail/csv", **april).text
+    assert _says_accrual(_get(client, "profit-loss-detail/csv", **april).text)
     client.put("/api/settings", json={"report_basis": "cash"})
     assert detail(april)["basis"] == "cash"
 
@@ -295,9 +300,9 @@ def test_the_class_and_job_grids_follow_the_basis(client, scene, pdf_sections):
 
         qs = dict(start_date="2026-03-01", end_date="2026-04-30")
         assert "(cash basis)" in _pdf(client, path, pdf_sections, basis="cash", **qs)
-        assert "(cash basis)" not in _pdf(client, path, pdf_sections, **qs)
+        assert _says_accrual(_pdf(client, path, pdf_sections, **qs))
         assert "(cash basis)" in _get(client, f"{path}/csv", basis="cash", **qs).text
-        assert "(cash basis)" not in _get(client, f"{path}/csv", **qs).text
+        assert _says_accrual(_get(client, f"{path}/csv", **qs).text)
         client.put("/api/settings", json={"report_basis": "cash"})
         assert _get(client, path, **qs).json()["basis"] == "cash"
         client.put("/api/settings", json={"report_basis": "accrual"})
@@ -306,7 +311,7 @@ def test_the_class_and_job_grids_follow_the_basis(client, scene, pdf_sections):
 def test_the_month_columns_csv_says_cash_basis(client, scene):
     qs = dict(start_date="2026-03-01", end_date="2026-04-30", columns="month")
     assert "(cash basis)" in _get(client, "profit-loss/csv", basis="cash", **qs).text
-    assert "(cash basis)" not in _get(client, "profit-loss/csv", **qs).text
+    assert _says_accrual(_get(client, "profit-loss/csv", **qs).text)
 
 
 def test_job_profitability_follows_the_basis(client, scene):
@@ -352,9 +357,9 @@ def test_the_nonprofit_statements_follow_the_basis(client, scene, pdf_sections):
         assert plain["basis"] == "accrual"
         assert _get(client, path, basis="cash", **qs).json()["basis"] == "cash"
         assert "(cash basis)" in _pdf(client, path, pdf_sections, basis="cash", **qs)
-        assert "(cash basis)" not in _pdf(client, path, pdf_sections, **qs)
+        assert _says_accrual(_pdf(client, path, pdf_sections, **qs))
         assert "(cash basis)" in _get(client, f"{path}/csv", basis="cash", **qs).text
-        assert "(cash basis)" not in _get(client, f"{path}/csv", **qs).text
+        assert _says_accrual(_get(client, f"{path}/csv", **qs).text)
 
     def soa(basis):
         return _get(client, "statement-of-activities", basis=basis, **qs).json()
@@ -490,9 +495,9 @@ def test_trial_balance_cash_basis_has_no_receivable(client, scene, pdf_sections)
     assert "(cash basis)" in _pdf(
         client, "trial-balance", pdf_sections, basis="cash", **qs
     )
-    assert "(cash basis)" not in _pdf(client, "trial-balance", pdf_sections, **qs)
+    assert _says_accrual(_pdf(client, "trial-balance", pdf_sections, **qs))
     assert "(cash basis)" in _get(client, "trial-balance/csv", basis="cash", **qs).text
-    assert "(cash basis)" not in _get(client, "trial-balance/csv", **qs).text
+    assert _says_accrual(_get(client, "trial-balance/csv", **qs).text)
     client.put("/api/settings", json={"report_basis": "cash"})
     assert tb()["basis"] == "cash" and row(tb(), "1100")["net_balance"] == 0.0
     assert tb("accrual") == accrual
@@ -513,7 +518,7 @@ def test_the_package_ledger_and_trial_balance_follow_the_company_basis(client, s
     tb_name = next(n for n in names if n.startswith("trial-balance_"))
     gl_name = next(n for n in names if n.startswith("general-ledger_"))
     accrual = package()
-    assert "(cash basis)" not in accrual.read(tb_name).decode("utf-8-sig")
+    assert _says_accrual(accrual.read(tb_name).decode("utf-8-sig"))
     assert "as posted" not in accrual.read("README.txt").decode()
 
     client.put("/api/settings", json={"report_basis": "cash"})

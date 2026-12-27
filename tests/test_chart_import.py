@@ -384,6 +384,78 @@ def test_replace_deactivates_unused_seeded_accounts_but_never_control_or_history
 # --- edges ---------------------------------------------------------------------
 
 
+QBO_ACCOUNT_LIST = (
+    "Account number,Account name,Account type,Detail type,Description,Currency,"
+    "QuickBooks balance,Bank balance\n"
+    "1000,Checking,Bank,Bank,Main operating account,USD,1250.00,1250.00\n"
+    "4000,Service Income,Income,Service/Fee Income,,USD,5000.00,\n"
+    "6000,Rent,Expense,Rent or Lease,Office rent,USD,-1200.00,\n"
+)
+
+EXPECTED_HEADINGS = (
+    "Number",
+    "Name",
+    "Type",
+    "Detail type",
+    "Parent",
+    "Description",
+    "Active",
+)
+
+
+def test_a_qbo_account_list_csv_is_refused_whole_and_points_to_migrate_data(
+    client, db_session, seed_accounts
+):
+    """Issue #1500: QuickBooks Online's Account List shares enough headings
+    with ours to import one account and report only per-row complaints. It is
+    another layout, so the whole file is refused, the headings named, and the
+    person sent to the QuickBooks Online import."""
+    before = {a.id: (a.name, a.account_number) for a in db_session.query(Account).all()}
+    out = _upload(client, QBO_ACCOUNT_LIST, dry_run=0).json()
+    assert out["rows"] == [] and out["created"] == 0 and out["updated"] == 0
+    assert len(out["errors"]) == 1, out["errors"]
+    error = out["errors"][0]
+    for heading in EXPECTED_HEADINGS:
+        assert heading in error, heading
+    assert "QuickBooks Online" in error and "Account List" in error
+    assert "Migrate Data → QuickBooks Online export" in error
+    db_session.expire_all()
+    assert {
+        a.id: (a.name, a.account_number) for a in db_session.query(Account).all()
+    } == before
+
+
+def test_a_qbo_account_list_report_csv_also_points_to_migrate_data(
+    client, seed_accounts
+):
+    text = (
+        Path(__file__).parent
+        / "fixtures/qbo_export_numbered/Pinecrest_Account_List.csv"
+    ).read_text(encoding="utf-8")
+    out = _upload(client, text, dry_run=0).json()
+    assert out["rows"] == [] and out["created"] == 0
+    (error,) = out["errors"]
+    assert "QuickBooks Online Account List" in error
+    assert "Migrate Data → QuickBooks Online export" in error
+
+
+def test_an_unrecognized_chart_csv_layout_is_refused_whole(
+    client, db_session, seed_accounts
+):
+    before = {a.id: (a.name, a.account_number) for a in db_session.query(Account).all()}
+    out = _upload(client, "Widget,Name,Foo\n123,Not an account,bar\n", dry_run=0).json()
+    assert out["rows"] == [] and out["created"] == 0
+    assert len(out["errors"]) == 1, out["errors"]
+    error = out["errors"][0]
+    for heading in EXPECTED_HEADINGS:
+        assert heading in error, heading
+    assert "Migrate Data" not in error
+    db_session.expire_all()
+    assert {
+        a.id: (a.name, a.account_number) for a in db_session.query(Account).all()
+    } == before
+
+
 def test_empty_and_headerless_files_are_refused_plainly(client, seed_accounts):
     r = _upload(client, "   \n")
     assert r.status_code == 400 and "empty" in r.json()["detail"]

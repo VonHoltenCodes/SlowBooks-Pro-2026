@@ -54,12 +54,40 @@ const ItemQuickAdd = {
         return item.code ? `${item.code} — ${item.name}` : item.name;
     },
 
+    // The items a document's own lines hold that its picker's list does not
+    // offer: made inactive since the line was entered. By id, with what
+    // GET /items/{id} says of each.
+    _held: {},
+
+    // Read the items the lines hold and the list lacks, so options() can
+    // name them. A form that edits a saved document calls this once it has
+    // the document; a read that fails leaves the item's number as its name.
+    async hold(items, lines) {
+        const listed = new Set((items || []).map(i => String(i.id)));
+        const ids = [...new Set((lines || []).map(l => l && l.item_id)
+            .filter(id => /^\d+$/.test(String(id)) && !listed.has(String(id))).map(String))];
+        await Promise.all(ids.filter(id => !ItemQuickAdd._held[id]).map(async id => {
+            try { ItemQuickAdd._held[id] = await API.get(`/items/${Number(id)}`); } catch (e) { /* named by its number */ }
+        }));
+    },
+
+    // A line keeps the item it was saved with even when the list no longer
+    // offers that item: the option is added for that line alone, selected
+    // and marked inactive, so opening and saving the document changes
+    // nothing on the line. Without it the select fell back to "--" and the
+    // save dropped the item.
     options(items, selectedId = null) {
         const picked = selectedId === null || selectedId === undefined || selectedId === '' ? null : String(selectedId);
         const opts = (items || []).map(i =>
             `<option value="${i.id}"${picked === String(i.id) ? ' selected' : ''}>${escapeHtml(ItemQuickAdd.label(i))}</option>`).join('');
         const add = ItemQuickAdd.canAdd() ? `<option value="${ItemQuickAdd.NEW}" data-explicit>+ Add item</option>` : '';
-        return `<option value="">--</option>${add}${opts}`;
+        let own = '';
+        if (picked !== null && /^\d+$/.test(picked) && !(items || []).some(i => String(i.id) === picked)) {
+            const held = ItemQuickAdd._held[picked];
+            const name = held ? ItemQuickAdd.label(held) : `Item #${picked}`;
+            own = `<option value="${picked}" selected>${escapeHtml(name)} (inactive)</option>`;
+        }
+        return `<option value="">--</option>${add}${opts}${own}`;
     },
 
     // Only a whole number is an item: "--", "+ Add item" or anything else
@@ -111,10 +139,13 @@ const ItemQuickAdd = {
         const money = purchase
             ? '<input class="iqa-cost" type="number" step="0.0001" placeholder="Cost" aria-label="Item cost" style="width:100%; margin-bottom:4px;">'
             : '<input class="iqa-rate" type="number" step="0.0001" placeholder="Rate" aria-label="Item rate" style="width:100%; margin-bottom:4px;">';
+        // The account is picked or, with Add beside it, made on the spot.
+        const pick = (html) => `<div class="iqa-account-field" style="margin-bottom:4px;">${typeof AccountQuickAdd === 'undefined' ? html
+            : AccountQuickAdd.picker(html, purchase ? 'item-purchase' : 'item-sale')}</div>`;
         const account = purchase
             ? `<label class="iqa-stock-row"><input type="checkbox" class="iqa-stock" style="width:auto; flex:0 0 auto; margin:0;"><span style="white-space:nowrap;">Track quantity on hand (stock)</span></label>
-                <select class="iqa-account" aria-label="Cost of goods account" data-no-search style="width:100%; margin-bottom:4px;"><option value="">-- None --</option></select>`
-            : `<select class="iqa-account iqa-income" aria-label="${T('Income')} account" data-no-search style="width:100%; margin-bottom:4px;"><option value="">-- None --</option></select>`;
+                ${pick('<select class="iqa-account" aria-label="Cost of goods account" data-no-search style="width:100%;"><option value="">-- None --</option></select>')}`
+            : pick(`<select class="iqa-account iqa-income" aria-label="${T('Income')} account" data-no-search style="width:100%;"><option value="">-- None --</option></select>`);
         cell.insertAdjacentHTML('beforeend', `
             <div class="iqa-form" data-side="${side}" style="margin-top:6px; padding:8px; border:1px solid var(--gray-300); border-radius:4px; background:var(--primary-light); min-width:200px;">
                 <div style="font-weight:700; font-size:11px; margin-bottom:6px;">Quick Add Item</div>
@@ -136,8 +167,9 @@ const ItemQuickAdd = {
         const stock = box.querySelector('.iqa-stock');
         if (stock) stock.addEventListener('change', () => ItemQuickAdd._typeChanged(box));
         // Enter saves the item, not the document; Escape closes this form,
-        // not the dialog.
+        // not the dialog. In the new-account panel they are the panel's.
         box.addEventListener('keydown', (e) => {
+            if (e.target.closest('.aqa-panel')) return;
             if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); save(); }
             else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); ItemQuickAdd.cancel(selectEl); }
         });
@@ -158,9 +190,13 @@ const ItemQuickAdd = {
         return types.flatMap(t => usable.filter(a => a.account_type === t));
     },
 
+    // the chart as last read, for the parents a new account is offered
+    _chart: [],
+
     async _loadAccounts(box) {
         let accounts = [];
         try { accounts = await API.get('/accounts'); } catch (e) { return; }
+        ItemQuickAdd._chart = accounts;
         const sel = box.querySelector('.iqa-account');
         if (!sel) return;
         sel.insertAdjacentHTML('beforeend', ItemQuickAdd._accounts(box, accounts).map(a =>
@@ -255,3 +291,20 @@ const ItemQuickAdd = {
         return item;
     },
 };
+
+// The item's own account can be added from the form: income on a sale, cost
+// of goods on a purchase. The pick counts as the operator's (change), so the
+// item's type no longer moves it, and a bill's own Account pickers get the
+// new account too, since picking the item fills its line's Account with it.
+if (typeof AccountQuickAdd !== 'undefined') {
+    [['item-sale', 'income'], ['item-purchase', 'cogs']].forEach(([profile, type]) => {
+        AccountQuickAdd.register(profile, {
+            types: [type],
+            compact: true,
+            change: true,
+            chart: () => ItemQuickAdd._chart,
+            host: (select) => select.closest('.iqa-account-field'),
+            added: (made, select) => AccountQuickAdd.share(made, select),
+        });
+    });
+}

@@ -58,7 +58,9 @@ _ContactPhone = _blankable(50)
 
 class VendorContactCreate(StrictModel):
     """A person at a vendor. One of first name, last name and title is
-    needed: a contact may be a desk ("Accounts Payable") and not a person."""
+    needed: a contact may be a desk ("Accounts Payable") and not a person.
+    The ``receives_`` flags say which documents the contact receives, as on
+    a customer's contact; a contact needs an email to receive any."""
 
     first_name: _ContactName = None
     last_name: _ContactName = None
@@ -70,16 +72,15 @@ class VendorContactCreate(StrictModel):
     # the one contact marked first among the others; marking one clears
     # the mark on the rest
     is_primary: bool = False
+    receives_invoices: bool = False
+    receives_statements: bool = False
+    receives_reminders: bool = False
 
 
 class CustomerContactCreate(VendorContactCreate):
     """A person at a customer, with which emailed documents the person is
     copied on: invoices and estimates, statements, and payment reminders
     and collection letters. A contact needs an email to receive any."""
-
-    receives_invoices: bool = False
-    receives_statements: bool = False
-    receives_reminders: bool = False
 
 
 class VendorContactUpdate(StrictModel):
@@ -93,19 +94,20 @@ class VendorContactUpdate(StrictModel):
     is_primary: Optional[bool] = None
     # false keeps the contact, shown as inactive, and stops every email to it
     is_active: Optional[bool] = None
-
-
-class CustomerContactUpdate(VendorContactUpdate):
     receives_invoices: Optional[bool] = None
     receives_statements: Optional[bool] = None
     receives_reminders: Optional[bool] = None
 
 
+class CustomerContactUpdate(VendorContactUpdate):
+    """A customer's contact changes the same fields as a vendor's."""
+
+
 class ContactResponse(BaseModel):
     """A contact as the contact routes and the customer and vendor
     responses answer it. ``display_name`` is the person's name, or the
-    title of a contact with no name. The ``receives_`` flags are always
-    false on a vendor's contact."""
+    title of a contact with no name. The ``receives_`` flags say which
+    documents the contact receives."""
 
     id: int
     customer_id: Optional[int] = None

@@ -177,7 +177,11 @@ def build_package(
                 f"financial-statements_{s}_{e}.pdf",
                 pdf,
                 "the Financial Statements Pack: Profit & Loss, Balance Sheet and Trial Balance"
-                + (" (on a cash basis)" if basis == "cash" else ""),
+                + (
+                    " (on a cash basis)"
+                    if basis == "cash"
+                    else " (on an accrual basis)"
+                ),
             )
         )
     except Exception as exc:  # no PDF renderer on this install

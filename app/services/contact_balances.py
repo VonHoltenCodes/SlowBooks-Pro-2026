@@ -264,7 +264,10 @@ def vendor_balances(
 
     bills = db.query(
         Bill.vendor_id, Bill.exchange_rate, func.sum(Bill.balance_due)
-    ).filter(Bill.status != BillStatus.VOID, Bill.balance_due > 0)
+    ).filter(
+        Bill.status.notin_((BillStatus.VOID, BillStatus.DRAFT)),
+        Bill.balance_due > 0,
+    )
     if ids is not None:
         bills = bills.filter(Bill.vendor_id.in_(ids))
     for vid, rate, total in bills.group_by(Bill.vendor_id, Bill.exchange_rate):

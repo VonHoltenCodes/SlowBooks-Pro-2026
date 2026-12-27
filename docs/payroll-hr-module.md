@@ -34,20 +34,52 @@ years SlowBooks has them. A run dated earlier than a state's oldest tables
 year's and carries a warning saying so, wherever the run is read (a run an
 earlier version made shows it too: that version kept one year's tables).
 A run is refused, before anything is written, when its pay date's year has
-no federal schedules, or is later than the newest year a stub's work or
-withholding state has tables for (#835): a later year is never figured with
-an earlier year's tables. 2027 state tables are added state by state as each
+no federal schedules; that refusal has no override. A run whose pay date is
+later than the newest year a stub's work or withholding state has tables for
+(#835) is also refused by default, with a sentence naming the state and how
+to go on, but payroll is never blocked because a state has not published
+(#1590): on the pay run form a person ticks "Figure Tennessee with its 2026
+tables" (the form shows the tick after the refusal, unticked), and the run
+is made with that state's withholding, unemployment wage base and other
+state items from the newest year SlowBooks Pro keeps for it, while the
+federal figures stay the pay date's year. Figures of the pay date's year the
+state has already published replace the matching ones of those tables (#1392;
+`app/services/state_tax/published_2027.py` lists each one and what it
+replaces, or why it replaces nothing): a 2027 Rhode Island run takes TDI at
+1.2%, not 2026's 1.1%. The run records the choice
+(`pay_runs.prior_state_tables`, e.g. `GA:2026`) and each stub the published
+figures it was figured with; the run's view says "Tennessee figured with 2026
+tables (chosen when the run was made)", and for a state with published
+figures names them. The audit log
+has an `OVERRIDE` row on `pay_runs` naming the person, the run, and each
+state with its tables' year. The request field is `use_prior_state_tables`;
+it is left out of the published API schema, and a request made with an API
+token (an AI assistant's) is refused with a sentence saying a person must
+make the choice in the app. A state that has the year's tables needs no tick
+and records nothing. 2027 state tables are added state by state as each
 state publishes them (California, New York and Washington in their engines,
-the others in `app/services/state_tax/tables_2027.py`); a state without them
-refuses a 2027 pay date with a sentence naming it. The states with 2027
-tables are California, Colorado, Florida, Iowa, Kentucky, Missouri, Nebraska,
-Nevada, New Hampshire, New York, Oklahoma, Pennsylvania, South Carolina,
-South Dakota, Texas, Washington and Wyoming (#835, #1392). The 2027 federal schedules are
+the others in `app/services/state_tax/tables_2027.py`). The states with 2027
+tables (as of 2026-12-24) are Alabama, Alaska, Arizona, California, Colorado, Connecticut, the
+District of Columbia, Florida, Idaho, Illinois, Indiana, Iowa, Kansas, Kentucky, Maine, Michigan,
+Minnesota, Missouri, Montana, Nebraska, Nevada, New Hampshire, New Jersey, New York, North Carolina, Ohio,
+Oklahoma, Oregon, Pennsylvania, South Carolina, South Dakota, Texas, Utah, Vermont, Virginia,
+Washington, West Virginia, Wisconsin and Wyoming (#835, #1392, #1590). The
+other twelve (Arkansas, Delaware, Georgia, Hawaii, Louisiana, Maryland,
+Massachusetts, Mississippi, New Mexico, North Dakota,
+Rhode Island and Tennessee) wait for their states to
+publish; `docs/state-withholding.md` says, state by state, what each one
+waits for. A
+state's 2027 tables are its 2027 publication, or the withholding table it
+still has in force on 2027-01-01 (no end date, no year limit, no revision
+announced): Alabama, the District of Columbia, Idaho, Kansas, New Jersey, Ohio, Utah, West
+Virginia and Wisconsin are figured that way. The 2027 federal schedules are
 Publication 15-T (2027)'s, final, dated Dec 2, 2026 (`FEDERAL_2027_SOURCE`
 names it): a 2027 pay date is figured when every stub's work and withholding
 state has 2027 tables (or the stub has no work state, so no state taxes),
-and refused, naming the states, when one does not. A 2028 pay date is
-refused until Pub 15-T (2028).
+and refused, naming the states, when one does not, until a person ticks to
+figure those states with their 2026 tables and the 2027 figures they have
+published. A 2028 pay date is refused until
+Pub 15-T (2028).
 
 Washington PFML's employer share and Paid Leave Oregon's apply by headcount:
 the pay run counts the company's active employees and charges the employer
@@ -143,7 +175,7 @@ entries, approve them, and tick **Use approved time entries** on the pay run.
 | Method + Path | Purpose |
 |---------------|---------|
 | `GET/POST /api/benefits/codes`, `PUT/DELETE …/{id}` | Benefit code catalog (retire, never delete) |
-| `POST /api/benefits/codes/seed-standard` | Section 125, HSA, 401(k) w/ tiered match, Roth, union, loan, employer health, GTL |
+| `POST /api/benefits/codes/seed-standard` | Section 125, HSA, 401(k) w/ tiered match, SIMPLE IRA, Roth, union, loan, employer health, GTL (the retirement, HSA and GTL codes with their W-2 box 12 codes) |
 | `GET/POST /api/benefits/codes/{id}/rates` | Effective-dated rates + limits (previous row closes itself) |
 | `GET/POST/PUT/DELETE /api/benefits/groups…` | Employee groups, their code sets and members |
 | `GET/POST/PUT/DELETE /api/benefits/enrollments` | Per-employee assignments (end-date keeps history) |
@@ -182,6 +214,7 @@ the header and a tamper-evident audit hash in the footer. The SPA's
 | `POST /api/payroll/forms/940/{year}` | Form 940 FUTA — first $7,000 per employee at 0.6% (6.0% less the full state credit). When the company's state is a credit-reduction state for the year (Schedule A: California 1.2% and the U.S. Virgin Islands 4.5% for 2025; for 2026 California 1.5% and the Virgin Islands nothing, having repaid its advances before November 10, 2026, per the Department of Labor's final determination, #809), the form adds line 11 and line 12 for it (2.31.3); every employee's wages are treated as paid in the company's state. Each later year's row is added when the Department of Labor posts its final list in November (JSON); `credit_reduction` (line 11), `credit_reduction_state` and `credit_reduction_rate` are the same as `GET /api/tax-forms/940`'s, and read `0.00`, null and `0` for a state with no reduction that year (#810) |
 | `GET, POST /api/payroll/forms/940/{year}/pdf` | Form 940 PDF |
 | `POST /api/payroll/forms/941/{year}/{quarter}` | Quarterly Form 941 figures: lines 1-3, 5a-5e, 6, 7 and 12 (JSON); a quarter other than 1 to 4 is a 422, "Quarter must be 1, 2, 3 or 4.", as a year outside 1900 to 9999 is (#810; it was a 400), here and on `/api/tax-forms` (941, SUI, liability). Deposits and balance due (lines 11-13), Schedule B and Form 941-X are not produced |
+| `GET /api/tax-forms/941?year=&quarter=` | The same figures under the 941 PDF's own names, and `company`: the employer's `name`, `address`, `city`, `state`, `zip` and `ein`, as the PDF prints them (#1753) |
 | `GET, POST /api/payroll/forms/941/{year}/{quarter}/pdf` | Form 941 PDF |
 | `GET /api/document-audits` | List audit rows (newest first), filterable by `doc_type` + `doc_key` |
 | `GET /api/document-audits/{id}` | One audit row — for verifying a PDF by its footer ID |
@@ -231,7 +264,9 @@ All return `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
 | `GET /portal/{token}/profile` | 30/min | W-4 + address form |
 | `POST /portal/{token}/profile` | 10/min | Save W-4 + address |
 | `GET /portal/{token}/bank` | 30/min | List direct-deposit accounts |
-| `POST /portal/{token}/bank` | 10/min | Add bank account (Fernet-encrypted at rest) |
+| `POST /portal/{token}/bank` | 10/min | Add bank account (Fernet-encrypted at rest), with its split: entire check, a fixed amount, a percentage or the balance remaining |
+| `POST /portal/bank/{account_id}/update` | 10/min | Change one of the employee's own accounts: nickname, split, amount or percent, order, active |
+| `POST /portal/bank/{account_id}/delete` | 10/min | Remove one of the employee's own accounts |
 | `GET /portal/{token}/pto` | 30/min | Balances + request form |
 | `POST /portal/{token}/pto` | 10/min | Submit a PTO request |
 | `POST /portal/pto/{request_id}/withdraw` | 10/min | Withdraw the employee's own request while it is still pending |
@@ -277,6 +312,30 @@ two 10-character identifiers (`ach_immediate_origin`, `ach_company_id`),
 which are "1" + the EIN unless the bank says otherwise and are filled from
 the company tax id when blank. Employees' own accounts are entered on the
 employee (`/api/employees/{id}/bank-accounts`) or by them in the portal.
+
+**Splitting the check.** Each account takes the entire check, a fixed
+dollar amount, a percentage of net pay, or the balance remaining. To split
+pay across accounts, give the others a fixed amount or a percentage and set
+one to Balance Remaining; the fixed and percent accounts are paid in their
+split order, and the Balance Remaining account gets what is left. An
+administrator (the employee's Bank Accounts, **Edit**, or
+`PUT /api/employees/{id}/bank-accounts/{account_id}`) and the employee (the
+portal's Bank Accounts page) can change the split, the amount and the order
+later without entering the account numbers again. Refused, with a sentence:
+a fixed amount or percentage of zero, a percentage over 100, active
+percentages adding up to more than 100%, a second active Balance Remaining
+account, and an Entire Check account beside other active accounts. In the
+portal, the Balance Remaining account cannot be removed, switched off or
+changed to another kind while a fixed or percent account still needs it. A fixed
+amount larger than a check pays what the check has; a split that leaves net
+pay over with no Balance Remaining account stops the file with a sentence
+naming the employee. Adding, changing and removing an account, from either
+side, is recorded in the audit log (`employee_bank_accounts`, account
+numbers redacted). A change made in the portal names the employee as
+"employee: Jane Doe (portal)", as do the portal's W-4 and address saves and
+its time-off requests and withdrawals. Removing the last account is allowed:
+the employee is then paid by check, the pay run view says so on their stub,
+and the direct deposit file leaves them out.
 
 | Method + Path | Purpose |
 |---------------|---------|
@@ -333,8 +392,8 @@ nothing posts exactly as before. The table is
 | Social Security payable (both shares) | `payroll_social_security_account_id` | a liability | 2330 (2300) |
 | Medicare payable (both shares) | `payroll_medicare_account_id` | a liability | 2340 (2300) |
 | FUTA payable | `payroll_futa_account_id` | a liability | 2350 (2300) |
-| SUTA payable | `payroll_suta_account_id` | a liability | 2360 (2300) |
-| Other payroll deductions payable | `payroll_other_deductions_account_id` | a liability | 2370 (2300) |
+| SUTA payable (the employer's state unemployment, and the employee's share in Alaska, New Jersey and Pennsylvania) | `payroll_suta_account_id` | a liability | 2360 (2300) |
+| Other payroll deductions payable (garnishments, state taxes other than income tax and unemployment, deductions typed on a stub) | `payroll_other_deductions_account_id` | a liability | 2370 (2300) |
 
 Reimbursements (6140, else 6950) and benefit codes (each code's own
 accounts, 6150 for the rest) are not settings. The save refuses an account
@@ -404,6 +463,15 @@ Who reads it, each on purpose:
 - **941**: the quarter's own opening figures (the old system filed its
   finished quarters); earlier quarters fill the wage base and the Additional
   Medicare threshold.
+  Line 1 (`line_1_employees`) counts employees with wages for a pay period
+  that includes the 12th of the quarter's last month. An opening has no pay
+  periods, so its employees are not on line 1 unless a pay run puts them
+  there; `line_1_opening_employees` counts those left out, and the PDF says
+  so beside line 1. `num_employees` stays everyone paid in the quarter.
+  Line 16 (`month_liability`, #1753) is line 12's liability by the month of
+  the pay date, in the quarter's order, for a monthly schedule depositor. An
+  opening has no month: its liability is `opening_liability`, and the three
+  months and it add up to line 12.
 - **Tax liability schedule**: the quarter's opening amounts, as
   `prior_system` on each line beside `due` (what is left to deposit), so the
   941 line equals line 12.
@@ -425,6 +493,10 @@ Who reads it, each on purpose:
   re-figures it that way too (`legacy=True`); the same hash means the pay
   runs are as they were (`matches`, `figured_before_2_29`), and the
   sentence says the form comes out differently now.
+  A 941 generated before line 1 had its own count (#1752) is compared
+  without it (`without_line_1`), and the sentence gives both counts when
+  they differ; one generated before the tax by month (#1753) is compared
+  without that (`without_months`), and the sentence says the lines are new.
 - Not counted: benefit remittances, the pay-run list, NACHA and the payroll
   journal.
 

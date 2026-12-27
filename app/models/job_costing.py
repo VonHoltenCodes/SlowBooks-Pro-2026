@@ -40,7 +40,17 @@ from app.database import Base
 # material_slip: posted by a field ticket's material slip (construction)
 JOB_COST_SOURCES = ("manual", "time_entry", "allocation", "material_slip")
 JOB_COST_STATUSES = ("posted", "void")
-ALLOCATION_METHODS = ("percent", "hours", "revenue", "costs", "equal")
+# self_performed and cost_type (#1567): costs with subcontract (and, if
+# chosen, material) left out, and costs weighted by a percent per cost type
+ALLOCATION_METHODS = (
+    "percent",
+    "hours",
+    "revenue",
+    "costs",
+    "equal",
+    "self_performed",
+    "cost_type",
+)
 
 # The starting set every company gets. Codes are the stable key the
 # cost_codes.cost_type column and every report use; names are editable.
@@ -103,6 +113,9 @@ class Equipment(Base):
     recovery_account_id = Column(Integer, ForeignKey("accounts.id"), nullable=True)
     notes = Column(Text, nullable=True)
     is_active = Column(Boolean, nullable=False, default=True)
+    # The fixed asset this unit is on the books as (#1568): its depreciation
+    # is a cost of the unit on the equipment report. NULL = none linked.
+    fixed_asset_id = Column(Integer, ForeignKey("fixed_assets.id"), nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(
@@ -111,6 +124,7 @@ class Equipment(Base):
 
     cost_code = relationship("CostCode")
     recovery_account = relationship("Account")
+    fixed_asset = relationship("FixedAsset")
 
 
 class JobCost(Base):

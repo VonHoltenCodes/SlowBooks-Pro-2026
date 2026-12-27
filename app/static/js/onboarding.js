@@ -33,33 +33,31 @@ const OnboardingPage = {
             emps.map(emp => API.get(`/onboarding/${emp.id}`).catch(() => null))
         );
 
-        html += `<div class="table-container"><table>
-            <thead><tr>
-                <th scope="col">Name</th>
-                <th scope="col" class="amount">Complete</th>
-                <th scope="col" class="amount">Total</th>
-                <th scope="col" class="amount">%</th>
-                <th scope="col">Actions</th>
-            </tr></thead><tbody>`;
-
-        for (let i = 0; i < emps.length; i++) {
-            const emp = emps[i];
-            const cl  = checklists[i];
-            const complete = cl ? cl.complete        : 0;
-            const total    = cl ? cl.total           : 0;
-            const pct      = cl ? cl.percent_complete : 0;
-            html += `<tr>
-                <td><strong>${escapeHtml(emp.first_name)} ${escapeHtml(emp.last_name)}</strong></td>
-                <td class="amount">${complete}</td>
-                <td class="amount">${total}</td>
-                <td class="amount">${pct}%</td>
+        const rows = emps.map((emp, i) => {
+            const cl = checklists[i];
+            return {
+                id: emp.id, emp,
+                complete: cl ? cl.complete : 0,
+                total: cl ? cl.total : 0,
+                pct: cl ? cl.percent_complete : 0,
+            };
+        });
+        html += listViewHtml({
+            id: 'onboarding-list',
+            columns: ['Name', { label: 'Complete', cls: 'amount', key: 'complete' }, { label: 'Total', cls: 'amount', key: 'total' },
+                { label: '%', cls: 'amount', key: 'pct' }, 'Actions'],
+            sort: { id: 'onboarding-list' },
+            items: rows,
+            row: r => `<tr data-id="${Number(r.id)}">
+                <td><strong>${escapeHtml(r.emp.first_name)} ${escapeHtml(r.emp.last_name)}</strong></td>
+                <td class="amount">${r.complete}</td>
+                <td class="amount">${r.total}</td>
+                <td class="amount">${r.pct}%</td>
                 <td class="actions">
-                    <button class="btn btn-sm btn-secondary" onclick="OnboardingPage.viewChecklist(${emp.id})">View Checklist</button>
+                    <button class="btn btn-sm btn-secondary" onclick="OnboardingPage.viewChecklist(${r.emp.id})">View Checklist</button>
                 </td>
-            </tr>`;
-        }
-
-        html += '</tbody></table></div>';
+            </tr>`,
+        });
         return html;
     },
 
@@ -117,7 +115,7 @@ const OnboardingPage = {
             <div class="table-container">
                 <table>
                     <thead><tr>
-                        <th scope="col">Task</th><th scope="col">Status</th><th scope="col">Signed</th><th scope="col">Actions</th>
+                        <th scope="col">Task</th><th scope="col">Status</th><th scope="col">Signed</th><th scope="col" class="actions">Actions</th>
                     </tr></thead>
                     <tbody>${rows}</tbody>
                 </table>

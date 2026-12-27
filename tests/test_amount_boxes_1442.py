@@ -938,6 +938,7 @@ AMOUNT_FORMS = {
         "BenefitsPage.saveRate(event,",
         "BenefitsPage.saveEnrollment(event",
     ],
+    "earnings_types.js": ["EarningsTypesPage.save(event"],
     "billing_schedule.js": ["BillingSchedulePage.save(event)"],
     "bills.js": [
         "BillsPage.saveTakeDiscount(event,",
@@ -961,6 +962,8 @@ AMOUNT_FORMS = {
     ],
     "invoices.js": ["InvoicesPage.saveWriteOff(event,"],
     "job_costs.js": ["JobCostsPage.saveAllocate(event)"],
+    # lien waivers and notices received (#1569)
+    "lien_papers.js": ["LienPapers.saveWaiver(event,", "LienPapers.saveNotice(event,"],
     "jobs.js": [
         "JobsPage.saveContract(event)",
         "JobsPage.coReturnAllowanceSubmit(event,",
@@ -989,7 +992,8 @@ LEFT = {
     ("benefits.js", 'name="rate_employer_match_limit_pct"'): "a percent of gross",
     ("benefits.js", 'name="employer_match_limit_pct"'): "a percent of gross",
     ("employees.js", 'name="burden_pct"'): "a percent",
-    ("employees.js", 'name="local_tax_rate"'): "a percent",
+    ("local_tax.js", 'name="local_tax_rate"'): "a percent",
+    ("earnings_types.js", 'class="pr-earn-hours"'): "hours",
     ("jobs.js", 'id="c-ret"'): "a percent",
     ("jobs.js", 'id="pa-pct"'): "a percent",
     ("purchase_orders.js", 'name="retainage_pct"'): "a percent",
@@ -1151,10 +1155,14 @@ FIXED = [
     ("benefits.js", 'cap"'),
     ("benefits.js", 'name="wage_base_ceiling"'),
     ("benefits.js", 'name="balance_remaining"'),
+    ("earnings_types.js", 'name="flat_amount"'),
+    ("earnings_types.js", 'class="money pr-earn-amount"'),
     ("journal.js", 'class="je-debit money"'),
     ("journal.js", 'class="je-credit money"'),
     ("batch_payments.js", 'class="batch-amt money"'),
     ("billing_schedule.js", 'id="bs-total"'),
+    ("lien_papers.js", 'id="lw-amount"'),
+    ("lien_papers.js", 'id="ln-amount"'),
 ]
 
 

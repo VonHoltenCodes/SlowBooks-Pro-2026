@@ -63,6 +63,14 @@
                 Generated {{ generated_on }}
             </div>
         </div>
+        {% if section.paragraphs %}
+        {# the pack's notes to the financial statements (#1459): the
+           accountant's own text, paragraphs of plain text, escaped here #}
+        <div class="pack-notes">
+            {% for paragraph in section.paragraphs %}<p>{{ paragraph }}</p>
+            {% endfor %}
+        </div>
+        {% else %}
         {% set cap = section | word_cap(paper_size, landscape) %}
         <table class="report" id="report-{{ loop.index }}">
             <thead>
@@ -88,6 +96,7 @@
                 {% endfor %}
             </tbody>
         </table>
+        {% endif %}
         {% if section.note %}<p class="report-note" style="margin-top:10px; font-size:10px; color:#666;">{{ section.note }}</p>{% endif %}
     </div>
     {% endfor %}

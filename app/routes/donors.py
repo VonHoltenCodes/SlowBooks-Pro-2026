@@ -153,14 +153,15 @@ def acknowledgment_email(
                 reads_mail_server_words(request),
             ),
         )
-    from app.services.email_errors import note_for_last_send
+    from app.services.email_errors import note_for_last_send, with_test_mode
 
     answer = {"sent": True, "recipient": recipient}
     # a copy the server refused (an Always CC address, say)
     note = note_for_last_send(db, f"acknowledgment_{kind}", gift_id)
     if note:
         answer["note"] = note
-    return answer
+    # while test mode is on, where it went (#1556)
+    return with_test_mode(db, answer)
 
 
 # ── Year-end giving statements ───────────────────────────────────────────
@@ -370,5 +371,7 @@ def giving_statements_batch_email(
     from app.services.email_errors import with_notes
 
     return with_notes(
-        {"sent": sent, "failed": failed, "skipped": skipped, "errors": errors}, notes
+        {"sent": sent, "failed": failed, "skipped": skipped, "errors": errors},
+        notes,
+        db,
     )

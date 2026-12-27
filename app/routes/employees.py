@@ -18,7 +18,11 @@ from fastapi import (
     File,
     Form,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from typing import Literal
+
+from app.schemas.common import StrictModel
 
 from app.services.terminology import said
 from app.database import get_db
@@ -30,7 +34,7 @@ from app.models.bank_accounts import (
     DepositType,
 )
 from app.models.payroll import Employee
-from app.routes._roles import may_run_payroll
+from app.routes._roles import may_run_payroll, require_admin
 from app.routes.attachments import (
     _sanitize_filename,
     ALLOWED_EXTENSIONS,
@@ -43,12 +47,19 @@ from app.schemas.payroll import (
     EmployeeUpdate,
     EmployeeResponse,
     BankAccountCreate,
+    BankAccountUpdate,
     BankAccountResponse,
     YTDResponse,
 )
-from app.services import file_store
+from app.services import employee_number, employee_ssn, file_store
 from app.services.encryption import encrypt
-from app.services.nacha_export import validate_routing_number
+from app.services.nacha_export import (
+    next_split_priority,
+    validate_deposit_split,
+    validate_routing_number,
+)
+from app.services.local_tax import LocalTaxProblem
+from app.services.local_tax import check_employee as check_local_tax_fields
 from app.services.onboarding import seed_onboarding_tasks
 from app.services.state_tax import is_supported as state_is_supported
 from app.services.upload_limits import read_limited
@@ -88,6 +99,7 @@ router = APIRouter(prefix="/api/employees", tags=["employees"])
 # tax elections, home address and the SSN tail are HR's (GHSA-pwj7-6qq3-h4fj).
 _EMPLOYEE_PRIVATE_DEFAULTS = {
     "ssn_last_four": None,
+    "has_full_ssn": False,
     "pay_rate": 0,
     "cost_rate": None,
     "burden_pct": None,
@@ -108,6 +120,15 @@ _EMPLOYEE_PRIVATE_DEFAULTS = {
     "state_extra_withholding": 0,
     "state_rate_override": None,
     "local_tax_rate": None,
+    "resident_tax_jurisdiction_id": None,
+    "work_tax_jurisdiction_id": None,
+    "lst_exempt": False,
+    "lst_exempt_reason": None,
+    "scorp_shareholder": False,
+    # the union classification says the wage (#1654)
+    "union_local_id": None,
+    "union_classification_id": None,
+    "union_member_number": None,
 }
 
 
@@ -147,6 +168,71 @@ def get_employee(request: Request, emp_id: int, db: Session = Depends(get_db)):
 _TERRITORIES = {"PR", "GU", "VI", "AS", "MP"}
 
 
+def _take_full_ssn(request: Request, fields: dict):
+    """Pull the full Social Security number (#1654) out of a create or
+    update body: absent, or the value to save ("" or None clears it).
+
+    Saving or clearing it is a payroll role's: an administrator signed in.
+    An API token never writes it, whatever its grants, the way no token
+    reaches an employee's bank accounts. The value is checked here and never
+    repeated in a refusal."""
+    if "ssn" not in fields:
+        return _ABSENT
+    raw = fields.pop("ssn")
+    if getattr(getattr(request, "state", None), "token_principal", None):
+        raise HTTPException(status_code=403, detail=_TOKEN_SSN_REFUSAL)
+    if not may_run_payroll(request):
+        raise HTTPException(status_code=403, detail="Admin role required")
+    if raw is not None and not isinstance(raw, str):
+        raise HTTPException(status_code=400, detail=employee_ssn.INVALID_MESSAGE)
+    if raw and raw.strip():
+        try:
+            digits = employee_ssn.normalize(raw)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        last = (fields.get("ssn_last_four") or "").strip()
+        if "ssn_last_four" in fields and last and last != digits[-4:]:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "The last four don't match the full Social Security "
+                    "number. Enter one or the other; the last four are taken "
+                    "from the full number."
+                ),
+            )
+        fields.pop("ssn_last_four", None)
+        return digits
+    return None
+
+
+def _guard_last_four(fields: dict, emp: Employee | None, full) -> None:
+    """A new last four on a record holding a full number would leave the
+    two out of step: refused, unless the same request replaces or clears
+    the full number."""
+    if emp is None or not emp.ssn_enc or full is not _ABSENT:
+        return
+    if "ssn_last_four" not in fields:
+        return
+    last = (fields["ssn_last_four"] or "").strip() or None
+    if last != emp.ssn_last_four:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "This employee has a full Social Security number on file. "
+                "Enter the new full number, or clear it, to change the last four."
+            ),
+        )
+
+
+# no "ssn" in the body: leave the stored full number as it is
+_ABSENT = object()
+_TOKEN_SSN_REFUSAL = (
+    "An API token cannot save or clear a full Social Security number: it is "
+    "entered by an administrator signed in to SlowBooks Pro. Send the last "
+    "four in ssn_last_four instead."
+)
+
+
 def _clean_employee_fields(fields: dict) -> dict:
     """Refuse, in words, the values payroll cannot use, and tidy the rest.
 
@@ -165,6 +251,20 @@ def _clean_employee_fields(fields: dict) -> dict:
                 ),
             )
         fields["ssn_last_four"] = ssn or None
+    if "employee_number" in fields:
+        # the company's own number (2.33.1): letters, digits, dashes; never
+        # a Social Security number; blank is none
+        try:
+            fields["employee_number"] = employee_number.normalize(
+                fields["employee_number"]
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+    if "union_member_number" in fields:
+        # the member's union number (#1654): text, blank is none
+        fields["union_member_number"] = (
+            fields["union_member_number"] or ""
+        ).strip() or None
     if fields.get("pay_rate") is not None and fields["pay_rate"] < 0:
         raise HTTPException(
             status_code=400,
@@ -192,30 +292,211 @@ def _clean_employee_fields(fields: dict) -> dict:
     return fields
 
 
+def _check_number_free(db: Session, fields: dict, emp: Employee = None) -> None:
+    """An employee number (2.33.1) belongs to one employee, any case."""
+    number = fields.get("employee_number")
+    if not number:
+        return
+    other = employee_number.taken_by(db, number, emp.id if emp is not None else None)
+    if other is not None:
+        raise HTTPException(
+            status_code=409, detail=employee_number.taken_message(number, other)
+        )
+
+
+def _refuse_if_number_taken(db: Session, fields: dict) -> None:
+    """After the database refused a write: two saves of one number at the
+    same moment both pass the check above, and the unique index refuses the
+    second. Say so in the same words; any other refusal is not ours."""
+    db.rollback()
+    number = fields.get("employee_number")
+    other = employee_number.find(db, number) if number else None
+    if other is not None:
+        raise HTTPException(
+            status_code=409, detail=employee_number.taken_message(number, other)
+        )
+
+
+def _commit_employee(db: Session, fields: dict) -> None:
+    try:
+        db.commit()
+    except IntegrityError:
+        _refuse_if_number_taken(db, fields)
+        raise
+
+
+def _check_local_tax(db: Session, fields: dict, emp: Employee = None) -> None:
+    """The local tax jurisdictions and exemption (#1691)."""
+    try:
+        check_local_tax_fields(db, fields, emp)
+    except LocalTaxProblem as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+def _check_union_home(db: Session, fields: dict, emp: Employee = None) -> None:
+    """The home local and classification (#1654) are on file and agree: a
+    classification belongs to one local. A classification sent without a
+    local takes its own local."""
+    from app.models.union_payroll import UnionClassification, UnionLocal
+
+    if "union_local_id" not in fields and "union_classification_id" not in fields:
+        return
+    local_id = fields.get(
+        "union_local_id", emp.union_local_id if emp is not None else None
+    )
+    class_id = fields.get(
+        "union_classification_id",
+        emp.union_classification_id if emp is not None else None,
+    )
+    if local_id is not None and not db.get(UnionLocal, local_id):
+        raise HTTPException(
+            status_code=422, detail="The home local chosen is not on file."
+        )
+    if class_id is None:
+        _not_a_determination(db, local_id)
+        return
+    c = db.get(UnionClassification, class_id)
+    if c is None:
+        raise HTTPException(
+            status_code=422, detail="The union classification chosen is not on file."
+        )
+    _not_a_determination(db, local_id if local_id is not None else c.local_id)
+    if local_id is None:
+        fields["union_local_id"] = c.local_id
+    elif c.local_id != local_id:
+        raise HTTPException(
+            status_code=422,
+            detail=said(
+                "{} is a classification of another local. Choose one of the "
+                "home local's classifications, or change the home local.",
+                c.name,
+            ),
+        )
+
+
+def _not_a_determination(db: Session, local_id) -> None:
+    """A wage determination (#1654, piece 5) is no one's home local: an
+    employee with none is paid at least its wage on the jobs it governs."""
+    from app.models.union_payroll import UnionLocal
+
+    local = db.get(UnionLocal, local_id) if local_id is not None else None
+    if local is not None and local.kind == "prevailing_wage":
+        raise HTTPException(
+            status_code=422,
+            detail=said(
+                "{} is a wage determination, not a union local, so it can't be "
+                "a home local. Leave the home local empty: on a job the "
+                "determination governs the pay run pays at least its wage.",
+                local.name,
+            ),
+        )
+
+
 @router.post("", response_model=EmployeeResponse, status_code=201)
-def create_employee(data: EmployeeCreate, db: Session = Depends(get_db)):
-    emp = Employee(**_clean_employee_fields(data.model_dump()))
+def create_employee(
+    request: Request, data: EmployeeCreate, db: Session = Depends(get_db)
+):
+    fields = data.model_dump(exclude={"ssn"})
+    if "ssn" in data.model_fields_set:
+        fields["ssn"] = data.ssn
+    full = _take_full_ssn(request, fields)
+    fields = _clean_employee_fields(fields)
+    _check_number_free(db, fields)
+    _check_union_home(db, fields)
+    _check_local_tax(db, fields)
+    emp = Employee(**fields)
+    if full is not _ABSENT:
+        employee_ssn.store(emp, full)
     # Every new hire gets a self-service portal token and an onboarding checklist.
     _mint_portal_token(emp)
     db.add(emp)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        _refuse_if_number_taken(db, fields)
+        raise
     seed_onboarding_tasks(db, emp.id)
-    db.commit()
+    _commit_employee(db, fields)
     db.refresh(emp)
     return emp
 
 
 @router.put("/{emp_id}", response_model=EmployeeResponse)
-def update_employee(emp_id: int, data: EmployeeUpdate, db: Session = Depends(get_db)):
+def update_employee(
+    request: Request, emp_id: int, data: EmployeeUpdate, db: Session = Depends(get_db)
+):
     emp = db.query(Employee).filter(Employee.id == emp_id).first()
     if not emp:
         raise HTTPException(status_code=404, detail="Employee not found")
     update_data = reject_null_updates(Employee, data.model_dump(exclude_unset=True))
-    for key, val in _clean_employee_fields(update_data).items():
+    full = _take_full_ssn(request, update_data)
+    _guard_last_four(update_data, emp, full)
+    _check_union_home(db, update_data, emp)
+    _check_local_tax(db, update_data, emp)
+    update_data = _clean_employee_fields(update_data)
+    _check_number_free(db, update_data, emp)
+    for key, val in update_data.items():
         setattr(emp, key, val)
-    db.commit()
+    if full is not _ABSENT:
+        employee_ssn.store(emp, full)
+    _commit_employee(db, update_data)
     db.refresh(emp)
     return emp
+
+
+# --- The full Social Security number (#1654) --------------------------------
+class SsnRevealRequest(StrictModel):
+    # why it is read: shown on the screen, printed, or written to a file
+    purpose: Literal["view", "print", "export"] = "view"
+
+
+@router.post("/{emp_id}/ssn")
+def reveal_full_ssn(
+    request: Request,
+    emp_id: int,
+    data: SsnRevealRequest,
+    db: Session = Depends(get_db),
+):
+    """The employee's full Social Security number, for an administrator
+    signed in (the employee form's Show button). Every call writes an audit
+    row naming who, which employee and the purpose, never the number.
+
+    The role gate in app.main already refuses every other role and every
+    API token on this path (it is one of the employee's HR parts, like the
+    bank accounts); the check here says so again, so the rule holds if the
+    gate's list ever changes. ``ssn`` is null with ``note`` when only the
+    last four are on file."""
+    if getattr(getattr(request, "state", None), "token_principal", None):
+        raise HTTPException(status_code=403, detail=_TOKEN_REVEAL_REFUSAL)
+    require_admin(request)
+    emp = db.query(Employee).filter(Employee.id == emp_id).first()
+    if not emp:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    try:
+        number = employee_ssn.full_ssn_for_document(
+            db, emp, data.purpose, db.info.get("acting_username")
+        )
+    except employee_ssn.SsnUnreadable as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    db.commit()
+    answer = {
+        "employee_id": emp.id,
+        "ssn": number,
+        "ssn_last_four": emp.ssn_last_four,
+        "has_full_ssn": emp.has_full_ssn,
+    }
+    if number is None:
+        answer["note"] = (
+            "Only the last four of this employee's Social Security number "
+            "are on file."
+        )
+    return answer
+
+
+_TOKEN_REVEAL_REFUSAL = (
+    "An API token cannot read a full Social Security number: it is shown to "
+    "an administrator signed in to SlowBooks Pro."
+)
 
 
 # --- Self-service portal access -------------------------------------------
@@ -409,6 +690,8 @@ def get_employee_ytd(
         federal=float(totals["federal"]),
         state=float(totals["state"]),
         state_other=float(totals["state_other"]),
+        local_income_tax=float(totals["local_income_tax"]),
+        local_services_tax=float(totals["local_services_tax"]),
         ss=float(totals["ss"]),
         medicare=float(totals["medicare"]),
         pretax_deductions=float(totals["pretax_deductions"]),
@@ -422,11 +705,19 @@ def list_bank_accounts(emp_id: int, db: Session = Depends(get_db)):
     emp = db.query(Employee).filter(Employee.id == emp_id).first()
     if not emp:
         raise HTTPException(status_code=404, detail="Employee not found")
-    return (
+    rows = (
         db.query(EmployeeBankAccount)
         .filter(EmployeeBankAccount.employee_id == emp_id)
-        .order_by(EmployeeBankAccount.priority)
         .all()
+    )
+    return sorted(
+        rows,
+        key=lambda a: (
+            not a.is_active,
+            a.deposit_type == DepositType.REMAINDER,
+            a.priority or 0,
+            a.id,
+        ),
     )
 
 
@@ -454,18 +745,86 @@ def add_bank_account(
     if not account.isdigit():
         raise HTTPException(status_code=400, detail="Account number must be numeric")
 
+    val, split_err = validate_deposit_split(db, emp_id, deposit, data.deposit_value)
+    if split_err:
+        raise HTTPException(status_code=400, detail=split_err)
+    prio = (
+        int(data.priority)
+        if data.priority
+        else (
+            0
+            if deposit in (DepositType.FULL, DepositType.REMAINDER)
+            else next_split_priority(db, emp_id)
+        )
+    )
+
     ba = EmployeeBankAccount(
         employee_id=emp_id,
-        nickname=data.nickname,
+        nickname=(data.nickname or "").strip() or None,
         account_kind=kind,
         routing_number_enc=encrypt(routing),
         account_number_enc=encrypt(account),
         account_last_four=account[-4:],
         deposit_type=deposit,
-        deposit_value=data.deposit_value,
-        priority=data.priority,
+        deposit_value=val,
+        priority=prio,
     )
     db.add(ba)
+    db.commit()
+    db.refresh(ba)
+    return ba
+
+
+@router.put("/{emp_id}/bank-accounts/{ba_id}", response_model=BankAccountResponse)
+def update_bank_account(
+    emp_id: int, ba_id: int, data: BankAccountUpdate, db: Session = Depends(get_db)
+):
+    ba = (
+        db.query(EmployeeBankAccount)
+        .filter(
+            EmployeeBankAccount.id == ba_id,
+            EmployeeBankAccount.employee_id == emp_id,
+        )
+        .first()
+    )
+    if not ba:
+        raise HTTPException(status_code=404, detail="Bank account not found")
+    try:
+        new_dtype = (
+            DepositType(data.deposit_type)
+            if data.deposit_type is not None
+            else ba.deposit_type
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=f"Invalid value: {e}")
+
+    raw_val = data.deposit_value if data.deposit_value is not None else ba.deposit_value
+    new_active = (
+        bool(data.is_active) if data.is_active is not None else bool(ba.is_active)
+    )
+    val, split_err = validate_deposit_split(
+        db,
+        emp_id,
+        new_dtype,
+        raw_val,
+        exclude_account_id=ba.id,
+        is_active=new_active,
+    )
+    if split_err:
+        raise HTTPException(status_code=400, detail=split_err)
+
+    if "nickname" in data.model_fields_set:
+        ba.nickname = (data.nickname or "").strip() or None
+    ba.deposit_type = new_dtype
+    ba.deposit_value = val
+    ba.is_active = new_active
+    if data.priority is not None:
+        ba.priority = int(data.priority)
+    elif new_dtype in (DepositType.FULL, DepositType.REMAINDER):
+        ba.priority = 0
+    elif not ba.priority:
+        ba.priority = next_split_priority(db, emp_id)
+
     db.commit()
     db.refresh(ba)
     return ba

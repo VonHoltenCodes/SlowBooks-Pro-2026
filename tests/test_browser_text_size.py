@@ -36,6 +36,7 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     new_page,
     settle,
 )
+from tests.splash import NO_SPLASH  # noqa: E402
 
 SIZES = ["100", "115", "125", "150"]
 WIDTH, HEIGHT = 1366, 768
@@ -86,9 +87,7 @@ def _open(
     page.wait_for_function(
         "() => { const b = document.getElementById('splash-whatsnew'); return !b || !b.hidden; }"
     )
-    page.evaluate(
-        "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-    )
+    page.evaluate(NO_SPLASH)
     settle(page, handled)
     return page, handled
 

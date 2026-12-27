@@ -151,14 +151,15 @@ test('every line\'s Account box retitles itself on a change, the form\'s first r
 });
 
 // JournalPage.wideLines() with the line columns the company shows
-function wide({ jobs = [], classes = false, nonprofit = false, costCodes = false, costTypes = false } = {}) {
+function wide({ jobs = [], classes = false, nonprofit = false, costCodes = false, costTypes = false, classesOff = false } = {}) {
     const context = {
         window: {},
         document: { addEventListener: () => {} },
         escapeHtml,
         T: word => word,
         // utils.js's heads, as the company's columns draw them
-        Nonprofit: { headHtml: () => (classes || nonprofit ? '<th scope="col">Class</th>' : '') + (nonprofit ? '<th scope="col">Function</th>' : '') },
+        // (with Classes turned off, #1648, the Class heading stays in the row, hidden)
+        Nonprofit: { headHtml: () => (classesOff ? '<th scope="col" hidden></th>' : classes || nonprofit ? '<th scope="col">Class</th>' : '') + (nonprofit ? '<th scope="col">Function</th>' : '') },
         CostCodes: { headHtml: () => (costCodes ? '<th scope="col">Cost Code</th>' : '') },
         CostTypes: { headHtml: () => (costTypes ? '<th scope="col">Cost Type</th>' : '') },
     };
@@ -176,6 +177,9 @@ test('the line grid opens wide when it shows a column beyond the plain four', ()
     assert.equal(wide({ jobs: [{ id: 1, name: 'Kitchen' }], classes: true }), true);
     assert.equal(wide({ nonprofit: true }), true);
     assert.equal(wide({ costCodes: true }), true);
+    // a Class heading that is not drawn is not a column beyond the four
+    assert.equal(wide({ classesOff: true }), false);
+    assert.equal(wide({ classesOff: true, costTypes: true }), true);
 });
 
 test('the journal entry form and the memorized journal entry form both ask for the wide dialog', () => {
@@ -204,7 +208,10 @@ test('the type-ahead box takes a tooltip set on its select after it was made', (
     };
     const sel = { getAttribute: n => (n in attrs ? attrs[n] : null) };
     const proto = context.ComboBox.prototype;
-    const cbx = { sel, box, sync() {}, _mirrorHidden() { throw new Error('not a hide'); }, _mirrorTitle: proto._mirrorTitle };
+    // nothing chosen: with the select's tooltip gone the box has none
+    // (with a choice it would be the chosen name, round 14 NEW-309)
+    const cbx = { sel, box, sync() {}, _mirrorHidden() { throw new Error('not a hide'); }, _mirrorTitle: proto._mirrorTitle,
+        _chosenText: () => '' };
     attrs.title = 'Rental One: Insurance (inactive)';
     proto._changed.call(cbx, [{ type: 'attributes', target: sel, attributeName: 'title' }]);
     assert.equal(box.attrs.title, 'Rental One: Insurance (inactive)');

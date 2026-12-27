@@ -23,6 +23,8 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
+from tests.app_questions import on_question
+from tests.splash import NO_SPLASH  # noqa: E402
 from tests.test_browser_grid import _open_at  # noqa: E402
 from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     _visit,
@@ -145,6 +147,8 @@ def test_the_list_is_the_groups_this_sign_in_can_see(
             "Company Logo",
             "App icon",
             "Closing Date",
+            # report basis and PDF paper size (#1630)
+            "Reports",
         ]
         assert got["panel"] == "settings-tab-company"
         if role != "admin":
@@ -339,6 +343,8 @@ def test_find_a_setting_finds_a_field_in_a_group_not_showing(browser, company, b
             "Company Logo",
             "App icon",
             "Closing Date",
+            # report basis and PDF paper size (#1630)
+            "Reports",
         ]
         assert got["status"] == ""
         # Escape clears it too; Enter opens the first match's group
@@ -419,9 +425,7 @@ def test_the_open_group_is_remembered_on_this_computer(browser, company, books):
         page.click("#settings-tab-lists")
         page.reload()
         page.wait_for_function("window.App && document.readyState === 'complete'")
-        page.evaluate(
-            "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-        )
+        page.evaluate(NO_SPLASH)
         settle(page, handled)
         page.wait_for_selector("#settings-tab-lists[aria-selected='true']")
         assert _state(page)["headings"][0] == "Classes"
@@ -576,6 +580,7 @@ def _token_with_every_box(company):
             "allow_backups": True,
             "allow_payroll": True,
             "allow_imports": True,
+            "allow_tax_forms": True,
         },
     )
     assert r.status_code == 201, r.text
@@ -591,12 +596,17 @@ def test_a_ticked_token_box_is_no_unsaved_change(browser, company, books):
             '[aria-label="nightly-backup can make backups"]', state="attached"
         )
         settle(page, handled)
-        for name in ("can make backups", "can run payroll", "can import"):
+        for name in (
+            "can make backups",
+            "can run payroll",
+            "can import",
+            "can read tax forms",
+        ):
             assert page.is_checked(f'[aria-label="nightly-backup {name}"]'), name
         assert page.evaluate(TOKEN_DIRTY) == TOKEN_CLEAN
         # leaving asks nothing
         asked = []
-        page.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+        on_question(page, lambda d: (asked.append(d.message), d.dismiss()))
         # an edit elsewhere is one group's, and its undo leaves none
         page.click("#settings-tab-company")
         name = page.input_value('[name="company_name"]')
@@ -612,6 +622,7 @@ def test_a_ticked_token_box_is_no_unsaved_change(browser, company, books):
         page.select_option("#token-new-role", "bookkeeper")
         page.check("#token-new-payroll")
         page.check("#token-new-imports")
+        page.check("#token-new-tax-forms")
         page.dispatch_event("#token-new-imports", "input")
         assert page.evaluate(TOKEN_DIRTY) == TOKEN_CLEAN
         # Save Settings, with an edit, sends no token key
@@ -636,13 +647,81 @@ def test_a_ticked_token_box_is_no_unsaved_change(browser, company, books):
         assert [k for k in body if k.startswith("token")] == []
         # the token itself is as it was
         (row,) = [t for t in company.get("/api/tokens").json() if t["id"] == tid]
-        assert (row["allow_backups"], row["allow_payroll"], row["allow_imports"]) == (
-            True,
-            True,
-            True,
-        )
+        grants = ("backups", "payroll", "imports", "tax_forms")
+        assert [row[f"allow_{g}"] for g in grants] == [True] * 4
         page.evaluate("() => App.navigate('#/')")
         settle(page, handled)
         assert asked == []
+    finally:
+        page.close()
+
+
+# #1792: a new token's "Limit to" shows what the pack holds and locks the
+# role and the boxes to the pack's own.
+PACK_FORM = """() => ({
+    role: [document.getElementById('token-new-role').value, document.getElementById('token-new-role').disabled],
+    boxes: Object.fromEntries(['backups', 'payroll', 'imports', 'tax-forms'].map(k => {
+        const box = document.getElementById('token-new-' + k);
+        return [k, [box.checked, box.disabled]];
+    })),
+    about: document.getElementById('token-new-pack-about').hidden
+        ? null : document.getElementById('token-new-pack-about').innerText,
+})"""
+
+
+def test_a_new_token_can_be_limited_to_a_pack(browser, company, books):
+    from app.services.api_packs import PACKS
+
+    page, handled = _open_at(browser, company, "#/settings", width=1264, height=800)
+    try:
+        page.wait_for_selector(
+            '#token-new-pack option[value="payroll-servicer"]', state="attached"
+        )
+        settle(page, handled)
+        page.click("#settings-tab-security")
+        assert page.locator("#token-new-pack option").all_inner_texts() == [
+            "The role decides",
+            "Tax preparation pack",
+            "Payroll servicer pack",
+        ]
+        page.check("#token-new-backups")
+        before = page.evaluate(PACK_FORM)
+        assert before["role"] == ["readonly", False] and before["about"] is None
+        for p in PACKS:
+            page.select_option("#token-new-pack", p.key)
+            got = page.evaluate(PACK_FORM)
+            assert got["role"] == [p.role, True]
+            for k, (ticked, locked) in got["boxes"].items():
+                assert locked, k
+                assert ticked == ("allow_" + k.replace("-", "_") in p.permissions), k
+            for g in p.groups:
+                assert g.title in got["about"] and g.about in got["about"], g.title
+            for line in p.not_in_it:
+                assert line in got["about"]
+            assert f"{len(p.reads())} operations that read" in got["about"]
+            assert f"{len(p.writes())} that change" in got["about"]
+        assert page.evaluate(TOKEN_DIRTY) == TOKEN_CLEAN
+        # back to the role: as the form was before
+        page.select_option("#token-new-pack", "")
+        assert page.evaluate(PACK_FORM) == before
+        page.select_option("#token-new-pack", "tax-preparation")
+        page.fill("#token-new-label", "year-end-program")
+        page.click("text=Create Token")
+        row = page.locator("#api-token-list tr", has_text="year-end-program")
+        row.wait_for()
+        assert "Limited to Tax preparation" in row.inner_text()
+        assert row.locator("input").count() == 0  # nothing to tick on it
+        settle(page, handled)
+        after = page.evaluate(PACK_FORM)
+        assert after["role"] == ["readonly", False] and after["about"] is None
+        assert after["boxes"]["tax-forms"] == [False, False]
+        assert page.input_value("#token-new-pack") == ""
+        (made,) = [
+            t
+            for t in company.get("/api/tokens").json()
+            if t["label"] == "year-end-program"
+        ]
+        assert made["pack"] == "tax-preparation" and made["role"] == "accountant"
+        assert made["allow_tax_forms"] and not made["allow_backups"]
     finally:
         page.close()

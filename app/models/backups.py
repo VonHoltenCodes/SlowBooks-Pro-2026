@@ -14,6 +14,8 @@ class Backup(Base):
     id = Column(Integer, primary_key=True, index=True)
     filename = Column(String(255), nullable=False)
     file_size = Column(Integer, nullable=True)
-    backup_type = Column(String(20), default="manual")  # manual, auto
+    # manual, pre-restore, at-close (made when the company closed, #1538:
+    # the only kind the keep-the-last-N rule ever removes)
+    backup_type = Column(String(20), default="manual")
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

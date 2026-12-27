@@ -88,6 +88,145 @@ const Combobox = {
     _inPopup(node) {
         return !!(this._pop && node && this._pop.contains(node));
     },
+
+    // A "Customer: Job" name cut to `width` as `measure` (text -> width)
+    // finds it, for a closed box that opts in with data-cbx-fit (Bill Quick
+    // Entry's line Job, rounds 14 to 16, NEW-309, NEW-312 and NEW-314). The
+    // job is what tells a customer's jobs apart, so the cut gives up the
+    // customer first and the job last, taking the first of these that fits:
+    //   the whole name;
+    //   "Riverfr…: O1 Job A", the customer cut, at least its first letter;
+    //   "…: O1 Job A", the customer gone;
+    //   "O1 Job A", the job alone;
+    //   "Harbor…Phase 1", the job alone cut in its middle.
+    // The middle, because jobs that start alike differ at their ends
+    // ("Harbor Street Phase 1" and "Phase 2" both read "Harbor Street…" cut
+    // at the end, NEW-314) and jobs that end alike differ at their starts:
+    // both ends are kept, the start with the odd letter.
+    // A name with ": " and a job never reads as its customer alone. A name
+    // with no ": " (or nothing after it) is cut at its end as any box cuts
+    // it. Each rung is a binary search on `measure`, a few calls at most.
+    //
+    // Round 16 (P16-1, P16-2): a cut keeps whole words where a whole-word
+    // cut fits ("Ashfield…Addition", not "Ashfi…ition"; "Riverfront…: Job"),
+    // falling back to a cut inside a word only where none fits. And `others`,
+    // the other names in the box's list, are what the job's middle cut is
+    // read against: jobs that differ only in their middle ("Maple Court
+    // Unit 12 Kitchen" and "… Unit 14 Kitchen") read alike in any cut that
+    // drops the middle, so the cut keeps as much of the start or the end as
+    // tells the job from every other where the width allows it
+    // ("Maple…12 Kitchen"). In order, the job's cut is the first of: one
+    // that reads apart from the others, keeps both ends, keeps whole words
+    // at both ends, reads apart by an end of whole words, keeps whole words
+    // at one end, shows the most letters, keeps its two ends the most even,
+    // shows the most of the start.
+    shortName(full, measure, width, others) {
+        const text = String(full || '');
+        if (!text || measure(text) <= width) return text;
+        const fits = s => measure(s) <= width;
+        // the most of `head` (`least` to n characters) that fits before
+        // `tail`, cut after a whole word where one fits
+        const most = (head, tail, least) => {
+            let lo = least, hi = head.length, best = -1;
+            while (lo <= hi) {
+                const mid = (lo + hi) >> 1;
+                if (fits(head.slice(0, mid).trimEnd() + '…' + tail)) { best = mid; lo = mid + 1; } else hi = mid - 1;
+            }
+            if (best < 0) return null;
+            const word = Combobox._wordEnd(head, best);
+            return head.slice(0, word > 0 ? word : best).trimEnd() + '…' + tail;
+        };
+        const at = text.indexOf(': ');
+        const job = at > 0 ? text.slice(at + 2).trim() : '';
+        if (job) {
+            // the customer cut to as little as nothing ("…: Job")
+            const cut = most(text.slice(0, at), text.slice(at), 0);
+            if (cut) return cut;
+            if (fits(job)) return job;
+            return Combobox._middleCut(job, fits, Combobox._otherJobs(job, others));
+        }
+        return most(text, '', 0) || '…';
+    },
+
+    // The end of the last whole word in `s` at or before `n` characters
+    // (0 with none): a word ends at a space or at the end of `s`.
+    _wordEnd(s, n) {
+        if (n >= s.length) return s.length;
+        for (let i = n; i > 0; i--) {
+            if (/\s/.test(s[i]) && !/\s/.test(s[i - 1])) return i;
+        }
+        return 0;
+    },
+
+    // The jobs of the other names in the list, each its job part (after
+    // ": ") as the middle cut shows it; the same job as this one's is left
+    // out, as no cut could tell the two apart.
+    _otherJobs(job, others) {
+        const seen = new Set();
+        for (const o of others || []) {
+            const s = String(o || '');
+            const at = s.indexOf(': ');
+            const j = (at > 0 ? s.slice(at + 2) : s).trim();
+            if (j && j !== job) seen.add(j);
+        }
+        return [...seen];
+    },
+
+    // The job cut in its middle to fit (`fits`), read against `others`
+    // (shortName's order). Each start of 1 to n-1 characters is tried with
+    // the most of the end that fits after it (a binary search), and with
+    // that end cut back to a whole word.
+    _middleCut(job, fits, others) {
+        const n = job.length;
+        const space = i => /\s/.test(job[i]);
+        // a start of `a` characters ends a word, an end of `b` starts one
+        const headWhole = a => a >= n || (space(a) && !space(a - 1));
+        const tailWhole = b => b > 0 && (b >= n || (space(n - b - 1) && !space(n - b)));
+        const read = (a, b) => job.slice(0, a).trimEnd() + '…' + (b ? job.slice(n - b).trimStart() : '');
+        // whether the cut reads apart from every other job, and whether the
+        // end that does it is whole words ("Mapl…12 Kitchen", where
+        // "Maple…2 Kitchen" would read as a Unit 2)
+        const apart = (a, b, hw, tw) => {
+            const head = job.slice(0, a), tail = b ? job.slice(n - b) : '';
+            if (others.some(o => o.length >= a + b && o.startsWith(head) && o.endsWith(tail))) return 0;
+            if (hw && tw) return 2;
+            if (hw && !others.some(o => o.startsWith(head))) return 2;
+            if (tw && !others.some(o => o.endsWith(tail))) return 2;
+            return 1;
+        };
+        let best = null;
+        const consider = (a, b) => {
+            const s = read(a, b);
+            const hw = headWhole(a), tw = tailWhole(b);
+            const evenness = -Math.abs(job.slice(0, a).trimEnd().length - (b ? job.slice(n - b).trimStart().length : 0));
+            const key = [apart(a, b, hw, tw) ? 1 : 0, b > 0 ? 1 : 0, hw && tw ? 1 : 0, apart(a, b, hw, tw) === 2 ? 1 : 0, hw || tw ? 1 : 0, s.length, evenness, a];
+            if (!best) { best = { s, key }; return; }
+            for (let i = 0; i < key.length; i++) {
+                if (key[i] !== best.key[i]) { if (key[i] > best.key[i]) best = { s, key }; return; }
+            }
+        };
+        for (let a = 1; a < n; a++) {
+            if (!fits(read(a, 0))) break;  // a longer start fits no better
+            let lo = 1, hi = n - a - 1, b = 0;
+            while (lo <= hi) {
+                const mid = (lo + hi) >> 1;
+                if (fits(read(a, mid))) { b = mid; lo = mid + 1; } else hi = mid - 1;
+            }
+            consider(a, b);
+            // the end cut back to its whole words, where that is not all of it
+            let w = b;
+            while (w > 0 && !tailWhole(w)) w--;
+            if (w > 0 && w !== b) consider(a, w);
+        }
+        return best ? best.s : '…';
+    },
+
+    // One canvas to measure the cut against, made on first use.
+    _measurer(font) {
+        if (!this._ctx) this._ctx = document.createElement('canvas').getContext('2d');
+        this._ctx.font = font;
+        return s => this._ctx.measureText(s).width;
+    },
 };
 
 function _cbxText(opt) {
@@ -131,6 +270,9 @@ class ComboBox {
         sel.setAttribute('aria-hidden', 'true');
         sel.tabIndex = -1;
 
+        // the closed box's shortened reading (data-cbx-fit, shortName)
+        if (sel.hasAttribute('data-cbx-fit')) this._fitSetUp();
+
         this._wrapSetters();
         box.disabled = sel.disabled;
         box.required = sel.required;
@@ -172,7 +314,11 @@ class ComboBox {
         // reaches a 1px hidden element and does nothing (2.23.1 gate, NEW-103 /
         // W-5: the bill form's Account box stayed 55px wide).
         for (const c of sel.classList) if (c !== 'cbx-select') wrap.classList.add(`cbx--${c}`);
-        if (parent && (parent.classList.contains('form-group') || /^(TD|TH)$/.test(parent.tagName))) {
+        // AccountQuickAdd wraps a select in .aqa-wrap (its Add button beside
+        // it) inside a cell or form group: the select fills that cell, and so
+        // must the box, not take the width of the longest account name (#1475).
+        const host = parent && parent.classList.contains('aqa-wrap') ? parent.parentElement : parent;
+        if (host && (host.classList.contains('form-group') || /^(TD|TH)$/.test(host.tagName))) {
             wrap.classList.add('cbx--fill');
         } else if (!sel.style.width && sel.offsetWidth) {
             wrap.style.width = `${sel.offsetWidth}px`;
@@ -220,11 +366,83 @@ class ComboBox {
     }
 
     // A tooltip set on the select after the box was made (the chosen
-    // account's whole name, #1502) is the box's: the select is out of sight.
+    // account's whole name, #1502, or a hint, "The vendor's terms…") is the
+    // box's: the select is out of sight. With none, the box's tooltip is
+    // the chosen name in full (round 14, NEW-309: a narrow line box cut a
+    // job's name and nothing showed the rest), none with nothing chosen.
+    // That one is taken off while the box has the keyboard, where the whole
+    // name is the box's value, so a screen reader does not hear it twice
+    // (as LineDesc does for a long description).
     _mirrorTitle() {
-        const t = this.sel.getAttribute('title');
-        if (t) this.box.setAttribute('title', t);
-        else this.box.removeAttribute('title');
+        const box = this.box;
+        const own = this.sel.getAttribute('title');
+        const doc = box.ownerDocument;
+        const focused = !!doc && doc.activeElement === box;
+        const t = own || (focused ? '' : this._chosenText());
+        if (t) box.setAttribute('title', t);
+        else box.removeAttribute('title');
+    }
+
+    // The chosen option's words, or '' with no choice (a "Select..." blank).
+    _chosenText() {
+        const sel = this.sel;
+        const opt = sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null;
+        return opt && (opt.value !== '' || opt.hasAttribute('data-choice')) ? _cbxText(opt) : '';
+    }
+
+    // A closed box that opts in (data-cbx-fit) and whose chosen name is
+    // wider than it reads Combobox.shortName's cut instead of the end cut.
+    // The box's value stays the whole name, for the page's code and for a
+    // screen reader alike: the cut is a copy drawn over the box for the eye
+    // alone (aria-hidden) while the box's own words are made transparent,
+    // and with the keyboard in the box (the stylesheet's :focus) the copy
+    // is gone and the box reads and works as every other. The cut is
+    // measured once per frame at most, after the layout: when the choice
+    // changes and when the box changes width (a Class column, the window).
+    _fitSetUp() {
+        const short = document.createElement('span');
+        short.className = 'cbx-short';
+        short.setAttribute('aria-hidden', 'true');
+        this.wrap.appendChild(short);
+        this._short = short;
+        if (typeof ResizeObserver === 'function') {
+            new ResizeObserver(() => this._fitLater()).observe(this.box);
+        }
+    }
+
+    _fitLater() {
+        if (!this._short || this._fitting) return;
+        this._fitting = requestAnimationFrame(() => { this._fitting = 0; this._fit(); });
+    }
+
+    _fit() {
+        const box = this.box, short = this._short, wrap = this.wrap;
+        const text = this._chosenText();
+        let cut = text;
+        let cs = null, room = 0, font = '';
+        if (text && box.isConnected && box.offsetParent !== null) {
+            cs = getComputedStyle(box);
+            room = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 1;
+            font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+            // read against the list's other names, so jobs alike but for
+            // their middle read apart (round 16, P16-1)
+            const others = [...this.sel.options].filter(o => o.value !== '').map(_cbxText);
+            if (room > 0) cut = Combobox.shortName(text, Combobox._measurer(font), room, others);
+        }
+        if (!cs || cut === text) {
+            wrap.classList.remove('cbx--shortened');
+            short.textContent = '';
+            return;
+        }
+        short.textContent = cut;
+        const s = short.style;
+        s.left = `${box.offsetLeft + box.clientLeft + parseFloat(cs.paddingLeft)}px`;
+        s.top = `${box.offsetTop + box.clientTop}px`;
+        s.width = `${room + 1}px`;
+        // the font first: the shorthand puts the line height back to normal
+        s.font = font;
+        s.height = s.lineHeight = `${box.clientHeight}px`;
+        wrap.classList.add('cbx--shortened');
     }
 
     _changed(recs) {
@@ -265,10 +483,12 @@ class ComboBox {
                 explicit: opt.hasAttribute('data-explicit'),
                 blank: opt.value === '',        // "Select...": no choice
                 // ...unless its words are a choice: a report's "All" or
-                // "All classes" is the whole list, and Deposit To's
-                // "Undeposited Funds (deposit later)" (data-choice) is an
-                // account; each is found by typing it (#813)
-                every: opt.value === '' && (/^all\b/i.test(text) || opt.hasAttribute('data-choice')),
+                // "All classes" is the whole list, a fee's "Default
+                // (Merchant Account Fees)" is the account it names, and
+                // Deposit To's "Undeposited Funds (deposit later)"
+                // (data-choice) is an account; each is found by typing it
+                // (#813)
+                every: opt.value === '' && (/^(all|default)\b/i.test(text) || opt.hasAttribute('data-choice')),
             });
         }
         this._items = out;
@@ -313,6 +533,8 @@ class ComboBox {
         box.placeholder = blank && !chosen(blank) ? _cbxText(blank) : '';
         if (!this.editing) box.value = chosen(opt) ? _cbxText(opt) : '';
         box.setCustomValidity(sel.required && !sel.value ? 'Choose one from the list.' : '');
+        this._mirrorTitle();
+        if (this._short) this._fitLater();
     }
 
     open(query) {
@@ -538,7 +760,13 @@ class ComboBox {
             else if (this.active >= 0) this._accept(this.shown[this.active]);
             return;
         case 'Tab':
-            if (open && this.active >= 0) this._accept(this.shown[this.active]);
+            // A box emptied by hand and left by Tab goes back to no choice,
+            // as one left by a click elsewhere does (_left): the whole list
+            // shows with the old choice highlighted, and taking that
+            // brought it back, so only picking the blank cleared it. A box
+            // with no blank choice goes back to what was chosen.
+            if (this.editing && !this.box.value.trim()) this._left();
+            else if (open && this.active >= 0) this._accept(this.shown[this.active]);
             else if (open) this._revert();
             return;  // and on to the next field
         case 'Escape':

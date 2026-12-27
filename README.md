@@ -55,6 +55,24 @@ Details, known gaps and how to report a barrier:
 
 ## What's New
 
+**v2.34.0 release candidate 1 — a bank feed from LedgerSync, Form 941's tax by
+month, a Cash Flow statement that sets apart what moved no cash, and lists that
+keep their buttons in view.** A pre-release for trying the next version,
+published from the `release-candidate` branch as `v2.34.0-rc.1`; SlowBooks
+Pro's update check does not offer it, so try it on a copy or on the sample
+company. It carries everything in 2.33.5. A customer of LedgerSync, a bank-data
+service, pastes a one-time setup token in Settings → Connections → Bank Feeds
+and their checking and savings accounts feed To review; the connection only
+reads. The 941 PDF lists the quarter's tax by month under line 12 (#1753). The
+Cash Flow statement lists equipment bought on a loan under Noncash investing
+and financing activities, not as money paid out and received (#1796). A list
+too wide for its window keeps its row buttons in view at every text size
+(#1682), and the app's questions are its own box in place of the web view's
+(#1706). A journal entry opens its next line by itself (#1688) and adds a
+missing account from the line (#1687). A bank file's check number is kept, and
+a bank feed's sync times read in your own time. The notes are in
+[docs/release-notes/2.34.0-rc.1.md](docs/release-notes/2.34.0-rc.1.md).
+
 **v2.33.0 — contacts on customers and vendors, billing schedules, bill job
 costs, a fiscal calendar of periods, a Bank Accounts overview, and lists and
 forms that work from the keyboard.** It carries everything in 2.32.1 through
@@ -123,7 +141,7 @@ against any of eight providers (Anthropic Claude and xAI Grok first, then
 Groq, Cloudflare Workers AI, OpenAI, Google Gemini, a Cloudflare Worker you
 host yourself, or any OpenAI-compatible endpoint you name) — keys encrypted at rest with versioned, rotatable ciphertext.
 And the whole app is agent-operable: every install serves a
-self-documenting local REST API (935 operations) — built for Claude
+self-documenting local REST API (1070 operations) — built for Claude
 Code and Grok first, and any agentic CLI works; the
 [AI setup guide](https://www.slowbookspro.com/ai/) has the paste-prompt.
 Settings → Connections → **Connect to AI assistant** connects Claude or
@@ -162,12 +180,13 @@ Full catalog in **[docs/features.md](docs/features.md)**. Highlights:
 - **Double-entry core** — auto + manual journals, closing-date
   enforcement, automatic audit log, 50-account contractor chart
 - **Banking** — the register is the ledger (entries post, feeds are a review queue, reconciliation over ledger lines), transfers, deposits (onto the bank's pre-printed slips too), check printing,
-  OFX/QFX/QBO + Bank of America/Chase/PayPal CSV import with dedup, SimpleFIN and Mercury bank feeds,
+  OFX/QFX/QBO + Bank of America/Chase/PayPal CSV import with dedup, LedgerSync, SimpleFIN and Mercury bank feeds,
   shared auto-categorization rules
 - **Reports & tax** — P&L (plain & by Class), Balance Sheet, Trial
   Balance, agings, GL, Cash Flow, Sales Tax with pay-to-government flow
   and exempt sales by reason (exemption certificates on the job),
-  Schedule C, printable PDF pack
+  Schedule C and the entity returns on tax lines you can edit, printable
+  PDF pack
 - **Payroll & HR** — full US module with W-2/W-3/940/941, deductions,
   garnishments, PTO, onboarding, and a token-accessed employee portal
   ([docs/payroll-hr-module.md](docs/payroll-hr-module.md))
@@ -181,6 +200,7 @@ Full catalog in **[docs/features.md](docs/features.md)**. Highlights:
 - **Bank feeds** — [SimpleFIN](https://www.simplefin.org/): you hold the
   bank credential, no middleman server
   ([docs/setup-bank-feeds.md](docs/setup-bank-feeds.md));
+  [LedgerSync](docs/setup-ledgersync.md) connects with a setup token you copy from its site;
   [Mercury](docs/setup-mercury.md) connects directly with a read-only API token,
   with optional signed webhooks for bank balance updates
 - **Jobs & job costing** — Customer:Job on every form, cost codes and
@@ -300,9 +320,12 @@ Production checklist: **[docs/release-checklist.md](docs/release-checklist.md)**
 | [docs/migrate-from-quickbooks.md](docs/migrate-from-quickbooks.md) | QuickBooks Desktop (IIF) and QuickBooks Online (its Export data zip, no Intuit app) migration, sales receipts included |
 | [docs/state-withholding.md](docs/state-withholding.md) | State income-tax withholding tables and their sources |
 | [docs/setup-bank-feeds.md](docs/setup-bank-feeds.md) | SimpleFIN bank feeds |
+| [docs/setup-ledgersync.md](docs/setup-ledgersync.md) | LedgerSync read-only bank feed |
 | [docs/setup-mercury.md](docs/setup-mercury.md) | Mercury read-only bank feed and signed balance webhooks |
 | [Stripe](docs/setup-stripe.md) · [PayPal](docs/setup-paypal.md) · [Square](docs/setup-square.md) | Payment integrations |
 | [docs/migrate-from-myob.md](docs/migrate-from-myob.md) | MYOB migration walkthrough |
+| [docs/community-tools.md](docs/community-tools.md) | Tools written and published by people who use SlowBooks Pro: the list, and how to get one listed |
+| [docs/api-packs.md](docs/api-packs.md) | API packs: the operations a tax preparer's program or a payroll service's program needs, in the order the job uses them, and the token each one takes |
 | [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md) | Policy, contributing, history |
 
 ---
@@ -319,7 +342,8 @@ The Windows and Apple Silicon desktop builds freeze the same codebase
 with PyInstaller + pywebview. Both sign in CI on every release tag:
 Windows via Azure Trusted Signing, macOS with the project's Apple
 Developer ID — signed, notarized, and stapled on the runner (signing
-credentials live only in repo secrets, never in the repo).
+credentials live only in the `release` environment's secrets, never in
+the repo).
 
 Full layout in [docs/development.md](docs/development.md).
 

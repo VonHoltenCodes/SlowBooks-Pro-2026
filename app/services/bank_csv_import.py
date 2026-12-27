@@ -441,7 +441,7 @@ _ROLE_HEADERS = {
 DATE_FORMATS = ("auto", "MM/DD/YYYY", "DD/MM/YYYY", "YYYY-MM-DD")
 
 UNKNOWN_LAYOUT_TEXT = (
-    "SlowBooks doesn't recognise this file's columns. Choose which column holds "
+    "SlowBooks Pro doesn't recognize this file's columns. Choose which column holds "
     "the date, the description and the amount, then preview again."
 )
 
@@ -817,7 +817,9 @@ def import_csv_transactions(
     # feed of the same month, is a duplicate (#705)
     from app.services.bank_dedupe import drop_already_imported
 
-    fresh, skipped = drop_already_imported(db, bank_account_id, transactions)
+    fresh, skipped = drop_already_imported(
+        db, bank_account_id, transactions, f"csv_{result['format']}"
+    )
     new_rows = []
     for txn in fresh:
         description = (txn.get("description", "") or "")[:500]

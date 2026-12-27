@@ -59,6 +59,8 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
 from app.models.preferences import UserPreference  # noqa: E402
+from tests.app_questions import on_question
+from tests.splash import NO_SPLASH  # noqa: E402
 from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     REDIRECTS,
     _ok,
@@ -107,11 +109,18 @@ SWEEP = r"""(root) => {
   const CALL = /\b(this|[A-Z][\w$]*)\s*\.\s*([A-Za-z_$][\w$]*)\s*\(/g;
   // A function's own code: not its comments, nor the handlers it writes
   // into the HTML it builds (onsubmit="InvoicesPage.save(event)" is the
-  // form's call, not the call of the method that opens the form).
+  // form's call, not the call of the method that opens the form). A row
+  // button's handler handed to rowAction (#1647) is the same: the second
+  // argument, written as a string, is the button's onclick, and the button
+  // it draws is judged by that onclick where it is drawn. So is one handed
+  // to rowMenuItem, the same action drawn as an item of the row's More
+  // menu (its onclick too, judged where it is drawn). A handler that is
+  // not a plain string there is left in, and so still counts.
   const code = (src) => src
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1')
-    .replace(/\bon[a-z]+\s*=\s*(\\?["'])[\s\S]*?\1/g, '');
+    .replace(/\bon[a-z]+\s*=\s*(\\?["'])[\s\S]*?\1/g, '')
+    .replace(/(\b(?:rowAction|rowMenuItem)\(\s*(?:[^,()'"`]|'[^']*'|"[^"]*"|`[^`]*`|\([^()]*\))+\s*,\s*)(?:`(?:[^`\\]|\\.)*`|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")/g, "$1''");
   // Does Obj.method send such a request itself, or through a method it calls?
   const sender = (re) => {
     const memo = new Map();
@@ -242,7 +251,17 @@ SWEEP = r"""(root) => {
     // section it explains, so where a sign-in may not see a section it may
     // not see its help either. Neither a write offered nor a read lost.
     if (el.matches('[data-hint]')) continue;
-    if (!el.getClientRects().length || getComputedStyle(el).visibility === 'hidden') continue;
+    // A list too wide for its box folds each row's buttons under one More
+    // (table_fit.js, #1682). They are the same controls reached another
+    // way, and whether a list folds depends on the window, the fonts and
+    // how many of the row's buttons this sign-in has: an administrator's
+    // list folded where a bookkeeper's, with fewer buttons, did not, and
+    // the More read as a control the bookkeeper had lost. So a folded row
+    // is read as an unfolded one is: by its own buttons, and not by the
+    // More that stands in for them or the copies of them in its menu.
+    if (el.closest('[data-tf-more]')) continue;
+    const folded = typeof TableFit !== 'undefined' && TableFit.folded(el);
+    if (!folded && (!el.getClientRects().length || getComputedStyle(el).visibility === 'hidden')) continue;
     if (el.disabled || el.closest('fieldset:disabled')) continue;
     if (el.matches('input, textarea') && el.readOnly) continue;
     const handler = HANDLERS.map(a => el.getAttribute(a)).find(Boolean) || '';
@@ -289,7 +308,7 @@ FOUND_ON_PAGES = {
     "#/settings": {
         "Save Settings",
         "Create Backup",
-        "Seed Default Templates",
+        "Send Test",
         "Create default offset accounts",
         "Load standard divisions and common sections",
         "Send Test Email",
@@ -570,8 +589,9 @@ def _reads(controls):
 
 
 # Reads that are the administrator's alone: a backup is the whole company,
-# password hashes and payroll records included (the server refuses the rest).
-ADMIN_ONLY_READS = ("/api/backups/download/",)
+# password hashes and payroll records included, and the list of employees is
+# payroll's, as the Employees page is (the server refuses the rest).
+ADMIN_ONLY_READS = ("/api/backups/download/", "/api/csv/export/employees")
 # The rows of the sign-in's own Fast Rack (#912, Settings -> My
 # Preferences): each sign-in's list holds what it may use, so a read-only
 # one has fewer rows to move or remove than the administrator's. Its own
@@ -707,7 +727,7 @@ def test_a_read_only_sign_in_leaves_settings_unasked(
     reader = _reader(company, db_session)
     page, handled = _signed_in(browser, reader, "readonly")
     asked = []
-    page.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    on_question(page, lambda d: (asked.append(d.message), d.dismiss()))
     try:
         # the order of a first page: Settings is in before the role is known
         page.evaluate(
@@ -753,8 +773,9 @@ KEEPER_NOTES = {
         "Company settings are changed by an administrator.",
         # bank feed setup, the first section of Connections (#1322; the
         # sentence was on Banking's feed cards). Once on each feed's card,
-        # SimpleFIN's and Mercury's: each has a connect form of its own
+        # LedgerSync's, SimpleFIN's and Mercury's: each has a connect form of its own
         # that a bookkeeper is not offered, and says so where it was
+        "An administrator connects the bank feed.",
         "An administrator connects the bank feed.",
         "An administrator connects the bank feed.",
         "AI settings are changed by an administrator.",
@@ -804,6 +825,41 @@ def test_no_page_offers_a_bookkeeper_an_administrators_control(
     } <= set(keeper_run["sidebar"])
 
 
+FOLDS = """() => [...document.querySelectorAll('#page-content .tf-fold')].length"""
+
+
+def test_the_sweep_reads_a_folded_list_as_it_reads_an_unfolded_one(
+    browser, company, books
+):
+    """A list whose rows fold their buttons under More (#1682) offers the
+    sign-in what it offered before it folded, so the sweep's answer may not
+    turn on the window's width: the administrator's Settings folded on one
+    run in several, and its More was counted against the bookkeeper."""
+    page, handled = _signed_in(browser, company, "admin")
+    try:
+        # the books' items: each row has more than one button
+        _visit(page, handled, "#/items")
+        assert page.evaluate(FOLDS) == 0
+        assert page.evaluate(
+            "() => document.querySelectorAll("
+            "'#page-content tbody td:last-child button').length"
+        )
+        wide = {c["key"] for c in _sweep(page, "#page-content")}
+
+        # the smallest window the desktop app opens: the list folds
+        page.set_viewport_size({"width": 900, "height": 600})
+        page.wait_for_function(f"{FOLDS} > 0")
+        settle(page, handled)
+        assert page.evaluate(
+            "() => [...document.querySelectorAll('#page-content .row-more-btn')]"
+            ".some(b => b.getClientRects().length > 0)"
+        )
+        narrow = {c["key"] for c in _sweep(page, "#page-content")}
+        assert narrow == wide, sorted(narrow ^ wide)
+    finally:
+        page.close()
+
+
 def test_a_bookkeeper_on_a_first_page_of_settings(browser, company, books, db_session):
     """Settings drawn before the role is known (a bookmarked #/settings): once
     it arrives, the company settings are locked with the sentence and the
@@ -813,7 +869,7 @@ def test_a_bookkeeper_on_a_first_page_of_settings(browser, company, books, db_se
     keeper = _keeper(company, db_session)
     page, handled = _signed_in(browser, keeper, "bookkeeper")
     asked = []
-    page.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    on_question(page, lambda d: (asked.append(d.message), d.dismiss()))
     try:
         # the order of a first page: Settings is in before the role is known
         page.evaluate("""() => { if (App._roleObserver) App._roleObserver.disconnect();
@@ -902,10 +958,7 @@ def test_a_read_only_sign_in_opens_a_fields_note_in_a_locked_form(
     opened = []
     try:
         # the welcome splash is up over the page, and a real click is wanted
-        page.evaluate(
-            "() => { const s = document.getElementById('splash');"
-            " if (s) s.classList.add('hidden'); }"
-        )
+        page.evaluate(NO_SPLASH)
         for route, opener in LOCKED_FORMS_WITH_HINTS:
             _visit(page, handled, route.format(**books))
             page.evaluate("() => closeModal()")

@@ -105,6 +105,7 @@ async def preview_ofx(file: UploadFile = File(...)):
                 "amount": float(t["amount"]),
                 "payee": t.get("payee", ""),
                 "memo": t.get("memo", ""),
+                "check_number": t.get("check_number"),
             }
             for t in transactions
         ],

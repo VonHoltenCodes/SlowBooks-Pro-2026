@@ -154,8 +154,10 @@ def test_the_drill_down_shows_one_class_s_lines(client, ledger):
     assert side["class_name"] == "Side Gig"
     assert [e["description"] for e in side["entries"]] == ["side gig"]
     assert side["period_net"] == 300.0
-    # what came before the period, in that class only
-    assert side["opening_balance"] == 40.0
+    # an income account brings nothing forward (#1635): the $40 of that
+    # class before the period is not carried into the running total
+    assert side["from_zero"] is True and side["opening_balance"] == 0.0
+    assert side["entries"][-1]["running_balance"] == 300.0
 
     retail = client.get(f"{base}&class_id={ledger['retail']}").json()
     assert [e["description"] for e in retail["entries"]] == [
@@ -164,7 +166,7 @@ def test_the_drill_down_shows_one_class_s_lines(client, ledger):
     assert retail["opening_balance"] == 0.0
 
     everything = client.get(base).json()
-    assert everything["period_net"] == 450.0 and everything["opening_balance"] == 40.0
+    assert everything["period_net"] == 450.0 and everything["opening_balance"] == 0.0
     assert everything["class_id"] is None
 
 

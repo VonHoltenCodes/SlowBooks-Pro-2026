@@ -17,8 +17,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from app.services.state_tax import list_states  # noqa: E402
+from app.services.state_tax import list_states, state_name  # noqa: E402
+from app.services.state_tax import _BY_YEAR  # noqa: E402
+from app.services.state_tax.published_2027 import (  # noqa: E402
+    APPLIED_2027,
+    RECORDED_ONLY_2027,
+    tables_2026,
+)
+from app.services.state_tax.table_engine import describe  # noqa: E402
 from app.services.state_tax.tables import DEDICATED, STATES  # noqa: E402
+from app.services.state_tax.tables_2027 import (  # noqa: E402
+    STATES_2027,
+    VERIFIED_2027,
+    WAITING_2027,
+    WAITING_AS_OF,
+)
 
 OUT = ROOT / "docs" / "state-withholding.md"
 
@@ -51,13 +64,38 @@ Employee inputs the engines read (Employees → form): **State W-4 allowances**,
 **extra state withholding** per period, an **elected rate** (Arizona A-4), and a flat
 **local tax rate** in percent where the state requires one (Indiana and Maryland counties,
 Ohio cities and school districts, Pennsylvania municipalities, Michigan cities). Local
-jurisdictions are not modelled individually. The pay run also passes headcounts: Paid
+jurisdictions are not shipped: a company enters its own, with resident and nonresident
+rates and Pennsylvania's Local Services Tax, under Payroll & HR → **Local Taxes** (#1691),
+and an employee set to them no longer uses the flat rate. The pay run also passes headcounts: Paid
 Leave Oregon's employer share is charged from 25 active employees (in or out of state) and
 Washington PFML's from 50 active employees working in Washington.
 
 The `GET /api/payroll/states` catalog returns the same information.
 
 """
+
+# The 2027 figures of the dedicated engines live in each module's year table.
+ENGINE_2027 = {
+    "CA": "`CA_YEARS[2027]` in `app/services/state_tax/ca.py` (EDD Method B 2027)",
+    "NY": "`NY_YEARS[2027]` in `app/services/state_tax/ny.py` (NYS-50-T-NYS (1/27))",
+    "OR": (
+        "`OR_YEARS[2027]` in `app/services/state_tax/oregon.py` "
+        "(150-206-436, Rev. 12-09-26)"
+    ),
+    "WA": (
+        "`WA_YEARS[2027]` in `app/services/state_tax/wa.py` and "
+        "`WA_LNI_RATES_2027` in `app/seed/wa_lni_rates.py`"
+    ),
+}
+
+# The names of the figures that replace nothing (the used ones carry theirs).
+RECORDED_ONLY_NAMES = {
+    ("MD", "famli_rate"): "Family and medical leave (FAMLI) rate",
+    (
+        "RI",
+        "suta_wage_base_highest_rate",
+    ): "Unemployment wage base, employers at the highest tax rate",
+}
 
 FOOTER = """
 Married / head-of-household schedules are in `tables.py` (married defaults to doubled thresholds where the state does that).
@@ -115,6 +153,32 @@ def cell(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", " ")
 
 
+def published_rows() -> list[str]:
+    """Each waiting state's published 2027 figures: what each one replaces
+    in the 2026 table on a 2027 run, or why it replaces nothing."""
+    out = []
+    for code in sorted(VERIFIED_2027):
+        name = state_name(code)
+        for key, (value, _source, _words) in VERIFIED_2027[code].items():
+            figure = APPLIED_2027.get((code, key))
+            if figure is None:
+                words = RECORDED_ONLY_NAMES[code, key]
+                shown = pct(value) if value < 1 else f"${money(value)}"
+                before, used = "—", "No. " + RECORDED_ONLY_2027[code, key]
+            else:
+                words = figure.words[0].upper() + figure.words[1:].rstrip(",")
+                shown = figure.value_words(value)
+                was = figure.read(tables_2026(code))
+                before = "—" if was is None else figure.value_words(was)
+                used = "Yes" if was is not None else "Yes. New in 2027."
+                if figure.remark:
+                    used += " " + figure.remark
+            out.append(
+                f"| **{code}** {name} | {words} | {before} | {shown} | {cell(used)} |"
+            )
+    return out
+
+
 def main() -> int:
     rows = []
     for entry in list_states():
@@ -161,6 +225,38 @@ def main() -> int:
         )
         brackets.append(f"- **{code}**: {sched}")
 
+    year_rows = []
+    for entry in list_states():
+        code, name = entry["code"], entry["name"]
+        if code in STATES_2027:
+            spec = STATES_2027[code]
+            what = describe(spec)["summary"]
+            if spec.notes:
+                what += " " + spec.notes
+            year_rows.append(
+                "| **{}** {} | In | {} | {} | {} |".format(
+                    code,
+                    name,
+                    cell(what),
+                    money(spec.suta_wage_base),
+                    cell(spec.source),
+                )
+            )
+        elif code in _BY_YEAR[2027]:
+            engine = _BY_YEAR[2027][code]
+            year_rows.append(
+                "| **{}** {} | In | Dedicated engine | {} | {} |".format(
+                    code, name, money(engine.suta_wage_base), ENGINE_2027[code]
+                )
+            )
+        else:
+            year_rows.append(
+                "| **{}** {} | Waits | {} | — | — |".format(
+                    code, name, cell(WAITING_2027[code])
+                )
+            )
+    have = sum(1 for r in year_rows if "| In |" in r)
+
     doc = (
         HEADER
         + "| State | Method | Deductions / exemptions | Other items (employee / employer) | SUTA base | Year | Source |\n"
@@ -170,6 +266,28 @@ def main() -> int:
         + "\n".join(brackets)
         + "\n"
         + FOOTER
+        + f"\n## 2027 tables (as of {WAITING_AS_OF})\n\n"
+        + f"{have} of the {len(year_rows)} jurisdictions have 2027 tables. A pay run dated in 2027 "
+        "is figured with them; a state marked **Waits** refuses a 2027 pay date by default, "
+        "naming the state, until a person ticks to figure it with its 2026 tables (the run "
+        "records the choice). Such a run uses the 2027 figures the state has already "
+        "published in place of the matching 2026 ones; they are listed after this table. Each state joins when every figure its table needs is "
+        "published; what each one waits for is below (`WAITING_2027` in "
+        "`app/services/state_tax/tables_2027.py`).\n\n"
+        + "| State | 2027 | Method, or what it waits for | SUTA base | Source |\n"
+        + "|---|---|---|---|---|\n"
+        + "\n".join(year_rows)
+        + "\n\n### Published 2027 figures used with a waiting state's 2026 tables\n\n"
+        "These states have published some of their 2027 figures. When a person chooses to "
+        "figure a 2027 pay run with one of these states' 2026 tables, each figure marked "
+        "**Yes** is used in place of the 2026 one beside it, and the run names it. Everything "
+        "else stays as in the 2026 table. A figure marked **No** is recorded and not used, for "
+        "the reason given. A state marked **Waits** above that is not listed here has none "
+        "recorded yet.\n\n"
+        + "| State | Figure | 2026 | 2027 | Used on a 2027 run |\n"
+        + "|---|---|---|---|---|\n"
+        + "\n".join(published_rows())
+        + "\n"
     )
     if "--check" in sys.argv:
         current = OUT.read_text(encoding="utf-8") if OUT.exists() else ""

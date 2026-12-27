@@ -140,7 +140,7 @@ class WAEngine(StateEngine):
         wc_class_code: str | None,
         **_extra,
     ) -> StateTaxResult:
-        if gross <= 0 or taxable <= 0:
+        if gross <= 0 or (taxable <= 0 and not _extra.get("state_exempt_pay")):
             return StateTaxResult()
 
         # PFML — total premium on gross up to the Social Security cap, split

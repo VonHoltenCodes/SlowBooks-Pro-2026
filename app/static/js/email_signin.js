@@ -1223,12 +1223,14 @@
         var resultEl = el('eo-test-result');
         btn.disabled = true;
         API.post('/settings/test-email', {})
-            .then(function () {
+            .then(function (res) {
                 btn.disabled = false;
                 if (resultEl) {
+                    // in test mode (#1556) it went to the test address
+                    var to = (res && res.test_address) || account;
                     resultEl.innerHTML =
                         '<p class="eo-ok">Test email sent to ' +
-                        esc(account) +
+                        esc(to) +
                         '. Check that inbox.</p>';
                 }
             })
@@ -1242,7 +1244,7 @@
             });
     }
 
-    function doDisconnect(btn) {
+    async function doDisconnect(btn) {
         var st = state.status || {};
         var key = PROVIDERS[st.provider] ? st.provider : state.method;
         var name = PROVIDERS[key] ? providerName(key) : 'the saved sign-in';
@@ -1251,7 +1253,7 @@
               name +
               '? SlowBooks Pro will stop sending email until you sign in again or switch back to a password.'
             : 'Remove the saved sign-in? Email keeps going out with the password.';
-        if (!window.confirm(question)) {
+        if (!(await askConfirm(question, { danger: true }))) {
             return;
         }
         btn.disabled = true;

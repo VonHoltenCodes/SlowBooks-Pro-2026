@@ -19,6 +19,9 @@ class SalesReceiptCreate(StrictModel):
     # Left out: a counter sale, recorded against the built-in walk-in
     # customer ("Walk-in Customer"; "Anonymous Donor" for a nonprofit).
     customer_id: Optional[int] = None
+    # The customer's contact this sales receipt is addressed to ("Attn:",
+    # #1231).
+    contact_id: Optional[int] = None
     date: dt_date
     tax_rate: NewTaxRate = None
     method: Optional[str] = None

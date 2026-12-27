@@ -168,7 +168,7 @@ const MigrationPage = {
         if (!fd) return;
         const source = $('#migration-source').value;
         try {
-            const resp = await fetch(`/api/migration/${source}/dry-run`, { method: 'POST', body: fd });
+            const resp = await API.fetch(`/api/migration/${source}/dry-run`, { method: 'POST', body: fd });
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Dry run failed'));
             const data = await resp.json();
             MigrationPage._dryRunOk = data.ok;
@@ -221,7 +221,7 @@ const MigrationPage = {
         }
         const timer = setInterval(status, 1000);
         try {
-            const resp = await fetch(`/api/migration/${source}/import`, { method: 'POST', body: fd });
+            const resp = await API.fetch(`/api/migration/${source}/import`, { method: 'POST', body: fd });
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Import failed'));
             const data = await resp.json();
             // the result takes the dry run's place; no toast on top of it

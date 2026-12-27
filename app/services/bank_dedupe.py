@@ -55,16 +55,56 @@ def _amount_key(amount) -> Decimal:
     return Decimal(str(amount)).quantize(Decimal("0.01"))
 
 
+def _bank_id_kind(source: str | None) -> str | None:
+    """The kind of source whose ids are the bank's own name for a line: an
+    OFX, QFX or Web Connect file's FITID (every upload is stored as "ofx"),
+    or a feed's transaction id, each feed its own kind. None for a CSV,
+    whose id is made here from the row's own date, amount and text, and
+    for a line that does not say where it came from."""
+    source = (source or "").strip().lower()
+    if not source or source.startswith("csv"):
+        return None
+    return source
+
+
+def _check_key(number) -> str:
+    return str(number or "").strip().lstrip("0")
+
+
+def cannot_be_the_same_line(source_a, id_a, check_a, source_b, id_b, check_b) -> bool:
+    """Two statement lines that say themselves they are different lines,
+    whatever else they share (#1794, #1795): the bank gave each an id of
+    the same kind and the ids differ, or each carries a check number and
+    the numbers differ. Lines from different kinds of source (a CSV and an
+    OFX file of one month) say nothing either way, and neither does a line
+    with no id or no check number: those are compared by date, amount and
+    description as before (#705)."""
+    kind = _bank_id_kind(source_a)
+    if kind and kind == _bank_id_kind(source_b) and id_a and id_b and id_a != id_b:
+        return True
+    a, b = _check_key(check_a), _check_key(check_b)
+    return bool(a and b and a != b)
+
+
 def drop_already_imported(
-    db: Session, bank_account_id: int, transactions: list[dict]
+    db: Session,
+    bank_account_id: int,
+    transactions: list[dict],
+    import_source: str | None = None,
 ) -> tuple[list[dict], int]:
     """The incoming lines not already on the account, and how many were.
 
     Each dict carries date, amount, payee, and memo or description, and
-    optionally its id under "fitid" or "import_id". A line is already
-    there when a line on the account has its id, or failing that its date,
-    amount and normalised description (the payee or the description of
-    either side)."""
+    optionally its id under "fitid" or "import_id" and its check number.
+    A line is already there when a line on the account has its id, or
+    failing that its date, amount and normalised description (the payee or
+    the description of either side).
+
+    `import_source` is where the incoming lines come from ("ofx", a
+    feed's name, "csv_…"). A line on the account from the same kind of
+    source with another id of the bank's is another line, however alike
+    the two read: a second $100 at the same shop on the same day, in a
+    later file than the first, was skipped as a duplicate (#1794)."""
     if not transactions:
         return [], 0
     dates = {t["date"] for t in transactions}
@@ -123,6 +163,15 @@ def drop_already_imported(
         for bt in pool.get((txn["date"], _amount_key(txn["amount"])), []):
             if bt.id in used:
                 continue
+            if cannot_be_the_same_line(
+                import_source,
+                _id(txn),
+                txn.get("check_number"),
+                bt.import_source,
+                bt.import_id,
+                bt.check_number,
+            ):
+                continue
             if _same_text(mine, _texts(bt.payee, bt.description)):
                 duplicate[i] = True
                 used.add(bt.id)
@@ -149,7 +198,13 @@ def set_aside_already_in_books(db: Session, bank_account: BankAccount, rows) -> 
     rather than left in To review as "not in the books". Its status says
     why, "in_books" beside the "excluded" of a line the user set aside, so
     the review list's Show excluded can say which (W-116). Returns how
-    many."""
+    many.
+
+    The other line has to be one this line could be. A line the bank gave
+    another id of the same kind, or another check number, is a different
+    payment of the same amount on the same day, and a line with nothing in
+    the books stays in To review (#1795): it used to be set aside as in
+    the books on the date and amount alone."""
     from app.services.bank_matching import AUTO_WINDOW_DAYS, candidate_lines
 
     if not bank_account.account_id:
@@ -173,7 +228,22 @@ def set_aside_already_in_books(db: Session, bank_account: BankAccount, rows) -> 
             .order_by(BankTransaction.id)
             .all()
         )
-        holder = next((h for h in holders if h.id not in used), None)
+        holder = next(
+            (
+                h
+                for h in holders
+                if h.id not in used
+                and not cannot_be_the_same_line(
+                    bt.import_source,
+                    bt.import_id,
+                    bt.check_number,
+                    h.import_source,
+                    h.import_id,
+                    h.check_number,
+                )
+            ),
+            None,
+        )
         if holder is None:
             continue
         if candidate_lines(

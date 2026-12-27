@@ -1012,8 +1012,9 @@ def test_every_writer_of_the_stored_text_goes_through_stored_text():
                         if not _calls_stored_text(node.value):
                             offenders.append(where)
     assert not offenders, "set EmailLog.error_message only to stored_text(...)"
-    # send_email's rows (a refused copy among them), and the invoice route's
-    assert writers == 5
+    # send_email's rows (a refused copy among them, and a send refused in
+    # test mode with no test address, #1556), and the invoice route's
+    assert writers == 6
 
 
 def test_nothing_reads_the_stored_text_but_the_one_reader():

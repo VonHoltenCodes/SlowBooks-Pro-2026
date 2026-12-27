@@ -1184,7 +1184,7 @@ def test_the_migration_adds_and_drops_the_two_tables(tmp_path):
     cfg.set_main_option("script_location", str(ROOT / "migrations"))
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == ["f31a1f780ca0"]  # OIDC transactions
+    assert script.get_heads() == ["e1792a7c3b50"]  # a token's API pack (#1792)
     assert script.get_revision("c1090b5d7f9a").down_revision == "c1231a7b9d2e"
     command.upgrade(cfg, "c1231a7b9d2e")
 
@@ -1382,7 +1382,7 @@ def test_the_docs_state_the_api_tally_and_the_feature():
     assert "**Billing schedule**" in features
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     section = changelog[
-        changelog.index("### v2.33.0") : changelog.index("\n### Unreleased")
+        changelog.index("### v2.33.0") : changelog.index("\n### v2.32.4")
     ]
     # wherever the paragraph sits among the release's entries
     ours = [

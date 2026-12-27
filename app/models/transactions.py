@@ -149,6 +149,11 @@ class TransactionLine(Base):
     # bank entry came from. A label, not money.
     customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True, index=True)
     cost_type = Column(String(20), nullable=True)  # for roll-ups when no code
+    # The piece of equipment a cost line is for (#1568), from the bill line
+    # it posts; the equipment report adds these up. NULL = no unit.
+    equipment_id = Column(
+        Integer, ForeignKey("equipment.id"), nullable=True, index=True
+    )
     # Nonprofit function (program | management | fundraising); defaulted
     # from the class at posting time, NULL = not yet allocated
     function = Column(String(20), nullable=True)

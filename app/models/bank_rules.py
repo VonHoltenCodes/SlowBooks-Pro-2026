@@ -44,6 +44,15 @@ class BankRule(Base):
     amount_max = Column(Numeric(15, 2), nullable=True)
     amount_direction = Column(String(3), nullable=True)
     rule_type = Column(String(20), default="contains")  # contains, starts_with, exact
+    # a second pattern, on the description (the text the bank prints beside
+    # the payee: a meter number, a service address), and how it joins the
+    # payee pattern: "none" (the payee alone, every rule before these
+    # columns), "and" or "or" (bank_rules_engine.DESCRIPTION_JOINS)
+    description_pattern = Column(String(200), nullable=True)
+    description_rule_type = Column(String(20), nullable=True)
+    description_join = Column(
+        String(10), nullable=False, default="none", server_default="none"
+    )
     priority = Column(Integer, default=0)
     is_active = Column(Boolean, default=True)
 

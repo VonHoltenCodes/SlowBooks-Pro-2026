@@ -70,7 +70,7 @@ def _billed_as_of(db: Session, po: PurchaseOrder, as_of) -> Decimal:
         db.query(Bill)
         .filter(
             Bill.po_id == po.id,
-            Bill.status != BillStatus.VOID,
+            Bill.status.notin_((BillStatus.VOID, BillStatus.DRAFT)),
             Bill.date <= as_of,
             func.coalesce(Bill.retainage_released, 0) == 0,
         )

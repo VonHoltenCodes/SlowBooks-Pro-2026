@@ -504,6 +504,8 @@
 [data-theme="dark"] .badge-approved { background: #1a3a2a; color: #4caf7a; border-color: #2a6a4a; }
 [data-theme="dark"] .badge-denied { background: #3a1a1a; color: #e46969; border-color: #5a2a2a; }
 [data-theme="dark"] .badge-cancelled { background: #2a2e38; color: #a0a8b8; border-color: #3a4050; }
+[data-theme="dark"] .badge-hold { background: #3a3010; color: #e0a840; border-color: #5a5020; }
+[data-theme="dark"] tbody tr.row--held > td { background: #3a3010; }
 [data-theme="dark"] #audit-rows tr[data-found] td { background: #3a3010; }
 /* Check's mark and time (NEW-69 / NEW-70): tbody td sets the text colour, so
    the cell's own class says it here; measured on the panel, the even row,
@@ -521,6 +523,8 @@
    (2.23.1 gate, W-2 / NEW-101). */
 [data-theme="dark"] .amount.green { color: var(--sb-green); }
 [data-theme="dark"] .amount.red   { color: var(--qb-red); }
+/* an amount heading reads like the headings beside it (#1647) */
+[data-theme="dark"] thead th.amount { color: var(--text-secondary); }
 
 /* Quick entry info box */
 [data-theme="dark"] .quick-entry-info {
@@ -654,6 +658,9 @@
    own ground, as the pay-run view's does. */
 [data-theme="dark"] .table--frozen tbody tr:nth-child(even) td:first-child { background: #181a22; }
 [data-theme="dark"] .table--frozen tbody tr:hover td:first-child { background: #222838; }
+[data-theme="dark"] .table--frozen tbody th:first-child { border-bottom-color: #252830; color: var(--text-primary); }
+[data-theme="dark"] .table--frozen tbody tr:nth-child(even) th:first-child { background: #181a22; }
+[data-theme="dark"] .table--frozen tbody tr:hover th:first-child { background: #222838; }
 [data-theme="dark"] .budget-variance__acct { color: var(--qb-navy); }
 
 /* Helper text behind the tortoise (#977) */

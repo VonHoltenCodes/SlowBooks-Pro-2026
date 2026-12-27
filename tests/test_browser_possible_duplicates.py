@@ -10,6 +10,7 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
+from tests.app_questions import once_question
 from tests.test_browser_report_views import _hash, _open_at  # noqa: E402
 from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     browser_fixture,
@@ -82,7 +83,7 @@ def test_the_card_opens_the_report_and_its_buttons_work(
         page.wait_for_function(f"{GROUPS} === 1")
 
         # void one copy of the flour delivery: the group is gone
-        page.once("dialog", lambda d: d.accept())
+        once_question(page, lambda d: d.accept())
         page.locator("tr[data-dup-entry] button:has-text('Void')").first.click()
         page.wait_for_function(f"{GROUPS} === 0")
         settle(page, handled)

@@ -1107,7 +1107,7 @@ def test_portal_token_idle_expiry_blocks_access(client: any, db_session: Session
 
 
 def test_portal_last_used_rolls_forward_on_access(client: any, db_session: Session):
-    """Every authenticated portal request updates last_used to 'now'."""
+    """A portal request after a quiet spell updates last_used to 'now'."""
     old = datetime.now(timezone.utc) - timedelta(days=30)
     emp = Employee(
         first_name="Active",

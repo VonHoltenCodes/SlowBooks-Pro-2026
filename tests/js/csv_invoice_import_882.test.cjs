@@ -43,6 +43,8 @@ function page(answer) {
         API: { responseError: async () => 'failed' },
     };
     context.window = {};
+    // the page's own uploads go through API.fetch, which is fetch() here
+    if (context.API && !context.API.fetch) context.API.fetch = (...a) => context.fetch(...a);
     vm.createContext(context);
     const utils = fs.readFileSync(path.join(__dirname, '../../app/static/js/utils.js'), 'utf8');
     const escapeHtml = utils.match(/^function escapeHtml\(str\) \{[\s\S]*?^\}/m);

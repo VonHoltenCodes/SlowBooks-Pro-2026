@@ -13,6 +13,7 @@ from app.services.donor_documents import an_invoice
 from app.services.terminology import said, terms_from_db
 from app.database import get_db
 from app.routes._helpers import clamp_pagination
+from app.models.accounts import Account
 from app.models.payments import Payment, PaymentAllocation
 from app.models.invoices import Invoice, InvoiceStatus
 from app.models.contacts import Customer
@@ -43,7 +44,7 @@ from app.services.payments.clearing import (
     existing_clearing_account,
     is_fee_line,
 )
-from app.services import cash_basis, request_keys
+from app.services import cash_basis, processing_fees, request_keys
 from app.services.audit import _actor
 from app.schemas.common import BIGINT_MAX
 
@@ -191,6 +192,14 @@ def get_payment(payment_id: int, db: Session = Depends(get_db)):
     if not payment:
         raise HTTPException(status_code=404, detail="Payment not found")
     resp = _response(payment)
+    # what a card processor kept out of it (#1689), a void payment's too
+    fee = processing_fees.payment_fee(payment)
+    if fee is not None:
+        acct = db.get(Account, fee.account_id)
+        resp.processing_fee = fee.amount
+        resp.processing_fee_account_id = fee.account_id
+        resp.processing_fee_account_name = acct.name if acct else None
+        resp.net_received = _q(payment.amount) - fee.amount
     if not payment.is_voided and payment.transaction_id:
         from app.services.undeposited_funds import deposit_holding
 
@@ -498,6 +507,15 @@ def create_payment(
         ]
         # Realized FX: cash settled at a different rate than the invoice
         # was booked at. Credit = gain, debit = loss (expense account).
+        # A card processor kept a fee (#1689): the money received is net of
+        # it, and the fee is an expense of the same entry. A/R is credited
+        # for the whole payment either way.
+        fee = processing_fees.current_fee()
+        if fee is not None:
+            processing_fees.refuse_unusable(db, fee, cash_home, deposit_id)
+            journal_lines = processing_fees.with_fee(
+                journal_lines, fee, customer.name, payment.class_id
+            )
         residual = cash_home - ar_home
         if residual != 0:
             fx_id = fx_gain_loss_account_id(db)
@@ -1115,7 +1133,8 @@ def replace_payment(
     """Change a received payment (#689): void it (its discounts with it, its
     invoices given back their balances) and post `data` in its place, the
     two linked, under the void's refusals: a closed period, money already
-    deposited, a deposit a payment application applied."""
+    deposited, a deposit a payment application applied. A processing fee
+    the payment came in net of (#1689) stays on the new one."""
     from app.services.customer_deposit_accounts import keeping_payment
     from app.services.replace_transaction import replace
     from app.services.undeposited_funds import keeping_deposit_account
@@ -1124,7 +1143,8 @@ def replace_payment(
     # and one keeping a customer deposit or retainer account is weighed
     # against the payment it replaces (#1237)
     original = db.get(Payment, payment_id)
-    with keeping_deposit_account(
+    fee = processing_fees.payment_fee(original) if original else None
+    with processing_fees.taking_fee(fee), keeping_deposit_account(
         original.deposit_to_account_id if original else None
     ), keeping_payment(original):
         return replace(db, "payment", payment_id, data)

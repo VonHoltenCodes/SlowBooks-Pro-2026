@@ -220,6 +220,8 @@ _LAST_RESPONSE = re.compile(r"Last response: (\(.*\))\s*$", re.S)
 #        that timed out.)
 #   [local] words of our own (a fault before anything was sent)
 #   [address josé@x] words of our own (an address SMTP cannot carry)
+#   [testmode no-address] words of our own (test mode on with no test
+#       address, #1556: nothing was sent)
 #   [sender books@x; signed-in] 530 5.7.0 Authentication Required
 #       ("; signed-in" ends the tag of a 530 that came after the server had
 #        accepted our sign-in: the sentence must not say none is set)
@@ -238,7 +240,7 @@ _LAST_RESPONSE = re.compile(r"Last response: (\(.*\))\s*$", re.S)
 # "[Errno 111] Connection refused". They are read as well as that allows.
 _TAGGED = re.compile(
     r"^\[(recipients|sender|connect|helo|starttls|auth|data|response"
-    r"|disconnected|socket|local|address|oauth|other)"
+    r"|disconnected|socket|local|address|oauth|testmode|other)"
     r"(?: ([^\]\n]*))?\] ?(.*)$",
     re.S,
 )
@@ -1234,10 +1236,11 @@ def _reading(error, host: str = ""):
         error = stored_text(error)
     text = error or ""
     tagged = _tag(text)
-    if tagged and tagged[0] == "oauth":
+    if tagged and tagged[0] in ("oauth", "testmode"):
         # Sign in with Google or Microsoft: the words are our own sentence
-        # (email_oauth.OAuthError.sentence()), never the provider's
-        return "oauth", (tagged[2] or "").strip() or _FALLBACK_SENTENCE
+        # (email_oauth.OAuthError.sentence()), never the provider's; test
+        # mode with no test address (#1556): our own sentence too
+        return tagged[0], (tagged[2] or "").strip() or _FALLBACK_SENTENCE
     tls = tls_sentence(text)
     if tls:
         return "tls", tls
@@ -1527,15 +1530,38 @@ def sent_answer(db, entity_type: str, entity_id, **more) -> dict:
     note = note_for_last_send(db, entity_type, entity_id)
     if note:
         answer["note"] = note
+    return with_test_mode(db, answer)
+
+
+def with_test_mode(db, answer: dict, many: bool = False) -> dict:
+    """The answer to a send, saying where it went while test mode is on
+    (#1556): `test_address`, and the sentence in `note` (a single send,
+    before any other note) or `test_mode_note` (a batch). Unchanged while
+    test mode is off."""
+    from app.services.email_service import email_test_address, email_test_note
+
+    address = email_test_address(db)
+    if address is None:
+        return answer
+    answer["test_address"] = address
+    sentence = email_test_note(db, many=many)
+    if many:
+        answer["test_mode_note"] = sentence
+    else:
+        answer["note"] = " ".join(x for x in (sentence, answer.get("note")) if x)
     return answer
 
 
-def with_notes(result: dict, notes: list) -> dict:
+def with_notes(result: dict, notes: list, db=None) -> dict:
     """A batch result with `notes` added when any send went out though the
     server refused a copy (one "Name: The mail server refused a copy to:
-    …" each). A run with none answers exactly as it always has."""
+    …" each), and, given `db`, where the emails went while test mode is on
+    when any went (with_test_mode). A run with neither answers exactly as it always
+    has."""
     if notes:
         result["notes"] = list(notes)
+    if db is not None and (result.get("sent") or result.get("emailed")):
+        with_test_mode(db, result, many=True)
     return result
 
 

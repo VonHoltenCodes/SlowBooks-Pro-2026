@@ -127,10 +127,10 @@ def test_the_lines_pdf_and_csv_follow_the_basis(client, sale):
     csv = client.get(f"/api/reports/sales-by-item/csv?{OCT}")
     assert csv.status_code == 200
     assert "(cash basis)" in csv.text and "TOTAL,,1.5,500.00" in csv.text
-    assert (
-        "(cash basis)"
-        not in client.get(f"/api/reports/sales-by-item/csv?{OCT}&basis=accrual").text
-    )
+    # on the accrual basis the report names that basis instead (#1630)
+    accrual_csv = client.get(f"/api/reports/sales-by-item/csv?{OCT}&basis=accrual")
+    assert "(accrual basis)" in accrual_csv.text
+    assert "(cash basis)" not in accrual_csv.text
 
     pdf = client.get(f"/api/reports/sales-by-item/pdf?{OCT}")
     assert pdf.status_code == 200 and pdf.headers["content-type"] == "application/pdf"

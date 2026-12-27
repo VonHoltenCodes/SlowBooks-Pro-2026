@@ -149,31 +149,45 @@ test('the application form carries the tax toggle and the waivers screen lists e
     assert.match(html, /paMakeWaiver\(5, 'unconditional_final'\)/);
 });
 
+// The row with its unavailable buttons (#1647: in their places, grayed,
+// saying why) taken out: what a click there does.
+const live = (html) => html.replace(/<button[^>]*aria-disabled="true"[^>]*>[^<]*<\/button><span hidden[^>]*>[^<]*<\/span>/g, '');
+const why = (html, label) => (new RegExp(`aria-disabled="true" data-unavailable title="([^"]*)"[^>]*>${label}<`).exec(html) || [])[1];
+
 test('an approved application offers its waivers', () => {
     const page = jobsContext(true).JobsPage;
     assert.match(page.paRowActions({ id: 3, status: 'approved', invoice_id: 9 }), /paWaivers\(3\)/);
-    assert.doesNotMatch(page.paRowActions({ id: 3, status: 'draft' }), /paWaivers/);
+    assert.doesNotMatch(live(page.paRowActions({ id: 3, status: 'draft' })), /paWaivers/);
+    assert.equal(why(page.paRowActions({ id: 3, status: 'draft' }), 'Waivers'), 'Lien waivers come with an approved application&#39;s invoice');
 });
 
 test('an open application offers Delete, empty or not; an approved one does not (#723)', () => {
     const page = jobsContext(true).JobsPage;
     const empty = page.paRowActions({ id: 3, status: 'draft', lines: [] });
     assert.match(empty, /paDelete\(3, true\)/);
-    assert.doesNotMatch(empty, /paSubmit|paApprove/);
+    assert.doesNotMatch(live(empty), /paSubmit|paApprove/);
+    assert.equal(why(empty, 'Submit'), 'This application has no lines: delete it');
     // a draft with lines is thrown away too, and still submitted or approved
     const full = page.paRowActions({ id: 3, status: 'draft', lines: [{ sov_line_id: 1 }] });
     assert.match(full, /paDelete\(3, false\)/);
     assert.match(full, /paSubmit\(3\)/);
     assert.match(page.paRowActions({ id: 3, status: 'submitted', lines: [{ sov_line_id: 1 }] }), /paDelete\(3, false\)/);
-    assert.doesNotMatch(page.paRowActions({ id: 3, status: 'approved', lines: [] }), /paDelete/);
+    assert.doesNotMatch(live(page.paRowActions({ id: 3, status: 'approved', lines: [] })), /paDelete/);
+    assert.equal(why(page.paRowActions({ id: 3, status: 'approved', lines: [] }), 'Delete'), 'An approved application is voided, not deleted');
     assert.match(page.paFormHtml({ id: 3, number: 'PA-1-01', status: 'draft', lines: [], totals: {} }), /id="pa-empty"/);
 });
 
 test('Void shows only on the application the server says can be voided', () => {
     const page = jobsContext(true).JobsPage;
     assert.match(page.paRowActions({ id: 3, status: 'approved', can_void: true }), /paVoid\(3\)/);
-    assert.doesNotMatch(page.paRowActions({ id: 2, status: 'approved', can_void: false }), /paVoid/);
-    assert.doesNotMatch(page.paRowActions({ id: 2, status: 'approved' }), /paVoid/);
+    assert.doesNotMatch(live(page.paRowActions({ id: 2, status: 'approved', can_void: false })), /paVoid/);
+    assert.doesNotMatch(live(page.paRowActions({ id: 2, status: 'approved' })), /paVoid/);
+    assert.equal(why(page.paRowActions({ id: 2, status: 'approved' }), 'Void'), 'Only the latest approved application, its invoice unpaid, can be voided');
+    assert.equal(why(page.paRowActions({ id: 2, status: 'draft', lines: [{}] }), 'Void'), 'A draft or submitted application is deleted, not voided');
+    // every button on every row, in the same order
+    const labels = (html) => [...html.matchAll(/<button[^>]*>([^<]+)<\/button>/g)].map(m => m[1]);
+    assert.deepEqual(labels(page.paRowActions({ id: 2, status: 'draft', lines: [{}] })), ['Edit', 'Delete', 'Submit', 'Approve', 'Void', 'PDF', 'Waivers']);
+    assert.deepEqual(labels(page.paRowActions({ id: 2, status: 'approved', can_void: true, invoice_id: 4 })), ['View', 'Delete', 'Submit', 'Approve', 'Void', 'PDF', 'Waivers']);
 });
 
 test('the pay apps list shows a billed column that foots with retainage, release, tax and current due', () => {

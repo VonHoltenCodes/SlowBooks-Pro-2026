@@ -175,6 +175,7 @@ def create_sales_receipt(data: SalesReceiptCreate, db: Session = Depends(get_db)
             # not asked of a sales receipt (#256)
             allow_over_credit_limit=True,
             customer_id=customer_id,
+            contact_id=data.contact_id,
             date=data.date,
             due_date=data.date,
             terms="Due on Receipt",

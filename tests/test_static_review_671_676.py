@@ -31,7 +31,12 @@ def test_the_review_row_draws_class_job_and_name_under_the_forms_rules():
     assert "if (BankingPage._lineClassShown()) {" in cells
     assert "if (jobs.length) {" in cells
     # every box is named, and takes part in the read-only role's lock
-    for box in ("rv-class-", "rv-job-", "rv-customer-", "rv-vendor-"):
+    # the Class box through the shared class pickers (#1648): its id, its
+    # aria-label, data-write
+    klass = cells[cells.index("ClassPick.picker({ id: `rv-class-${t.id}`") :]
+    klass = klass[: klass.index("})")]
+    assert "aria: `" in klass and "data-write" in klass
+    for box in ("rv-job-", "rv-customer-", "rv-vendor-"):
         tag = cells[cells.index(f'id="{box}') :]
         tag = tag[: tag.index(">")]
         assert "aria-label=" in tag and "data-write" in tag, box
@@ -39,12 +44,16 @@ def test_the_review_row_draws_class_job_and_name_under_the_forms_rules():
     assert 'data-customer-select="rv-customer-${t.id}"' in cells
     # money out names a vendor from the vendor list, as the register's payee box
     assert 'list="review-vendors"' in cells
+    # the row is its own function since the list is paged (#1686): the
+    # shared list draws the page in view from it
+    row = _body("    _reviewRow(t, accountId) {", "    _reviewPanel(review, feedId")
+    assert "${BankingPage._reviewDimCells(t)}" in row
     panel = _body(
         "    _reviewPanel(review, feedId, accountId, kind) {",
         "    async _fillCategorySelects",
     )
-    assert "${BankingPage._reviewDimCells(t)}" in panel
-    assert "${dimHeads}" in panel
+    assert "row: t => BankingPage._reviewRow(t, accountId)" in panel
+    assert "'Category', dimHead, 'Actions'" in panel
     assert "BankingPage._vendorDatalist('review-vendors')" in panel
 
 
@@ -68,7 +77,11 @@ def test_the_entry_row_has_the_class_box_and_posts_it():
     assert "${BankingPage._quickClassHtml(key)}" in row
     box = _body("    _quickClassHtml(key) {", "\n    },")
     assert "if (!BankingPage._lineClassShown()) return '';" in box
-    assert 'id="qe-class" aria-label="New entry ${T(\'class\').toLowerCase()}"' in box
+    # drawn by the shared class pickers (#1648), named by its aria-label
+    assert (
+        "ClassPick.picker({ id: 'qe-class', aria: `New entry ${T('class').toLowerCase()}`"
+        in box
+    )
     post = _body("    async postQuickEntry(accountId) {", "\n    },")
     assert (
         "data.class_id = classBox.value ? parseInt(classBox.value, 10) : null;" in post

@@ -145,12 +145,13 @@ entry it reverses) ask for `"all"` through `all_lines`. The stored
 balance never takes a cash line (`apply_balance_deltas` is handed none).
 
 **The switch.** A company default, `report_basis` in `DEFAULT_SETTINGS`
-(`accrual` | `cash`, default `accrual`, Settings → Company), and a
+(`accrual` | `cash`, default `accrual`, Settings → Company → Reports), and a
 `basis` query parameter on the report (`?basis=cash`, `accrual`, or
 omitted for the default) — QuickBooks' shape. The response says which
 (`"basis"`), the PDF and CSV take the same parameter and print "Cash
-basis" in the period line (the accrual line stays as it is, so a file
-saved yesterday still matches), and the screen offers it beside Sort by.
+basis" in the period line (the accrual line stayed as it was, so a file
+saved the day before still matched, until #1630 named the accrual basis
+too), and the screen offers it beside Sort by.
 
 ### Migration
 
@@ -393,6 +394,16 @@ The screen: a Basis select (Company default / Accrual / Cash) in the two
 statements' toolbar, riding on the address, the saved report and the
 PDF / CSV links like Sort by does; the heading says "cash basis" when it
 is.
+
+Since #1630 (2.33.1) the select has two choices, Accrual and Cash, with
+the basis the report will use picked: the one in the address or saved
+report, else the company's (`App.settings.report_basis`). Untouched, the
+report still sends no `basis` and keeps none, so it follows the company
+default; a pick is sent and kept, as an explicit choice was. Every report
+with a basis names it on either one: " · accrual basis" on the screen,
+"(accrual basis)" in the PDF period and the CSV preamble
+(`cash_basis.basis_words`, reports.js `_basisWords`), as the cash basis
+was named before.
 
 ## Tests to write (step 1)
 

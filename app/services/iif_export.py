@@ -661,6 +661,8 @@ def export_payments(db: Session, date_from: date = None, date_to: date = None) -
       TRNS line: positive amount (debit to deposit account / bank)
       SPL line:  negative amount (credit to Accounts Receivable)
     """
+    from app.services.processing_fees import FEE_LINE_LEAD, payment_fee
+
     header = _txn_header(_TXN_COLUMNS_SHORT)
 
     query = (
@@ -779,6 +781,32 @@ def export_payments(db: Session, date_from: date = None, date_to: date = None) -
             )
 
         lines += _iif_line(["ENDTRNS"])
+
+        # A fee the card processor kept (#1689). A PAYMENT block takes no
+        # expense, so the payment goes out whole and the fee follows as a
+        # journal entry out of the same account: the bank ends where it is
+        # here, and the invoice is paid in full.
+        fee = payment_fee(pmt)
+        if fee is not None:
+            memo = _iif_text(f"{FEE_LINE_LEAD}{cust_name}")
+            fee_acct = _resolve_account_name(db, fee.account_id)
+            for i, (acct_name, signed) in enumerate(
+                ((fee_acct, fee.amount), (deposit_acct, -fee.amount))
+            ):
+                lines += _iif_line(
+                    [
+                        "SPL" if i else "TRNS",
+                        "GENERAL JOURNAL",
+                        pmt_date,
+                        acct_name,
+                        "",
+                        str(signed),
+                        ref,
+                        memo,
+                        cls,
+                    ]
+                )
+            lines += _iif_line(["ENDTRNS"])
 
     return lines
 
@@ -978,7 +1006,7 @@ def export_bills(db: Session, date_from: date = None, date_to: date = None) -> s
     q = (
         db.query(Bill)
         .options(joinedload(Bill.vendor), joinedload(Bill.lines))
-        .filter(Bill.status != BillStatus.VOID)
+        .filter(Bill.status.notin_((BillStatus.VOID, BillStatus.DRAFT)))
     )
     if date_from:
         q = q.filter(Bill.date >= date_from)
@@ -1059,11 +1087,24 @@ def export_bills(db: Session, date_from: date = None, date_to: date = None) -> s
     return lines
 
 
+def _live_entries(db: Session, q) -> list:
+    """The entries of a Transaction query in date order, less the voided
+    ones (#1711): an entry with no document behind it carries no void flag,
+    only a second entry reversing it."""
+    from app.models.transactions import Transaction
+    from app.services.undeposited_funds import dead_transaction_ids
+
+    txns = q.order_by(Transaction.date, Transaction.id).all()
+    dead = dead_transaction_ids(db, txns)
+    return [txn for txn in txns if txn.id not in dead]
+
+
 def export_deposits(db: Session, date_from: date = None, date_to: date = None) -> str:
     """Make Deposits entries (journal-only transactions, source_type
     'deposit') as DEPOSIT blocks: TRNS = the bank debit (positive), SPL =
-    each source credit (negative)."""
+    each source credit (negative) and a fee taken off (#1689, positive)."""
     from app.models.transactions import Transaction
+    from app.services.undeposited_funds import deposit_bank_line
 
     q = db.query(Transaction).filter(Transaction.source_type == "deposit")
     if date_from:
@@ -1071,13 +1112,12 @@ def export_deposits(db: Session, date_from: date = None, date_to: date = None) -
     if date_to:
         q = q.filter(Transaction.date <= date_to)
     lines = _txn_header()
-    for txn in q.order_by(Transaction.date, Transaction.id).all():
-        debits = [ln for ln in txn.lines if ln.debit and ln.debit > 0]
-        credits = [ln for ln in txn.lines if ln.credit and ln.credit > 0]
-        if not debits:
+    for txn in _live_entries(db, q):
+        bank = deposit_bank_line(txn)
+        if bank is None:
             continue
+        others = [ln for ln in txn.lines if ln is not bank and _signed(ln)]
         cls = _class_name(db, txn.class_id)
-        bank = debits[0]
         lines += _row(
             "TRNS",
             "DEPOSIT",
@@ -1091,14 +1131,14 @@ def export_deposits(db: Session, date_from: date = None, date_to: date = None) -
             _memo_text(txn.description),
             cls,
         )
-        for ln in credits:
+        for ln in others:
             lines += _row(
                 "SPL",
                 "DEPOSIT",
                 _iif_date(txn.date),
                 _resolve_account_name(db, ln.account_id),
                 "",
-                -Decimal(str(ln.credit)),
+                _signed(ln),
                 txn.reference or "",
                 "",
                 "",
@@ -1274,7 +1314,7 @@ def export_register_entries(
         date_to,
     )
     lines = _txn_header(_TXN_COLUMNS_SHORT)
-    for txn in q.order_by(Transaction.date, Transaction.id).all():
+    for txn in _live_entries(db, q):
         side, others, accounts = _register_side(db, txn)
         if side is None or not others:
             continue
@@ -1343,7 +1383,7 @@ def export_transfers(db: Session, date_from: date = None, date_to: date = None) 
         date_to,
     )
     lines = _txn_header(_TXN_COLUMNS_SHORT)
-    for txn in q.order_by(Transaction.date, Transaction.id).all():
+    for txn in _live_entries(db, q):
         credits = [ln for ln in txn.lines if ln.credit and ln.credit > 0]
         debits = [ln for ln in txn.lines if ln.debit and ln.debit > 0]
         if not credits or not debits:

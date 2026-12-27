@@ -68,4 +68,6 @@ def test_the_page_offers_end_order_not_remove():
     js = (ROOT / "app/static/js/deductions.js").read_text(encoding="utf-8")
     assert "API.post(`/deductions/garnishments/${id}/end`" in js
     assert "API.del(`/deductions/garnishments/" not in js
-    assert ">End order</button>" in js and ">Remove</button>" not in js
+    # drawn by rowAction (#1647): grayed, with why, on an order that ended
+    assert "rowAction('End order'" in js and ">Remove</button>" not in js
+    assert "off: g.is_active ? '' : 'This order has already ended'" in js

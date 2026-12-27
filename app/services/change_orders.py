@@ -403,6 +403,71 @@ def change_orders_summary(db: Session, job: Job) -> dict:
         "approved_count": len(approved),
         "pending_count": len(pending),
         "approved_total": float(_q(approved_total)),
+        "pending_exposure": pending_exposure(db, job),
+    }
+
+
+def open_change_orders(db: Session, job_ids=None) -> list[ChangeOrder]:
+    """The change orders priced but not yet approved (#1570): potential and
+    owner change orders in draft or pending, on the given jobs (every job
+    when None). A superseded PCO revision, a promoted PCO (its owner change
+    order stands for it), a rejected or withdrawn one and every sub change
+    order are left out."""
+    from app.models.change_orders import CO_OPEN_KINDS, CO_OPEN_STATUSES
+
+    q = db.query(ChangeOrder).filter(
+        ChangeOrder.kind.in_(CO_OPEN_KINDS),
+        ChangeOrder.status.in_(CO_OPEN_STATUSES),
+    )
+    if job_ids is not None:
+        q = q.filter(ChangeOrder.job_id.in_(list(job_ids)))
+    return q.order_by(ChangeOrder.job_id, ChangeOrder.number).all()
+
+
+def exposure_of(cos: list[ChangeOrder], job: Job) -> dict:
+    """Count, cost and price of open change orders on one job, and the part
+    of the price that would move the contract sum (contract-funded: an
+    allowance- or contingency-funded change spends what the contract already
+    holds). Read from each change order's live figures, as its own screen
+    shows them."""
+    cost = price = contract_price = _ZERO
+    for co in cos:
+        t = co_totals(co, job)
+        cost += t["cost_total"]
+        price += t["sell_total"]
+        if co.funding == "contract":
+            contract_price += t["sell_total"]
+    return {
+        "count": len(cos),
+        "cost": _q(cost),
+        "price": _q(price),
+        "contract_price": _q(contract_price),
+    }
+
+
+def pending_exposure(db: Session, job: Job) -> dict:
+    """The job's pending change orders (#1570): how many, their cost
+    estimate and proposed price, and the contract if every one were
+    approved (the contract sum now plus their contract-funded price; None
+    when the job has no contract sum). Exposure only: nothing here posts, and
+    neither the contract nor the budget moves until an owner change order is
+    approved."""
+    figs = exposure_of(open_change_orders(db, [job.id]), job)
+    contract = job.contract_amount
+    if_approved = (
+        _q(Decimal(str(contract)) + figs["contract_price"])
+        if contract is not None
+        else None
+    )
+    return {
+        "count": figs["count"],
+        "cost": float(figs["cost"]),
+        "price": float(figs["price"]),
+        "contract_price": float(figs["contract_price"]),
+        "contract": float(_q(contract)) if contract is not None else None,
+        "contract_if_all_approved": (
+            float(if_approved) if if_approved is not None else None
+        ),
     }
 
 

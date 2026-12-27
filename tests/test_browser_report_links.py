@@ -38,6 +38,8 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
+from tests.app_questions import once_question
+from tests.splash import NO_SPLASH  # noqa: E402
 from tests.test_browser_report_views import (  # noqa: E402
     SEPT,
     TITLE,
@@ -320,9 +322,7 @@ def _home(browser, client, role=None):
     page, handled = (
         _signed_in(browser, client, role) if role else _open(browser, client)
     )
-    page.evaluate(
-        "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-    )
+    page.evaluate(NO_SPLASH)
     return page, handled
 
 
@@ -807,6 +807,21 @@ def test_the_drill_down_shows_what_the_register_sends_and_links_a_job_cost(
     page, handled = _open_at(browser, company, url)
     try:
         _drill(page)
+        # an income or expense account runs from zero (#1635): no opening
+        # figure, no balance brought forward and no cleared column
+        heads = page.eval_on_selector_all(
+            "#drilldown-body thead th",
+            "els => els.map(e => e.getAttribute('aria-label') || e.textContent.trim())",
+        )
+        assert heads[-3:] == ["Debit", "Credit", "Running"]
+        body = page.text_content("#drilldown-body")
+        assert "Balance brought forward" not in body and "Period total" in body
+        assert "Opening:" not in page.text_content("#drilldown-body p")
+        widths = page.eval_on_selector_all(
+            "#drilldown-body tbody tr",
+            "rows => rows.map(r => [...r.cells].reduce((n, c) => n + c.colSpan, 0))",
+        )
+        assert set(widths) == {len(heads)}
         link = page.locator(
             f'#drilldown-body a[href="/#/job-costs/{books["job_cost"]}"]'
         )
@@ -833,7 +848,7 @@ def test_a_saved_drill_down_reopens_with_its_account_and_period(
     try:
         _drill(page)
         assert page.input_value("#report-period-select") == "last_month"
-        page.once("dialog", lambda d: d.accept("COGS, last month"))
+        once_question(page, lambda d: d.accept("COGS, last month"))
         page.get_by_role("button", name="Add to Saved Reports…").click()
         page.wait_for_function(
             "() => [...document.querySelectorAll('#page-content .saved-report-row')].some(r => r.textContent.includes('COGS, last month'))"

@@ -109,8 +109,8 @@ const ScanHelper = {
         if (statusEl) { statusEl.textContent = 'Scanning…'; statusEl.style.color = 'var(--gray-600)'; }
         try {
             let resp;
-            try { resp = await fetch('/api/ocr/receipt', { method: 'POST', body: fd }); }
-            catch (err) { throw new Error("SlowBooks isn't responding (network error) — if this keeps happening, close and relaunch SlowBooks Pro."); }
+            try { resp = await API.fetch('/api/ocr/receipt', { method: 'POST', body: fd }); }
+            catch (err) { throw new Error("SlowBooks Pro isn't responding (network error) — if this keeps happening, close and relaunch SlowBooks Pro."); }
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Scan failed'));
             const result = await resp.json();
             if (gen !== this._scanGen) {

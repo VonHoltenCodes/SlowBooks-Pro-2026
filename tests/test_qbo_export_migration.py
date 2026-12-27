@@ -658,7 +658,12 @@ def test_a_trial_balance_sub_account_the_reports_leave_off_is_planned_with_one_n
     assert resp.status_code == 200, resp.text
     data = resp.json()
     assert data["ok"] is True, data["errors"]
-    assert len(_planned(data["warnings"])) == 1, data["warnings"]
+    # the same note, and by now it has been created (#1707)
+    assert _planned(data["warnings"]) == [
+        "Account 'Payroll Liabilities:Federal Unemployment (940)' is on the trial "
+        "balance but not in the chart files; it was created as a sub-account "
+        "of 'Payroll Liabilities' (liability) to carry its opening balance"
+    ], data["warnings"]
     child = (
         db_session.query(Account)
         .filter(Account.name.like("%Federal Unemployment%"))

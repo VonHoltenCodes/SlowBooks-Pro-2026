@@ -43,7 +43,10 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 from playwright.sync_api import TimeoutError as PlaywrightTimeout  # noqa: E402
+from playwright.sync_api import expect  # noqa: E402
 
+from tests.app_questions import on_question
+from tests.splash import NO_SPLASH  # noqa: E402
 from tests.test_browser_classes import classed as _classed  # noqa: E402,F401
 from tests.test_browser_grid import (  # noqa: E402,F401  (eleven classes)
     BY_CLASS_URL,
@@ -64,7 +67,7 @@ from tests.test_dialog_contrast import (  # noqa: E402,F401  (the dialogs)
 from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     HOST_PLATFORM,
     REDIRECTS,
-    _open,
+    _open as _open_with_splash,
     _platform,
     _theme,
     _visit,
@@ -73,6 +76,17 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     contrast,
     settle,
 )
+
+
+def _open(browser, client, served=None):
+    """The app, with the start-up splash put away as a person puts it away
+    before reaching any page or dialog. While the splash is up Tab stays on
+    it (the 2.33.3 gate, PM1-3), so a walk through a dialog behind it is not
+    one anybody can make; the splash's own Tab is test_browser_first_run_
+    short_window_1704's."""
+    page, handled = _open_with_splash(browser, client, served)
+    page.evaluate(NO_SPLASH)
+    return page, handled
 
 
 @pytest.fixture(name="classed")
@@ -503,9 +517,7 @@ AT = "(h) => location.hash === h"
 
 
 def _no_splash(page):
-    page.evaluate(
-        "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-    )
+    page.evaluate(NO_SPLASH)
 
 
 # The page a move is drawing, drawn: App.navigate's own wait (the last move
@@ -684,7 +696,7 @@ def test_no_dialog_opens_with_focus_on_void_or_delete(browser, company, books):
     ]
     page, handled = _open(browser, company)
     confirms = []
-    page.on("dialog", lambda d: (confirms.append(d.message), d.dismiss()))
+    on_question(page, lambda d: (confirms.append(d.message), d.dismiss()))
     try:
         # two of the three the gate named open on Void (the third, the
         # journal entry's view, has a file input first since 2.22.3, below):
@@ -1308,7 +1320,7 @@ def test_a_replaced_address_keeps_the_entrys_state_and_back_follows(
     browser, company, books
 ):
     page, handled = _open(browser, company)
-    page.on("dialog", lambda d: d.dismiss())
+    on_question(page, lambda d: d.dismiss())
     try:
         _no_splash(page)
         _sidebar(page, handled, "#/reports")
@@ -1474,8 +1486,8 @@ def test_a_declined_leave_from_settings_stays_on_its_entry_and_back_goes_behind(
 ):
     page, handled = _open(browser, company)
     answer, confirms = {"accept": False}, []
-    page.on(
-        "dialog",
+    on_question(
+        page,
         lambda d: (
             confirms.append(d.message),
             d.accept() if answer["accept"] else d.dismiss(),
@@ -2440,8 +2452,10 @@ def test_a_checkbox_draws_the_ring_by_keyboard_and_none_by_mouse(
 
 
 # The last row's last button of the page's table, and its container's overflow
+# (drawn: at 390 the row's buttons are folded into its More, #1682)
 LAST_ROW_BUTTON = """() => [...document.querySelectorAll(
-    '#page-content .table-container tbody tr:last-child button')].pop()"""
+    '#page-content .table-container tbody tr:last-child button')]
+    .filter(b => b.getClientRects().length).pop()"""
 CONTAINER_OVERFLOW = """() => getComputedStyle(document.querySelector(
     '#page-content .table-container')).overflow"""
 
@@ -2489,10 +2503,10 @@ SPILL = """() => { const c = [...document.querySelectorAll('#page-content .table
         .find(c => c.offsetParent && !c.classList.contains('table-container--scroll')),
         content = document.getElementById('content'), r = c.getBoundingClientRect();
     return { content: [content.scrollWidth, content.clientWidth], box: [Math.round(r.left), Math.round(r.right)],
-             overflow: getComputedStyle(c).overflow }; }"""
-FIRST_IN_TABLE = """() => [...document.querySelectorAll('#page-content .table-container')]
+             overflow: getComputedStyle(c).overflow, list: c.classList.contains('list-scroll') }; }"""
+FIRST_IN_TABLE = """() => [...[...document.querySelectorAll('#page-content .table-container')]
     .find(c => c.offsetParent && !c.classList.contains('table-container--scroll'))
-    .querySelector('tbody button, tbody a[href]')"""
+    .querySelectorAll('tbody button, tbody a[href]')].find(b => b.getClientRects().length)"""
 
 
 def test_focus_in_a_wide_table_spills_nothing(browser, company, books):
@@ -2517,7 +2531,10 @@ def test_focus_in_a_wide_table_spills_nothing(browser, company, books):
                             c.querySelector('tbody button, tbody a[href]')), { focus: false })"""
                     )
                 rest = page.evaluate(SPILL)
-                assert rest["overflow"] == "auto hidden", (width, route, rest)
+                # a record list's box scrolls both ways, its headings held
+                # (#1647); any other table's box scrolls sideways only
+                held = "auto" if rest["list"] else "auto hidden"
+                assert rest["overflow"] == held, (width, route, rest)
                 # a mouse's focus: the button pressed, not released
                 box = page.evaluate(
                     f"""() => {{ const r = ({FIRST_IN_TABLE})().getBoundingClientRect();
@@ -2540,7 +2557,7 @@ def test_focus_in_a_wide_table_spills_nothing(browser, company, books):
                         now,
                     )
                     assert now["box"] == rest["box"], (width, route, what, rest, now)
-                    assert now["overflow"] == "auto hidden", (width, route, what, now)
+                    assert now["overflow"] == held, (width, route, what, now)
                 page.evaluate("() => document.activeElement.blur()")
     finally:
         page.set_viewport_size({"width": 1500, "height": 980})
@@ -4318,15 +4335,15 @@ STOP_INSIDE = """() => { const a = document.activeElement, c = a.closest('.table
              reach: [r.left - out - left, r.top - out - top,
                      left + c.clientWidth - (r.right + out), top + c.clientHeight - (r.bottom + out)] }; }"""
 # A table too wide for its container at a width, where the test books
-# make it so (the Journal's and the customers' at 390 too)
+# make it so once its columns and its row buttons have given way (#1682:
+# Fixed Assets and Jobs fit at 1024 since, Items, Time Entries and Fixed
+# Assets at 900)
 WIDE_TABLES = [
     (1440, "#/budgets"),
-    (1024, "#/fixed-assets"),
-    (1024, "#/jobs"),
-    (900, "#/items"),
-    (900, "#/hr/time-entries"),
-    (900, "#/hr/pto"),
-    (900, "#/fixed-assets"),
+    (900, "#/jobs"),
+    (390, "#/items"),
+    (390, "#/hr/time-entries"),
+    (390, "#/fixed-assets"),
     (390, "#/journal"),
     (390, "#/customers"),
 ]
@@ -4342,11 +4359,12 @@ def test_a_table_wider_than_its_container_scrolls_and_tab_shows_its_stops_whole(
     container scrolls it sideways now, and Tab brings a stop in whole. At
     1440 and 1280, on every page, no container that fits shows a scrollbar
     or overflows by a pixel of rounding; where a table is wider (Budgets at
-    1440; Fixed Assets and Jobs at 1024; Items, Time Entries, Time Off and
-    Fixed Assets at 900; the Journal and the customers at 390) its
-    container scrolls sideways, and each of its last row's stops, reached
-    by Tab, ends with its ring and halo (a field, its border) inside what
-    the container shows, the ring painted on all four sides."""
+    1440; Jobs at 900; Items, Time Entries, Fixed Assets, the Journal and
+    the customers at 390) its container scrolls sideways, and each of its
+    last row's stops, reached by Tab, ends with its ring and halo (a field,
+    its border) inside what the container shows, the ring painted on all four sides. (Time Off's
+    lists fit at 900 since their amount headings are set in the headings'
+    own type, #1647.)"""
     page, handled = _open(browser, company)
     try:
         _no_splash(page)
@@ -4641,8 +4659,14 @@ def test_a_wide_table_with_no_control_is_a_region_the_keyboard_scrolls(
     dialog's title: on the Rates dialog it is a region named "Rates — …"
     as the browser computes it, Tab reaches it and it draws the keyboard's
     ring as painted in both themes, and → scrolls it. A table that fits,
-    or one that holds a control (Fixed Assets' at 1024, its Dispose
-    buttons), takes no Tab of its own."""
+    or one that holds a control (Fixed Assets' at 800, its Dispose
+    buttons), takes no Tab of its own.
+
+    Since #1647 the Rates table of a code with one rate holds a control
+    too: that rate's Delete, drawn but unavailable. The keyboard reaches
+    the table's far side through it, so the box takes no Tab of its own.
+    The region is then checked on the same dialog as it was before that
+    column: the table without its Actions cells, still wider than its box."""
     page, handled = _open(browser, company)
     try:
         _no_splash(page)
@@ -4652,6 +4676,24 @@ def test_a_wide_table_with_no_control_is_a_region_the_keyboard_scrolls(
             f"async () => {{ await BenefitsPage.showRates({books['benefit_code']}); }}"
         )
         page.wait_for_function(MODAL_SHOWN)
+        # the only rate's Delete is in the table: a control the keyboard
+        # reaches, which brings the table's far side into view
+        spent = page.locator(f"{SCROLL_REGION} td.actions button[aria-disabled=true]")
+        expect(spent).to_have_count(1)
+        settle(page, handled)
+        box = page.locator(SCROLL_REGION)
+        assert box.get_attribute("data-scroll-region") is None
+        assert box.get_attribute("tabindex") is None
+        assert box.evaluate("c => c.scrollWidth > c.clientWidth && c.scrollLeft === 0")
+        spent.focus()
+        assert box.evaluate("c => c.scrollLeft > 0")
+        # the table as it was before that column: no control, wider than its box
+        page.evaluate(f"""() => {{
+                const c = document.querySelector({SCROLL_REGION!r});
+                c.querySelectorAll('.actions').forEach(cell => cell.remove());
+                c.scrollLeft = 0;
+                App.markScrollRegions();
+            }}""")
         page.wait_for_selector(f"{SCROLL_REGION}[data-scroll-region]")
         settle(page, handled)
         title = page.evaluate(
@@ -4672,8 +4714,10 @@ def test_a_wide_table_with_no_control_is_a_region_the_keyboard_scrolls(
             arg=before,
         )
         page.evaluate("() => closeModal()")
-        # one that holds a control, and one that fits: nothing of their own
-        for width, route in ((1024, "#/fixed-assets"), (1440, "#/customers")):
+        # one that holds a control, and one that fits: nothing of their own.
+        # Fixed Assets fits at 1024 since #1682 (its columns stand closer);
+        # at 800 it scrolls sideways under its held buttons column.
+        for width, route in ((800, "#/fixed-assets"), (1440, "#/customers")):
             page.set_viewport_size({"width": width, "height": 800})
             _visit(page, handled, route)
             page.wait_for_timeout(100)

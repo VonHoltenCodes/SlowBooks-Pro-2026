@@ -41,6 +41,8 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
+from playwright.sync_api import expect  # noqa: E402
+
 from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     ORIGIN,
     SERVED,
@@ -51,6 +53,7 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     company_fixture,
     settle,
 )
+from tests.splash import NO_SPLASH  # noqa: E402
 
 SEPT = ("2026-09-01", "2026-09-30")
 PL_URL = f"#/reports/profit-loss?start_date={SEPT[0]}&end_date={SEPT[1]}"
@@ -70,13 +73,17 @@ def _open_at(browser, client, page_hash):
     """A fresh document at the address: what a bookmark, a pasted link or a
     reload does."""
     handled = []
-    page = new_page(browser, viewport={"width": 1500, "height": 980})
+    # The app's CSP has no 'unsafe-eval'. A wait_for_function that finds its
+    # answer on the first look never evals in the page, but one that has to
+    # poll compiles its predicate there and the CSP refuses it, which made a
+    # slow redraw a red test (tests/test_browser_grid.py says the same). The
+    # page under test is the same; only Playwright's own polling is let past
+    # the policy.
+    page = new_page(browser, viewport={"width": 1500, "height": 980}, bypass_csp=True)
     page.route("**/*", _served_by(client, handled, SERVED))
     page.goto(f"{ORIGIN}/{page_hash}")
     page.wait_for_function("window.App && document.readyState === 'complete'")
-    page.evaluate(
-        "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-    )
+    page.evaluate(NO_SPLASH)
     settle(page, handled)
     return page, handled
 
@@ -414,6 +421,7 @@ def test_a_three_deep_chain_goes_back_twice_through_history_and_keeps_the_preset
         # (the drill-down can be saved since #241)
         assert _buttons(page) == [
             "Back to Profit & Loss — Uncategorized",
+            "Fill window",  # #1785
             "Refresh",  # #482
             "Add to Saved Reports…",
             "Close",
@@ -467,6 +475,7 @@ def test_the_drill_down_rebuilt_from_its_address_names_the_class_it_returns_to(
         # (the drill-down can be saved since #241)
         assert _buttons(page) == [
             "Back to Profit & Loss — Uncategorized",
+            "Fill window",  # #1785
             "Refresh",  # #482
             "Add to Saved Reports…",
             "Close",
@@ -504,7 +513,12 @@ def test_object_prototype_names_are_not_registered_views(browser, company, books
             f"&start_date={SEPT[0]}&end_date={SEPT[1]}&from=constructor",
         )
         page.wait_for_selector("#drilldown-body table")
-        assert _buttons(page) == ["Refresh", "Add to Saved Reports…", "Close"]
+        assert _buttons(page) == [
+            "Fill window",  # #1785
+            "Refresh",
+            "Add to Saved Reports…",
+            "Close",
+        ]
         assert page.locator("#modal-body button", has_text="Back to").count() == 0
         assert "from=" not in _hash(page)
 
@@ -680,9 +694,7 @@ def test_closing_a_view_leaves_its_address_for_the_page_under_it(
         # nor a reload
         page.reload()
         page.wait_for_function("window.App && document.readyState === 'complete'")
-        page.evaluate(
-            "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-        )
+        page.evaluate(NO_SPLASH)
         settle(page, handled)
         assert not page.evaluate(MODAL_SHOWN)
         assert _hash(page) == "#/reports"
@@ -1113,9 +1125,7 @@ def test_a_job_opened_from_the_list_starts_on_job_to_date_whatever_the_last_jobs
         del handled[:]
         page.reload()
         page.wait_for_function("window.App && document.readyState === 'complete'")
-        page.evaluate(
-            "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-        )
+        page.evaluate(NO_SPLASH)
         page.wait_for_selector("#job-tab-body")
         settle(page, handled)
         assert page.input_value("#job-period-start") == ""
@@ -1531,8 +1541,11 @@ def test_a_starred_card_joins_the_starred_reports_and_a_reload_keeps_it(
         "report:ar-aging",
         "report:ap-aging",
     ]
+    cards = "#starred-reports a.card-link"
     page = _open_at(browser, company, "#/reports")[0]
     try:
+        # the cards are drawn once the sign-in's stars are read: wait for them
+        expect(page.locator(cards)).to_have_count(4)
         assert page.evaluate(STARRED) == four
         assert not page.evaluate(ALL_OPEN)
         page.click("#all-reports-toggle")
@@ -1548,6 +1561,7 @@ def test_a_starred_card_joins_the_starred_reports_and_a_reload_keeps_it(
         page.close()
     page = _open_at(browser, company, "#/reports")[0]
     try:
+        expect(page.locator(cards)).to_have_count(5)
         assert page.evaluate(STARRED) == four + ["report:trial-balance"]
         page.click(PIN)
         page.wait_for_function(f"() => !({STARRED})().includes('report:trial-balance')")

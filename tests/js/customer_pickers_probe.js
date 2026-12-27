@@ -41,6 +41,8 @@ const ctx = {
   formatDate: (s) => s || '',
   T: (s) => s,
   Terms: { text: (s) => s, isNonprofit: () => false, isConstruction: () => false },
+  // the shared list (#1647): the pickers this probe reads sit beside it
+  listViewHtml: () => '',
   toast() {},
   openModal: (_title, html) => { modalHtml = html; },
   closeModal() {},

@@ -1,4 +1,126 @@
 {
+  "2.34.0": {
+    "title": "A bank feed from LedgerSync, Form 941's tax by month, a Cash Flow statement that sets apart what moved no cash, and lists that keep their buttons in view",
+    "items": [
+      "Release candidate 1 of 2.34.0, for trying the next version: work on a copy of your company file or on the sample company.",
+      "A bank feed from LedgerSync: paste the one-time setup token from LedgerSync in Settings → Connections → Bank Feeds, choose the bank account each checking or savings account imports into, and Sync LedgerSync on Bank Accounts brings posted deposits and withdrawals into To review. The connection only reads.",
+      "Form 941 lists the quarter's tax by month under line 12, for a monthly schedule depositor's line 16. No tax figure changes.",
+      "The Cash Flow statement lists what moved no cash below the statement: equipment bought on a loan is no longer shown as money paid out and money received.",
+      "A list's row buttons stay in view at every text size: a list too wide for its window stands its columns closer, then puts a row's buttons under More.",
+      "The app's questions (\"Void this bill?\") are SlowBooks Pro's own box. Enter is still OK and Escape is still Cancel.",
+      "A journal entry opens its next line by itself, and each line has an Add button for an account missing from the chart.",
+      "A bank file's check number is kept, so a paid check finds the check written in the books; and a bank feed's sync times read in your own time."
+    ]
+  },
+  "2.33.6": {
+    "title": "An expense entered for a 1099 vendor counts on the 1099",
+    "items": [
+      "A payment to a 1099 vendor entered with Enter Expense now counts on the 1099-NEC, the 1096 and the 1099 Summary, as bill payments and register entries do. One paid from a credit card account stays out, and so does a voided one.",
+      "Before you file for 2026, look at the 1099 Summary again if you enter 1099 vendors' payments with Enter Expense: a vendor that showed $0.00 may now be over the threshold."
+    ]
+  },
+  "2.33.5": {
+    "title": "Bank imports that keep every line, a 1099 Summary that matches the form, depreciation that adds up however often it is run, and 2027 payroll tables for Minnesota, Vermont and Virginia",
+    "items": [
+      "A bank line with its own id from the bank is no longer skipped as a duplicate of another line with the same date, amount and description, and a payment nobody has recorded stays in To review. If a payment is missing from a bank account, import that file again: the lines already in are skipped.",
+      "Auto-match no longer clears a check for a statement line that carries a different check number. The line waits in To review, where you can still match it by hand.",
+      "The 1099 Summary shows the same total as the 1099-NEC: what was paid to the vendor in the year, applied to a bill or not. If you paid a 1099 vendor more than you applied to bills, look at the 1099 Summary again before you file for 2026.",
+      "Depreciation comes to the same total whether you run it monthly, quarterly or once a year. A fixed asset can't be disposed of on a date before its purchase, or before depreciation already posted.",
+      "An inactive item that still has stock stays in the inventory valuation, so the valuation agrees with the ledger.",
+      "Minnesota, Vermont and Virginia have 2027 payroll tables."
+    ]
+  },
+  "2.33.4": {
+    "title": "Card-paid bills left off the 1099, line 1 of Form 941, a report that fills the window, and tax forms for an API token",
+    "items": [
+      "A bill paid from a credit card account is no longer counted on the vendor's 1099-NEC, the 1096 or the 1099 Summary: the card processor reports those payments. If you pay bills by card, look at the 1099 Summary again before you file for 2026.",
+      "Form 941 line 1 counts the employees paid for the pay period that includes the 12th of the quarter's last month, as the form asks. It printed everyone paid in the quarter. No tax figure changes.",
+      "Every report has Fill window among its buttons at the bottom: the report becomes as large as the window allows, and Smaller window puts it back. The choice is kept on this computer. Printing and PDFs do not change.",
+      "Settings → API Tokens has Can read tax forms, for a token of any role: a program that fills in tax forms can read them without being able to run payroll. It is off until an administrator ticks it.",
+      "Oregon's 2027 payroll tables are complete, and Rhode Island's 2027 unemployment wage base and TDI rate are in.",
+      "A 2027 pay run figured with a state's 2026 tables now uses the 2027 figures that state has already published, and the question on the pay run says which."
+    ]
+  },
+  "2.33.3": {
+    "title": "A new company's first hour, W-2 box 12 and wages that are taxed and not paid in cash, Save As on a report, one copy of the app at a time, and an edited payment keeps its bank match",
+    "items": [
+      "+ New Company asks for the Company Type (Business, Nonprofit or Construction), so a nonprofit or a contractor starts with that type's accounts. The box labeled Database name is now File name, and on a desktop it names the company's file.",
+      "Legal entity has Nonprofit corporation, on first-run Setup and in Settings. It files Form 990, not Schedule C.",
+      "Windows: the first window opens inside the screen at any display scaling, and the first-run screens keep their buttons in view in a short window.",
+      "Starting SlowBooks Pro while it is already open now says it is already running. One copy runs at a time.",
+      "A new company starts with the automatic backup at close turned on. A company you already have is unchanged.",
+      "Open a backup… starts in the backups folder once it holds a backup, and Settings → Backups says which Restore is for which backup.",
+      "+ New Bank Account says which account the bank details go to before you save, and the account's row shows the name you typed for it.",
+      "Windows: Save PDF says when the folder it saved to is synced to the cloud by OneDrive.",
+      "Import from Report CSV has a Dry Run: it shows what would come in and any problems, and writes nothing. Import follows a dry run that passed.",
+      "Import from IIF accounts for every record in the file: imported, already here, skipped or failed. After a QuickBooks Online import, the notes say what was done.",
+      "Editing a payment received from a bank line keeps the line matched. The payment's form opens with its own Apply amounts only, and keeps its class.",
+      "The IIF and CSV exports leave out voided deposits.",
+      "The Trial Balance shows one figure for every account: an income or expense account's net is in the Debit or the Credit column, so an entry voided and entered again is no longer counted in both.",
+      "Print all on the Invoices list no longer heads each page with its place in the whole batch.",
+      "Windows: a printed document no longer carries the web view's date, title, address and page count.",
+      "+ W-2 box 12: a benefit code can carry a box 12 code for the employee's and the employer's amounts, the W-2 prints them in boxes 12a to 12d and marks Retirement plan in box 13, and the W-3 has box 12a. Seed standard codes adds a SIMPLE IRA.",
+      "+ Save As on a report in the desktop app: a PDF or a CSV, in the folder and under the name you choose.",
+      "+ Wages taxed and not paid in cash: an earnings type marked so adds to taxable wages and the W-2 without adding to gross or net pay, for an S corporation shareholder's health premiums or group-term life. Earnings Types has Add 2% Shareholder Health, and an employee has a more-than-2% shareholder mark.",
+      "A benefit code's \"Employer side is taxable to employee\" now taxes the employer's amount on new paychecks, for the taxes ticked beside it. It was saved and did nothing before: check any code that has it ticked.",
+      "The employee's share of state unemployment (Alaska, New Jersey, Pennsylvania) posts to the SUTA payable account with the employer's.",
+      "The unlock screen names a restored copy as the company list does, and each company's Open on the first screen is a button the keyboard reaches."
+    ]
+  },
+  "2.33.2": {
+    "title": "A card processor's fee on a payment or a deposit, earnings types you set up yourself, and Pennsylvania local taxes from the state's own register",
+    "items": [
+      "A card processor's fee can come out of a payment: in a bank account's To review, Match → Receive payment… takes the Processing fee taken out, so the invoice reads paid in full, the bank keeps the amount on its statement and the fee is an expense.",
+      "Make Deposits has Less a fee, for a day's card payments that arrived as one deposit less the processor's fee. The deposit slip prints the fee above the net total.",
+      "Earnings Types, a new page under Payroll & HR: set up your own pay items, such as holiday, sick or jury-duty pay, a shift differential or a commission, each with the taxes it is subject to, its own expense account and an optional W-2 box 14 label.",
+      "A new pay run takes lines of your earnings types for any employee, and the pay stub prints each one on its own line with the year to date.",
+      "Payroll Register, opened from the Payroll page: processed pay by employee, by pay run or by paycheck for any pay dates, on the screen or as a CSV.",
+      "Local Taxes, a new page under Payroll & HR, for Pennsylvania's earned income tax and Local Services Tax and for city and county taxes in other states: enter each jurisdiction, then choose on each employee where they live and where they work.",
+      "A Pennsylvania municipality can be found in the state's own register by name, county, school district or PSD code: its code, rates, Local Services Tax and low-income exemption amount are filled in for you to check, and the form says which register they came from.",
+      "Local taxes print on the pay stub with the year to date, fill W-2 Boxes 18 to 20, and have a Quarterly Report for each tax collector with Make Bill.",
+      "An employee with no jurisdiction chosen keeps the one Local tax rate (%), and a pay stub or W-2 with none of the new lines prints exactly as before."
+    ]
+  },
+  "2.33.1": {
+    "title": "Union payroll, Features switches for Online Payments, Email Reminders and Classes, every record list paged the same way, 2027 payroll tables for three states, and updating from inside the desktop app",
+    "items": [
+      "Union Payroll, a new area turned on under Settings → Company → Features: enter each local, its classifications, its funds and its dated rate sheets, and a pay run pays union hours from the sheet in force on the day worked.",
+      "Union pay stubs list wages by classification and deductions by fund, with the employer's fund contributions in their own section.",
+      "Fund Reports makes the monthly report a fund office expects, to print or save as a PDF or CSV, and Make Bill bills the fund office for what is not billed yet.",
+      "The Labor Rate Sheet prints the loaded hourly rate a general contractor asks for, by classification, at straight time, time and a half and double time, from setups you save.",
+      "Certified payroll: mark a job as needing it and each week makes a certified payroll report with its Statement of Compliance. A shop that is not union can enter a prevailing wage determination and a job can name the one that governs it.",
+      "An employee's full Social Security number can be kept, encrypted. Screens and prints show the last four unless an administrator asks for full numbers, and each time they are read is recorded in the Audit Log.",
+      "Employees can have your company's own employee number.",
+      "Three more Features switches under Settings → Company: Online Payments, Email Reminders and Classes. All are on until you turn one off.",
+      "Every record list pages the same way: Rows per page, a count, and First, Previous, Next and Last, with the headings held and the filter beside the title. Large lists open quickly.",
+      "Row buttons that cannot be used are shown grayed and say why, and every table with row buttons has an Actions heading.",
+      "A change order's row fits on one line: the less-used actions are under More.",
+      "Contacts: pick one of a customer's or vendor's contacts as Attn on an invoice, sales receipt, estimate, credit memo or purchase order. It prints on the address block's heading line and moves nothing else on the page.",
+      "A purchase order can be emailed to its vendor from its View, and a vendor's contacts have Receives boxes.",
+      "Payroll: 2027 tables for Illinois, North Carolina and Montana.",
+      "Update now: on Windows and macOS an administrator can turn on installing a new version from inside the app (Settings → Users and security → Updates). It is off unless turned on, and nothing installs by itself.",
+      "Financial Statements Pack: comparative statements, a statement of changes in equity, notes, and the Balance Sheet first.",
+      "Budgets go by fiscal year when the fiscal year starts after January. Clearing a month's amount saves it as nothing, and Budget vs Actual no longer shows a Dates choice it did not use.",
+      "Construction: an Equipment Earnings and Cost report, a log of pending change orders, and a lien notice from a supplier or sub-subcontractor can ask for a joint check.",
+      "Reports have their own section in Settings (Report Basis and PDF Paper Size, saved values kept), and every report names its basis, accrual or cash.",
+      "Opening an income or expense account's lines from a report runs from zero for the period. Asset, liability and equity accounts are unchanged.",
+      "Receive Payment: changing the payment date keeps the amounts typed in Apply.",
+      "An invoice's View names the item on each line and lists the payments and credit memos applied to it.",
+      "Line items can be moved with Alt+Shift+Up and Alt+Shift+Down.",
+      "The default pay-from account now opens Enter Expense too.",
+      "Sales tax forms label the rate \"Sales Tax Rate (%)\" and gray it out while the sale is exempt.",
+      "Email Templates: Send Test on each template, and the default templates are made automatically.",
+      "Backup / Restore: an administrator can delete a backup.",
+      "QuickBooks Online import: a customer's deposit is carried as an unapplied payment, and an import that fails part-way leaves the books as they were.",
+      "CSV Import/Export refuses a file in another layout and says what it is, and an imported line that names an account by its short name posts to the top-level account of that name.",
+      "A draft bill carried over from another program counts nowhere until it is posted.",
+      "Activity shows each save as one entry, however long the save took.",
+      "AI Insights answers from a reasoning model on any provider, and the AI assistant's tax summary reads its dates for expenses too.",
+      "The Account box on the entry forms stays inside its cell, Bill Quick Entry's Job box tells similar job names apart, and a bill's dialog closed while the Bills list updates stays closed.",
+      "Safari's Add to Dock on a Mac uses the chosen app icon.",
+      "Windows: the app is built with a fixed version of GLib, the last one it closes cleanly on."
+    ]
+  },
   "2.33.0": {
     "title": "Contacts on customers and vendors, billing schedules, bill job costs, a fiscal calendar of periods, a Bank Accounts overview, and lists and forms that work from the keyboard",
     "items": [
@@ -7,7 +129,9 @@
       "A billing schedule on a job: the job's Billing schedule tab holds the customer's PO and the milestones it is invoiced in, each a percent or a fixed amount. Mark complete when a milestone's event happens, then Invoice makes an invoice for that milestone alone; the new Ready to Invoice dashboard card lists every milestone waiting.",
       "On a nonprofit, a grant's Billing schedule holds the grant agreement, with its award number, date and amount, and the milestone's invoice prints the award number as Award #. The grant's Overview shows Award remaining in place of Margin, and Bill grant costs makes an invoice, not a pledge.",
       "Bill job costs: a bill or expense line marked Billable on a job goes on the customer's invoice through Add job costs on the invoice form, in full or in part, with a markup. The new Unbilled Job Costs report lists what is waiting, and Job Profitability has an Unbilled column.",
+      "Allocate a Cost shows what each job would get before it posts: every way of spreading the amount side by side, the chosen one marked. Two new ways: self-performed costs (subcontract left out, and material too if you choose) and costs weighted by a percent per cost type. Spreading by costs no longer counts what earlier allocations put on the jobs.",
       "A job's Budget tab lists only the cost codes the job has a budget on, with Add a code to budget another; a budget on a cost code made inactive stays on the tab, marked (inactive code), and Save Budget keeps it.",
+      "Tax lines of your own: Tax Reports → Tax Lines lets you rename, renumber, add, remove and reorder the lines the tax report totals by, and put each income, cost and expense account on a line or on none, here or on the account's own form. Choose which worksheet Tax Reports draws (the entity type's return, as before, or your own lines), or start a worksheet over from a set taken from the IRS form, such as the 2026 Schedule C. Accounts with activity on no line are listed, never left out quietly, and nothing changes until you change a line.",
       "Bank Accounts lists every bank and credit card account with its balance, when it was last reconciled and how many lines wait to review; bank feed setup moved to Settings → Connections → Bank Feeds.",
       "Bank rules can look at the amount: Amount from, Amount to and Direction on the Bank Rule form, so one merchant's monthly plan and its one-off purchases can go to different accounts.",
       "SimpleFIN: What syncs… in Settings → Connections → Bank Feeds chooses which of the connection's accounts a company brings in, and Do not import lines dated before sets the first day a sync imports.",
@@ -18,12 +142,14 @@
       "Budgets by period: on a period fiscal calendar the Budgets page has a column per fiscal period, and Budget vs Actual compares each period, or each fiscal quarter, with its actuals. Monthly budgets entered before the calendar was chosen are kept as entered.",
       "A bank entry on a job carries its own Cost Code and Cost Type, and so do a line in the bank feed's To review and a bank rule that sets a job. Job Cost Detail puts a cost on a cost type's default account under that cost type.",
       "A bill's due date can be set on the form: Enter Bill, Edit and Bill Quick Entry have a Due Date box filled from the terms. A date typed by hand stays, and Use terms date gives it back to the terms. The invoice form's Due Date keeps a typed date the same way.",
+      "Lien waivers received: in construction mode, record the waivers subs and suppliers give you (the kind, through date, amount and the signed paper) from a vendor's page, a bill or a job's new Lien papers tab, which also keeps the lien notices you receive with the dates on them. A Sub's bill with an expired insurance certificate, no W-9, or an earlier paid bill on the job with no unconditional waiver shows a suggested payment hold; Settings → Bill Payments → Hold bills for missing paperwork lets SlowBooks Pro place the hold itself, and a person releases it.",
       "Renaming an account the app posts to on its own, such as Retainage Receivable or Use Tax Payable, changes only its name: postings keep going to it. Books Check names any pair of accounts an earlier rename left behind.",
       "A shorter sidebar: six sections where there were eight. Employees and Payroll are under Payroll & HR, Items & Services, Fixed Assets and Opening Balances under Accounting, and Migrate Data, Interoperability and CSV Import/Export under System; Recurring Invoices opens from Memorized Transactions. Every page keeps its address.",
       "Settings → Company → Features turns off an area the company does not use: Estimates, Purchase Orders, Payroll & HR, Budgets, Fixed Assets, Reseller Permits or Foreign currencies. It leaves the sidebar, its pages, the Fast Rack, the forms and the Report Center; nothing is deleted, nothing posted changes, and turning it back on brings it all back. Everything starts on.",
+      "A backup each time the company closes: Settings → Backups → Automatic backup when the company closes, off until an administrator turns it on, makes a backup when you quit or switch companies, or when a server stops, and keeps the newest 5 (or 1 to 30). Backups you make yourself are never removed; one that cannot be made never holds up closing, and an administrator is told why the next time the company opens.",
       "Weekly Revenue on the dashboard: this month's income by Sunday-to-Saturday week, beside Monthly Revenue, adding up to its Monthly Revenue bar.",
       "Install as an app: reached at an https:// address or at localhost, a browser offers to install SlowBooks Pro in its own window with the turtle as its icon. It does not work offline. Where the browser can install it, Settings → Preferences → Install app does it from there too, and Settings → Company → App icon chooses its icon: a turtle, the company logo or an icon of your own (contributed by joshidell).",
-      "Federal withholding for 2027 pay dates follows Publication 15-T (2027). A 2027 pay run is figured in a state that has its 2027 tables in SlowBooks Pro (17 so far, New York, Pennsylvania and Texas among them) and still refused, naming the state, in one that does not yet.",
+      "Federal withholding for 2027 pay dates follows Publication 15-T (2027). A 2027 pay run is figured in a state that has its 2027 tables in SlowBooks Pro (30 so far, New York, Pennsylvania, Texas, Ohio and Michigan among them) and in a state that does not yet, you can choose on the pay run to figure it with its 2026 tables; the choice is recorded.",
       "A double-click opens a row on every list with a View or Edit button, and a list's rows work from the keyboard: Tab to the rows, the arrows, Home and End to move, Enter to open.",
       "Insert line above sits beside Insert line below on every line of a document's lines, so a line goes in at any place: Alt+Enter inserts a line below the line you are on and Alt+Shift+Enter one above it (Option on a Mac). A long line description shows whole, wrapped under its box, while you type in it.",
       "Save buttons read Save and what they save (Save Customer, Save Invoice, Save Transfer), with Save & New on the forms entered in runs. Ctrl+Enter (⌘Return on a Mac) saves any form, and plain Enter no longer saves a record: it moves on to the Save button, or starts a new line in a closing notes box. On Record Payment and Enter Credit Card Charge, Ctrl+Enter now presses Save, not Save & New.",

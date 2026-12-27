@@ -290,6 +290,52 @@ def export_invoices(db: Session, date_from=None, date_to=None) -> str:
     return output.getvalue()
 
 
+def export_employees(db: Session) -> str:
+    """The Employees list (2.33.1): every employee, active or not, by last
+    name, with the company's employee number. The directory's fields only:
+    no pay rate, tax election, address or any part of a Social Security
+    number."""
+    from app.models.payroll import Employee
+
+    def word(v) -> str:
+        v = getattr(v, "value", v)
+        return str(v or "").replace("_", " ")
+
+    rows = db.query(Employee).order_by(Employee.last_name, Employee.first_name).all()
+    output = io.StringIO()
+    writer = _SafeWriter(output)
+    writer.writerow(
+        [
+            "ID",
+            "Employee number",
+            "First name",
+            "Last name",
+            "Email",
+            "Hire date",
+            "Pay type",
+            "Pay frequency",
+            "Work state",
+            "Status",
+        ]
+    )
+    for e in rows:
+        writer.writerow(
+            [
+                e.id,
+                _Identifier(e.employee_number or ""),
+                e.first_name,
+                e.last_name,
+                e.email or "",
+                e.hire_date.isoformat() if e.hire_date else "",
+                word(e.pay_type),
+                word(e.pay_frequency),
+                e.work_state or "",
+                "Active" if e.is_active else "Inactive",
+            ]
+        )
+    return output.getvalue()
+
+
 def export_accounts(db: Session) -> str:
     accounts = db.query(Account).order_by(Account.account_number).all()
     output = io.StringIO()
@@ -468,6 +514,7 @@ def export_bills(db: Session, date_from=None, date_to=None) -> str:
 
 def export_deposits(db: Session, date_from=None, date_to=None) -> str:
     from app.models.transactions import Transaction
+    from app.services.undeposited_funds import dead_transaction_ids, deposit_bank_line
 
     q = db.query(Transaction).filter(Transaction.source_type == "deposit")
     if date_from:
@@ -489,11 +536,19 @@ def export_deposits(db: Session, date_from=None, date_to=None) -> str:
             "Amount",
         ]
     )
-    for t in q.order_by(Transaction.date, Transaction.id).all():
-        bank = next((ln for ln in t.lines if ln.debit and ln.debit > 0), None)
+    deposits = q.order_by(Transaction.date, Transaction.id).all()
+    # a voided deposit carries no flag, only a second entry reversing it: it
+    # is no line of the file (#1711), as on the Deposits page
+    voided = dead_transaction_ids(db, deposits)
+    for t in deposits:
+        if t.id in voided:
+            continue
+        # a fee taken off the deposit (#1689) is a line of less than zero,
+        # so the lines add up to what reached the bank
+        bank = deposit_bank_line(t)
         bank_name = bank.account.name if bank and bank.account else ""
         for i, ln in enumerate(
-            [ln for ln in t.lines if ln.credit and ln.credit > 0], 1
+            [ln for ln in t.lines if ln is not bank and (ln.credit or ln.debit)], 1
         ):
             writer.writerow(
                 [
@@ -505,7 +560,7 @@ def export_deposits(db: Session, date_from=None, date_to=None) -> str:
                     i,
                     ln.account.name if ln.account else "",
                     ln.description or "",
-                    ln.credit,
+                    ln.credit if ln.credit else -ln.debit,
                 ]
             )
     return output.getvalue()

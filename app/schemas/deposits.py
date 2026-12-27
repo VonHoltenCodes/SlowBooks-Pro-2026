@@ -67,6 +67,33 @@ class DepositOtherLineResponse(BaseModel):
     amount: float
 
 
+class DepositFeeIn(StrictModel):
+    """What a card processor kept out of the deposit (#1689), entered as a
+    figure above zero that comes off the total. The account is the expense
+    it is; none named is Merchant Account Fees."""
+
+    # in whole cents, as an other line's amount is (#1442)
+    amount: WholeCents("The fee")
+    account_id: Optional[int] = None
+    memo: Optional[str] = Field(default=None, max_length=300)
+    class_id: Optional[int] = None
+    job_id: Optional[int] = None
+
+
+class DepositFeeResponse(BaseModel):
+    """The fee taken off the deposit, its account, class and job by name."""
+
+    account_id: int
+    account_name: str = ""
+    account_number: str = ""
+    memo: str = ""
+    class_id: Optional[int] = None
+    class_name: str = ""
+    job_id: Optional[int] = None
+    job_name: str = ""
+    amount: float
+
+
 class DepositResponse(BaseModel):
     """A deposit made: its journal entry id, the bank account and amount,
     how many payments it took (None for a deposit that named none — made
@@ -94,10 +121,12 @@ class DepositDetailResponse(DepositResponse):
 
     payments: list[PendingDepositResponse] = []
     # the lines for money never invoiced (#792), and the two parts of the
-    # amount: what the payments taken come to and what these lines do
+    # amount: what the payments taken come to and what these lines do. With
+    # a fee (#1689) the amount is the two parts less it.
     other_lines: list[DepositOtherLineResponse] = []
     payments_total: float = 0
     other_total: float = 0
+    fee: Optional[DepositFeeResponse] = None
     # After an edit (#388): the lines that lost their cleared mark and the
     # sentence that says so — the same note the journal entry's edit gives.
     uncleared: list[dict] = []
@@ -108,8 +137,9 @@ class DepositCreate(StrictModel):
     deposit_to_account_id: int
     date: dt_date
     # With line_ids or other_lines the deposit is the payments ticked plus
-    # the other lines, and this is a cross-check of that whole; without
-    # either (the API's older form) it is the amount.
+    # the other lines, less the fee (#1689), and this is a cross-check of
+    # that whole; without either (the API's older form) it is the amount.
+    # Always what reaches the bank.
     total: Optional[Decimal] = None
     reference: Optional[str] = None
     class_id: Optional[int] = None
@@ -117,6 +147,8 @@ class DepositCreate(StrictModel):
     line_ids: list[int] = []
     # money that was never invoiced, on the same slip (#792)
     other_lines: list[DepositOtherLineIn] = []
+    # what the processor kept, taken off the total (#1689)
+    fee: Optional[DepositFeeIn] = None
 
 
 class DepositUpdate(StrictModel):
@@ -127,7 +159,8 @@ class DepositUpdate(StrictModel):
     statement keeps its amount and date; only its reference, class and job
     can change then. `other_lines` (#792), when sent, is the whole list of
     lines for money never invoiced (an empty list takes them all off);
-    left out, the deposit keeps the lines it has."""
+    left out, the deposit keeps the lines it has. `fee` (#1689) is the same:
+    sent, it is the deposit's fee (null takes it off); left out, it stays."""
 
     date: Optional[dt_date] = None
     reference: Optional[str] = None
@@ -135,3 +168,4 @@ class DepositUpdate(StrictModel):
     job_id: Optional[int] = None
     line_ids: Optional[list[int]] = None
     other_lines: Optional[list[DepositOtherLineIn]] = None
+    fee: Optional[DepositFeeIn] = None

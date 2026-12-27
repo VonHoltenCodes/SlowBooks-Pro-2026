@@ -194,7 +194,8 @@ one more reason Server Edition is for trusted networks.
 A program (an AI agent, the receipt service, an import tool, a script) signs
 in with an API token instead of a password. An administrator makes one under
 **Settings → Users and security → API Tokens**: a label, a role and, if the program needs it,
-**Can make backups**, **Can run payroll** or **Can import**. The secret (`sbp_…`) is shown once and kept only as a
+**Can make backups**, **Can read tax forms**, **Can run payroll** or **Can import**.
+**Limit to** holds the token to one API pack instead (below). The secret (`sbp_…`) is shown once and kept only as a
 SHA-256 hash, with its first ten characters as a hint in the list. The
 program sends it on every request as `Authorization: Bearer sbp_…`; no
 session cookie and no CSRF token are involved. Every change it makes is in
@@ -276,7 +277,7 @@ What a token can do:
   (reads everything but payroll, HR and employee records; posts journal
   entries) or **read-only** (reports and lookups), exactly as for a person
   with that role. HR and payroll stay closed to all three unless the token
-  is let run payroll (below). An accountant or read-only token reads an
+  is let read the tax forms or run payroll (below). An accountant or read-only token reads an
   estimate (`GET /api/estimates`, `GET /api/estimates/<id>`) without its cost
   side: the fields `unit_cost`, `markup_pct`, `cost` (under
   `totals.by_package`), `markup_base`, `budget_cost`, `cost_total`, `profit`
@@ -289,6 +290,16 @@ What a token can do:
   so tick it only for a program you would hand the company file to. Only an
   administrator can tick or clear it, and the token list shows which tokens
   have it.
+- With **Can read tax forms** ticked, on a token of any role (#1755): read
+  `/api/tax-forms` (the 941, 940, W-2 and W-3, state unemployment, tax liability,
+  1099-NEC and 1096 figures, and their PDFs) and the local tax report with its
+  CSV (`GET /api/payroll/local-tax/report`, `/report/csv`), and nothing else:
+  not pay runs, pay stubs, employee records, Form history or the rest of local
+  tax, and never a write. It is for a program that fills in tax forms. A W-2
+  shows an employee's name, address, pay for the year and the last four of the
+  Social Security number, and a 1099 shows a vendor's address and tax ID, so
+  tick it only for a program you would hand those to. A full Social Security
+  number is refused to every token.
 - With **Can run payroll** ticked, on a bookkeeper token only (#755): every
   method on pay runs, tax forms and their audit history, benefits and
   deductions; employees listed and read with their pay fields, added and
@@ -313,6 +324,12 @@ What a token can do:
   a QuickBooks Desktop time report would add to the Employees list
   (`/api/csv/import/qb-report`, `add_employees`): without the payroll
   permission their entries are left out and named.
+- With a pack chosen in **Limit to** (#1792): the operations of that API pack
+  and nothing else, even where the role would allow more. The packs are **Tax
+  preparation** and **Payroll servicer** ([API packs](api-packs.md) lists each
+  one's operations). The token's role and permissions are the pack's own, and
+  the pack can't be changed after the token is made. A call outside the pack
+  is answered 403 with the pack's name.
 
 What a token cannot do, whatever its role or permission:
 
@@ -355,7 +372,10 @@ See [Sign in with Google](setup-email-google.md) and
 file to `C:\ProgramData\SlowBooksPro\data\backups` (or `%LOCALAPPDATA%\SlowBooksPro\data\backups`
 for the quick trial); Download saves a copy where you choose. A program with
 a **Can make backups** token takes them over the API. Backups are made on
-demand only. Copy them off the machine together with
+demand, and, when an administrator turns it on, once each time the server
+stops, for every company it opened: **Automatic backup when the company
+closes**, which keeps the last 5 (or 1 to 30) and never removes one made by
+hand ([backups.md](backups.md)). Copy them off the machine together with
 `C:\ProgramData\SlowBooksPro\.env`, which holds the keys the restored company
 needs, and with the recovery key of any encrypted company.
 

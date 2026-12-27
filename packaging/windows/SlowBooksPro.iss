@@ -38,6 +38,15 @@ UninstallDisplayIcon={app}\SlowBooksPro.exe
 SetupIconFile=slowbookspro.ico
 OutputDir=.
 OutputBaseFilename=SlowBooksPro-Setup-x64
+; The uninstaller Setup writes into the program folder (unins000.exe) carries
+; the publisher's signature, like every other program file there. Windows
+; Smart App Control checks it as it does the app's files, and without one an
+; all-users uninstall prompt named no verified publisher. No sign tool is
+; given here, so the build is two passes (.github/workflows/windows.yml): the
+; first writes the uninstaller into this folder and stops, CI signs that
+; file, and the second builds Setup around the signed one.
+SignedUninstaller=yes
+SignedUninstallerDir=signed-uninstaller
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesAllowed=x64

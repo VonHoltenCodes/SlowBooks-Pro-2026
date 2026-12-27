@@ -72,7 +72,10 @@ def test_every_dialog_form_is_locked_except_a_document_picker():
         in app
     )
     utils = _js("utils.js")
-    modal = utils[utils.index("function openModal(") :][:900]
+    # the whole of openModal, however long its opening comment is: a fixed
+    # count of characters lost the line when a comment was added above it
+    start = utils.index("function openModal(")
+    modal = utils[start : utils.index("\nfunction ", start + 1)]
     assert "window.App.lockForms($('#modal-body'))" in modal
     reports = _js("reports.js")
     assert 'onsubmit="ReportsPage.openStatement(event)" data-readonly-ok' in reports
@@ -109,7 +112,8 @@ MARKED = {
         r'data-write onclick="App\.showChartImport\(\)">Import…',
         r'data-write onclick="App\.setAccountActive\(\$\{a\.id\}, false\)">Deactivate',
         r'data-write onclick="App\.setAccountActive\(\$\{a\.id\}, true\)">Reactivate',
-        r'data-write onclick="App\.deleteAccount\(\$\{a\.id\}\)">Delete',
+        # a row's buttons are drawn by rowAction (#1647)
+        r"rowAction\('Delete', `App\.deleteAccount\(\$\{a\.id\}\)`, \{ attrs: 'data-destructive data-write'",
         r'<div class="settings-section" data-write>\s*<div class="settings-h-row"><h3>Import</h3>',
         # the key named in the label follows the computer (Ctrl+Enter, or
         # Cmd+Enter on a Mac), so the mark is pinned on the label's template
@@ -118,7 +122,7 @@ MARKED = {
     "settings.js": [
         r'id="settings-savebar" data-write',
         r'data-write onclick="SettingsPage\.testEmail\(\)"',
-        r"data-write>\s*<button[^>]*SettingsPage\.seedTemplates\(\)",
+        r'data-write onclick="SettingsPage\.sendTestTemplate\(\$\{t\.id\}\)"',
         r'data-write>\s*<input type="text" id="new-class-name"',
         r'data-write>\s*<input type="text" id="new-ct-code"',
         r'data-write>\s*<input type="text" id="new-cc-code"',

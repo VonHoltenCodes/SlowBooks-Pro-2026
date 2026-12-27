@@ -56,6 +56,8 @@ If you leave a personal app in Testing, Google ends the sign-in after 7 days. Ch
 
 Press **Send test email** at the end of the wizard. It sends to the address you name (e.g. `you@example.com`) through `smtp.gmail.com:587` with STARTTLS. If it fails, the wizard says why in a plain sentence.
 
+While **Send all email to a test address** is on (Settings → Email (SMTP)), the test email goes to the **Test address** instead, as every other email does, and the wizard names that address.
+
 ## The weekly refresh
 
 Once a day the server checks companies already open and refreshes a sign-in that hasn't been refreshed in 7 days, so it doesn't expire while no mail is sent (Microsoft refresh tokens expire after 90 days unused; Google's after 6 months). It never opens or unlocks a company file. `SLOWBOOKS_EMAIL_KEEPALIVE=0` turns it off.

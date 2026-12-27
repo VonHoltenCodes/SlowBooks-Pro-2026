@@ -82,6 +82,12 @@ COMPANY_EMAIL = os.getenv("COMPANY_EMAIL", "")
 DEFAULT_TERMS = os.getenv("DEFAULT_TERMS", "Net 30")
 DEFAULT_TAX_RATE = float(os.getenv("DEFAULT_TAX_RATE", "0.0"))
 
+# LedgerSync bank feed (app/services/ledgersync_service.py): the API the app
+# reads from. Changed only to test against LedgerSync's sandbox.
+LEDGERSYNC_API_URL = os.getenv(
+    "LEDGERSYNC_API_URL", "https://api.ledgersyncappv2.com/v3"
+)
+
 # Secret used to derive the symmetric key that encrypts payroll PII at rest
 # (employee bank routing/account numbers). MUST be overridden in production —
 # the development default below is well-known and provides no real protection.

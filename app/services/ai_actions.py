@@ -111,7 +111,8 @@ def _run_expenses_by_category(db: Session, start: date, end: date) -> Dict[str, 
 def _run_unpaid_bills(
     db: Session, _s: Optional[date], _e: Optional[date]
 ) -> Dict[str, Any]:
-    statuses = ("unpaid", "partial", "draft")
+    # the open statuses; a draft is not owed until it is posted (#1586)
+    statuses = ("unpaid", "partial")
     combined: list = []
     for status in statuses:
         chunk = ai_tools.search_bills(db, status=status, limit=200)

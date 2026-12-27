@@ -612,7 +612,7 @@ def post_operation(
             template = None  # _send says what is wrong
     if template in tools.MONEY_ROUTES:
         answer = _send(client, "post", path, params, body, idempotency_key)
-        return tools.money_went(client, template, answer)
+        return tools.money_went(client, template, answer, body)
     if template in tools.ASK_FIRST or template in tools.SALES_TAX_ROUTES:
         held = tools.paid_from_hold(client, template, body, "post_operation")
         if held is not None:

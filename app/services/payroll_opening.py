@@ -330,7 +330,9 @@ def clean_payload(db: Session, data: dict) -> tuple[dict, list[str]]:
     if not isinstance(year, int):
         errors.append("year is required.")
     if not isinstance(as_of, date):
-        errors.append("as_of (the day before the first SlowBooks pay run) is required.")
+        errors.append(
+            "as_of (the day before the first SlowBooks Pro pay run) is required."
+        )
         as_of = None
     elif isinstance(year, int) and as_of.year != year:
         errors.append(f"as_of {as_of.isoformat()} is not in {year}.")
@@ -462,7 +464,7 @@ def as_of_refusal(clean_as_of: date, first: date | None, year: int) -> str | Non
     return (
         f"as_of {clean_as_of.isoformat()} must be before the first processed "
         f"pay run of {year} ({first.isoformat()}): an opening balance is what "
-        "was paid before SlowBooks."
+        "was paid before SlowBooks Pro."
     )
 
 

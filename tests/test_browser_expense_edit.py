@@ -18,6 +18,7 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
+from tests.app_questions import on_question
 from tests.test_dialog_contrast import OPEN  # noqa: E402
 from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     _open,
@@ -211,7 +212,7 @@ def test_edit_keeps_every_saved_lines_account_in_the_picker(
     browser, company, client, mortgage
 ):
     page, handled = _open(browser, company)
-    page.on("dialog", lambda d: d.accept())
+    on_question(page, lambda d: d.accept())
     try:
         _visit(page, handled, "#/expenses")
         # Edit, as the drill-down's Edit (#689) and the row's (#746) call it
@@ -309,7 +310,7 @@ def test_a_new_expenses_picker_lists_only_active_purchase_accounts(
         page.close()
 
 
-def test_the_list_offers_edit_beside_view_and_void_and_not_on_a_void_expense(
+def test_the_list_offers_edit_beside_view_and_void_and_grays_them_on_a_void_expense(
     browser, company, mortgage, voided
 ):
     page, handled = _open(browser, company)
@@ -321,7 +322,16 @@ def test_the_list_offers_edit_beside_view_and_void_and_not_on_a_void_expense(
             "Duplicate",
             "Void",
         ]
-        assert _buttons(_row(page, voided)) == ["View", "Duplicate"]
+        # a void expense keeps every button in its place; Edit and Void are
+        # unavailable there, saying why (#1647)
+        assert _buttons(_row(page, voided)) == ["View", "Edit", "Duplicate", "Void"]
+        off = _row(page, voided).locator("button[aria-disabled='true']")
+        assert off.all_inner_texts() == ["Edit", "Void"]
+        assert off.evaluate_all("bs => bs.map(b => b.title)") == [
+            "A void expense cannot be edited",
+            "This expense is already void",
+        ]
+        assert _row(page, mortgage["id"]).locator("[aria-disabled]").count() == 0
         edit = _row(page, mortgage["id"]).locator("button:has-text('Edit')")
         assert edit.get_attribute("data-write") is not None
         assert edit.get_attribute("data-destructive") is None

@@ -14,6 +14,8 @@ import pytest
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
+from tests.app_questions import on_question  # noqa: E402
+from tests.splash import NO_SPLASH  # noqa: E402
 from tests.test_browser_register_quick_add import CHART, REGISTER  # noqa: E402
 from tests.test_browser_ui import _open  # noqa: E402
 from tests.test_theme_contrast import browser_fixture  # noqa: E402,F401  (the fixture)
@@ -110,7 +112,7 @@ def test_the_far_date_question_is_asked_once_not_for_the_carried_date(browser):
     posted = []
     page = _register_page(browser, posted)
     asked = []
-    page.on("dialog", lambda d: (asked.append(d.message), d.accept()))
+    on_question(page, lambda d: (asked.append(d.message), d.accept()))
     try:
         page.evaluate(
             "() => { App.settings = Object.assign(App.settings || {},"
@@ -477,7 +479,7 @@ def _ledger_page(browser, ledger, at, classes=None, feed=False):
                 json=[{"account_id": 1, "feed": {"bank_account_id": 5, "name": "Feed"}}]
             ),
         )
-    page.on("dialog", lambda d: d.accept())
+    on_question(page, lambda d: d.accept())
     page.goto(page.url.split("#")[0] + at)
     page.wait_for_selector("#page-content tr[data-txn]")
     return page
@@ -765,9 +767,7 @@ def test_the_register_opens_on_the_from_date_it_last_used(browser):
         page.goto(page.url.split("#")[0] + "#/")
         page.reload()
         page.wait_for_function("window.App && document.readyState === 'complete'")
-        page.evaluate(
-            "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-        )
+        page.evaluate(NO_SPLASH)
         _open_register(page, 1, "2026-10-01")
 
         # another company's register 1 is not this one
@@ -1087,9 +1087,7 @@ def _reload(page):
     page.goto(page.url.split("#")[0] + "#/")
     page.reload()
     page.wait_for_function("window.App && document.readyState === 'complete'")
-    page.evaluate(
-        "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-    )
+    page.evaluate(NO_SPLASH)
 
 
 def test_the_from_kept_is_the_company_files_not_its_names(browser):

@@ -1,5 +1,6 @@
 # ============================================================================
-# Field-level encryption for payroll PII (employee bank routing / account #s).
+# Field-level encryption for payroll PII (employee bank routing / account #s,
+# an employee's full Social Security number).
 #
 # Ciphertext is versioned with a "v{N}:" prefix so the active key can be
 # rotated without a destructive re-encrypt:
@@ -106,7 +107,8 @@ def rewrap_all(db, dry_run: bool = False) -> dict:
     """Re-encrypt every stored ciphertext under the CURRENT key.
 
     Iterates every row in every model that stores a Fernet ciphertext —
-    EmployeeBankAccount.{routing_number_enc, account_number_enc}, and the
+    EmployeeBankAccount.{routing_number_enc, account_number_enc},
+    Employee.ssn_enc (the full Social Security number), and the
     encrypted settings when their key is derived from this secret.
     For each value:
       - if it decrypts under the current key, skip (already rewrapped)
@@ -188,6 +190,27 @@ def rewrap_all(db, dry_run: bool = False) -> dict:
                 if not dry_run:
                     row.account_number_enc = rewrapped
                 summary["rewrapped"] += 1
+
+    # an employee's full Social Security number (#1654), under this key
+    from app.models.payroll import Employee
+
+    for emp in db.query(Employee).filter(Employee.ssn_enc.isnot(None)).all():
+        summary["checked"] += 1
+        if _is_encrypted_with_current(emp.ssn_enc):
+            summary["already_current"] += 1
+            continue
+        plaintext = decrypt(emp.ssn_enc)
+        if plaintext is None:
+            summary["failed"] += 1
+            logger.error(
+                "rewrap: employee #%s Social Security number did not decrypt "
+                "under any key",
+                emp.id,
+            )
+            continue
+        if not dry_run:
+            emp.ssn_enc = encrypt(plaintext)
+        summary["rewrapped"] += 1
 
     if not dry_run:
         db.commit()

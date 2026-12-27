@@ -42,6 +42,8 @@ function fixture(invoice) {
         todayISO: () => '2026-09-26', classFormGroupHtml: async () => '', jobFormGroupHtml: async () => '',
         currencyFormGroupsHtml: () => '', openModal: (title, html) => dialogs.push({ title, html }),
         TaxExempt: { enforce() {}, switchHtml: () => '', watchJob() {}, value: () => undefined },
+        // utils.js's helpers: every optional area on
+        featureOn: () => true, noOnlinePaymentGroupHtml: () => '',
         document: { getElementById: id => form.cells[id] || null },
         $, $$: selector => selector === '#inv-lines tr' ? form.rows : [],
     };

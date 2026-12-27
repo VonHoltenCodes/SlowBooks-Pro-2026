@@ -167,9 +167,9 @@ def test_the_pages_say_where_the_other_is():
 def test_the_docs_say_so():
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     section = changelog[
-        changelog.index("\n### v2.33.0") : changelog.index("\n### Unreleased")
+        changelog.index("\n### v2.33.0") : changelog.index("\n### v2.32.4")
     ]
     assert "#1319" in section
     features = (ROOT / "docs" / "features.md").read_text(encoding="utf-8")
     assert "#1319" in features
-    assert "51 sidebar nav links" in features
+    assert "53 sidebar nav links" in features

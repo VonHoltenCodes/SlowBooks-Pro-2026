@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>Form W-2</title>
+<style>
+
+    html { overflow-wrap: break-word; }
+    .long-word { overflow-wrap: anywhere; }
+    .long-word-gap { display: inline-block; width: 0; }
+    /* a figure is on one line */
+    td.r, td.num { white-space: nowrap; }
+    /* the width of a cell's text on one line (the own_width filter): it
+       gives a column of short text its width, and nothing else */
+    .one-line { display: block; height: 0; overflow: hidden; visibility: hidden; white-space: nowrap; }
+    /* a quantity with the unit a person typed beside it is on one line in a
+       column as wide as that line and no wider than this; a longer unit
+       wraps under the quantity */
+    td.r.words { white-space: normal; max-width: 1.3in; }
+    /* The heading row of a page: the title is a label and keeps its width;
+       the block beside it has the rest, and a long name or address wraps
+       there without squeezing or pushing the title. */
+    .header { column-gap: 16px; }
+    .header > :first-child { flex: 1 1 0%; min-width: 0; }
+    .header > :last-child { flex: none; }
+    .header h1 { white-space: nowrap; }
+    /* The row of addresses under it: each has its share of the row whatever
+       is typed in it, so a wide word wraps there and the box beside the
+       addresses (an invoice's Amount Due) is where it is with any text. */
+    .address-block { min-width: 0; }
+    /* a document's number, and what a person typed beside the dates, wrap in
+       a width of their own; a date stays on one line */
+    .invoice-number, .doc-number { max-width: 3.4in; margin-left: auto; }
+    .meta-table td.text { white-space: normal; max-width: 260px; }
+    @page { size: letter; margin: 0.6in 0.75in; }
+    body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 10pt; color: #1a1a2e; line-height: 1.4; }
+    .header { display: flex; justify-content: space-between; margin-bottom: 20px; }
+    .form-title h1 { font-size: 22pt; font-weight: 700; color: #003366; margin: 0; letter-spacing: 0.05em; }
+    .form-title .sub { font-size: 9pt; color: #666; margin-top: 4px; }
+    .year-tag { text-align: right; }
+    .year-tag .yr { font-size: 24pt; font-weight: 700; color: #003366; }
+    .year-tag .lbl { font-size: 8pt; color: #666; text-transform: uppercase; letter-spacing: 0.05em; }
+    .parties { display: flex; gap: 24px; margin-bottom: 20px; }
+    .party { flex: 1; border: 1px solid #003366; padding: 8px 12px; }
+    .party-label { font-size: 8pt; font-weight: 700; text-transform: uppercase; color: #003366; letter-spacing: 0.05em; margin-bottom: 4px; }
+    .party-text { font-size: 9pt; color: #333; }
+    table.boxes { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+    table.boxes td { border: 1px solid #888; padding: 6px 10px; vertical-align: top; width: 50%; }
+    .box-num { font-size: 7pt; font-weight: 700; color: #003366; text-transform: uppercase; letter-spacing: 0.03em; }
+    .box-val { font-size: 12pt; font-variant-numeric: tabular-nums; margin-top: 2px; }
+    .next-page { page-break-after: always; break-after: page; }
+    .federal-note { font-size: 9pt; color: #555; }
+    table.states { width: 100%; border-collapse: collapse; }
+    table.states th { font-size: 7pt; font-weight: 700; color: #003366; text-transform: uppercase; letter-spacing: 0.03em; text-align: left; padding: 2px 6px; }
+    table.states td { border: none; border-top: 1px solid #ccc; padding: 4px 6px; width: auto; }
+    td.state-lines { padding: 0 !important; }
+    .footer { position: fixed; bottom: 0; left: 0; right: 0; text-align: center; font-size: 7pt; color: #999; padding: 8px 0; line-height: 1.5; }
+    .footer .audit { font-family: 'Courier New', monospace; color: #777; }
+    .footer .audit strong { color: #555; }
+</style>
+</head>
+<body>
+
+
+<div class="w2-form">
+    <div class="header">
+        <div class="form-title">
+            <h1>FORM W-2</h1>
+            <div class="sub">Wage and Tax Statement</div>
+        </div>
+        <div class="year-tag">
+            <div class="lbl">Tax Year</div>
+            <div class="yr">2026</div>
+        </div>
+    </div>
+
+    <div class="parties">
+        <div class="party">
+            <div class="party-label">Employer</div>
+            <div class="party-text">
+                <strong>Test Trades LLC</strong><br>
+                1 Test Way<br>
+                Testville, PA 17000<br>
+                EIN: 00-0000000
+            </div>
+        </div>
+        <div class="party">
+            <div class="party-label">Employee</div>
+            <div class="party-text">
+                
+                <strong>Avery Sample</strong><br>
+                SSN: XXX-XX-0000<br>
+                2 Test Way<br>
+                
+                Testville, PA 17000
+                
+            </div>
+        </div>
+    </div>
+
+    <table class="boxes">
+        
+        <tr>
+            <td>
+                <div class="box-num">Box 1 &mdash; Wages, tips, other compensation</div>
+                <div class="box-val">$3,900.00</div>
+            </td>
+            <td>
+                <div class="box-num">Box 2 &mdash; Federal income tax withheld</div>
+                <div class="box-val">$300.30</div>
+            </td>
+        </tr>
+        <tr>
+            <td>
+                <div class="box-num">Box 3 &mdash; Social Security wages</div>
+                <div class="box-val">$4,000.00</div>
+            </td>
+            <td>
+                <div class="box-num">Box 4 &mdash; Social Security tax withheld</div>
+                <div class="box-val">$248.00</div>
+            </td>
+        </tr>
+        <tr>
+            <td>
+                <div class="box-num">Box 5 &mdash; Medicare wages and tips</div>
+                <div class="box-val">$4,000.00</div>
+            </td>
+            <td>
+                <div class="box-num">Box 6 &mdash; Medicare tax withheld</div>
+                <div class="box-val">$58.00</div>
+            </td>
+        </tr>
+        
+        <tr class="state-head">
+            <td colspan="2">
+                <div class="box-num">Boxes 15&ndash;17 &mdash; State, state wages, state income tax</div>
+            </td>
+        </tr>
+        <tr>
+            <td colspan="2" class="state-lines">
+                <table class="states">
+                    <thead><tr><th scope="col">Box 15 &mdash; State</th><th scope="col">Box 16 &mdash; State wages, tips, etc.</th><th scope="col">Box 17 &mdash; State income tax</th></tr></thead>
+                    <tbody>
+                    
+                    <tr>
+                        <td class="box-val">PA</td>
+                        <td class="box-val">$3,900.00</td>
+                        <td class="box-val">$119.74</td>
+                    </tr>
+                    
+                    </tbody>
+                </table>
+            </td>
+        </tr>
+    </table>
+</div>
+
+
+    <div class="footer">
+        Generated by SlowBooks Pro 2027 &middot; This is not an official IRS form &middot; Verify with a tax professional before filing.
+        
+    </div>
+</body>
+</html>

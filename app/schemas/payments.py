@@ -113,6 +113,13 @@ class PaymentResponse(BaseModel):
     # On the single-payment read: an online payment whose processing fee is
     # booked, so the Void confirm can ask whether the provider refunded it.
     has_provider_fee: bool = False
+    # On the single-payment read: the fee a card processor kept out of it
+    # (#1689), the account it went to, and what reached the bank. `amount`
+    # is the whole payment, fee included.
+    processing_fee: Optional[Decimal] = None
+    processing_fee_account_id: Optional[int] = None
+    processing_fee_account_name: Optional[str] = None
+    net_received: Optional[Decimal] = None
     # The early-payment discounts taken with it (#664); empty when none.
     discounts: list[PaymentDiscountResponse] = []
     # A discount taken against the terms (#665): who, on what, and why.

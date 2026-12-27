@@ -2,7 +2,8 @@ import json
 from datetime import date
 from decimal import Decimal
 
-from fastapi import Depends, HTTPException, Query
+from fastapi import Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session, joinedload
 
 from app.services.terminology import said
@@ -27,17 +28,30 @@ from app.schemas.payroll import PayRunCreate, PayRunResponse
 from app.schemas.deductions import GrossUpRequest, GrossUpResponse
 from app.services.payroll_accounts import PayrollAccountProblem, posting_accounts
 from app.services.payroll_service import (
+    META_PUBLISHED_FIGURES,
     META_TABLES_YEAR,
     TABLE_YEARS,
     _q,
     calculate_withholdings,
+    has_tables,
     legacy_tables_note,
     tables_refusal,
     tables_year_note,
     wage_base_note,
 )
 from app.services.state_tax.wa import salaried_lni_hours
-from app.services.state_tax import employer_share
+from app.services.state_tax import (
+    employee_unemployment,
+    employer_share,
+    has_published_figures,
+    not_figured,
+    parse_prior_state_tables,
+    prior_state_tables_notes,
+    prior_state_tables_text,
+    prior_state_years,
+    published_figures_used,
+    state_name,
+)
 from app.services.accounting import create_journal_entry
 from app.services.garnishment import (
     GarnishmentSpec,
@@ -45,9 +59,16 @@ from app.services.garnishment import (
     compute_disposable_earnings,
     total_garnished,
 )
+from app.services.audit import log_event
 from app.services.gross_up import gross_up
 from app.services.state_tax.reciprocity import withholding_state
-from app.services import benefits_engine
+from app.services import (
+    benefits_engine,
+    earnings_types,
+    local_tax,
+    prevailing,
+    union_pay,
+)
 
 
 def _stub_detail(stub) -> dict:
@@ -87,8 +108,34 @@ def _tables_notes(run: PayRun) -> list[str]:
     states: set[str] = set()
     for stub in run.stubs:
         states |= _stub_states(stub)
-    note = tables_year_note(year, states)
+    # a state a person chose to figure with an earlier year's tables is said
+    # by that choice's own line (#1590), not again by this sentence
+    note = tables_year_note(
+        year, states, parse_prior_state_tables(run.prior_state_tables)
+    )
     return [note] if note else []
+
+
+def _merge_published(into: dict[str, list[str]], more) -> None:
+    """Add a stub's published figures (words by state) to a run's, each once."""
+    if not isinstance(more, dict):
+        return
+    for code, words in more.items():
+        said = into.setdefault(code, [])
+        said.extend(w for w in words if w not in said)
+
+
+def _tables_choice(run: PayRun) -> list[str]:
+    """The run's sentences about a person's choice to figure a state with an
+    earlier year's tables (#1590), with the published figures of its own
+    year that its stubs recorded (#1392)."""
+    if not run.prior_state_tables:
+        return []
+    published: dict[str, list[str]] = {}
+    for stub in run.stubs:
+        _merge_published(published, _stub_detail(stub).get(META_PUBLISHED_FIGURES))
+    year = run.pay_date.year if run.pay_date else None
+    return prior_state_tables_notes(run.prior_state_tables, year, published)
 
 
 # The stub detail key of the sentence saying whether the work state's
@@ -107,6 +154,49 @@ def _run_notes(run: PayRun) -> list[str]:
     return notes
 
 
+def _union_run_notes(run: PayRun) -> list[str]:
+    """A union run's own sentences (#1654, the sheet's options): who moved
+    up an apprentice step when it was processed (or what its void put
+    back), and for a void run the bills that still hold its fund lines."""
+    if not any(s.union_wages for s in run.stubs):
+        return []
+    from sqlalchemy.orm import object_session
+
+    from app.services import union_options
+
+    db = object_session(run)
+    if db is None:
+        return []
+    notes = union_options.step_notes(db, run)
+    if run.status == PayRunStatus.VOID:
+        notes += union_options.billed_notes(db, run)
+    return notes
+
+
+def _overtime_notes(run: PayRun) -> list[str]:
+    """For each stub with earnings whose hours count toward overtime
+    (#1690), the hours that count, and whether they pass 40 a week."""
+    notes = []
+    for stub in run.stubs:
+        said_, _over = earnings_types.overtime_note(
+            stub, run.period_start, run.period_end
+        )
+        if said_:
+            who = stub.employee.full_name if stub.employee else "Employee"
+            notes.append(f"{who}: {said_}")
+    return notes
+
+
+def _local_tax_notes(run: PayRun) -> list[str]:
+    """A void run's bills that still hold its local taxes (#1691)."""
+    if run.status != PayRunStatus.VOID or not any(s.local_taxes for s in run.stubs):
+        return []
+    from sqlalchemy.orm import object_session
+
+    db = object_session(run)
+    return local_tax.billed_notes(db, run) if db is not None else []
+
+
 def _with_employee_names(run: PayRun) -> PayRunResponse:
     resp = PayRunResponse.model_validate(run)
     # a run's tables note is on it wherever it is read, not only in the
@@ -114,7 +204,12 @@ def _with_employee_names(run: PayRun) -> PayRunResponse:
     notes = _tables_notes(run)
     if notes:
         resp.warnings = notes
-    resp.notes = _run_notes(run)
+    # a person's choice to figure a state with an earlier year's tables
+    # (#1590), said wherever the run is read
+    resp.tables_choice = _tables_choice(run)
+    resp.notes = resp.tables_choice + _run_notes(run) + _union_run_notes(run)
+    resp.notes += _overtime_notes(run)
+    resp.notes += _local_tax_notes(run)
     for stub_resp, stub in zip(resp.stubs, run.stubs):
         stub_resp.notes = stub_notes(stub)
         if stub.employee:
@@ -131,7 +226,12 @@ def list_pay_runs(skip: int = 0, limit: int = 200, db: Session = Depends(get_db)
         .options(
             joinedload(PayRun.stubs)
             .joinedload(PayStub.employee)
-            .selectinload(Employee.bank_accounts)
+            .selectinload(Employee.bank_accounts),
+            # a union stub's wage and fund lines (#1654)
+            joinedload(PayRun.stubs).selectinload(PayStub.union_wages),
+            joinedload(PayRun.stubs).selectinload(PayStub.union_funds),
+            joinedload(PayRun.stubs).selectinload(PayStub.earnings),  # #1690
+            joinedload(PayRun.stubs).selectinload(PayStub.local_taxes),
         )
         .order_by(PayRun.pay_date.desc(), PayRun.id.desc())
         .offset(skip)
@@ -148,7 +248,12 @@ def get_pay_run(run_id: int, db: Session = Depends(get_db)):
         .options(
             joinedload(PayRun.stubs)
             .joinedload(PayStub.employee)
-            .selectinload(Employee.bank_accounts)
+            .selectinload(Employee.bank_accounts),
+            # a union stub's wage and fund lines (#1654)
+            joinedload(PayRun.stubs).selectinload(PayStub.union_wages),
+            joinedload(PayRun.stubs).selectinload(PayStub.union_funds),
+            joinedload(PayRun.stubs).selectinload(PayStub.earnings),  # #1690
+            joinedload(PayRun.stubs).selectinload(PayStub.local_taxes),
         )
         .filter(PayRun.id == run_id)
         .first()
@@ -197,7 +302,15 @@ def _last_regular_gross(db: Session, employee_id: int, before: date) -> Decimal:
         .order_by(PayRun.pay_date.desc())
         .first()
     )
-    return Decimal(str(stub.gross_pay)) if stub else Decimal("0")
+    if stub is None:
+        return Decimal("0")
+    # pay federal income tax does not apply to is not wages to it (#1690)
+    # and what it taxed without paying in cash is (#1729)
+    return (
+        Decimal(str(stub.gross_pay))
+        - earnings_types.not_subject(stub, "federal")
+        + earnings_types.wages_added(stub, "federal")
+    )
 
 
 def _imported_time(db: Session, employee_id: int, start: date, end: date):
@@ -287,8 +400,32 @@ def _run_states(db: Session, stubs) -> set[str]:
     return states
 
 
+def _prior_tables_refusal(sentence: str, year: int, used: dict[str, int]):
+    """The 422 a run is refused with when a state has no tables of its
+    year: the sentence, and the states with the year of the tables each
+    would be figured with, for the pay run form's tick (#1590)."""
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": sentence,
+            "pay_date_year": year,
+            "prior_state_tables": [
+                {
+                    "state": code,
+                    "name": state_name(code),
+                    "year": got,
+                    "published": has_published_figures(code, year),
+                    # what the run would leave out, to say beside the choice
+                    "not_figured": not_figured(code, year),
+                }
+                for code, got in used.items()
+            ],
+        },
+    )
+
+
 @router.post("", response_model=PayRunResponse, status_code=201)
-def create_pay_run(data: PayRunCreate, db: Session = Depends(get_db)):
+def create_pay_run(data: PayRunCreate, request: Request, db: Session = Depends(get_db)):
     try:
         run_type = PayRunType(data.run_type)
     except ValueError:
@@ -319,19 +456,37 @@ def create_pay_run(data: PayRunCreate, db: Session = Depends(get_db)):
             ),
         )
 
-    # every table is the pay date's year's (#818): a year SlowBooks keeps no
-    # federal schedules for, or a year after the newest a stub's work or
-    # withholding state has tables for (#835), is refused before anything
-    # is written
-    refusal = tables_refusal(data.pay_date.year, _run_states(db, data.stubs))
+    # every table is the pay date's year's (#818): a year SlowBooks Pro keeps
+    # no federal schedules for is refused before anything is written, and so
+    # is a year after the newest a stub's work or withholding state has
+    # tables for (#835) unless a person ticked to figure that state with its
+    # newest tables (#1590). The tick is a person's: a request made with an
+    # API token (an AI assistant's) is refused with a sentence saying so.
+    by_person = not getattr(request.state, "token_principal", None)
+    prior = bool(data.use_prior_state_tables) and by_person
+    run_states = _run_states(db, data.stubs)
+    refusal = tables_refusal(data.pay_date.year, run_states, prior, by_person)
     if refusal:
+        used = (
+            prior_state_years(data.pay_date.year, run_states)
+            if has_tables(data.pay_date.year)
+            else {}
+        )
+        if used:
+            return _prior_tables_refusal(refusal, data.pay_date.year, used)
         raise HTTPException(status_code=422, detail=refusal)
+    prior_used = (
+        prior_state_years(data.pay_date.year, run_states)
+        if prior and has_tables(data.pay_date.year)
+        else {}
+    )
 
     run = PayRun(
         period_start=data.period_start,
         period_end=data.period_end,
         pay_date=data.pay_date,
         run_type=run_type,
+        prior_state_tables=prior_state_tables_text(prior_used),
     )
     db.add(run)
     db.flush()
@@ -355,6 +510,10 @@ def create_pay_run(data: PayRunCreate, db: Session = Depends(get_db)):
         code: employer_share.setting_value(db, code) for code in employer_share.PROGRAMS
     }
     share_warnings: dict[str, str] = {}
+    # Union Payroll (#1654): with the switch on, an hourly employee with a
+    # home local is paid from the rate sheets (app/services/union_pay.py).
+    # With it off, or for anyone else, nothing below changes.
+    union_switch = union_pay.union_on(db)
     total_gross = total_taxes = total_net = total_employer = Decimal("0")
     total_employer_benefits = Decimal("0")
     period = f"{data.period_start} to {data.period_end}"
@@ -365,6 +524,7 @@ def create_pay_run(data: PayRunCreate, db: Session = Depends(get_db)):
     refused: list[str] = []
     warnings: list[str] = []
     states_used: set[str] = set()
+    published_used: dict[str, list[str]] = {}
 
     for stub_input in data.stubs:
         emp = db.query(Employee).filter(Employee.id == stub_input.employee_id).first()
@@ -377,6 +537,8 @@ def create_pay_run(data: PayRunCreate, db: Session = Depends(get_db)):
         rate = Decimal(str(emp.pay_rate or 0))
         time_entry_ids: list[int] = []
         waiting = (0, Decimal("0"))
+        union = None
+        entries = prevailing_pay = None  # piece 5 of #1654
 
         if stub_input.gross_override is not None:
             gross = Decimal(str(stub_input.gross_override))
@@ -410,8 +572,37 @@ def create_pay_run(data: PayRunCreate, db: Session = Depends(get_db)):
                     db, emp.id, data.period_start, data.period_end
                 )
             else:
+                entries = None
                 reg, ot, dt = _entered_hours(stub_input)
-            gross = reg * rate + ot * rate * Decimal("1.5") + dt * rate * Decimal("2")
+            if union_pay.pays_union(union_switch, emp):
+                # each entry at its classification's wage on the sheet in
+                # force on its date; hours typed on the stub are one piece
+                # of work in the employee's own classification
+                works = (
+                    union_pay.works_from_entries(entries)
+                    if entries is not None
+                    else [union_pay.Work(data.period_end, None, False, reg, ot, dt)]
+                )
+                try:
+                    union = union_pay.figure(db, emp, works, data.pay_date)
+                except union_pay.UnionPayProblem as exc:
+                    refused.append(str(exc))
+                    continue
+                gross = union.gross
+            else:
+                gross = (
+                    reg * rate + ot * rate * Decimal("1.5") + dt * rate * Decimal("2")
+                )
+                # piece 5: no home local, time on a job a wage determination
+                # governs (app/services/prevailing.py); None for anyone else
+                if union_switch and entries:
+                    try:
+                        prevailing_pay = prevailing.figure(db, emp, entries, rate)
+                    except prevailing.PrevailingProblem as exc:
+                        refused.append(str(exc))
+                        continue
+                    if prevailing_pay is not None:
+                        gross = prevailing_pay.gross
 
         gross = _q(gross)
         if gross < 0:
@@ -419,10 +610,26 @@ def create_pay_run(data: PayRunCreate, db: Session = Depends(get_db)):
 
         total_hours = reg + ot + dt
 
+        # Lines of the company's earnings types (#1690), on top of whatever
+        # the hours, the salary or gross_override made. Their hours are not
+        # added to the stub's: `hours` stays the hours worked, which L&I and
+        # the per-hour benefit codes are figured on.
+        try:
+            earned = earnings_types.figure(
+                db, emp, stub_input.earnings, data.period_end
+            )
+        except earnings_types.EarningsProblem as exc:
+            refused.append(str(exc))
+            continue
+        gross += earned.total
+
         reimbursements = _q(Decimal(str(stub_input.reimbursements or 0)))
+        if union is not None and union.reimbursements:
+            # a union sheet's non-taxable daily allowances (#1654)
+            reimbursements = _q(reimbursements + union.reimbursements)
 
         name = emp.full_name
-        if gross == 0 and reimbursements == 0:
+        if gross == 0 and reimbursements == 0 and not earned.non_cash:
             if stub_input.use_time_entries and emp.pay_type.value != "salary":
                 if waiting[0]:
                     refused.append(
@@ -512,6 +719,22 @@ def create_pay_run(data: PayRunCreate, db: Session = Depends(get_db)):
         if share.warning:
             share_warnings.setdefault(work_state, share.warning)
 
+        # local taxes from jurisdictions (#1691); None = the flat local rate
+        try:
+            local_plan = local_tax.plan_for(
+                db,
+                emp,
+                work_state,
+                data.pay_date,
+                data.period_start,
+                data.period_end,
+                takes_lst=not stub_input.supplemental
+                and run.run_type != PayRunType.BONUS,
+            )
+        except local_tax.LocalTaxProblem as exc:
+            refused.append(str(exc))
+            continue
+
         regular_wages = Decimal("0")
         if stub_input.supplemental and stub_input.supplemental_method == "aggregate":
             regular_wages = _last_regular_gross(db, emp.id, data.pay_date)
@@ -529,6 +752,18 @@ def create_pay_run(data: PayRunCreate, db: Session = Depends(get_db)):
         # then the group), in sequence, at the rate in force on the period
         # end date. Ad-hoc amounts on the request are added on top and
         # treated as reducing income-tax wages (pre-tax) or nothing (post).
+        # A union employee's funds join the codes as lines of their managed
+        # codes, in sequence; for everyone else `resolved` stays None and the
+        # engine resolves the codes itself, as it always has.
+        resolved = None
+        if union is not None and union.resolved:
+            resolved = sorted(
+                benefits_engine.resolve_for_employee(
+                    db, emp, data.period_start, data.period_end
+                )
+                + union.resolved,
+                key=lambda r: r.sort_key,
+            )
         ben = benefits_engine.compute(
             db,
             emp,
@@ -538,51 +773,67 @@ def create_pay_run(data: PayRunCreate, db: Session = Depends(get_db)):
             data.period_end,
             year,
             ytd_gross_before=ytd["gross"],
+            resolved=resolved,
+            federal_exempt=earned.not_subject["federal"],
         )
         adhoc_pretax = _q(Decimal(str(stub_input.pretax_deductions or 0)))
         adhoc_posttax = _q(Decimal(str(stub_input.posttax_deductions or 0)))
         pretax = ben.pretax_total + adhoc_pretax
         posttax = ben.posttax_total + adhoc_posttax
 
-        result = calculate_withholdings(
-            gross,
-            pay_frequency=emp.pay_frequency.value if emp.pay_frequency else "biweekly",
-            filing_status=emp.filing_status.value if emp.filing_status else "single",
-            multiple_jobs=bool(emp.multiple_jobs),
-            dependents_amount=emp.dependents_amount or 0,
-            other_income_annual=emp.other_income_annual or 0,
-            deductions_annual=emp.deductions_annual or 0,
-            extra_withholding=emp.extra_withholding or 0,
-            ytd_gross=ytd["gross"],
-            work_state=work_state,
-            withholding_state=wh_state,
-            wc_class_code=emp.wc_class_code,
-            state_allowances=emp.state_allowances or 0,
-            state_extra_withholding=emp.state_extra_withholding or 0,
-            state_rate_override=emp.state_rate_override,
-            local_tax_rate=emp.local_tax_rate,
-            employee_count=employee_count,
-            state_employee_count=state_counts.get(work_state, 0),
-            employer_share_applies=share.applies,
-            hours=lni_hours,
-            pretax_deductions=ben.pretax_federal + adhoc_pretax,
-            pretax_state=ben.pretax_state + adhoc_pretax,
-            pretax_fica=ben.pretax_fica,
-            supplemental=bool(stub_input.supplemental),
-            supplemental_method=stub_input.supplemental_method or "flat",
-            regular_wages=regular_wages,
-            ytd_supplemental=ytd_suppl,
-            ytd_bases=bases,
-            year=year,
-        )
+        def withhold(benefits):
+            """(the taxes, the garnishments) with `benefits` as figured: an
+            employer amount taxable to the employee is in the wages (#1729)."""
+            added = earnings_types.non_cash_wages(earned.non_cash + benefits.non_cash)
+            taxes = calculate_withholdings(
+                gross,
+                pay_frequency=(
+                    emp.pay_frequency.value if emp.pay_frequency else "biweekly"
+                ),
+                filing_status=(
+                    emp.filing_status.value if emp.filing_status else "single"
+                ),
+                multiple_jobs=bool(emp.multiple_jobs),
+                dependents_amount=emp.dependents_amount or 0,
+                other_income_annual=emp.other_income_annual or 0,
+                deductions_annual=emp.deductions_annual or 0,
+                extra_withholding=emp.extra_withholding or 0,
+                ytd_gross=ytd["gross"],
+                work_state=work_state,
+                withholding_state=wh_state,
+                wc_class_code=emp.wc_class_code,
+                state_allowances=emp.state_allowances or 0,
+                state_extra_withholding=emp.state_extra_withholding or 0,
+                state_rate_override=emp.state_rate_override,
+                local_tax_rate=emp.local_tax_rate,
+                employee_count=employee_count,
+                state_employee_count=state_counts.get(work_state, 0),
+                employer_share_applies=share.applies,
+                hours=lni_hours,
+                pretax_deductions=benefits.pretax_federal + adhoc_pretax,
+                pretax_state=benefits.pretax_state + adhoc_pretax,
+                pretax_fica=benefits.pretax_fica,
+                supplemental=bool(stub_input.supplemental),
+                supplemental_method=stub_input.supplemental_method or "flat",
+                regular_wages=regular_wages,
+                ytd_supplemental=ytd_suppl,
+                ytd_bases=bases,
+                year=year,
+                prior_state_tables=bool(prior_used),
+                not_subject=earned.not_subject,
+                local_tax=local_plan,
+                non_cash=added,
+            )
+            # Garnishments are applied to disposable earnings (gross less the
+            # legally-required tax withholding) under CCPA limits.
+            disposable = compute_disposable_earnings(gross, taxes["total_employee_tax"])
+            weeks = max(1, round(52 / periods_per_year(emp.pay_frequency)))
+            garn_results = apply_garnishments(
+                disposable, _garnishment_specs(db, emp.id), weeks_in_period=weeks
+            )
+            return taxes, garn_results
 
-        # Garnishments are applied to disposable earnings (gross less the
-        # legally-required tax withholding) under CCPA limits.
-        disposable = compute_disposable_earnings(gross, result["total_employee_tax"])
-        weeks = max(1, round(52 / periods_per_year(emp.pay_frequency)))
-        garn_results = apply_garnishments(
-            disposable, _garnishment_specs(db, emp.id), weeks_in_period=weeks
-        )
+        result, garn_results = withhold(ben)
         garnish_total = total_garnished(garn_results)
 
         # Post-tax deductions come out of what is left after pre-tax codes,
@@ -593,6 +844,7 @@ def create_pay_run(data: PayRunCreate, db: Session = Depends(get_db)):
         # amounts are identical on both passes, so the withholdings stand.
         available = _q(gross - pretax - result["total_employee_tax"] - garnish_total)
         if posttax > available:
+            non_cash_before = ben.non_cash
             ben = benefits_engine.compute(
                 db,
                 emp,
@@ -602,12 +854,25 @@ def create_pay_run(data: PayRunCreate, db: Session = Depends(get_db)):
                 data.period_end,
                 year,
                 ytd_gross_before=ytd["gross"],
+                resolved=resolved,
                 posttax_available=available,
+                federal_exempt=earned.not_subject["federal"],
             )
             adhoc_posttax = _q(
                 max(Decimal("0"), min(adhoc_posttax, available - ben.posttax_total))
             )
             posttax = ben.posttax_total + adhoc_posttax
+            if ben.non_cash != non_cash_before:
+                # An employer match on a post-tax deduction that was cut
+                # short is smaller too. Where that match is taxable, the
+                # taxes are figured again on what is recorded; they are lower,
+                # so the check still covers everything.
+                result, garn_results = withhold(ben)
+                garnish_total = total_garnished(garn_results)
+
+        local_taxes = result.get("local_taxes")
+        if local_taxes is not None:
+            warnings.extend(local_taxes.warnings)
 
         # Net: gross less every tax, every employee-side benefit amount
         # (pre- and post-tax, engine and ad-hoc), garnishments; plus
@@ -638,6 +903,21 @@ def create_pay_run(data: PayRunCreate, db: Session = Depends(get_db)):
                 detail[f"employer_benefit:{ln.code.code}"] = str(ln.employer_amount)
             if ln.note:
                 detail[f"benefit:{ln.code.code}:note"] = ln.note
+        non_cash = earned.non_cash + ben.non_cash
+        if net < 0 and non_cash:
+            # The tax on an amount not paid in cash comes out of the rest of
+            # the pay, which does not cover it (#1729).
+            what = ", ".join(dict.fromkeys(i.name for i in non_cash))
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"{emp.full_name}: taxes and deductions exceed the cash pay "
+                    f"(net would be {net}). The tax on what is not paid in cash "
+                    f"({what}) comes out of the rest of the paycheck: pay more "
+                    "in cash on this run, or lower that amount, before running "
+                    "payroll."
+                ),
+            )
         if net < 0:
             # Only a garnishment stack beyond disposable earnings can get
             # here now; refuse rather than post an unbalanced payroll entry.
@@ -655,6 +935,11 @@ def create_pay_run(data: PayRunCreate, db: Session = Depends(get_db)):
         detail.update(stub_notes_)
         # the year whose tables figured the stub (#818)
         detail[META_TABLES_YEAR] = str(year)
+        if prior_used:
+            published = published_figures_used(year, work_state, wh_state)
+            if published:
+                detail[META_PUBLISHED_FIGURES] = published
+                _merge_published(published_used, published)
         states_used.update({work_state, (wh_state or "").strip().upper()} - {""})
 
         stub = PayStub(
@@ -689,6 +974,25 @@ def create_pay_run(data: PayRunCreate, db: Session = Depends(get_db)):
         # Snapshot the resolved rules + amounts on the stub and bump the
         # YTD accumulators / loan balances.
         benefits_engine.record_on_stub(db, stub, ben, year)
+        earnings_types.record(db, stub, earned)
+        counted, over = earnings_types.overtime_note(
+            stub, data.period_start, data.period_end
+        )
+        if over:
+            warnings.append(f"{name}: {counted}")
+        local_tax.record(stub, local_taxes)
+        if union is not None:
+            # the fund lines tie to what was withheld (a member fund the
+            # check could not cover in full keeps what it figured)
+            union_pay.reconcile(union, ben)
+            union_pay.record(db, stub, union)
+        if union_switch:
+            # piece 5: each entry with a job frozen for certified payroll
+            warnings.extend(
+                prevailing.after_stub(
+                    db, stub, emp, entries, union, prevailing_pay, rate
+                )
+            )
         total_employer_benefits += ben.employer_total
 
         # Mark the consumed time entries so they cannot be paid twice.
@@ -709,9 +1013,27 @@ def create_pay_run(data: PayRunCreate, db: Session = Depends(get_db)):
     note = wage_base_note(year)
     if note:
         warnings.append(note)
-    note = tables_year_note(year, states_used)
+    note = tables_year_note(year, states_used, prior_used)
     if note:
         warnings.append(note)
+
+    if prior_used:
+        # the choice is on the audit trail with who made it (the row's
+        # username), the run, each state with its tables' year (#1590) and
+        # the published figures used with them (#1392)
+        choice = prior_state_tables_notes(run.prior_state_tables, year, published_used)
+        log_event(
+            db,
+            table_name="pay_runs",
+            record_id=run.id,
+            action="OVERRIDE",
+            new_values={
+                "prior_state_tables": run.prior_state_tables,
+                "pay_date": data.pay_date.isoformat(),
+                "states": {state_name(c): got for c, got in prior_used.items()},
+                "note": " ".join(choice),
+            },
+        )
 
     run.total_gross = total_gross
     run.total_taxes = total_taxes
@@ -813,6 +1135,11 @@ def process_pay_run(
     total_medicare = _s("medicare_tax") + _s("employer_medicare_tax")
     total_futa = _s("futa_tax")
     total_suta = _s("suta_tax")
+    # The employee's share of state unemployment (Alaska, New Jersey,
+    # Pennsylvania) is paid to the state with the employer's on one return,
+    # so it is owed from the SUTA payable account and not the umbrella one
+    # (#1730). It is a withholding, never part of the employer's expense.
+    employee_ui = sum((employee_unemployment(s) for s in run.stubs), Decimal("0"))
     # Benefit codes post to their own liability (and expense) accounts; the
     # ad-hoc pre/post-tax amounts typed on the stub have no code and stay in
     # the umbrella "other deductions" payable with garnishments.
@@ -820,8 +1147,16 @@ def process_pay_run(
     adhoc_deductions = (
         _s("pretax_deductions") + _s("posttax_deductions") - groups.employee_total
     )
+    # Local taxes figured from jurisdictions are owed from their own accounts
+    # (#1691); the flat local rate's stay in the umbrella with the rest.
+    try:
+        local_owed = local_tax.post(db, run)
+    except local_tax.LocalTaxProblem as e:
+        raise HTTPException(status_code=400, detail=str(e))
     total_other = (
         _s("state_other_employee")
+        - employee_ui
+        - sum(local_owed.values(), Decimal("0"))
         + _s("state_other_employer")
         + adhoc_deductions
         + _s("garnishments")
@@ -838,14 +1173,31 @@ def process_pay_run(
     total_reimb = _s("reimbursements")
     total_net = _s("net_pay")
 
+    # Earnings types with an expense account of their own (#1690) are debited
+    # there; the rest of the gross is the gross wages line it always was.
+    try:
+        own_accounts = earnings_types.expense_groups(db, run)
+    except earnings_types.EarningsProblem as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    gross_wages = total_gross - sum((g["amount"] for g in own_accounts), Decimal("0"))
+
     lines = []
-    if total_gross > 0:
+    if gross_wages > 0:
         lines.append(
             {
                 "account_id": wage_expense,
-                "debit": total_gross,
+                "debit": gross_wages,
                 "credit": Decimal("0"),
                 "description": "Gross wages",
+            }
+        )
+    for g in own_accounts:
+        lines.append(
+            {
+                "account_id": g["account_id"],
+                "debit": g["amount"],
+                "credit": Decimal("0"),
+                "description": g["name"],
             }
         )
     if total_employer > 0:
@@ -898,13 +1250,23 @@ def process_pay_run(
                 }
             )
 
+    for acct_id, amount in local_owed.items():
+        lines.append(
+            {
+                "account_id": acct_id,
+                "debit": Decimal("0"),
+                "credit": amount,
+                "description": "Local taxes withheld",
+            }
+        )
+
     payables = [
         (total_fed, fed, "Federal income tax withheld", "2310"),
         (total_state, state_wh, "State income tax withheld", "2320"),
         (total_ss, ss_acct, "Social Security payable", "2330"),
         (total_medicare, medicare_acct, "Medicare payable", "2340"),
         (total_futa, futa_acct, "FUTA payable", "2350"),
-        (total_suta, suta_acct, "SUTA payable", "2360"),
+        (total_suta + employee_ui, suta_acct, "SUTA payable", "2360"),
         (total_other, other_acct, "Other payroll deductions payable", "2370"),
         (total_net, net_pay_acct, "Net payroll", "1000"),
     ]
@@ -966,14 +1328,24 @@ def process_pay_run(
     if jc is not None:
         run.burden_job_cost_id = jc.id
 
+    # Union apprentice steps that advance by hours (#1654): the hours worked
+    # are credited, and who reached the next step moves up from the next pay
+    # period (this run was figured at the step it was in).
+    from app.services import union_options
+
+    step_notes = union_options.advance_steps(db, run)
+
     run.status = PayRunStatus.PROCESSED
     db.commit()
-    return {
+    out = {
         "status": "processed",
         "pay_run_id": run.id,
         "transaction_id": run.transaction_id,
         "burden_job_cost_id": run.burden_job_cost_id,
     }
+    if step_notes:
+        out["notes"] = step_notes
+    return out
 
 
 def _money(x) -> str:
@@ -1074,9 +1446,12 @@ def _paid_liability_cautions(db: Session, run: PayRun, txn) -> list[str]:
     payment or journal entry against the account) dated on or after the pay
     date. Voiding the run debits the payable again, so what was paid for
     this run is left as a debit balance the agency owes back. The app has
-    no deposit-to-run link, so any such payment counts."""
+    no deposit-to-run link, so any such payment counts. One that was voided
+    since is not a payment: a local tax bill made from the quarterly report
+    and then voided left its debit to be counted (2.33.2 gate, PM1-6)."""
     from app.models.accounts import AccountType
     from app.models.transactions import Transaction, TransactionLine
+    from app.services.voids import voided_transaction_ids
     from sqlalchemy import or_
 
     accrued: dict[int, Decimal] = {}
@@ -1106,10 +1481,13 @@ def _paid_liability_cautions(db: Session, run: PayRun, txn) -> list[str]:
         )
         .all()
     )
+    voided = voided_transaction_ids(db, {t.id for _, t in rows})
     paid: dict[int, list] = {}
     for ln, t in rows:
         if (t.source_type or "").endswith("_void"):
             continue  # a reversal, not a payment
+        if t.id in voided:
+            continue  # voided since: nothing was paid
         paid.setdefault(ln.account_id, []).append((t.date, Decimal(str(ln.debit))))
 
     out = []
@@ -1388,6 +1766,10 @@ def void_pay_run(
     # Loan balances: record_on_stub ran them down and no rebuild restores
     # them, so add this run's amounts back to the enrollment it took from.
     notes = _restore_loan_balances(db, run)
+    # Union apprentice steps the run advanced go back with its hours (#1654)
+    from app.services import union_options
+
+    notes += union_options.undo_steps(db, run)
 
     # Flip the status, then rebuild BenefitYTD from the surviving snapshots.
     # Employee YTD backs out on the status change alone — _ytd_stubs excludes
@@ -1399,7 +1781,10 @@ def void_pay_run(
     db.commit()
     db.refresh(run)
     resp = _with_employee_names(run)
-    resp.warnings = cautions + notes
+    # the bills that hold this run's fund lines, said on the void too (#1654)
+    billed = union_options.billed_notes(db, run)
+    billed += local_tax.billed_notes(db, run)  # and its local taxes (#1691)
+    resp.warnings = cautions + notes + billed
     return resp
 
 
@@ -1459,7 +1844,10 @@ def discard_pay_run(run_id: int, db: Session = Depends(get_db)):
         name = (
             stub.employee.full_name if stub.employee else f"Employee {stub.employee_id}"
         )
-        moved_caps = any(b.employee_amount or b.employer_amount for b in stub.benefits)
+        # its Local Services Tax counted toward the year's too (#1691)
+        moved_caps = any(
+            b.employee_amount or b.employer_amount for b in stub.benefits
+        ) or any(r.kind == "lst" for r in stub.local_taxes)
         _, before = by_employee.get(stub.employee_id, (name, False))
         by_employee[stub.employee_id] = (name, before or moved_caps)
         benefits_engine.unrecord_stub(db, stub, year)
@@ -1531,7 +1919,8 @@ def gross_up_paycheck(data: GrossUpRequest, db: Session = Depends(get_db)):
         withholding_state(work_state, emp.residence_state) if work_state else None
     )
     # figured with the newest tables the employee's states have when today's
-    # year has none yet (an estimate; a pay run itself is refused, #835)
+    # year has none yet (an estimate; a pay run itself is refused unless a
+    # person chooses to figure the state with its newest tables, #835, #1590)
     figure_year = next(
         (
             y
@@ -1555,6 +1944,15 @@ def gross_up_paycheck(data: GrossUpRequest, db: Session = Depends(get_db)):
         employer_share.setting_value(db, work_state),
         employee_count if work_state == "OR" else state_employee_count,
     )
+    # an estimate for one check, so the period's Local Services Tax share is
+    # not in it (#1691)
+    today = date.today()
+    try:
+        local_plan = local_tax.plan_for(
+            db, emp, work_state, today, today, today, takes_lst=False
+        )
+    except local_tax.LocalTaxProblem as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
     def net_of(g: Decimal) -> Decimal:
         return calculate_withholdings(
@@ -1581,6 +1979,7 @@ def gross_up_paycheck(data: GrossUpRequest, db: Session = Depends(get_db)):
             ytd_supplemental=ytd_suppl,
             ytd_bases=bases,
             year=figure_year,
+            local_tax=local_plan,
         )["net"]
 
     target = Decimal(str(data.target_net))

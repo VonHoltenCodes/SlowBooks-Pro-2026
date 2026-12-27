@@ -23,6 +23,7 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     company_fixture,
     settle,
 )
+from tests.splash import NO_SPLASH  # noqa: E402
 
 NAME = "Skip to main content"
 
@@ -102,9 +103,7 @@ def test_the_skip_link_is_the_first_stop_and_covers_nothing(
             page.evaluate("(h) => { location.hash = h; }", route)
             page.reload()
             page.wait_for_function("window.App && document.readyState === 'complete'")
-            page.evaluate(
-                "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-            )
+            page.evaluate(NO_SPLASH)
             page.wait_for_selector(ready)
             settle(page, handled)
             got = _first_stop(page)

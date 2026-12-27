@@ -139,7 +139,7 @@ def to_import_rows(
             raise MercuryError("Mercury returned a transaction for a different account")
         if txn.get("status") == "reversed":
             warnings.append(
-                "Mercury reports a reversed transaction. Review it in Mercury and reconcile any matching entry in SlowBooks."
+                "Mercury reports a reversed transaction. Review it in Mercury and reconcile any matching entry in SlowBooks Pro."
             )
             continue
         if txn.get("status") != "sent":

@@ -40,6 +40,7 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     company_fixture,
     settle,
 )
+from tests.splash import NO_SPLASH  # noqa: E402
 
 STATIC = Path(__file__).resolve().parent.parent / "app" / "static"
 
@@ -180,9 +181,7 @@ def _open_at(browser, client, page_hash, width=1280, height=800):
     )
     page.goto(f"{ORIGIN}/{page_hash}")
     page.wait_for_function("window.App && document.readyState === 'complete'")
-    page.evaluate(
-        "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-    )
+    page.evaluate(NO_SPLASH)
     _first_page(page)
     settle(page, handled)
     return page, handled
@@ -258,7 +257,7 @@ def _save_report(page, name, ready):
     showing is not that done: Escape pressed in between closed the dialog
     saved from, the report then opened again over the list, and the wait
     for no dialog ran out (CI, once). The wait is for the report reopened."""
-    page.evaluate("(n) => { window.prompt = () => n; }", name)
+    page.evaluate("(n) => { window.askText = async () => n; }", name)
     old = page.evaluate_handle("() => document.getElementById('report-content')")
     page.get_by_role("button", name="Add to Saved Reports…").click()
     page.wait_for_function(SAVED_AND_REOPENED, arg=[old, name, ready])

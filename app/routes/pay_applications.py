@@ -159,7 +159,10 @@ def _sub_waivers(db: Session, job_id: int, period_to) -> dict:
     only."""
     from app.models.bills import Bill, BillStatus
 
-    q = db.query(Bill).filter(Bill.job_id == job_id, Bill.status != BillStatus.VOID)
+    q = db.query(Bill).filter(
+        Bill.job_id == job_id,
+        Bill.status.notin_((BillStatus.VOID, BillStatus.DRAFT)),
+    )
     if period_to is not None:
         q = q.filter(Bill.date <= period_to)
     bills = []

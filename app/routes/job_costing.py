@@ -12,13 +12,15 @@ from sqlalchemy.orm import Session, joinedload, object_session
 
 from app.services.terminology import said
 from app.database import get_db
-from app.routes._helpers import reject_null_updates
+from app.routes._helpers import reject_null_updates, refuse_unknown_filters
 from app.models.accounts import Account, AccountType
 from app.models.cost_codes import CostCode
 from app.models.job_costing import CostType, Equipment, JobCost, JobCostLine
 from app.models.jobs import Job
+from app.schemas.common import whole_cents
 from app.schemas.job_costing import (
     AllocationCreate,
+    AllocationPreview,
     CostTypeCreate,
     CostTypeResponse,
     CostTypeUpdate,
@@ -36,6 +38,7 @@ from app.services.closing_date import check_closing_date
 from app.services.job_costing import (
     OFFSET_ACCOUNTS,
     allocate_cost,
+    allocation_preview,
     cost_type_map,
     ensure_default_cost_types,
     next_job_cost_number,
@@ -193,7 +196,35 @@ equipment_router = APIRouter(prefix="/api/equipment", tags=["equipment"])
 def _eq_response(row: Equipment) -> EquipmentResponse:
     data = EquipmentResponse.model_validate(row)
     data.cost_code_label = row.cost_code.label if row.cost_code else None
+    fa = row.fixed_asset
+    data.fixed_asset_label = f"{fa.asset_number} {fa.name}" if fa else None
     return data
+
+
+def _fixed_asset_or_404(db: Session, asset_id) -> None:
+    """A unit's fixed asset (#1568) must be one on the books; at most one
+    unit stands for it, so its depreciation is counted once."""
+    if asset_id is None:
+        return
+    from app.models.fixed_assets import FixedAsset
+
+    if db.get(FixedAsset, asset_id) is None:
+        raise HTTPException(status_code=404, detail="Fixed asset not found")
+
+
+def _refuse_a_second_unit_on(db: Session, asset_id, eq_id=None) -> None:
+    if asset_id is None:
+        return
+    q = db.query(Equipment).filter(Equipment.fixed_asset_id == asset_id)
+    if eq_id is not None:
+        q = q.filter(Equipment.id != eq_id)
+    other = q.first()
+    if other:
+        raise HTTPException(
+            status_code=409,
+            detail=f"That fixed asset is already {other.name}'s; a fixed asset "
+            "stands for one unit, so its depreciation is counted once.",
+        )
 
 
 @equipment_router.get("", response_model=list[EquipmentResponse])
@@ -207,6 +238,8 @@ def list_equipment(include_inactive: bool = False, db: Session = Depends(get_db)
 @equipment_router.post("", response_model=EquipmentResponse, status_code=201)
 def create_equipment(data: EquipmentCreate, db: Session = Depends(get_db)):
     _account_or_404(db, data.recovery_account_id)
+    _fixed_asset_or_404(db, data.fixed_asset_id)
+    _refuse_a_second_unit_on(db, data.fixed_asset_id)
     row = Equipment(**data.model_dump())
     db.add(row)
     db.commit()
@@ -222,6 +255,9 @@ def update_equipment(eq_id: int, data: EquipmentUpdate, db: Session = Depends(ge
     changes = reject_null_updates(Equipment, data.model_dump(exclude_unset=True))
     if "recovery_account_id" in changes:
         _account_or_404(db, changes["recovery_account_id"])
+    if "fixed_asset_id" in changes:
+        _fixed_asset_or_404(db, changes["fixed_asset_id"])
+        _refuse_a_second_unit_on(db, changes["fixed_asset_id"], eq_id)
     for k, v in changes.items():
         setattr(row, k, v)
     db.commit()
@@ -238,6 +274,21 @@ def delete_equipment(eq_id: int, db: Session = Depends(get_db)):
         raise HTTPException(
             status_code=400,
             detail="Equipment has posted job costs — mark it inactive instead",
+        )
+    # a bill line or journal line coded to the unit (#1568) keeps it too
+    from app.models.bills import BillLine
+    from app.models.transactions import TransactionLine
+
+    coded = (
+        db.query(BillLine.id).filter(BillLine.equipment_id == eq_id).first()
+        or db.query(TransactionLine.id)
+        .filter(TransactionLine.equipment_id == eq_id)
+        .first()
+    )
+    if coded:
+        raise HTTPException(
+            status_code=400,
+            detail="Equipment has bill lines coded to it — mark it inactive instead",
         )
     db.delete(row)
     db.commit()
@@ -316,6 +367,87 @@ def list_job_costs(
         _jc_response(jc)
         for jc in q.order_by(JobCost.date.desc(), JobCost.id.desc()).all()
     ]
+
+
+def _allocation_jobs(db: Session, job_ids: list[int]) -> list[int]:
+    """The jobs an allocation spreads over: those named, else every active
+    job; none at all is refused."""
+    if not job_ids:
+        job_ids = [j.id for j in db.query(Job).filter(Job.is_active.is_(True)).all()]
+    if not job_ids:
+        raise HTTPException(status_code=422, detail="No jobs to allocate to")
+    return job_ids
+
+
+def _weight_pairs(values: list[str], example: str) -> list[tuple[str, Decimal]]:
+    """`key:number` pairs from a preview's query, such as 12:50."""
+    out = []
+    for raw in values:
+        key, sep, num = str(raw).partition(":")
+        try:
+            if not sep or not key.strip():
+                raise ValueError
+            value = Decimal(num.strip())
+            if not value.is_finite():
+                raise ValueError
+        except (ArithmeticError, ValueError):
+            raise HTTPException(
+                status_code=422,
+                detail=said("{} is not a weight: write each as ", raw) + example + ".",
+            )
+        out.append((key.strip(), value))
+    return out
+
+
+@job_costs_router.get(
+    "/allocation-preview",
+    response_model=AllocationPreview,
+    dependencies=[Depends(refuse_unknown_filters)],
+)
+def preview_allocation(
+    amount: Decimal = Query(...),
+    start_date: Optional[date] = Query(default=None),
+    end_date: Optional[date] = Query(default=None),
+    job_ids: list[int] = Query(default=[]),
+    weights: list[str] = Query(default=[]),
+    type_weights: list[str] = Query(default=[]),
+    leave_out_material: bool = False,
+    db: Session = Depends(get_db),
+):
+    """What each job would get by each way of spreading `amount`, side by
+    side, before anything posts (#1567). A read: anyone who can open the
+    allocation screen can preview, and nothing is written."""
+    try:
+        whole_cents("An amount to allocate")(amount)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    explicit = {}
+    for key, w in _weight_pairs(weights, "job id:weight, such as 12:50"):
+        if not key.isdigit():
+            raise HTTPException(
+                status_code=422, detail=said("{} is not a job id.", key)
+            )
+        explicit[int(key)] = w
+    # the jobs named, else those given a weight, else every active job
+    job_ids = _allocation_jobs(db, job_ids or list(explicit))
+    # Weights below: a job given none weighs 1, as on the allocation form
+    explicit = {j: explicit.get(j, Decimal("1")) for j in job_ids}
+    type_percents = dict(
+        _weight_pairs(type_weights, "cost type:percent, such as material:35")
+    )
+    try:
+        return allocation_preview(
+            db,
+            amount=amount,
+            job_ids=job_ids,
+            start_date=start_date,
+            end_date=end_date,
+            explicit=explicit,
+            type_percents=type_percents,
+            leave_out_material=leave_out_material,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
 
 @job_costs_router.get("/{jc_id}", response_model=JobCostResponse)
@@ -425,11 +557,7 @@ def create_job_cost(data: JobCostCreate, db: Session = Depends(get_db)):
 @job_costs_router.post("/allocate", response_model=JobCostResponse, status_code=201)
 def allocate(data: AllocationCreate, db: Session = Depends(get_db)):
     check_closing_date(db, data.date)
-    job_ids = [t.job_id for t in data.targets]
-    if not job_ids:
-        job_ids = [j.id for j in db.query(Job).filter(Job.is_active.is_(True)).all()]
-    if not job_ids:
-        raise HTTPException(status_code=422, detail="No jobs to allocate to")
+    job_ids = _allocation_jobs(db, [t.job_id for t in data.targets])
     explicit = (
         {t.job_id: t.weight for t in data.targets} if data.method == "percent" else None
     )
@@ -452,6 +580,8 @@ def allocate(data: AllocationCreate, db: Session = Depends(get_db)):
             end_date=data.end_date,
             explicit=explicit,
             refuse_controls=True,
+            type_percents=data.type_weights,
+            leave_out_material=data.leave_out_material,
         )
         accrued_job_costs.settle_reverses_on(
             db, jc, "reverses_on" in data.model_fields_set, data.reverses_on

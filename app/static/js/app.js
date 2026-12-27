@@ -83,6 +83,7 @@ const App = {
         '/csv':           { page: 'csv',             label: 'CSV Import/Export',  render: () => App.renderCSV() },
         // Phase 5: Advanced Integration
         '/tax':           { page: 'tax',             label: 'Tax Reports',        render: () => TaxPage.render() },
+        '/tax/lines':     { page: 'tax',             label: 'Tax Lines',          render: () => TaxLinesPage.render() },
         // Phase 6: Ambitious
         '/companies':     { page: 'companies',       label: 'Companies',          render: () => CompaniesPage.render() },
         '/employees':     { page: 'employees',       label: 'Employees',          render: () => EmployeesPage.render() },
@@ -93,6 +94,16 @@ const App = {
         '/hr/time-entries': { page: 'hr-time-entries', label: 'Time Entries',      render: () => TimeEntriesPage.render() },
         '/hr/pto':          { page: 'hr-pto',           label: 'Time Off',         render: () => PTOPage.render() },
         '/hr/benefits':     { page: 'hr-benefits',     label: 'Benefits',          render: () => BenefitsPage.render() },
+        // Earnings types and the payroll register (#1690)
+        '/hr/earnings-types': { page: 'hr-earnings',   label: 'Earnings Types',    render: () => EarningsTypesPage.render() },
+        '/payroll/register': { page: 'payroll',        label: 'Payroll Register',  render: () => PayrollRegisterPage.render(), mount: () => PayrollRegisterPage.mount() },
+        // Union Payroll (#1654): the locals, a local, a rate sheet
+        '/hr/union':        { page: 'hr-union',        label: 'Union Payroll',     render: () => UnionPage.render() },
+        '/hr/union/:id':    { page: 'hr-union',        label: 'Union Local',       render: (id) => UnionPage.renderLocal(id) },
+        '/hr/union/sheets/:id': { page: 'hr-union',    label: 'Rate Sheet',        render: (id) => UnionPage.renderSheet(id) },
+        '/hr/union/certified/:id': { page: 'hr-union', label: 'Certified Payroll', render: (id) => CertifiedPayrollPage.render(id) },
+        // Local Taxes (#1691): the jurisdictions and the quarterly report
+        '/hr/local-taxes':  { page: 'hr-local-tax',    label: 'Local Taxes',       render: () => LocalTaxPage.render() },
         '/hr/deductions':   { page: 'hr-deductions',   label: 'Garnishments',      render: () => DeductionsPage.render() },
         '/hr/tax-forms':    { page: 'hr-tax-forms',    label: 'Tax Forms',         render: () => TaxFormsPage.render() },
         '/reseller-permits':{ page: 'reseller-permits',label: 'Reseller Permits', render: () => ResellerPermitsPage.render() },
@@ -334,6 +345,9 @@ const App = {
         const page = $('#page-content');
         if (!page || !page.classList || !page.querySelector) return;
         page.classList.toggle('page-content--wide', !!page.querySelector('[data-page-wide]'));
+        // a record list takes the window's height, its box scrolling under
+        // held headings with the pager below (#1647, style.css)
+        page.classList.toggle('page-content--list', !!page.querySelector('[data-list-view]'));
     },
     printClasses(printing) {
         if (typeof document === 'undefined' || !document.body) return;
@@ -341,6 +355,9 @@ const App = {
         const inDialog = printing && document.querySelector('#modal-overlay:not(.hidden) .table-container--frozen');
         document.body.classList.toggle('prints-month-grid', !!grid);
         document.body.classList.toggle('prints-month-grid-dialog', !!inDialog);
+        // a record list prints every row, not the page in view (#1647)
+        document.body.classList.toggle('prints-list', !!(printing && document.querySelector('[data-list-view]')));
+        if (typeof ListView !== 'undefined') ListView.printing(printing);
     },
     revealInTable(e) {
         const a = e.target, c = a && a.closest && a.closest('.table-container');
@@ -356,7 +373,10 @@ const App = {
                 c.style.setProperty('--frozen-head', `${t.tHead.offsetHeight}px`);
             }
         }
-        if (c.scrollWidth > c.clientWidth) a.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        if (c.scrollWidth > c.clientWidth) {
+            a.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            if (typeof TableFit !== 'undefined') TableFit.clearPinned(c, a);  // (#1682)
+        }
         else if (frozen && c.scrollHeight > c.clientHeight) a.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     },
 
@@ -1168,6 +1188,8 @@ const App = {
     rolePass(root) {
         App.adminPass(root);
         App.readOnlyPass(root);
+        // a row's More with every item hidden goes too (#1647, utils.js)
+        if (typeof RowMore !== 'undefined') RowMore.prune(root);
     },
 
     // ---- The administrator's controls (Server Edition) ---------------------
@@ -1231,35 +1253,35 @@ const App = {
         'CreditMemosPage.doApply', 'PaymentsPage.void', 'PaymentsPage.doVoid', 'PaymentsPage.showApplyCredit', 'DepositsPage.voidDeposit',
         'DepositsPage.makeDeposit', 'DepositsPage.editDeposit', 'DepositsPage.saveEdit', 'DepositsPage.addOtherLine', 'DepositsPage.removeOtherLine', 'JournalPage.editEntry',
         'BillsPage.void', 'BillsPage.voidBillPayment', 'BillsPage.saveNumber', 'BillsPage.uploadAttachment',
-        'BillsPage.deleteAttachment', 'BillsPage.showPayForm', 'BillsPage.saveLienWaiver', 'VendorCreditsPage.void', 'VendorCreditsPage.showApply',
+        'BillsPage.deleteAttachment', 'BillsPage.showPayForm', 'BillsPage.saveLienWaiver', 'BillsPage.toggleHold', 'BillsPage.confirmHold', 'VendorCreditsPage.void', 'VendorCreditsPage.showApply',
         'VendorCreditsPage.doApply', 'PurchaseOrdersPage.convertToBill', 'PurchaseOrdersPage.doConvert',
         'ExpensesPage.void', 'ExpensesPage.uploadAttachment', 'ExpensesPage.deleteAttachment', 'CCChargesPage.voidCharge',
         'RecordAttachments.upload', 'RecordAttachments.remove',
         'CCChargesPage.uploadAttachment', 'CCChargesPage.deleteAttachment',
         'JournalPage.void', 'JournalPage.uploadAttachment', 'JournalPage.deleteAttachment',
-        'JobCostsPage.voidEntry', 'JobCostsPage.showAllocate', 'JobsPage.postTime', 'JobsPage.remove',
+        'JobCostsPage.voidEntry', 'JobsPage.postTime', 'JobsPage.remove',
         'JobsPage.saveBudget', 'JobsPage.seedBudget', 'JobsPage.saveContract', 'JobsPage.saveSov', 'JobsPage.buildSov',
         'JobsPage.coNew', 'JobsPage.coEdit', 'JobsPage.coSave', 'JobsPage.coAddLine', 'JobsPage.coRemoveLine',
         'JobsPage.coSubmit', 'JobsPage.coApprove', 'JobsPage.coReject', 'JobsPage.coVoid', 'JobsPage.coPromote',
-        'JobsPage.coMakeSub', 'JobsPage.coSubmitSubOrder',
+        'JobsPage.coMakeSub', 'JobsPage.coSubmitSubOrder', 'JobsPage.coWithdraw', 'JobsPage.coSubmitSend', 'SettingsPage.saveEquipmentAsset',
         'JobsPage.paNew', 'JobsPage.paEdit', 'JobsPage.paSave', 'JobsPage.paSubmit', 'JobsPage.paApprove',
         'JobsPage.paVoid', 'JobsPage.paDelete', 'JobsPage.paMakeWaiver', 'JobsPage.paAddDeposit', 'JobsPage.paSaveDeposit', 'JobsPage.paVoidDeposit',
-        'PurchaseOrdersPage.subPayApp', 'PurchaseOrdersPage.releaseRetainage', 'PurchaseOrdersPage.doReleaseRetainage',
+        'PurchaseOrdersPage.issue', 'PurchaseOrdersPage.subPayApp', 'PurchaseOrdersPage.releaseRetainage', 'PurchaseOrdersPage.doReleaseRetainage',
         'InKindPage.voidEntry', 'ReleasesPage.voidEntry',
         'AllocationsPage.voidEntry', 'AllocationsPage.deleteRule', 'AllocationsPage.showRun', 'RecurringPage.generateNow',
         'RecurringPage.del', 'MemorizedPage.enter', 'MemorizedPage.doEnter', 'MemorizedPage.pause', 'MemorizedPage.resume',
         'MemorizedPage.del', 'MemorizedPage.enterAllDue', 'MemorizedPage.memorizeBill', 'MemorizedPage.memorizeJournal',
         'ResellerPermitsPage.del', 'ResellerPermitsPage.verifyWorkflow', 'TimeEntriesPage.approve',
-        'TimeEntriesPage.reject', 'PayrollPage.process', 'PTOPage.approveRequest', 'PTOPage.rejectRequest',
+        'TimeEntriesPage.reject', 'PayrollPage.process', 'PayrollPage.discard', 'PayrollPage.void', 'PTOPage.approveRequest', 'PTOPage.rejectRequest', 'PTOPage.cancelRequest',
         'PTOPage.runAccrual', 'PTOPage.revalue', 'DeductionsPage.endGarnishment', 'BenefitsPage.endEnrollment',
         'BenefitsPage.retireCode', 'BenefitsPage.seedStandard', 'BenefitsPage.setupAccounts', 'BenefitsPage.rebuildYTD',
-        'BenefitsPage.createRemittanceBill', 'BenefitsPage.deleteRate', 'BenefitsPage.deleteGroup',
+        'EarningsTypesPage.setActive', 'EarningsTypesPage.del', 'EarningsTypesPage.addRunLine', 'BenefitsPage.createRemittanceBill', 'BenefitsPage.deleteRate', 'BenefitsPage.deleteGroup',
         'OnboardingPage.completeTask', 'FixedAssetsPage.showPostPurchaseForm', 'FixedAssetsPage.showDisposeForm',
         'FixedAssetsPage.showDepreciationForm', 'FixedAssetsPage.showImportForm', 'ItemsPage.showAdjust', 'ItemsPage.showAdjustMany',
         'BankingPage.voidEntry', 'BankingPage.toggleRegCleared', 'BankingPage.editEntry', 'BankingPage.uploadAttachment', 'BankingPage.deleteAttachment', 'BankingPage.saveEntryAnyway', 'BankingPage.voidTransfer', 'BankingPage.showEntryForm', 'BankingPage.showTransferForm',
         'BankingPage.showAccountForm', 'BankingPage.showOFXImport', 'BankingPage.confirmOFXImport', 'BankingPage.startReconcile',
         'BankingPage.finishReconcile', 'BankingPage.abandonReconcile', 'BankingPage.matchLine', 'BankingPage.showMatch',
-        'BankingPage.excludeLine', 'BankingPage.findMatches', 'BankingPage.addAll', 'BankingPage.postLegacy',
+        'BankingPage.excludeLine', 'BankingPage.findMatches', 'BankingPage.applyRules', 'BankingPage.addAll', 'BankingPage.postLegacy',
         'BankingPage.dismissLegacy', 'BankingPage.syncSimpleFIN', 'BankingPage.disconnectSimpleFIN',
         'BankingPage.showSimpleFINHistory', 'BankingPage.refreshSimpleFIN', 'BankingPage.showSimpleFINMove',
         'BankingPage.showSimpleFINUpdateToken', 'BankRulesPage.deleteRule', 'BankRulesPage.applyAll', 'TaxPage.showPaySalesTax',
@@ -1268,6 +1290,8 @@ const App = {
         'ReportsPage.dismissDuplicate', 'ReportsPage.restoreDuplicate', 'IIFPage.importFile',
         'IIFPage.importQbReportCsv', 'MigrationPage.doImport', 'OpeningBalancesPage.save', 'BudgetsPage.saveAll',
         'PayrollPage.showOpeningImport', 'PayrollPage.applyOpeningImport', 'EmployeesPage.deleteOpening',
+        'EmployeesPage._showEditBankForm', 'EmployeesPage._updateBankAccount', 'EmployeesPage._saveBankAccount',
+        'EmployeesPage._deleteBankAccount',
     ]),
 
     // "+ New Invoice", "+ Record Payment", "New Account": a create button is
@@ -1706,7 +1730,7 @@ const App = {
                 </div>
             </div>
             <nav aria-labelledby="accounts-heading"><div class="table-container"><table>
-                <thead><tr>${numbers ? '<th scope="col" style="width:80px;">Number</th>' : ''}<th scope="col">Name</th><th scope="col" style="width:160px;">Type</th><th scope="col" class="amount" style="width:100px;">Balance</th><th scope="col" style="width:190px;">Actions</th></tr></thead>
+                <thead><tr>${numbers ? '<th scope="col" style="width:80px;">Number</th>' : ''}<th scope="col">Name</th><th scope="col" style="width:160px;">Type</th><th scope="col" class="amount" style="width:100px;">Balance</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>`;
 
         for (const type of typeOrder) {
@@ -1743,7 +1767,7 @@ const App = {
                         ${inactive
                             ? `<button class="btn btn-sm btn-secondary" data-write onclick="App.setAccountActive(${a.id}, true)">Reactivate</button>`
                             : `<button class="btn btn-sm btn-secondary" data-write onclick="App.setAccountActive(${a.id}, false)">Deactivate</button>`}
-                        ${a.is_control ? '' : `<button data-destructive class="btn btn-sm btn-secondary" data-write onclick="App.deleteAccount(${a.id})">Delete</button>`}
+                        ${rowAction('Delete', `App.deleteAccount(${a.id})`, { attrs: 'data-destructive data-write', off: a.is_control ? 'SlowBooks Pro finds this account by its number, so it cannot be deleted' : '' })}
                     </td>
                 </tr>`;
             }
@@ -1759,6 +1783,8 @@ const App = {
         const [loaded, accounts] = await Promise.all([id ? API.get(`/accounts/${id}`) : null, API.get('/accounts')]);
         if (loaded) acct = loaded;
         App._accountFormState = { acct, accounts, tree: App._accountTree(accounts) };
+        // the tax line it lands on, on the worksheet Tax Reports draws (#1574)
+        App._accountFormState.tax = await App._accountTaxState(acct);
 
         // One picker (#390): a group per base type, QuickBooks' types inside;
         // the base type follows from the choice. Accounts Receivable and
@@ -1809,6 +1835,7 @@ const App = {
                             ${App._accountParentOptions(acct.parent_id)}
                         </select>
                         <span id="account-parent-status" class="hint" role="status"></span></div>
+                    ${App._accountTaxField(acct)}
                     <div class="form-group full-width"><label>Description</label>
                         <textarea name="description">${escapeHtml(acct.description || '')}</textarea></div>
                 </div>
@@ -1818,6 +1845,59 @@ const App = {
                     <button type="submit" class="btn btn-primary">Save Account</button>
                 </div>
             </form>`);
+    },
+
+    // The worksheet the Tax Reports page draws and this account's place on
+    // it (#1574), or null when the page draws none (a nonprofit that has
+    // not chosen one) or it cannot be read: the form then has no tax field.
+    async _accountTaxState(acct) {
+        try {
+            const overview = await API.get('/tax/worksheets');
+            if (!overview.draws) return null;
+            const sheet = await API.get(`/tax/worksheets/${encodeURIComponent(overview.draws)}`);
+            const mine = acct.id ? sheet.accounts.find(a => a.id === acct.id) : null;
+            return { slug: overview.draws, sheet, mine };
+        } catch (e) { return null; }
+    },
+
+    _TAX_TYPES: ['income', 'cogs', 'expense'],
+
+    // The Tax line picker: shown for an income, cost of goods sold or
+    // expense account; the account's default line first, every line of the
+    // worksheet, then No tax line. No name: it is not part of the account.
+    _accountTaxField(acct) {
+        const tax = App._accountFormState.tax;
+        if (!tax) return '';
+        const { sheet, mine } = tax;
+        const was = mine && mine.placed ? (mine.line === null ? '__none' : mine.line) : '__default';
+        const defLine = mine && mine.default_line ? sheet.lines.find(l => l.key === mine.default_line) : null;
+        const defText = mine ? (defLine ? defLine.text : 'no tax line') : 'by its number and type';
+        const opts = [`<option value="__default"${was === '__default' ? ' selected' : ''}>Default: ${escapeHtml(defText)}</option>`]
+            .concat(sheet.lines.map(l => `<option value="${escapeHtml(l.key)}"${was === l.key ? ' selected' : ''}>${escapeHtml(l.text)}</option>`))
+            .concat([`<option value="__none"${was === '__none' ? ' selected' : ''}>No tax line</option>`]).join('');
+        const shown = App._TAX_TYPES.includes(acct.account_type);
+        return `<div class="form-group" id="account-tax-group"${shown ? '' : ' hidden'}><label for="account-tax-line">Tax line <span style="font-weight:normal; color:var(--gray-500);">(${escapeHtml(sheet.form)}; all lines under Tax Reports → Tax Lines)</span></label>
+                        <select id="account-tax-line" data-was="${escapeHtml(was)}">${opts}</select></div>`;
+    },
+
+    // Shown for the three P&L types only, as the Type picker says.
+    _accountTaxShown() {
+        const group = $('#account-tax-group');
+        const picker = document.querySelector('select[name=detail_type]');
+        if (!group || !picker || !picker.selectedOptions[0]) return;
+        group.hidden = !App._TAX_TYPES.includes(picker.selectedOptions[0].dataset.accountType);
+    },
+
+    // After the account is saved: its tax line, when the picker moved.
+    async _saveAccountTax(accountId) {
+        const tax = App._accountFormState && App._accountFormState.tax;
+        const sel = $('#account-tax-line');
+        const group = $('#account-tax-group');
+        if (!tax || !sel || !group || group.hidden || sel.value === sel.dataset.was) return;
+        const change = sel.value === '__default'
+            ? { account_id: accountId, line: null, use_default: true }
+            : { account_id: accountId, line: sel.value === '__none' ? null : sel.value, use_default: false };
+        await API.put(`/tax/worksheets/${encodeURIComponent(tax.slug)}/accounts`, { accounts: [change] });
     },
 
     // The parents the server would take for the account on the form (#416):
@@ -1941,6 +2021,7 @@ const App = {
     // type does; one that cannot take the type is let go, the status saying
     // so: a type change and a move out from under the parent in one save.
     accountTypeChanged() {
+        App._accountTaxShown();
         const state = App._accountFormState;
         const sel = $('#account-parent');
         const picker = document.querySelector('select[name=detail_type]');
@@ -1998,7 +2079,7 @@ const App = {
         const fd = new FormData();
         fd.append('file', form.file.files[0]);
         const replace = form.replace.checked ? 1 : 0;
-        const resp = await fetch(`/api/csv/import/accounts?dry_run=${dryRun ? 1 : 0}&replace=${replace}`,
+        const resp = await API.fetch(`/api/csv/import/accounts?dry_run=${dryRun ? 1 : 0}&replace=${replace}`,
             { method: 'POST', body: fd, headers: { 'X-Slowbooks-Desktop': '1' } });
         if (!resp.ok) throw new Error(await API.responseError(resp, 'Import failed'));
         return resp.json();
@@ -2085,7 +2166,7 @@ const App = {
         // Deleting is for an account that was never used. Anything with
         // history, or anything the books resolve by number, is refused by
         // the server with a reason — deactivating is the answer there.
-        if (!confirm(`Delete "${name}"? This only works if nothing has ever posted to it. If it has history, deactivate it instead.`)) return;
+        if (!(await askConfirm(`Delete "${name}"? This only works if nothing has ever posted to it. If it has history, deactivate it instead.`, { danger: true }))) return;
         try {
             await API.del(`/accounts/${id}`);
             toast('Account deleted');
@@ -2122,8 +2203,16 @@ const App = {
         const box = $('#account-form-error');
         if (box) box.textContent = '';
         try {
-            if (id) { await API.put(`/accounts/${id}`, data); toast('Account updated'); }
-            else { await API.post('/accounts', data); toast('Account created'); }
+            const saved = id ? await API.put(`/accounts/${id}`, data) : await API.post('/accounts', data);
+            try {
+                await App._saveAccountTax(id || (saved && saved.id));
+            } catch (err) {
+                toast(`${id ? 'Account updated' : 'Account created'}, but its tax line was not saved: ${err.message}`, 'error');
+                closeModal();
+                App.navigate('#/accounts');
+                return;
+            }
+            toast(id ? 'Account updated' : 'Account created');
             closeModal();
             App.navigate('#/accounts');
         } catch (err) {
@@ -2198,6 +2287,10 @@ const App = {
                       text: (c) => App.searchContactText(c) },
                     { key: 'vendors', label: 'Vendors', onClick: (item) => `App.navigate('#/vendors/${Number(item.id)}');closeSearchDropdown();`,
                       text: (v) => App.searchContactText(v) },
+                    // an employee by name or employee number opens its details;
+                    // only the id crosses into the attribute
+                    { key: 'employees', label: 'Employees', onClick: (item) => `EmployeesPage.viewDetails(${Number(item.id)});closeSearchDropdown();`,
+                      text: (e) => e.employee_number ? `${e.name} · No. ${e.employee_number}` : e.name },
                     { key: 'items', label: 'Items', onClick: (item) => `App.navigate('#/items');closeSearchDropdown();` },
                     // an account opens its register (#240): the bank register for a
                     // bank or card account, the drill-down for the rest
@@ -2259,6 +2352,7 @@ const App = {
                     <div style="display:flex; flex-direction:column; gap:8px;">
                         <a href="/api/csv/export/customers" class="btn btn-secondary" download>Export ${T('Customers')}</a>
                         <a href="/api/csv/export/vendors" class="btn btn-secondary" download>Export Vendors</a>
+                        <a href="/api/csv/export/employees" class="btn btn-secondary" download data-admin>Export Employees</a>
                         <a href="/api/csv/export/items" class="btn btn-secondary" download>Export Items</a>
                         <a href="/api/csv/export/invoices" class="btn btn-secondary" download>Export ${T('Invoices')}</a>
                         <a href="/api/csv/export/bills" class="btn btn-secondary" download>Export Bills</a>
@@ -2371,7 +2465,7 @@ const App = {
         try {
             // The chart import is a dry run by default; this page applies directly.
             const query = entity === 'accounts' ? '?dry_run=0' : '';
-            const resp = await fetch(`/api/csv/import/${entity}${query}`, { method: 'POST', body: formData });
+            const resp = await API.fetch(`/api/csv/import/${entity}${query}`, { method: 'POST', body: formData });
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Import failed'));
             const data = await resp.json();
             const n = data.created ?? data.imported ?? 0;
@@ -2392,7 +2486,7 @@ const App = {
         const formData = new FormData();
         formData.append('file', file);
         try {
-            const resp = await fetch(`/api/csv/import/invoices?dry_run=${dryRun ? 1 : 0}`, { method: 'POST', body: formData });
+            const resp = await API.fetch(`/api/csv/import/invoices?dry_run=${dryRun ? 1 : 0}`, { method: 'POST', body: formData });
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Import failed'));
             const data = await resp.json();
             App._csvInvoiceFile = dryRun ? file : null;
@@ -2501,7 +2595,7 @@ const App = {
                         </select></div>
                     <div class="form-group"><label>PO #</label>
                         <input name="po_number" id="qe-po"></div>
-                    <div class="form-group"><label for="qe-tax-rate">Tax Rate (%)</label>
+                    <div class="form-group"><label for="qe-tax-rate">Sales Tax Rate (%)</label>
                         <input name="tax_rate" id="qe-tax-rate" type="number" step="0.0001" value="${taxPct}" oninput="App.qeRecalc()"></div>
                 </div>
                 <h3 style="margin:12px 0 8px; font-size:14px;">Line Items</h3>
@@ -2728,7 +2822,7 @@ const App = {
         // named as the document it makes: Quick Entry sends no is_pledge,
         // so a nonprofit's entry is a program-fee Invoice, not a Pledge
         // (asSaid: the name is the document's own, not reworded to Pledge)
-        let zero = ZeroTotal.ask(invoiceDocName(App.qeInvoiceData(form)), App.qeRecalc().total, true);
+        let zero = await ZeroTotal.ask(invoiceDocName(App.qeInvoiceData(form)), App.qeRecalc().total, true);
         if (!zero) return;
         if (form.customer_id.value === '__new__') {
             if (!(await App.qeSaveNewCustomer())) return;
@@ -2738,7 +2832,7 @@ const App = {
         const total = App.qeRecalc().total;
         const entry = App.qeInvoiceData(form);
         if (ZeroTotal.isZero(total) && !zero.allow_zero_total) {
-            zero = ZeroTotal.ask(invoiceDocName(entry), total, true);
+            zero = await ZeroTotal.ask(invoiceDocName(entry), total, true);
             if (!zero) return;
         }
         try {
@@ -2854,20 +2948,22 @@ const App = {
     // buttons for them and its new-document buttons (`rack`), the Report
     // Center's cards (`reports`), the global search's results (`search`),
     // the Home page's cards (`widgets`) and the form fields that ask
-    // featureOn(key). Nothing is deleted and the API answers as before. A
+    // featureOn(key). Nothing is deleted and the API answers as before. An
+    // area marked `offByDefault` is off until the setting is "true". A
     // construction company keeps the areas marked `construction`: its
-    // contractor features are built on them.
+    // contractor features are built on them; a nonprofit keeps the ones
+    // marked `nonprofit` (Classes: its funds are its classes).
     FEATURES: {
         estimates: { setting: 'feature_estimates', label: 'Estimates', construction: true,
             hides: "The Estimates page and its Fast Rack buttons, estimates in Search, the Estimate Closing Rate report and a job budget's Seed from an estimate.",
             pages: ['estimates'], rack: ['new_estimate'], reports: ['estimate-closing-rate'], search: ['estimates'] },
         purchase_orders: { setting: 'feature_purchase_orders', label: 'Purchase Orders', construction: true,
-            hides: 'The Purchase Orders page, its Fast Rack buttons and the Open Purchase Orders card on the Home page.',
+            hides: "The Purchase Orders page, its Fast Rack buttons, the Open Purchase Orders card on the Home page and an invoice's Linked purchase orders section.",
             pages: ['purchase-orders'], rack: ['new_purchase_order'], widgets: ['open_pos'] },
         payroll: { setting: 'feature_payroll', label: 'Payroll & HR', construction: true,
-            hides: "Employees, Payroll, Onboarding, Time Entries, Time Off, Benefits and Garnishments, their Fast Rack buttons, and the payroll sections of Settings. Tax Forms stays, for vendors' 1099s and the year-end forms of payroll already run.",
-            pages: ['employees', 'payroll', 'hr-onboarding', 'hr-time-entries', 'hr-pto', 'hr-benefits', 'hr-deductions'],
-            rack: ['new_employee', 'new_time_entry'] },
+            hides: "Employees, Payroll, Onboarding, Time Entries, Time Off, Benefits, Earnings Types, Local Taxes and Garnishments, their Fast Rack buttons, and the payroll sections of Settings. Tax Forms stays, for vendors' 1099s and the year-end forms of payroll already run.",
+            pages: ['employees', 'payroll', 'hr-onboarding', 'hr-time-entries', 'hr-pto', 'hr-benefits', 'hr-earnings', 'hr-local-tax', 'hr-deductions'],
+            rack: ['new_employee', 'new_time_entry'], search: ['employees'] },
         budgets: { setting: 'feature_budgets', label: 'Budgets',
             hides: "The Budgets page and the Budget vs Actual report. A job's own budget stays with the job.",
             pages: ['budgets'], reports: ['budget-vs-actual'] },
@@ -2879,6 +2975,26 @@ const App = {
             pages: ['reseller-permits'], rack: ['new_reseller_permit'] },
         foreign_currency: { setting: 'feature_foreign_currency', label: 'Foreign currencies',
             hides: 'The Currency and Exchange Rate fields on invoices, sales receipts and bills: every new document is in the home currency.' },
+        // Off until turned on (`offByDefault`): few companies pay union wages.
+        union_payroll: { setting: 'feature_union_payroll', label: 'Union Payroll', offByDefault: true,
+            hides: "Union and prevailing-wage payroll: the Union Payroll page with its locals, wage determinations, rate sheets and certified payroll reports, and an employee's Home local and Union classification. A shop that is not union turns it on for prevailing-wage jobs. It is off until turned on; what was entered stays.",
+            pages: ['hr-union'] },
+        // #1648: a pay link the company cannot see it is sending would be
+        // sent unseen, so documents and emails stop offering one while off
+        // (invoice_pay_url in app/services/payments). The pay page and the
+        // providers' webhooks are outside the window and keep working.
+        online_payments: { setting: 'feature_online_payments', label: 'Online Payments',
+            hides: "The Online Payments section of Settings, an invoice's Copy Payment Link button and No online payment box (each invoice keeps its choice), and the Pay Online link in invoice emails. A link already sent still works, and a payment made through it is recorded as before." },
+        email_reminders: { setting: 'feature_email_reminders', label: 'Email Reminders',
+            hides: "The Collections page and its Fast Rack button, the Collections section of Settings with the reminder rules, and a customer's Send invoice reminders box (each customer keeps its choice). No reminder is sent from the window while it is off. Statements and collection letters still go out from Reports.",
+            pages: ['collections'], rack: ['collections'] },
+        // #1648: every class field, column and filter is drawn by ClassPick
+        // (utils.js), which asks this switch; a hidden field keeps a
+        // record's own class through an edit.
+        // (its label in the company's words: a nonprofit's are Funds)
+        classes: { setting: 'feature_classes', get label() { return T('Classes'); }, nonprofit: true,
+            hides: "The Classes page and its Fast Rack button, classes in Search, the Classes section of Settings, the P&L by Class, P&L Unclassified and Reclassify Transactions reports, and the Class fields, line and list columns and filters on every form, register and report. Each record keeps its class, and a new one gets none. Exports keep their Class column, and imports go on reading a file's classes, archived ones included.",
+            pages: ['classes'], rack: ['classes'], reports: ['profit-loss-by-class', 'profit-loss-unclassified', 'reclassify'], search: ['classes'] },
     },
 
     // Is the area shown? An unknown key is: nothing hides by mistake.
@@ -2886,7 +3002,8 @@ const App = {
         const f = App.FEATURES[key];
         if (!f) return true;
         if (f.construction && typeof Terms !== 'undefined' && Terms.isConstruction && Terms.isConstruction()) return true;
-        return String((App.settings || {})[f.setting] ?? 'true') !== 'false';
+        if (f.nonprofit && typeof Terms !== 'undefined' && Terms.isNonprofit && Terms.isNonprofit()) return true;
+        return String((App.settings || {})[f.setting] ?? (f.offByDefault ? 'false' : 'true')) !== 'false';
     },
 
     // The area a page (data-page), a Fast Rack id, a report view, a search
@@ -2933,7 +3050,7 @@ const App = {
     // that left it stay hidden where they went. Settings itself is left out
     // of System's: Settings → Sidebar has no box that would bring it back.
     MOVED_SECTIONS: {
-        'section:Payroll & HR': ['hr-onboarding', 'hr-time-entries', 'hr-pto', 'hr-benefits', 'hr-deductions', 'hr-tax-forms', 'reseller-permits'],
+        'section:Payroll & HR': ['hr-onboarding', 'hr-time-entries', 'hr-pto', 'hr-benefits', 'hr-earnings', 'hr-deductions', 'hr-tax-forms', 'reseller-permits'],
         'section:Banking': ['section:Banking', 'fixed-assets', 'opening-balances', 'migrate'],
         'section:Accounting': ['accounts', 'journal', 'classes', 'releases', 'functional-allocations', 'budgets', 'reports', 'analytics', 'tax'],
         'section:System': ['audit', 'companies'],
@@ -3158,7 +3275,7 @@ const App = {
     // Sidebar entries the server serves to admins only (app.main RBAC).
     // Migrate Data too: its dry run and its import are refused to every
     // other role, so a bookkeeper had a page on which nothing worked.
-    ADMIN_ONLY_PAGES: ['employees', 'payroll', 'hr-onboarding', 'hr-benefits', 'hr-deductions', 'hr-tax-forms', 'users', 'migrate'],
+    ADMIN_ONLY_PAGES: ['employees', 'payroll', 'hr-onboarding', 'hr-benefits', 'hr-earnings', 'hr-union', 'hr-local-tax', 'hr-deductions', 'hr-tax-forms', 'users', 'migrate'],
     // Pages the server refuses a read-only sign-in, reads included.
     NOT_FOR_READONLY_PAGES: ['audit'],
 
@@ -3579,13 +3696,17 @@ const App = {
     // role gets a 403). Not marked done on a 401: the sign-in reloads the
     // page, and the check should run then.
     checkReminders() {
+        // Email Reminders turned off (#1648): the window sends none
+        if (!App.featureOn('email_reminders')) return;
         const KEY = 'sb_reminders_checked';
         try { if (sessionStorage.getItem(KEY)) return; } catch (e) { return; }
         const done = () => { try { sessionStorage.setItem(KEY, '1'); } catch (e) { /* no storage */ } };
         API.post('/collections/reminders/run-if-due').then(res => {
             done();
             if (res && res.ran === true && res.sent > 0) {
-                toast(`Sent ${res.sent} ${T('invoice')} reminder${res.sent === 1 ? '' : 's'}`);
+                // where they went while test mode is on (#1556)
+                const sent = `Sent ${res.sent} ${T('invoice')} reminder${res.sent === 1 ? '' : 's'}`;
+                toast(res.test_mode_note ? `${sent}. ${res.test_mode_note}` : sent, res.test_mode_note ? 'warning' : 'success');
             }
         }).catch(err => { if (err && err.status !== 401) done(); });
     },
@@ -3669,6 +3790,7 @@ const App = {
                     const main = document.getElementById('page-content');
                     if (main && main.parentElement) main.parentElement.insertBefore(banner, main);
                 }
+                if (!a.user || a.user.role === 'admin') App.showAtCloseNotice();
                 if (a.multi_user && a.user && a.user.role !== 'admin') {
                     // HR and payroll are admin functions; the server refuses
                     // them for other roles, so do not offer the pages.
@@ -3719,7 +3841,113 @@ const App = {
                 + `<span class="update-badge__text">Version ${escapeHtml(check.latest_version)} is available`
                 + `<span class="update-badge__cta">See what changed &rarr;</span></span>`;
             mount.appendChild(link);
+            if (check.in_app_update) App.offerUpdateNow(mount, check);
         } catch (e) { /* offline or pre-auth — footer stays as shipped */ }
+    },
+
+    // Update now (#765), under the banner when an administrator turned on
+    // Settings > Users and security > Updates > "Install updates from inside
+    // the app". The server reads the release list itself, downloads this
+    // computer's installer, checks it and opens it; nothing here names a
+    // file or an address.
+    offerUpdateNow(mount, check) {
+        if (mount.querySelector('.update-install')) return;
+        const box = document.createElement('div');
+        box.className = 'update-install';
+        box.innerHTML = `<button type="button" class="btn btn-sm btn-secondary update-install__go">Update now</button>
+            <button type="button" class="btn btn-sm btn-secondary update-install__cancel" hidden>Cancel</button>
+            <div class="update-install__status" role="status" aria-live="polite"></div>`;
+        const go = box.querySelector('.update-install__go');
+        go.setAttribute('aria-label', `Update now to version ${check.latest_version}`);
+        go.addEventListener('click', () => App.startUpdate(box));
+        box.querySelector('.update-install__cancel').addEventListener('click', async (ev) => {
+            ev.currentTarget.disabled = true;
+            try { App.showUpdateJob(box, await API.post('/system/app-update/cancel', {})); } catch (e) { /* the next poll says */ }
+        });
+        mount.appendChild(box);
+    },
+
+    async startUpdate(box) {
+        const go = box.querySelector('.update-install__go');
+        go.disabled = true;
+        let job;
+        try {
+            job = await API.post('/system/app-update/start', {});
+        } catch (e) {
+            go.disabled = false;
+            box.querySelector('.update-install__status').textContent = e.message || 'The update could not be started.';
+            return;
+        }
+        App.showUpdateJob(box, job);
+        const poll = async () => {
+            let now;
+            try { now = await API.get('/system/app-update/status'); } catch (e) { setTimeout(poll, 2000); return; }
+            if (App.showUpdateJob(box, now)) setTimeout(poll, 700);
+        };
+        setTimeout(poll, 700);
+    },
+
+    // Draws one status answer; true while the update is still going.
+    showUpdateJob(box, job) {
+        const status = box.querySelector('.update-install__status');
+        const go = box.querySelector('.update-install__go');
+        const cancel = box.querySelector('.update-install__cancel');
+        const state = (job && job.state) || 'idle';
+        const going = ['checking', 'downloading', 'verifying', 'launching'].includes(state);
+        cancel.hidden = !going || state === 'launching';
+        cancel.disabled = false;
+        go.hidden = going || state === 'launched';
+        go.disabled = false;
+        if (state === 'checking') status.textContent = 'Reading the release list…';
+        else if (state === 'downloading') {
+            const mb = n => (n / 1048576).toFixed(1);
+            status.textContent = job.total
+                ? `Downloading the installer: ${mb(job.received)} of ${mb(job.total)} MB`
+                : `Downloading the installer: ${mb(job.received)} MB`;
+        } else if (state === 'verifying') status.textContent = 'Checking the installer…';
+        else if (state === 'launching') status.textContent = 'Opening the installer…';
+        else if (state === 'failed') {
+            status.innerHTML = `${escapeHtml(job.message)} <a href="${escapeHtml(job.download_url)}" target="_blank" rel="noopener">Download it from the website instead</a>.`;
+        } else status.textContent = (job && job.message) || '';
+        return going;
+    },
+
+    // The backup at close that was not made (#1538): an administrator is told
+    // when the company opens, with the reason, until they dismiss it. The
+    // server answers the notice to an administrator only.
+    async showAtCloseNotice() {
+        if (document.getElementById('at-close-banner')) return;
+        let st;
+        try {
+            st = await API.get('/backups/at-close');
+        } catch (e) { return; }
+        const n = st && st.notice;
+        if (!n || !n.reason) return;
+        const when = n.at ? new Date(n.at) : null;
+        const said = when && !Number.isNaN(when.getTime())
+            ? ` (${when.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })})`
+            : '';
+        const banner = document.createElement('div');
+        banner.id = 'at-close-banner';
+        banner.setAttribute('role', 'status');
+        banner.style.cssText = 'background:var(--primary-light); border-bottom:1px solid var(--gray-300); padding:6px 16px; font-size:12px; display:flex; gap:12px; align-items:center;';
+        banner.innerHTML = `<span>The automatic backup was not made when this company last closed${escapeHtml(said)}. ${escapeHtml(n.reason)}
+            Your books are as you left them, and no earlier backup was removed. You can make one now under Settings, Backups.</span>
+            <button type="button" class="btn btn-sm btn-secondary" id="at-close-dismiss">Dismiss</button>`;
+        const main = document.getElementById('page-content');
+        if (!main || !main.parentElement) return;
+        main.parentElement.insertBefore(banner, main);
+        const btn = document.getElementById('at-close-dismiss');
+        if (btn) btn.addEventListener('click', async () => {
+            btn.disabled = true;
+            try {
+                await API.post('/backups/at-close/dismiss');
+                banner.remove();
+            } catch (err) {
+                btn.disabled = false;
+                toast(err.message, 'error');
+            }
+        });
     },
 };
 

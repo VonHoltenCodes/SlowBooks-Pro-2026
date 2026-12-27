@@ -1,0 +1,276 @@
+{
+ "stub": {
+  "gross_pay": 1682.0,
+  "net_pay": 1245.45,
+  "federal_tax": 117.99,
+  "state_tax": 0.0,
+  "state_other_employee": 25.98,
+  "ss_tax": 104.28,
+  "medicare_tax": 24.39,
+  "pretax_deductions": 0.0,
+  "posttax_deductions": 163.91,
+  "employer_benefits": 497.26,
+  "reimbursements": 0.0,
+  "regular_hours": 30.0,
+  "overtime_hours": 2.0,
+  "doubletime_hours": 1.0,
+  "hours": 33.0
+ },
+ "wages": [
+  [
+   "Foreman",
+   "Test Local 10",
+   "Sheet 1",
+   false,
+   45.0,
+   8.0,
+   2.0,
+   0.0,
+   495.0
+  ],
+  [
+   "Journeyman",
+   "Test Local 10",
+   "Sheet 1",
+   false,
+   40.0,
+   8.0,
+   0.0,
+   0.0,
+   320.0
+  ],
+  [
+   "Journeyman",
+   "Test Local 10",
+   "Sheet 2",
+   true,
+   46.0,
+   6.0,
+   0.0,
+   1.0,
+   368.0
+  ],
+  [
+   "Wireman",
+   "Test Local 20",
+   "Away sheet",
+   false,
+   50.0,
+   8.0,
+   0.0,
+   0.0,
+   400.0
+  ]
+ ],
+ "funds": [
+  [
+   "Annuity",
+   "Foreman",
+   "Sheet 1",
+   10.0,
+   10.0,
+   470.0,
+   5.0,
+   0.0,
+   23.5
+  ],
+  [
+   "Annuity",
+   "Journeyman",
+   "Sheet 1",
+   16.0,
+   16.0,
+   768.0,
+   5.0,
+   0.0,
+   38.4
+  ],
+  [
+   "Annuity",
+   "Journeyman",
+   "Sheet 2",
+   7.0,
+   7.0,
+   389.0,
+   5.0,
+   0.0,
+   19.45
+  ],
+  [
+   "Assessment",
+   "Journeyman",
+   "Sheet 2",
+   33.0,
+   33.0,
+   1.0,
+   25.0,
+   25.0,
+   0.0
+  ],
+  [
+   "Dues",
+   "Foreman",
+   "Sheet 1",
+   10.0,
+   10.0,
+   495.0,
+   2.0,
+   12.4,
+   0.0
+  ],
+  [
+   "Dues",
+   "Journeyman",
+   "Sheet 1",
+   16.0,
+   16.0,
+   720.0,
+   2.0,
+   18.4,
+   0.0
+  ],
+  [
+   "Dues",
+   "Journeyman",
+   "Sheet 2",
+   7.0,
+   7.0,
+   368.0,
+   2.0,
+   9.11,
+   0.0
+  ],
+  [
+   "Health",
+   "Foreman",
+   "Sheet 1",
+   10.0,
+   10.0,
+   10.0,
+   10.0,
+   0.0,
+   100.0
+  ],
+  [
+   "Health",
+   "Journeyman",
+   "Sheet 1",
+   16.0,
+   16.0,
+   16.0,
+   10.0,
+   0.0,
+   160.0
+  ],
+  [
+   "Health",
+   "Journeyman",
+   "Sheet 2",
+   7.0,
+   7.0,
+   7.0,
+   10.0,
+   0.0,
+   70.0
+  ],
+  [
+   "Pension",
+   "Foreman",
+   "Sheet 1",
+   10.0,
+   11.0,
+   11.0,
+   2.0,
+   0.0,
+   22.0
+  ],
+  [
+   "Pension",
+   "Journeyman",
+   "Sheet 1",
+   16.0,
+   16.0,
+   16.0,
+   2.0,
+   0.0,
+   32.0
+  ],
+  [
+   "Pension",
+   "Journeyman",
+   "Sheet 2",
+   7.0,
+   8.0,
+   8.0,
+   2.0,
+   0.0,
+   16.0
+  ],
+  [
+   "Training",
+   "Foreman",
+   "Sheet 1",
+   10.0,
+   10.0,
+   480.0,
+   1.0,
+   0.0,
+   4.8
+  ],
+  [
+   "Training",
+   "Journeyman",
+   "Sheet 1",
+   16.0,
+   16.0,
+   768.0,
+   1.0,
+   0.0,
+   7.68
+  ],
+  [
+   "Training",
+   "Journeyman",
+   "Sheet 2",
+   7.0,
+   7.0,
+   343.0,
+   1.0,
+   0.0,
+   3.43
+  ],
+  [
+   "Vacation",
+   "Foreman",
+   "Sheet 1",
+   10.0,
+   10.0,
+   10.0,
+   3.0,
+   30.0,
+   0.0
+  ],
+  [
+   "Vacation",
+   "Journeyman",
+   "Sheet 1",
+   16.0,
+   16.0,
+   16.0,
+   3.0,
+   48.0,
+   0.0
+  ],
+  [
+   "Vacation",
+   "Journeyman",
+   "Sheet 2",
+   7.0,
+   7.0,
+   7.0,
+   3.0,
+   21.0,
+   0.0
+  ]
+ ]
+}

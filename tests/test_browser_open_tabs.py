@@ -24,6 +24,7 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     settle,
     sweep_of,
 )
+from tests.splash import NO_SPLASH  # noqa: E402
 
 MODAL_SHOWN = (
     "() => !document.getElementById('modal-overlay').classList.contains('hidden')"
@@ -52,9 +53,7 @@ def _tabs(page):
 def _reload(page, handled):
     page.reload()
     page.wait_for_function("window.App && document.readyState === 'complete'")
-    page.evaluate(
-        "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-    )
+    page.evaluate(NO_SPLASH)
     settle(page, handled)
 
 

@@ -1023,8 +1023,10 @@ def _first_cogs(chart: list):
 
 def default_paid_from(client: ApiClient):
     """The account the app's Enter Expense form starts at: Settings' default
-    deposit account when it is an active bank account, else the first
-    active one named Checking, else the first bank account; None if none."""
+    pay-from account when it is an active bank or credit card account, else
+    the default deposit account when it is an active bank account, else the
+    first active one named Checking, else the first bank account; None if
+    none."""
     chart = _chart(client)
     banks = [r for r in chart if r.get("bank_kind") and r.get("is_active") is not False]
     if not banks:  # an older app, or a chart without bank kinds
@@ -1034,10 +1036,13 @@ def default_paid_from(client: ApiClient):
     except ApiError:
         settings = {}
     chosen = ""
+    deposit = ""
     if isinstance(settings, dict):
-        chosen = str(settings.get("default_deposit_account_id") or "").strip()
+        chosen = str(settings.get("default_pay_from_account_id") or "").strip()
+        deposit = str(settings.get("default_deposit_account_id") or "").strip()
     return (
         next((r for r in banks if str(r.get("id")) == chosen), None)
+        or next((r for r in banks if str(r.get("id")) == deposit), None)
         or next(
             (r for r in banks if "checking" in str(r.get("name", "")).lower()), None
         )
@@ -1113,9 +1118,12 @@ def item_fallbacks(client: ApiClient, route: str, data) -> dict:
     return out
 
 
-def money_went(client: ApiClient, route: str, answer):
+def money_went(client: ApiClient, route: str, answer, asked=None):
     """A payment's answer with where the money went: money_to (the account)
-    and money_note (a sentence to pass on), from the payment and the chart."""
+    and money_note (a sentence to pass on), from the payment and the chart.
+    asked is the data sent, when known: a bill payment that named no account
+    and was paid from the company's default pay-from account (#1457) says
+    so."""
     if not isinstance(answer, dict) or route not in MONEY_ROUTES:
         return answer
     chart = _chart(client)
@@ -1135,10 +1143,16 @@ def money_went(client: ApiClient, route: str, answer):
             )
     else:
         chosen = answer.get("pay_from_account_id")
+        named = isinstance(asked, dict) and asked.get("pay_from_account_id")
         if chosen:
             row = _by_id(chart, chosen)
             label = account_label(row) or f"account {chosen}"
             note = f"The payment was paid from {label}."
+            if isinstance(asked, dict) and not named:
+                note = (
+                    "No pay-from account was given, so SlowBooks Pro paid it "
+                    f"from {label}, the company's default pay-from account."
+                )
         else:
             row = _control(chart, CHECKING)
             label = account_label(row) or "Checking"
@@ -1216,7 +1230,7 @@ def record_bill_payment(client: ApiClient, data: dict, key: str):
     required: 1 to 128 characters of A-Z a-z 0-9 _ . : -. The same key with the
     same data books once; the same key with other data is refused."""
     answer = _keyed(client, "/api/bill-payments", data, key)
-    return money_went(client, "/api/bill-payments", answer)
+    return money_went(client, "/api/bill-payments", answer, data)
 
 
 _VOID_PATHS = {

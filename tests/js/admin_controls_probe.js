@@ -318,8 +318,8 @@ function newWindow(role, answers = {}) {
     },
     localStorage: { getItem: () => null, setItem() {} },
     sessionStorage: { getItem: () => null, removeItem() {} },
-    confirm: (msg) => { w.asked.push(msg); return false; },
-    prompt: () => null,
+    askConfirm: (msg) => { w.asked.push(msg); return false; },
+    askText: () => null,
     $: sel => document.querySelector(sel),
     $$: sel => document.querySelectorAll(sel),
     escapeHtml: s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]),
@@ -352,6 +352,9 @@ function newWindow(role, answers = {}) {
     ctx.App.hideWriteControls(modal);
   };
   vm.createContext(ctx);
+  // a list's row buttons are drawn by utils.js's rowAction (#1647)
+  const utils = fs.readFileSync('app/static/js/utils.js', 'utf8');
+  vm.runInContext(utils.slice(utils.indexOf('let _rowActionSeq = 0;'), utils.indexOf('// An unavailable row action (rowAction) does nothing')), ctx);
   vm.runInContext(fs.readFileSync('app/static/js/payment_terms.js', 'utf8') + '\nthis.PaymentTerms = PaymentTerms;', ctx);
   // the section notes' helper (#977), loaded before settings.js as on the page
   vm.runInContext(fs.readFileSync('app/static/js/hint.js', 'utf8'), ctx);

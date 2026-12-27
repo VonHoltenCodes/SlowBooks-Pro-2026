@@ -533,8 +533,9 @@ def test_the_company_default_and_the_parameter(client, seed_accounts, seed_custo
     assert "(cash basis)" in r.text and "50.00" in r.text
     r = client.get("/api/reports/balance-sheet/csv?as_of_date=2026-08-31&basis=cash")
     assert r.status_code == 200 and "(cash basis)" in r.text
+    # an accrual report names its basis too (#1630)
     r = client.get("/api/reports/balance-sheet/csv?as_of_date=2026-08-31")
-    assert "(cash basis)" not in r.text
+    assert "(accrual basis)" in r.text and "(cash basis)" not in r.text
 
 
 def test_the_month_columns_follow_the_basis(client, seed_accounts, seed_customer):
@@ -899,6 +900,9 @@ def test_the_accountants_package_follows_the_company_basis(
 
     readme = package()
     assert "Report basis: accrual" in readme
+    assert "cash basis" not in readme
+    if "financial-statements_" in readme:  # an install that can draw the PDF
+        assert "(on an accrual basis)" in readme
     assert set(seen) <= {"accrual"}
 
     seen.clear()

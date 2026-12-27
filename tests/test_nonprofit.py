@@ -1014,7 +1014,9 @@ def test_nonprofit_statement_pdfs_and_csvs_render(client, db_session, seed_accou
         "utf-8-sig"
     )
     assert sfe_csv.startswith(
-        "Expense,Total (A),Program services (B),Management and general (C),Fundraising (D),Unassigned"
+        # the basis is named on either one (#1630)
+        "Expense (accrual basis),Total (A),Program services (B),"
+        "Management and general (C),Fundraising (D),Unassigned"
     )
     # the statements pack switches to nonprofit sections
     pack = client.get(f"/api/reports/financial-statements/pdf?{qs}")

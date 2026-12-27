@@ -211,6 +211,8 @@ Tab.*
 | Enter, in a form field | Never saves a record: on a form whose main button reads Save and its thing it stays in the field, or moves to the next one with *Enter key moves between fields* on, and from the last field to the Save button, where Enter presses it. A notes box takes a new line, so on a form that ends in one (New Invoice, Enter Bill, Enter Credit Card Charge, New Customer) Tab goes on to Save; a focused button is pressed. A form whose main button says something else (Pay Selected Bills, Generate PDF, Begin Reconciliation, a password or passphrase prompt) is sent by Enter |
 | Alt+Enter (⌥Return on a Mac), on a document's line | Insert a blank line below that line, the keyboard on its first field (v2.33.0, #1411) |
 | Alt+Shift+Enter (⌥⇧Return on a Mac), on a document's line | Insert a blank line above that line (v2.33.0, #1411) |
+| Alt+Shift+↓ (⌥⇧↓ on a Mac), on a document's line | Move that line down one place, the keyboard staying on the field it was on (#1458) |
+| Alt+Shift+↑ (⌥⇧↑ on a Mac), on a document's line | Move that line up one place (#1458) |
 | Escape | Close the dialog (in a date field: leave the field first) |
 
 The insert keys work from any field or button on a line of a document's
@@ -219,6 +221,18 @@ invoices, bills, memorized bills, Bill Quick Entry, purchase orders and
 vendor credits), and only where that line's insert button could be
 pressed: a read-only sign-in has none, and a locked line does nothing. An
 open picker list and the amount calculator keep Alt+Enter for themselves.
+The move keys (#1458) work on the same lines, only where that line's Move
+line up or Move line down button could be pressed (nothing at the top or
+the bottom); an open picker list closes first. They take Shift so that
+Alt+↓ and Alt+↑ stay the type-ahead picker's own keys, which open and
+close its list on a line's Item or Account box. The keyboard stays on the
+field it was on, which moves with its line and is named by its new place
+("Description, line 2"), so a screen reader reads the new place as the
+keyboard lands on it, as it reads an inserted line's first field. The move
+buttons name their keys in their tooltip and `aria-keyshortcuts`. A bill
+carried over from QuickBooks Online as an open balance keeps its lines as
+they came, so its Edit form shows them locked, with no insert, move or
+remove controls, and says why.
 A long line description is shown whole under its box while the box has
 the keyboard; that copy is hidden from a screen reader, which reads the
 box's whole value already (v2.33.0, #1411).
@@ -249,7 +263,8 @@ and colors are left as they are.
 - Keyboard ordering is offered everywhere a mouse drag exists: document
   lines have **Move line up**, **Move line down**, **Insert line above**
   and **Insert line below** beside the drag handle (v2.31.0; above, and
-  the Alt+Enter and Alt+Shift+Enter keys, since v2.33.0, #1411), and the
+  the Alt+Enter and Alt+Shift+Enter keys, since v2.33.0, #1411; the
+  Alt+Shift+↑ and Alt+Shift+↓ move keys since #1458), and the
   dashboard's cards use arrow buttons. The insert buttons are named by
   their line ("Insert line above, line 3") and their glyphs (a plus and
   an arrow) are hidden from a screen reader, which reads the name.

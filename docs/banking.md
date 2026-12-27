@@ -15,9 +15,10 @@ Account", the transfer form and the **Bank Accounts** page (its heading and
 the sidebar link both read Bank Accounts; the link sits in the sidebar's
 Banking section). `GET /api/accounts?bank=1`.
 
-A **bank feed** (Bank Accounts → + New Bank Account) is the account's statement
-identity: bank name, last four, and where SimpleFIN or a file import lands.
-It links to exactly one ledger account. An **opening balance** entered there
+An account's **bank details** (Bank Accounts → + New Bank Account) are the name
+on its statement, its bank and the last four digits, and they are where
+SimpleFIN or a file import lands. They belong to exactly one ledger account.
+The first **Import file** on an account with none asks for them, once. An **opening balance** entered there
 (the form calls it **Statement balance**, as of the **As of** date) posts
 against 3900 Opening Balance Equity (created on demand): for a bank,
 the cash in it; for a card, the amount owed. When the ledger already
@@ -28,20 +29,29 @@ hold (`GET /api/banking/ledger-balance?account_id=&as_of=`); the API
 answers 409 `ledger_has_balance` until the request carries
 `post_difference: true`.
 
+The form's **Ledger account** list starts with the bank and credit-card
+accounts already in your chart that have no bank details yet. Choosing one
+adds the details to that account; **+ Create a new chart account…** makes a
+new one. The line under the list says which will happen, and the message after
+saving names the account.
+
 **The overview** (since 2.33.0). The Bank Accounts page lists every bank and
-credit-card account in a row of its own: the account, its **Balance** (the
+credit-card account in a row of its own: the account with its bank details
+(the name typed for its statement, the bank and the last four digits), its
+**Balance** (the
 ledger's; a card's is the amount owed), when it was **Last reconciled** (the
 statement date of its last finished reconciliation, or Never) and how many
 statement lines wait **To review** (0 when none do). A row is a link to the
 account's register: click it, or Tab to it and press Enter or Space.
 `GET /api/banking/overview` returns the same rows.
 
-**Bank feeds.** Connecting a SimpleFIN or Mercury feed, choosing the account
+**Bank feeds.** Connecting a LedgerSync, SimpleFIN or Mercury feed, choosing the account
 each of its accounts imports into and the rest of a feed's setup are in
 **Settings → Connections → Bank Feeds** (since 2.33.0; they were on the
 page itself before). The Bank Accounts page keeps what is done with a
-connected feed day to day (Sync Now, Fetch older history…, Sync Mercury) and
-a **Bank feed setup** link that opens that section. See
+connected feed day to day (Sync Now, Fetch older history…, Sync LedgerSync, Sync
+Mercury) and a **Bank feed setup** link that opens that section. See
+[setup-ledgersync.md](setup-ledgersync.md),
 [setup-bank-feeds.md](setup-bank-feeds.md) and [setup-mercury.md](setup-mercury.md).
 
 ## One sign rule
@@ -262,11 +272,12 @@ or just the payee, and gets the same. Editing the payee to another vendor's
 name moves the link, and to a name no vendor has drops it; a transfer has no
 vendor. A linked entry counts toward that vendor's 1099-NEC, and the 1099
 Summary, beside its bill payments (QuickBooks counts a register check the
-same way), subject to the same vendor rules — a 1099 vendor of NEC type, the
+same way; a bill paid from a credit card account is left out of both, #1756), subject to the same vendor rules — a 1099 vendor of NEC type, the
 IRS reporting threshold ($600 for payments through 2025, $2,000 for
 payments from 2026 on), voided entries left out, and only an entry paid from a bank
 account (not a credit card) counts, by its expense and cost-of-goods lines; a refund linked to the vendor nets
-off. A bank-feed line linked to a vendor counts the same. A transfer, and
+off. A bank-feed line linked to a vendor counts the same, and so does an expense
+entered for one (Enter Expense, #1814). A transfer, and
 text with no vendor, do not. A payee typed there, or in + Entry, that is not already a customer's
 or a vendor's name is offered as one — a customer for money in (a deposit),
 a vendor for money out, matching the categorized import — with Add / Not
@@ -313,16 +324,18 @@ payment's check prints from its bill.
 ### Where bill payments come from
 
 Settings → Connections → Bill Payments holds the **default pay-from
-account** (#1423): the account Pay Bills opens on in Pay From Account, on
-the Bills page and from a vendor's page. It can still be changed for a run.
-Only an account Pay Bills itself offers can be the default: an active bank
-or credit card account from the chart. Left blank, Pay Bills opens on
-Select... as it always did (a payment with no account chosen pays from
-Checking), and so it does when the default has since been made inactive or
-deleted; Settings then names it *(unavailable)* until another is picked.
-The default only chooses where the form starts: a bill payment sent to the
-API without an account still pays from Checking, and one already saved keeps
-its account.
+account** (#1423, #1457): the account Pay Bills opens on in Pay From
+Account, on the Bills page and from a vendor's page, and Enter Expense opens
+on in Paid From. It can still be changed for a run. Only an account Pay
+Bills itself offers can be the default: an active bank or credit card
+account from the chart. Left blank, Pay Bills opens on Select... and Enter
+Expense keeps its own starting account (the default deposit account, then
+the first active checking) as they always did, and so they do when the
+default has since been made inactive or deleted; Settings then names it
+*(unavailable)* until another is picked. A bill payment sent to the API
+without an account pays from the default and records that account, falling
+back to Checking when there is none or it is no longer usable; a payment
+already saved keeps its account.
 
 ### A bill payment's check memo
 
@@ -567,7 +580,10 @@ payments, after them, the same way (#883): a cash line adds to the cash, and
 any other line goes on a check line, with its check number when it has one; a
 deposit of other lines alone prints the same way, and the slip's figures
 always add up to the deposit's total. A void deposit prints its date, its
-account and VOID in the total's box, and no figures.
+account and VOID in the total's box, and no figures. A deposit with a fee
+taken off (#1689) prints on SlowBooks Pro's plain slip even with this stock
+chosen: the bank's slip has no place for a fee, so its figures would not add
+up to the total.
 
 A **left/right** and an **up/down nudge** (−0.5 to +0.5 inch, 0.01 steps; a
 positive nudge moves right and down) shift every figure together, for a
@@ -669,7 +685,8 @@ or card account posts as a transfer and keeps its class and job.
 
 ## Bank feeds and file imports: the review queue
 
-A statement line arriving by a bank feed (SimpleFIN, [setup-bank-feeds.md](setup-bank-feeds.md),
+A statement line arriving by a bank feed (LedgerSync,
+[setup-ledgersync.md](setup-ledgersync.md), SimpleFIN, [setup-bank-feeds.md](setup-bank-feeds.md),
 or Mercury, [setup-mercury.md](setup-mercury.md)), or an OFX/QFX/QBO or CSV
 import. A feed's **Imports into** list offers every bank and card account in
 the chart, and picking one makes the feed for it (2.31.1). CSV
@@ -692,7 +709,7 @@ uncategorised and is categorised in the review queue.
 
 1. **Duplicates are skipped** (bank transaction id / FITID, or a
    content-derived id for CSV).
-2. **Bank rules suggest a category** for lines whose payee matches a rule,
+2. **Bank rules suggest a category** for lines whose payee (or description) matches a rule,
    and a rule can carry a vendor, a class and a job (v2.31.4), which the
    line comes in with unless the row names its own. A rule that sets a job
    can also set a **Cost Code** and, in construction mode, a **Cost Type**
@@ -715,12 +732,58 @@ uncategorised and is categorised in the review queue.
    direction other than in or out, and an Amount from above the Amount to
    are refused with a sentence (422) when the rule is saved. Give a rule
    with an amount a priority at or above the same merchant's rule without
-   one. The vendor form's bank-feed rule is the vendor's rule without an
-   amount; a rule with one for the same vendor is left as it is.
+   one. A rule can also read the line's **description**, the text the bank
+   prints beside the payee (a meter number, a service address): under
+   **Look for**, the **Description** box offers **AND description** (both
+   must match) or **OR description** (either may), with a description
+   pattern and its own match type, where **any** is the payee alone (`description_join` `none`, `and` or
+   `or`; `description_pattern`; `description_rule_type` `contains`,
+   `starts_with` or `exact`). With the description joined the payee
+   pattern may be left blank, and the description pattern needs text;
+   an amount still has to match whichever patterns do. A city that bills
+   several meters under one payee is told apart this way. The Bank Rules
+   list shows each rule's patterns under **Look For**, and **Rule…** names
+   a new rule by the line's whole description. The vendor form's
+   bank-feed rule is the vendor's rule without an amount or a description
+   pattern; a rule with either for the same vendor is left as it is.
+
+   **A rule run never replaces a category you picked** (#1578). Each line
+   remembers whether its category came from a rule. A run of the rules
+   (**Apply Rules Now** on Banking > Bank Rules, the run after a rule is
+   saved from **Rule…**, and the one after every import and sync) fills a
+   line that has no category, and keeps a category a rule set in step with
+   the rules as they are now; a category picked in the line's list stays as
+   picked. To let the rules decide a line you picked, clear its category
+   and run them. **Deleting or changing a rule takes back the categories it
+   set** on lines still waiting in To Review. Deleted, its lines lose the
+   category it set, and another rule that matches them fills them again.
+   Edited, the lines it no longer matches lose the category and the ones it
+   now matches that have no category get it. Turned off (Active: No), it
+   matches nothing, as if deleted. Lines already added to the books keep
+   their category. **Apply Rules Now** says on how many lines the category
+   changed. Over the API a line's `category_rule_id` names the rule that
+   set its category (null for one picked by hand), and `DELETE
+   /api/bank-rules/{id}` answers with `lines_changed`.
+
+   **Where a run reaches** (#1577). A rule names no account: one rule for
+   a vendor files that vendor's lines in every bank and card account. A
+   run, though, follows where you are. **Apply rules** on an account's To
+   Review runs the rules on that account's lines only, and saving a rule
+   from **Rule…** on a statement line runs them on that line's account
+   only. **Apply Rules Now** on Banking > Bank Rules runs them on every
+   bank and card account and says how many lines changed in each ("Categories
+   changed on 7 lines: 4 in Checking, 3 in Visa."), or that no categories
+   changed. An import or sync runs them on the account it imports into.
+   Over the API, `POST /api/bank-rules/apply?bank_account_id=` runs on one
+   bank or card account (left out, on all of them) and answers with
+   `matched`, `total_unmatched` and `accounts` (`[{bank_account_id, name,
+   changed}]`).
 3. **Auto-match**: the line looks for the one ledger line on the account with
    its amount on its side within ±5 days; a check number narrows to entries
    carrying it as reference. Exactly one nearest candidate → linked and the
-   ledger line is cleared. Two equal candidates → the line waits.
+   ledger line is cleared. Two equal candidates → the line waits. The check
+   number comes from a CSV's Check # column, from an OFX/QFX/QBO file's
+   `<CHECKNUM>`, or from a feed that gives one.
 4. Everything else is **To review** on the account. Beside the category a
    row takes a **Class** (once the company has a class of its own), a
    **Job** (once it has a job) and a **Name**: a vendor for money out, a
@@ -753,6 +816,10 @@ uncategorised and is categorised in the review queue.
      line whose cost code or type cannot post (no job) is reported, not
      added.
    - **Find matches** — re-runs auto-match for the feed.
+   - **Apply rules** — runs the bank rules on this account's lines
+     waiting in To Review: a line with no category is filled, a category a
+     rule set follows the rules, and a category you picked stays. Not
+     offered to a read-only or accountant sign-in.
    - **Rule…** — makes a bank rule from the line, for the next one like it.
      The rule form opens with the line's payee as the pattern and its
      category, class, job and name filled in. When the line's Name is a
@@ -769,12 +836,21 @@ uncategorised and is categorised in the review queue.
      offered to a read-only or accountant sign-in. A name typed in the
      Vendor box that matches no vendor does not add one on its own: choose
      **+ New Vendor** for that.
+   - **Match** → **Receive payment…** — posts a customer payment for a money-in
+     line and applies it to their open invoices (#1056). When a card processor
+     kept a fee out of the deposit (#1689), enter it as **Processing fee taken
+     out**: the payment is the line plus the fee, so a $97 line with a $3 fee
+     pays a $100 invoice in full, and the fee goes to **Merchant Account
+     Fees**, or the expense account you choose. For several payments that
+     arrived as one net deposit, use Make Deposits and its **Less a fee**,
+     then match the line to the deposit.
    - **Payout…** — on a Stripe, PayPal or Square payout, when payments post
      to a clearing account: posts the payout against it, fee and all
      ([setup-stripe.md](setup-stripe.md), "How it posts").
 
 `GET /api/banking/transactions?bank_account_id=&status=unmatched`;
-`/transactions/{id}/candidates`, `match {line_id}`, `unmatch`, `add
+`/transactions/{id}/candidates`, `match {line_id}`, `receive-payment
+{customer_id, allocations, class_id?, memo?, fee_amount?, fee_account_id?}`, `unmatch`, `add
 {category_account_id?…}`, `exclude`, `restore`;
 `/accounts/{feed}/feed/add-all`, `/feed/auto-match`.
 

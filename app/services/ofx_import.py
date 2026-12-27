@@ -76,6 +76,15 @@ def _clean_amount(raw) -> Decimal:
     return amount
 
 
+def _check_number(raw) -> str | None:
+    """A statement line's check number as the bank gives it (<CHECKNUM>, or a
+    feed's own field): its text without the spaces round it, or None when
+    there is none. One longer than the column is not a check number and is
+    left out, not cut."""
+    text = str(raw or "").strip()
+    return text if text and len(text) <= 50 else None
+
+
 def parse_ofx(content: str) -> list[dict]:
     """Parse OFX/QFX file content into a list of transaction dicts.
     Uses ofxparse if available, falls back to simple regex parsing.
@@ -102,6 +111,7 @@ def parse_ofx(content: str) -> list[dict]:
 
     transactions = []
     try:
+        content = _split_run_together_header(content)
         ofx = OfxParser.parse(BytesIO(_drop_empty_text_tags(content).encode("utf-8")))
         if not ofx.accounts:
             raise _unreadable(None, "no account in the file")
@@ -117,6 +127,7 @@ def parse_ofx(content: str) -> list[dict]:
                         "payee": txn.payee or txn.memo or "",
                         "memo": txn.memo or "",
                         "type": txn.type or "",
+                        "check_number": _check_number(getattr(txn, "checknum", "")),
                     }
                 )
     except UnreadableStatement:
@@ -145,6 +156,44 @@ def _drop_empty_text_tags(content: str) -> str:
     return _EMPTY_TEXT_TAG.sub("", content)
 
 
+# An OFX 1.x header is one NAME:VALUE per line, then a blank line. Some
+# banks (a Wells Fargo QBO download, for one) send the whole file with no
+# line breaks at all, header included: "OFXHEADER:100DATA:OFXSGMLVERSION:102…".
+# ofxparse reads the header a line at a time and splits each on ":", so the
+# run-together header fails ("too many values to unpack") and the file was
+# refused as not a statement. The body reads fine on one line; only the
+# header needs its line breaks back. The names are the spec's, in its order.
+_HEADER_NAMES = (
+    "DATA",
+    "VERSION",
+    "SECURITY",
+    "ENCODING",
+    "CHARSET",
+    "COMPRESSION",
+    "OLDFILEUID",
+    "NEWFILEUID",
+)
+_RUN_TOGETHER_NAME = re.compile(r"(?<=\S)(%s):" % "|".join(_HEADER_NAMES))
+
+
+def _split_run_together_header(content: str) -> str:
+    """Put the line breaks back into an OFX 1.x header sent on one line.
+
+    Only a header that starts OFXHEADER: and has no line break before the
+    first tag is touched; any other file (a header with its lines, an
+    OFX 2 XML file, junk) comes back as it was."""
+    start = content.find("<")
+    if start <= 0:
+        return content
+    header = content[:start]
+    if "\n" in header or "\r" in header:
+        return content
+    if not header.lstrip().startswith("OFXHEADER:"):
+        return content
+    lines = _RUN_TOGETHER_NAME.sub(r"\r\n\1:", header.strip())
+    return lines + "\r\n\r\n" + content[start:]
+
+
 def _parse_ofx_fallback(content: str) -> list[dict]:
     """Simple OFX text parser, for a build without ofxparse."""
     transactions = []
@@ -170,6 +219,7 @@ def _parse_ofx_fallback(content: str) -> list[dict]:
                     "payee": name or "",
                     "memo": memo or "",
                     "type": "",
+                    "check_number": _check_number(_extract_tag(block, "CHECKNUM")),
                 }
             )
     return transactions
@@ -193,10 +243,15 @@ def import_transactions(
 
     Shared by the OFX upload path and the SimpleFIN feed (which passes
     import_source="simplefin" and SimpleFIN transaction ids as fitids).
+    A line's check number ("check_number": an OFX file's <CHECKNUM>, or a
+    feed's own) is kept, so a paid check finds the check written in the
+    books by its number (bank_matching.auto_match).
     """
     from app.services.bank_dedupe import drop_already_imported
 
-    fresh, skipped = drop_already_imported(db, bank_account_id, transactions)
+    fresh, skipped = drop_already_imported(
+        db, bank_account_id, transactions, import_source
+    )
     new_rows = []
     for txn in fresh:
         bt = BankTransaction(
@@ -207,6 +262,7 @@ def import_transactions(
             description=txn.get("memo", ""),
             import_id=txn.get("fitid", ""),
             import_source=import_source,
+            check_number=_check_number(txn.get("check_number")),
             match_status="unmatched",
         )
         db.add(bt)

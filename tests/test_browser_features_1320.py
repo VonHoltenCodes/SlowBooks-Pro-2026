@@ -6,7 +6,17 @@ Estimate Closing Rate and the Fast Rack offers no New Estimate; ticked
 again, all of it is back. Payroll & HR off takes its sidebar entries and the
 payroll sections of Settings with it, and Tax Forms stays; Foreign
 currencies off takes the Currency and Exchange Rate fields off the invoice
-form. The pure rules are tests/js/features_1320.test.cjs; the API is
+form. Email Reminders (#1648) is locked while the app sends reminders
+itself, says what stays once that is off, and saved off takes Collections
+from the sidebar and a customer's reminder box from its form; Online
+Payments off takes the Online Payments section of Settings, an invoice's
+Copy Payment Link and its No online payment box (kept, unseen) away.
+Classes (#1648) is locked while a class is active, says what stays once the
+classes are archived, and saved off takes the Classes sidebar entry, the
+Classes section of Settings, the P&L by Class card, the invoice form's
+Class (an edited invoice keeps its class, unseen; a new one sends none),
+the register's class filter and the General Ledger's Class column and
+filter away. The pure rules are tests/js/features_1320.test.cjs; the API is
 tests/test_features_1320.py. Skipped where playwright or its Chromium is
 not installed."""
 
@@ -128,5 +138,237 @@ def test_payroll_and_foreign_currencies_off(browser, company, books):
         assert form.locator("select[name=currency]").count() == 0
         assert form.locator("input[type=hidden][name=currency]").count() == 1
         assert "Exchange Rate" not in form.inner_text()
+    finally:
+        page.close()
+
+
+def test_email_reminders_locked_then_off(browser, company, books):
+    r = company.post(
+        "/api/collections/rules",
+        json={"days_from_due": 7, "subject": "A reminder", "body": "Still open."},
+    )
+    assert r.status_code == 201, r.text
+    assert (
+        company.put(
+            "/api/settings", json={"invoice_reminders_auto": "true"}
+        ).status_code
+        == 200
+    )
+    page, handled = _open_at(browser, company, "#/settings")
+    try:
+        _company_group(page, handled)
+        box = page.locator("#feature-email_reminders")
+        note = page.locator("#feature-email_reminders-note")
+        # sending by itself: ticked, locked, and the reason under it
+        assert box.is_checked() and box.is_disabled()
+        assert note.inner_text().startswith(
+            "Email Reminders stays on while SlowBooks Pro sends reminders itself"
+        )
+
+        assert (
+            company.put(
+                "/api/settings", json={"invoice_reminders_auto": "false"}
+            ).status_code
+            == 200
+        )
+        _company_group(page, handled)
+        assert box.is_enabled()
+        page.uncheck("#feature-email_reminders")
+        assert note.inner_text().startswith("1 reminder rule stays as entered")
+        _save(page, handled)
+        assert company.get("/api/settings").json()["feature_email_reminders"] == (
+            "false"
+        )
+        assert page.evaluate(SIDEBAR_HIDDEN, ["collections", "invoices"]) == [
+            "collections"
+        ]
+        assert (
+            page.evaluate("() => FastRack.allowed(FastRack.byId('collections'))")
+            is False
+        )
+        page.click("#settings-tab-sales")
+        settle(page, handled)
+        assert page.locator("#settings-collections").is_hidden()
+
+        _visit(page, handled, "#/collections")
+        assert (
+            "turned off for this company" in page.locator("#page-content").inner_text()
+        )
+        # a customer's form keeps its choice, unseen
+        cust = company.get("/api/customers").json()[0]["id"]
+        _visit(page, handled, "#/customers")
+        page.evaluate("(id) => CustomersPage.showForm(id)", cust)
+        page.wait_for_selector("#modal-body form")
+        settle(page, handled)
+        form = page.locator("#modal-body form").first
+        assert "reminders" not in form.inner_text()
+        kept = form.locator("input[name=invoice_reminders_enabled]")
+        assert kept.count() == 1 and kept.is_hidden()
+        # the rules are all there for the API
+        assert len(company.get("/api/collections/rules").json()) == 1
+    finally:
+        page.close()
+
+
+def test_online_payments_off(browser, company, books):
+    inv = company.get("/api/invoices").json()[0]["id"]
+    assert (
+        company.put(
+            "/api/settings", json={"feature_online_payments": "false"}
+        ).status_code
+        == 200
+    )
+    page, handled = _open_at(browser, company, "#/settings")
+    try:
+        page.click("#settings-tab-connections")
+        settle(page, handled)
+        assert page.locator("#settings-h-online-payments").is_hidden()
+        assert page.locator("#settings-h-bill-payments").is_visible()
+
+        _visit(page, handled, f"#/invoices/{inv}")
+        assert page.get_by_role("button", name="Copy Payment Link").count() == 0
+        assert page.get_by_role("button", name="Save PDF").count() == 1
+
+        _visit(page, handled, "#/invoices")
+        page.evaluate("(id) => InvoicesPage.showForm(id)", inv)
+        page.wait_for_selector("#modal-body form")
+        settle(page, handled)
+        form = page.locator("#modal-body form").first
+        assert "Online payment" not in form.inner_text()
+        kept = form.locator("input[name=no_online_payment]")
+        assert kept.count() == 1 and kept.is_hidden()
+        # the API still reads the pay link
+        assert company.get(f"/api/payments/payment-link/{inv}").status_code == 200
+    finally:
+        page.close()
+
+
+def test_classes_locked_then_off(browser, company, books):
+    def ok(r):
+        assert r.status_code in (200, 201), r.text
+        return r.json()
+
+    retail = ok(company.post("/api/classes", json={"name": "Retail"}))["id"]
+    wholesale = ok(company.post("/api/classes", json={"name": "Wholesale"}))["id"]
+    cust = company.get("/api/customers").json()[0]["id"]
+    inv = ok(
+        company.post(
+            "/api/invoices",
+            json={
+                "customer_id": cust,
+                "date": "2026-09-14",
+                "class_id": retail,
+                "lines": [{"description": "Wedding cake", "quantity": 1, "rate": 240}],
+            },
+        )
+    )["id"]
+    gl = "#/reports/general-ledger?start_date=2026-09-01&end_date=2026-09-30"
+    page, handled = _open_at(browser, company, "#/settings")
+    try:
+        # on: the register's and the ledger's class filters are there
+        _visit(page, handled, f"#/banking/{books['checking']}")
+        page.wait_for_selector("#reg-filters")
+        assert page.locator("#reg-class").count() == 1
+        _visit(page, handled, gl)
+        page.wait_for_selector("#report-content table")
+        assert page.locator("#gl-class").count() == 1
+
+        # two active classes: the box is locked, and says what to do first
+        _company_group(page, handled)
+        box = page.locator("#feature-classes")
+        assert box.is_checked() and box.is_disabled()
+        note = page.locator("#feature-classes-note")
+        assert note.is_visible()
+        assert note.inner_text().startswith(
+            "Classes stays on while 2 classes besides Uncategorized are active:"
+        )
+        assert note.inner_text().endswith(
+            "Archive them under Settings → Classes first."
+        )
+
+        for cid in (retail, wholesale):
+            ok(company.put(f"/api/classes/{cid}", json={"is_archived": True}))
+        _company_group(page, handled)
+        assert page.locator("#feature-classes").is_enabled()
+        assert page.locator("#feature-classes-note").is_hidden()
+        page.uncheck("#feature-classes")
+        note = page.locator("#feature-classes-note")
+        assert note.is_visible()
+        assert note.inner_text().startswith(
+            "2 archived classes stay as entered, and every transaction keeps"
+        )
+        _save(page, handled)
+        assert company.get("/api/settings").json()["feature_classes"] == "false"
+        assert page.evaluate(SIDEBAR_HIDDEN, ["classes", "accounts"]) == ["classes"]
+        assert (
+            page.evaluate("() => FastRack.allowed(FastRack.byId('classes'))") is False
+        )
+        page.click("#settings-tab-lists")
+        settle(page, handled)
+        assert page.locator("#settings-h-classes").is_hidden()
+        assert page.locator("#settings-h-cost-types").is_visible()
+
+        _visit(page, handled, "#/classes")
+        assert (
+            "turned off for this company" in page.locator("#page-content").inner_text()
+        )
+        _visit(page, handled, "#/reports")
+        page.evaluate(
+            "() => { const b = document.getElementById('all-reports-toggle');"
+            " if (b && b.getAttribute('aria-expanded') !== 'true') b.click(); }"
+        )
+        center = page.locator("#page-content").inner_text().lower()
+        for card in ("p&l by class", "p&l unclassified", "reclassify transactions"):
+            assert card not in center, card
+        assert "general ledger" in center
+
+        # the invoice keeps its class, unseen; a new one sends none
+        _visit(page, handled, "#/invoices")
+        for which, want in ((inv, str(retail)), (None, "")):
+            if which:
+                page.evaluate("(id) => InvoicesPage.showForm(id)", which)
+            else:
+                page.evaluate("() => InvoicesPage.showForm()")
+            page.wait_for_selector("#modal-body form")
+            settle(page, handled)
+            form = page.locator("#modal-body form").first
+            assert form.locator("select[name=class_id]").count() == 0
+            kept = form.locator("input[type=hidden][name=class_id]")
+            assert kept.count() == 1 and kept.input_value() == want, which
+            heads = form.locator("thead th:visible").all_inner_texts()
+            assert "Class" not in [h.strip() for h in heads], heads
+            assert "Class" not in form.inner_text().split()
+            page.keyboard.press("Escape")
+            settle(page, handled)
+
+        # the register and the ledger: no class filter, no Class column
+        _visit(page, handled, f"#/banking/{books['checking']}")
+        page.wait_for_selector("#reg-filters")
+        assert page.locator("#reg-class").count() == 0
+        _visit(page, handled, gl)
+        page.wait_for_selector("#report-content table")
+        assert page.locator("#gl-class").count() == 0
+        heads = page.evaluate(
+            "() => [...document.querySelector('#report-content table thead')"
+            ".querySelectorAll('th')].map(t => t.textContent.trim())"
+        )
+        assert heads == [
+            "Date",
+            "Description",
+            "Reference",
+            "Source",
+            "Debit",
+            "Credit",
+            "Balance",
+        ]
+        # the API answers as before: the invoice's class, the report by class
+        assert company.get(f"/api/invoices/{inv}").json()["class_id"] == retail
+        assert (
+            company.get(
+                "/api/reports/profit-loss-by-class",
+                params={"start_date": "2026-09-01", "end_date": "2026-09-30"},
+            ).status_code
+            == 200
+        )
     finally:
         page.close()

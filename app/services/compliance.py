@@ -116,7 +116,7 @@ def compliance_report(db, as_of: _date | None = None) -> dict:
             .filter(
                 Bill.id.in_(list(first_paid)),
                 Bill.vendor_id.in_(sub_ids),
-                Bill.status != BillStatus.VOID,
+                Bill.status.notin_((BillStatus.VOID, BillStatus.DRAFT)),
                 Bill.date <= as_of,
             )
             .order_by(Bill.date, Bill.id)

@@ -227,9 +227,12 @@ const TaxFormsPage = {
         try {
             const data = await API.get(`/tax-forms/1099?year=${year}`);
             if (!data.vendors.length) {
-                // a 1099 vendor paid nothing in the year is not listed (#813)
+                // a 1099 vendor paid nothing in the year is not listed (#813),
+                // nor is one paid only from a credit card account (#1756):
+                // the line covers both, so a vendor who was paid, by card,
+                // is not called unpaid
                 return data.unpaid
-                    ? `<option value="">No 1099-NEC vendor was paid in ${escapeHtml(String(data.year))}</option>`
+                    ? `<option value="">No 1099-NEC vendor has payments to report for ${escapeHtml(String(data.year))} (card payments are left off)</option>`
                     : '<option value="">No 1099-NEC vendors: mark vendors "1099 Vendor: Yes" on the Vendors page</option>';
             }
             for (const v of data.vendors) {

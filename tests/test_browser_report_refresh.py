@@ -259,3 +259,45 @@ def test_the_statements_pack_makes_its_file_only_when_asked(browser, company, bo
     assert opened[0].startswith("/api/reports/financial-statements/pdf?")
     assert opened[1].startswith("/api/reports/financial-statements/print?")
     assert "start_date=" in opened[0] and "end_date=" in opened[0]
+
+
+def test_the_statements_packs_new_choices_are_named_and_go_in_the_address(
+    browser, company, books
+):
+    """#1459: Compare with, Statement of Changes in Equity, Balance Sheet
+    first and the notes each have an accessible name and a hint read with
+    them, and the print choices go in the address Save PDF opens."""
+    page, handled = _open_at(browser, company, "#/")
+    try:
+        page.evaluate(
+            "() => { window._opened = []; window.open = (u) => { window._opened.push(u); return null; }; }"
+        )
+        page.evaluate("() => ReportsPage.financialStatementsPdf()")
+        page.wait_for_selector("#pack-opened")
+        settle(page, handled)
+        page.click("#pack-options summary")
+        for role, name, hint in (
+            ("combobox", "Compare with", "pack-compare-hint"),
+            (
+                "checkbox",
+                "Statement of Changes in Equity",
+                "pack-changes-in-equity-hint",
+            ),
+            ("checkbox", "Balance Sheet first", "pack-balance-sheet-first-hint"),
+            ("textbox", "Notes to the financial statements", "pack-notes-hint"),
+        ):
+            field = page.get_by_role(role, name=name, exact=True)
+            assert field.count() == 1, name
+            assert field.get_attribute("aria-describedby") == hint, name
+            assert page.locator(f"#{hint}.hint").inner_text().strip(), name
+        page.select_option("#pack-compare", "prior_period")
+        page.check("#pack-changes-in-equity")
+        page.check("#pack-balance-sheet-first")
+        page.click("button:has-text('Save PDF')")
+        opened = page.evaluate("() => window._opened")
+    finally:
+        page.close()
+    assert len(opened) == 1, opened
+    assert "compare=prior_period" in opened[0]
+    assert "changes_in_equity=true" in opened[0]
+    assert "balance_sheet_first=true" in opened[0]

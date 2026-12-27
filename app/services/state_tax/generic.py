@@ -34,7 +34,7 @@ class GenericStateEngine(StateEngine):
         wc_class_code: str | None,
         **_extra,
     ) -> StateTaxResult:
-        if gross <= 0 or taxable <= 0:
+        if (gross <= 0 and not _extra.get("non_cash_pay")) or taxable <= 0:
             return StateTaxResult()
 
         income_tax = (taxable * self.flat_rate).quantize(CENT, rounding=ROUND_HALF_UP)

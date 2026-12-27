@@ -59,7 +59,7 @@ from app.services.account_tree import (
 from app.services.csv_export import strip_formula_guard
 from app.services.account_label import account_label, label_for
 from app.services.settings_service import use_account_numbers
-from app.services.terminology import terms_from_db
+from app.services.terminology import Sentence, said, terms_from_db
 
 # --- vocabulary -------------------------------------------------------------
 
@@ -213,6 +213,24 @@ _HEADER_ALIASES = {
     "memo": "description",
     "active": "active",
     "balance": "balance",
+    "system": "system",
+}
+
+# The columns the chart import reads, as a sentence names them when a file
+# is in another program's layout (#1500).
+_CHART_COLUMNS = "Number, Name, Type, Detail type, Parent, Description, Active"
+_QBO_ACCOUNT_LIST_COLUMNS = {
+    "number": {"account number", "account #", "acct number"},
+    "name": {"account name"},
+    "type": {"account type", "type"},
+    "detail": {"detail type"},
+    "description": {"description"},
+}
+_QBO_ACCOUNT_LIST_MARKERS = {
+    "currency",
+    "quickbooks balance",
+    "bank balance",
+    "total balance",
 }
 
 
@@ -353,7 +371,78 @@ def _add_missing_parents(rows: list[Row], errors: list[str]) -> list[Row]:
 
 def _looks_like_csv_header(first_line: str) -> bool:
     cells = [c.strip().strip('"').lower() for c in first_line.split(",")]
-    return len(cells) >= 2 and any(c in _HEADER_ALIASES for c in cells)
+    if len(cells) < 2:
+        return False
+    if any(c in _HEADER_ALIASES for c in cells):
+        return True
+    # A comma-separated first line with no colon path is a foreign CSV
+    # header too, not an hledger account path (#1500).
+    return not any(":" in c for c in cells)
+
+
+def _is_qbo_account_list(headings: list[str]) -> bool:
+    """Whether the headings are QuickBooks Online's Account List (the
+    report export from Reports → Account List, or the app's account list
+    CSV). Its columns are close enough to ours to read as a chart until the
+    extra columns and detail-type words trip it (#1500). A company with
+    account numbers off exports it with no number column."""
+    keys = {
+        " ".join(h.strip().strip('"').lower().split()) for h in headings if h.strip()
+    }
+    if not keys & _QBO_ACCOUNT_LIST_MARKERS:
+        return False
+    has_name = bool(keys & _QBO_ACCOUNT_LIST_COLUMNS["name"])
+    has_type = bool(
+        keys & _QBO_ACCOUNT_LIST_COLUMNS["type"]
+        or keys & _QBO_ACCOUNT_LIST_COLUMNS["detail"]
+    )
+    return has_name and has_type
+
+
+def _unrecognized_layout(
+    headings: list[str],
+    entity: str = "chart",
+    expects: str = f"{_CHART_COLUMNS} (or hledger's account list)",
+    others: list[str] | None = None,
+) -> Sentence:
+    """The sentence that refuses a file in another layout, for the chart
+    import and, with their own entity and columns, the list imports beside
+    it on CSV Import/Export (csv_import.layout_problem). The file's headings
+    are kept as written; the rest is ours, for the company's words."""
+    if others is None:
+        from app.services.csv_import import other_imports
+
+        others = other_imports(headings, "accounts")
+    headed = ", ".join(f'"{h}"' for h in headings if h) or "none"
+    sentence = said(
+        "The file's headings ({}) are not the "
+        + entity
+        + " import's layout: it expects "
+        + expects
+        + ".",
+        headed,
+    )
+    if _is_qbo_account_list(headings):
+        sentence += (
+            " A QuickBooks Online Account List is imported from Migrate Data "
+            "→ QuickBooks Online export."
+        )
+    elif others:
+        sentence += (
+            " Choose " + " or ".join(others) + " as the Entity Type to import it."
+        )
+    return sentence
+
+
+def _qbo_account_list_row(text: str) -> list[str] | None:
+    """The QuickBooks Online Account List header row, when an early row of
+    the file is one (the report CSV has a company and report title above its
+    headings)."""
+    reader = csv.reader(io.StringIO(text))
+    for _, row in zip(range(10), reader):
+        if _is_qbo_account_list(row):
+            return row
+    return None
 
 
 def parse_chart(text: str) -> tuple[list[Row], list[str], str]:
@@ -385,11 +474,22 @@ def parse_chart(text: str) -> tuple[list[Row], list[str], str]:
 def _parse_csv(text: str, errors: list[str]) -> tuple[list[Row], list[str], str]:
     reader = csv.reader(io.StringIO(text))
     header = next(reader, None) or []
-    cols = [_HEADER_ALIASES.get(h.strip().strip('"').lower(), None) for h in header]
+    headings = [h.strip().strip('"') for h in header]
+    cols = [_HEADER_ALIASES.get(h.lower(), None) for h in headings]
     if "name" not in cols:
-        errors.append(
-            "Header row has no account name column (Name, Account, or Account Name)"
-        )
+        qbo = _qbo_account_list_row(text)
+        if qbo is not None:
+            errors.append(_unrecognized_layout(qbo))
+        else:
+            errors.append(
+                "Header row has no account name column (Name, Account, or Account "
+                f"Name). The chart import expects {_CHART_COLUMNS}."
+            )
+        return [], errors, "csv"
+    if any(h and c is None for h, c in zip(headings, cols)):
+        # A file in another program's layout: refuse it whole, never read the
+        # columns it happens to share with ours (#1500).
+        errors.append(_unrecognized_layout(headings))
         return [], errors, "csv"
     idx = {c: i for i, c in enumerate(cols) if c}
     hledger_balance = set(idx) <= {"name", "balance"} and "balance" in idx
@@ -620,6 +720,9 @@ def _settle_colon_rows(
 
 def plan_chart_import(db: Session, text: str, replace: bool = False) -> Plan:
     rows, errors, fmt = parse_chart(text)
+    # a refusal of the file's layout is in the company's words (#1500)
+    terms = terms_from_db(db)
+    errors = [terms.worded(e) if isinstance(e, Sentence) else e for e in errors]
     plan = Plan(format=fmt, errors=list(errors), replace=replace)
     if not rows and not errors:
         plan.errors.append("No accounts found in the file")

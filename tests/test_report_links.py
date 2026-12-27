@@ -200,7 +200,9 @@ def test_the_drill_down_opens_through_the_period_shell_and_can_be_saved():
     # a line with no document opens its journal entry, as the register does
     assert "`/#/journal/${e.transaction_id}`" in drill
     # the selects and the steps
-    assert 'id="drill-class"' in drill and 'id="drill-account"' in drill
+    # (the class select is drawn by the shared class pickers, #1648)
+    assert "ClassPick.filter({ id: 'drill-class'," in drill
+    assert 'id="drill-account"' in drill
     assert (
         'aria-label="Previous account"' in drill
         and 'aria-label="Next account"' in drill
@@ -216,7 +218,9 @@ def test_the_shell_takes_a_toolbar_and_actions_and_saves_the_params():
     )
     assert "${opts.toolbar || ''}" in shell
     assert "${opts.actions || ''}" in shell
-    assert "{ wide: !!opts.wide }" in shell
+    # the wide dialog when the view asks, and the filled one when this
+    # computer asked (#1785)
+    assert "{ wide: !!opts.wide, fill: fills }" in shell
     assert (
         "ReportsPage.saveCurrent(reportType, { ...params(), ...currentParams })"
         in shell

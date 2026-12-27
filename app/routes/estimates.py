@@ -31,6 +31,7 @@ from app.routes._helpers import (
     reject_null_updates,
 )
 from app.routes.invoice_messages import default_message_body
+from app.services import attention
 from app.services.audit import audited_bulk_delete
 from app.services import pending_attachments
 from app.services.payment_terms import DocumentTerms, term_id_for
@@ -504,6 +505,9 @@ def create_estimate(data: EstimateCreate, db: Session = Depends(get_db)):
     customer = db.query(Customer).filter(Customer.id == data.customer_id).first()
     if not customer:
         raise HTTPException(status_code=404, detail="Customer not found")
+    # the Attn contact (#1231): one of the customer's active contacts, saved
+    # with its name
+    contact = attention.for_new(db, customer, data.contact_id)
     # The job, on the header or a line, is this customer's (NEW-36).
     refuse_other_customers_jobs(db, customer.id, data.job_id, data.lines, "estimate")
 
@@ -567,6 +571,8 @@ def create_estimate(data: EstimateCreate, db: Session = Depends(get_db)):
             tax_amount=tax_amount,
             total=total,
             notes=data.notes,
+            contact_id=contact["contact_id"],
+            contact_name=contact["contact_name"],
             class_id=data.class_id,
             job_id=data.job_id,
             tax_exempt=exempt,
@@ -699,6 +705,13 @@ def update_estimate(
             raise HTTPException(status_code=404, detail="Customer not found")
         # a different customer, so their address
         changes.update(_customer_bill_to(customer))
+    # The Attn contact (#1231): one of the customer's active contacts; the
+    # one already picked keeps the name saved with it, and a move to another
+    # customer clears it. It prints and posts nothing, so a settled estimate
+    # may change it too.
+    owner = db.get(Customer, changes.get("customer_id") or estimate.customer_id)
+    if owner is not None:
+        attention.check_edit(db, estimate, owner, changes)
     # What the edit changes — the customer, the header's job, a line's job —
     # must leave the estimate on its customer's jobs (NEW-36); what it
     # leaves alone is not judged.
@@ -1244,6 +1257,9 @@ def convert_to_invoice(
         or default_message_body(db)
         or settings.get("invoice_notes")
         or None,
+        # the estimate's Attn contact, as it was picked (#1231)
+        contact_id=estimate.contact_id,
+        contact_name=estimate.contact_name,
         **address,
     )
     db.add(invoice)

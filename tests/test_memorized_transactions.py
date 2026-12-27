@@ -1065,10 +1065,15 @@ def test_enter_now_refuses_a_paused_schedule(
     assert "paused" in r.json()["detail"]
 
 
-def test_the_page_hides_enter_now_on_a_paused_row_and_keeps_the_bills_tax_rate():
+def test_the_page_grays_enter_now_on_a_paused_row_and_keeps_the_bills_tax_rate():
     root = Path(__file__).resolve().parent.parent
     js = (root / "app/static/js/memorized.js").read_text(encoding="utf-8")
-    assert "ended || r.status === 'paused' ? '' : `<button" in js
+    # a paused or ended row's Enter now is drawn unavailable, saying why (#1647)
+    assert "rowAction('Enter now', `MemorizedPage.enter(${args})`" in js
+    assert (
+        "off: ended ? 'This schedule has ended' : (r.status === 'paused' "
+        "? 'This schedule is paused: resume it first' : '')"
+    ) in js
     assert "tax_rate: BillsPage._taxRate || 0" in js
     script = (root / "scripts/run_recurring.py").read_text(encoding="utf-8")
     assert script.startswith("#!/usr/bin/env python3")

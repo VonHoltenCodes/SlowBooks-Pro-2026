@@ -46,6 +46,7 @@ ENCRYPTED_SETTINGS_KEYS = frozenset(
         "simplefin_access_url",
         "mercury_api_token",
         "mercury_webhook_secret",
+        "ledgersync_client_token",
         # the bank account an ACH file debits (discussion #211)
         "ach_company_account",
         # Sign in with Google or Microsoft for outgoing email (email_oauth.py)
@@ -372,6 +373,54 @@ _ADDRESS_LIST_SETTINGS = {
     "smtp_always_cc": "Always CC",
     "smtp_always_bcc": "Always BCC",
 }
+
+
+# Test mode for outgoing email (#1556): the switch and the one address every
+# email goes to while it is on.
+TEST_MODE_KEY = "email_safe_mode_enabled"
+TEST_ADDRESS_KEY = "email_safe_mode_redirect_to"
+TEST_ADDRESS_LABEL = "Test address"
+TEST_ADDRESS_NEEDED = (
+    "Test address: type the address every email goes to while Send all "
+    "email to a test address is on."
+)
+
+
+def _clean_test_address(text: str) -> str:
+    """The test address as stored: one bare address, or "" for none."""
+    from app.services.email_service import MAX_ADDRESS_LENGTH, parse_addresses
+
+    if not text:
+        return ""
+    kept, rejected = parse_addresses(text)
+    if rejected:
+        raise SettingValueError(
+            said(TEST_ADDRESS_LABEL + ": not an email address: {}.", text)
+        )
+    if len(kept) != 1:
+        raise SettingValueError(f"{TEST_ADDRESS_LABEL}: one email address only.")
+    if len(kept[0]) > MAX_ADDRESS_LENGTH:
+        raise SettingValueError(
+            f"{TEST_ADDRESS_LABEL} is too long: an email address is at most "
+            f"{MAX_ADDRESS_LENGTH} characters."
+        )
+    return kept[0]
+
+
+def email_test_refusal(saved: dict, cleaned: dict) -> str:
+    """The sentence refusing a save that leaves test mode on with no test
+    address, else "". `saved` holds the values the save does not change.
+    The send refuses as well (email_service); this says so at Save."""
+    on = cleaned.get(TEST_MODE_KEY, saved.get(TEST_MODE_KEY)) or ""
+    address = cleaned.get(TEST_ADDRESS_KEY, saved.get(TEST_ADDRESS_KEY)) or ""
+    if on.strip().lower() != "true":
+        return ""
+    try:
+        if _clean_test_address(address.strip()):
+            return ""
+    except SettingValueError:
+        pass
+    return TEST_ADDRESS_NEEDED
 
 
 _DEPOSIT_IDS_WANTED = (
@@ -1017,6 +1066,8 @@ def clean_setting_value(key: str, value) -> str:
                 f"{label} is at most {LOG_ADDRESSES_MAX} characters of addresses."
             )
         return joined
+    if key == TEST_ADDRESS_KEY:
+        return _clean_test_address(text)
     if key in _PERCENT_SETTINGS:
         label = _PERCENT_SETTINGS[key]
         if text == "":
@@ -1222,6 +1273,7 @@ _ENTITY_LABELS = {
     "llc": "an LLC",
     "c_corp": "a C corporation",
     "s_corp": "an S corporation",
+    "nonprofit_corp": "a nonprofit corporation",
 }
 
 # entity_type -> (return_form, schedule_c); the non-LLC entities.
@@ -1232,6 +1284,7 @@ _ENTITY_RETURNS = {
     "llp": ("Form 1065", False),
     "c_corp": ("Form 1120", False),
     "s_corp": ("Form 1120-S", False),
+    "nonprofit_corp": ("Form 990", False),
 }
 
 # llc_tax_election -> (label, return_form, schedule_c).
@@ -1251,7 +1304,7 @@ def entity_info(settings) -> dict:
     `return_form` is "Schedule C" for a sole proprietor and a disregarded
     single-member LLC; "Form 1065" for the partnerships and an LLC taxed as
     one; "Form 1120-S" for an S corp (or LLC-as-S-corp); "Form 1120" for a C
-    corp (or LLC-as-C-corp); and "" when the entity type is unset, or an LLC
+    corp (or LLC-as-C-corp); "Form 990" for a nonprofit corporation; and "" when the entity type is unset, or an LLC
     whose election has not been chosen yet. An empty `return_form` is the
     signal to leave Schedule C exactly as before (#488).
 

@@ -339,13 +339,16 @@ def test_the_dry_run_previews_the_parent_rules(db_session, seed_accounts):
         "'Late fees' takes Other Expense, the detail type of its parent "
         "'Penalties' (the file said Expense)"
     )
+    # will not be, at the dry run; was not, once imported (#1707)
     refusal = (
         "'Spare cash' was not made a sub-account of 'Penalties': "
         "a sub-account of Penalties must be an expense too"
     )
     preview = dry_run_bundle(db_session, bundle, parsers, "Test", "test_preview")
     assert inherit in preview["warnings"]
-    assert refusal in preview["warnings"]
+    planned = refusal.replace("was not made", "will not be made")
+    assert planned in preview["warnings"]
+    assert refusal not in preview["warnings"]
     applied = run_import_bundle(db_session, bundle, parsers, "test_preview", "Test")
     assert inherit in applied["warnings"]
     assert refusal in applied["warnings"]

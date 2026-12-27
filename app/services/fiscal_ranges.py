@@ -102,3 +102,34 @@ def prior_year_as_of(cal: fc.FiscalCalendar, as_of: date) -> date | None:
     if not cal.is_weeks:
         return None
     return _same_day_prior_year(cal, as_of)
+
+
+def prior_period_range(
+    cal: fc.FiscalCalendar, start: date, end: date
+) -> tuple[date, date]:
+    """The range of the same length just before ``start``..``end``: what
+    the report window's Prev button steps to (reports.js ``_rangeStep``),
+    for the Financial Statements Pack's prior-period column (#1459).
+
+    On a period calendar a range of whole fiscal periods (a period, a
+    quarter, a year, or several) steps back as many whole periods: a
+    period is not a month, and a 53-week year compares with the year
+    before whole. A range of whole months (the first of a month to the end
+    of one) steps back as many whole months, so a quarter compares with
+    the quarter before whatever its days. Any other range steps back its
+    own count of days."""
+    if end < start:
+        return start, end
+    before = start - timedelta(days=1)
+    if cal.is_weeks:
+        spans = period_spans(cal, start, end)
+        if spans[0][0].start == start and spans[-1][0].end == end:
+            first = fc.period_of(cal, before)
+            for _ in range(len(spans) - 1):
+                first = fc.previous_period(cal, first.start)
+            return first.start, before
+    if start.day == 1 and (end + timedelta(days=1)).day == 1:
+        months = (end.year - start.year) * 12 + end.month - start.month + 1
+        index = before.year * 12 + before.month - 1 - (months - 1)
+        return date(index // 12, index % 12 + 1, 1), before
+    return before - (end - start), before

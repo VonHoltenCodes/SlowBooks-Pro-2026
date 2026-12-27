@@ -59,7 +59,7 @@ const FieldTickets = {
             <td>${escapeHtml(t.description || '')}</td>
             <td class="amount" title="${t.kind === 'tm' ? 'At bill rates' : 'At cost'}">${m(t.kind === 'tm' ? t.bill_total : t.cost_total)}</td>
             <td>${FieldTickets.turnedInto(t)}</td>
-            <td style="white-space:nowrap">${FieldTickets.rowActions(t)}</td>
+            <td class="actions">${FieldTickets.rowActions(t)}</td>
         </tr>`).join('');
         return `<div class="form-actions" data-write style="justify-content:flex-start;margin-bottom:8px;flex-wrap:wrap;gap:6px">
                 <button class="btn btn-primary" onclick="FieldTickets.newTicket('tm')">+ T&amp;M ticket</button>
@@ -72,20 +72,47 @@ const FieldTickets = {
                 <thead><tr>
                     <th scope="col">Number</th><th scope="col">Kind</th><th scope="col">Date</th><th scope="col">Status</th>
                     <th scope="col">Signed by</th><th scope="col">Description</th><th scope="col" class="amount">Total</th>
-                    <th scope="col">Turned into</th><th scope="col"></th>
+                    <th scope="col">Turned into</th><th scope="col" class="actions">Actions</th>
                 </tr></thead>
                 <tbody>${body || '<tr><td colspan="9" style="color:var(--text-muted)">No field tickets yet. A T&amp;M ticket records extra work for the owner to sign; a material slip puts stock on the job; a delivery ticket receives a purchase order.</td></tr>'}</tbody>
             </table></div>`;
     },
 
+    // Why a ticket's row button is unavailable (#1647), or ''.
+    rowOff(t, action) {
+        const isVoid = t.status === 'void';
+        switch (action) {
+        case 'sign':
+        case 'post':
+        case 'delete':
+            if (t.status === 'draft') return '';
+            if (isVoid) return 'This ticket is void';
+            if (action === 'delete') return 'Only a draft is deleted: void this ticket instead';
+            if (action === 'post') return 'This slip is already posted';
+            return t.status === 'closed' ? 'This ticket is closed' : 'This ticket is already signed';
+        case 'void':
+            // can_void: the server says whether it would accept the void now
+            if (t.status !== 'void' && t.status !== 'draft' && t.can_void) return '';
+            if (isVoid) return 'This ticket is already void';
+            if (t.status === 'draft') return 'A draft is deleted, not voided';
+            return 'What this ticket led to is approved or billed, or its date is in a closed period';
+        default:
+            return '';
+        }
+    },
+
+    // Every button on every ticket, in its place (#1647): a material slip
+    // posts where the other kinds are signed.
     rowActions(t) {
-        const parts = [`<button class="btn btn-sm btn-secondary" onclick="FieldTickets.edit(${t.id})">${t.status === 'draft' ? 'Edit' : 'View'}</button>`];
-        if (t.status === 'draft' && t.kind !== 'material') parts.push(`<button class="btn btn-sm btn-secondary" data-write onclick="FieldTickets.sign(${t.id})">Sign</button>`);
-        if (t.status === 'draft' && t.kind === 'material') parts.push(`<button class="btn btn-sm btn-secondary" data-write onclick="FieldTickets.post(${t.id})" title="Put the stock on the job at its average cost">Post</button>`);
-        if (t.status === 'draft') parts.push(`<button data-destructive data-write class="btn btn-sm btn-danger" onclick="FieldTickets.del(${t.id})">Delete</button>`);
-        // can_void: the server says whether it would accept the void now
-        if (t.status !== 'void' && t.status !== 'draft' && t.can_void) parts.push(`<button data-destructive data-write class="btn btn-sm btn-danger" onclick="FieldTickets.voidTicket(${t.id})">Void</button>`);
-        return parts.join(' ');
+        const off = a => FieldTickets.rowOff(t, a);
+        return [
+            `<button class="btn btn-sm btn-secondary" onclick="FieldTickets.edit(${t.id})">${t.status === 'draft' ? 'Edit' : 'View'}</button>`,
+            t.kind === 'material'
+                ? rowAction('Post', `FieldTickets.post(${t.id})`, { attrs: 'data-write title="Put the stock on the job at its average cost"', off: off('post') })
+                : rowAction('Sign', `FieldTickets.sign(${t.id})`, { attrs: 'data-write', off: off('sign') }),
+            rowAction('Delete', `FieldTickets.del(${t.id})`, { cls: 'btn-danger', attrs: 'data-destructive data-write', off: off('delete') }),
+            rowAction('Void', `FieldTickets.voidTicket(${t.id})`, { cls: 'btn-danger', attrs: 'data-destructive data-write', off: off('void') }),
+        ].filter(Boolean).join(' ');
     },
 
     async refresh() { await JobsPage.setTab('fieldtickets'); },
@@ -404,7 +431,7 @@ const FieldTickets = {
         // on the form, so it is not asked about. A delivery ticket counts
         // what arrived and carries no money, so it is not asked.
         if (t.kind !== 'delivery') {
-            if (!ZeroTotal.ask('Field Ticket', FieldTickets.recalc().zero ? 0 : 1)) return;
+            if (!(await ZeroTotal.ask('Field Ticket', FieldTickets.recalc().zero ? 0 : 1))) return;
         }
         const send = (extra) => t.id
             ? API.put(`/field-tickets/${t.id}`, { ...body, ...extra })
@@ -415,7 +442,7 @@ const FieldTickets = {
                 saved = await send({});
             } catch (err) {
                 if (!(err.status === 409 && err.detail && err.detail.code === 'over_receipt')) throw err;
-                if (!confirm(err.detail.question || err.message)) return;
+                if (!(await askConfirm(err.detail.question || err.message))) return;
                 saved = await send({ over_receipt: true });
             }
             toast('Field ticket saved', 'success');
@@ -425,7 +452,7 @@ const FieldTickets = {
     },
 
     async sign(id) {
-        const name = prompt('Who signed the ticket? (Type their name; attach a photo of the signed paper as well.)');
+        const name = await askText('Who signed the ticket? (Type their name; attach a photo of the signed paper as well.)');
         if (name === null) return;
         try {
             await API.post(`/field-tickets/${id}/sign`, { signed_by_name: name });
@@ -454,7 +481,7 @@ const FieldTickets = {
     async billSelected() {
         const ids = FieldTickets._picked();
         if (!ids.length) { toast('Tick one or more signed T&M tickets first', 'error'); return; }
-        if (!confirm('Bill the ticked tickets on an invoice to the customer, at their bill rates?')) return;
+        if (!(await askConfirm('Bill the ticked tickets on an invoice to the customer, at their bill rates?'))) return;
         try {
             const billed = await API.post('/field-tickets/bill', { ticket_ids: ids });
             toast(`${T('Invoice')} ${billed.invoice_number} made for ${formatCurrency(billed.total)}`, 'success');
@@ -463,7 +490,7 @@ const FieldTickets = {
     },
 
     async post(id) {
-        if (!confirm('Post this material slip? The stock comes off the shelf onto the job at its average cost.')) return;
+        if (!(await askConfirm('Post this material slip? The stock comes off the shelf onto the job at its average cost.'))) return;
         try {
             const t = await API.post(`/field-tickets/${id}/post`, {});
             toast(`Posted as job cost ${t.job_cost_number}`, 'success');
@@ -473,12 +500,12 @@ const FieldTickets = {
     },
 
     async del(id) {
-        if (!confirm('Delete this draft ticket?')) return;
+        if (!(await askConfirm('Delete this draft ticket?', { danger: true }))) return;
         try { await API.del(`/field-tickets/${id}`); await FieldTickets.refresh(); } catch (err) { toast(err.message, 'error'); }
     },
 
     async voidTicket(id) {
-        if (!confirm('Void this ticket? A posted material slip is reversed and a delivery gives its quantity back.')) return;
+        if (!(await askConfirm('Void this ticket? A posted material slip is reversed and a delivery gives its quantity back.', { danger: true }))) return;
         try { await API.post(`/field-tickets/${id}/void`, {}); toast('Ticket voided'); await FieldTickets.refresh(); } catch (err) { toast(err.message, 'error'); }
     },
 
@@ -500,7 +527,7 @@ const FieldTickets = {
         const fd = new FormData();
         fd.append('file', input.files[0]);
         try {
-            const resp = await fetch(`/api/attachments/field_ticket/${id}`, { method: 'POST', body: fd });
+            const resp = await API.fetch(`/api/attachments/field_ticket/${id}`, { method: 'POST', body: fd });
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Upload failed'));
             toast('Attachment uploaded');
             input.value = '';
@@ -509,7 +536,7 @@ const FieldTickets = {
     },
 
     async deleteAttachment(attachmentId, id) {
-        if (!confirm('Delete this attachment?')) return;
+        if (!(await askConfirm('Delete this attachment?', { danger: true }))) return;
         try { await API.del(`/attachments/${attachmentId}`); FieldTickets.loadAttachments(id); } catch (err) { toast(err.message, 'error'); }
     },
 };

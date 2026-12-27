@@ -145,6 +145,19 @@ def test_the_sales_tax_pdf_names_the_cash_basis(
     assert "(cash basis)" in rendered[0]
 
 
+def test_the_sales_tax_pdf_and_csv_name_the_accrual_basis(
+    client, seed_accounts, seed_customer, rendered
+):
+    """An accrual Sales Tax report says so, as a cash one does (#1630)."""
+    _sales(client, seed_customer.id)
+    r = client.get(f"/api/reports/sales-tax/pdf?{PERIOD}&basis=accrual")
+    assert r.status_code == 200, r.text
+    assert "(accrual basis)" in rendered[0] and "(cash basis)" not in rendered[0]
+    csv = client.get(f"/api/reports/sales-tax/csv?{PERIOD}")
+    assert csv.status_code == 200, csv.text
+    assert "(accrual basis)" in csv.text and "(cash basis)" not in csv.text
+
+
 def test_the_sales_tax_pdf_is_a_real_weasyprint_render(
     client, seed_accounts, seed_customer
 ):

@@ -128,7 +128,10 @@ def test_the_list_reads_the_fields_the_api_returns():
 def test_every_action_returns_to_the_time_entries_page():
     js = _js("time_entries.js")
     assert "'#/time-entries'" not in js
-    assert js.count("App.navigate('#/hr/time-entries')") == 5
+    # approve, reject, save and post to a job; the employee filter is the
+    # shared list's own since #1647 and redraws in place
+    assert js.count("App.navigate('#/hr/time-entries')") == 4
+    assert "filterByEmployee" not in js and "key: 'employee_id'" in js
     assert "'/hr/time-entries'" in _js("app.js")
 
 
@@ -172,6 +175,7 @@ def test_the_page_shows_hours_and_works_out_clock_times():
     assert "draft row notes: true" in out.stdout
     assert "draft row approve: true" in out.stdout
     assert "approved row approve: false" in out.stdout
+    assert "approved row says why: true" in out.stdout
     assert "clock 08:00-16:30 less 30: 8.00" in out.stdout
     assert "clock 22:00-06:00: 8.00" in out.stdout
     assert "clock without an out time: 0" in out.stdout

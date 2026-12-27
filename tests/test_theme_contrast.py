@@ -50,6 +50,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 
 from tests.bakery_books import _ok  # noqa: E402
+from tests.splash import NO_SPLASH  # noqa: E402
 
 ORIGIN = "http://slowbooks.test"
 AA = 4.5
@@ -657,7 +658,7 @@ def test_a_hovered_rows_text_meets_aa_in_both_themes(browser, company, db_sessio
     swept = {}
     try:
         # the splash is up over the page until it is dismissed
-        page.evaluate("() => document.getElementById('splash').classList.add('hidden')")
+        page.evaluate(NO_SPLASH)
         for route in HOVER_ROUTES:
             _visit(page, handled, route)
             if route == "#/settings":

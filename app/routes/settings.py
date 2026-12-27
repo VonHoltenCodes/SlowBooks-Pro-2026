@@ -28,6 +28,7 @@ from app.services import check_memo as _check_memo
 from app.services import email_oauth
 from app.services import features as _features
 from app.services import statements_pack as _statements_pack
+from app.services.company_type import COMPANY_TYPES
 from app.services.nacha_export import validate_routing_number
 from app.services.state_tax.employer_share import (
     SETTING_KEYS as EMPLOYER_SHARE_KEYS,
@@ -37,8 +38,11 @@ from app.services.state_tax.employer_share import (
 from app.services.settings_service import (
     ENCRYPTED_SETTINGS_KEYS,
     SECRET_PLACEHOLDER,
+    TEST_ADDRESS_KEY,
+    TEST_MODE_KEY,
     SettingValueError,
     clean_setting_value,
+    email_test_refusal,
     entity_info,
     get_all_settings,
     get_setting_raw,
@@ -83,7 +87,7 @@ _OAUTH_MANAGED_KEYS = frozenset(
 # Settings whose value is one of a fixed set. The SPA renders a <select>;
 # this is the server-side twin so an API token cannot store "banana".
 ENUM_SETTINGS = {
-    "company_type": frozenset({"business", "nonprofit", "construction"}),
+    "company_type": frozenset(COMPANY_TYPES),
     "ocr_engine": frozenset({"auto", "tesseract"}),
     # Legal entity type (#488) — kept away from company_type so a sibling PR
     # that edits that line merges without a conflict. "" is unset and allowed
@@ -99,12 +103,14 @@ ENUM_SETTINGS = {
             "llc",
             "c_corp",
             "s_corp",
+            "nonprofit_corp",
         }
     ),
     "llc_tax_election": frozenset(
         {"", "disregarded", "partnership", "s_corp", "c_corp"}
     ),
     "ask_password_on_start": frozenset({"true", "false"}),
+    "install_updates_in_app": frozenset({"true", "false"}),
     "closing_date_no_password": frozenset({"warn", "refuse"}),
     "invoice_show_logo": frozenset({"true", "false"}),
     "invoice_logo_only": frozenset({"true", "false"}),
@@ -136,7 +142,11 @@ ENUM_SETTINGS = {
     "warn_duplicate_check_number": frozenset({"true", "false"}),
     "warn_edit_transaction": frozenset({"true", "false"}),
     "inventory_refuse_oversell": frozenset({"true", "false"}),
+    # SlowBooks Pro puts a Sub's bill on payment hold from the paperwork
+    # facts (#1569, app/services/program_holds.py); off, it only suggests.
+    "program_payment_holds": frozenset({"true", "false"}),
     "auto_enter_on_open": frozenset({"true", "false"}),
+    "email_safe_mode_enabled": frozenset({"true", "false"}),
     # A construction estimate's layout (#774).
     "estimate_style": frozenset({"line_markup", "commercial_bid"}),
     # The paid-leave employer share as the agency determined it (#825).
@@ -146,6 +156,9 @@ ENUM_SETTINGS = {
     # The Financial Statements Pack's choices (#1446)
     **{key: frozenset({"true", "false"}) for key in _statements_pack.BOOLEAN_KEYS},
     "statements_pack_report": frozenset(_statements_pack.REPORT_KINDS),
+    # Employer fund contributions on union pay stubs (#1654)
+    "union_stub_employer_funds": frozenset({"true", "false"}),
+    "statements_pack_compare": frozenset(_statements_pack.COMPARE_KINDS),
 }
 
 # The sentence a settings save answers with when the company type changed:
@@ -956,6 +969,15 @@ def update_settings(
             cleaned[key] = clean_setting_value(key, value)
         except SettingValueError as exc:
             problems.append(str(exc))
+    if not problems and (TEST_MODE_KEY in cleaned or TEST_ADDRESS_KEY in cleaned):
+        # test mode on with no test address (#1556): every send would be
+        # refused, so the save is refused too, naming the field
+        refusal = email_test_refusal(
+            {k: get_setting_raw(db, k) for k in (TEST_MODE_KEY, TEST_ADDRESS_KEY)},
+            cleaned,
+        )
+        if refusal:
+            problems.append(refusal)
     if not problems:
         # a period calendar, once set, stays as it was set (#1504)
         from app.services.fiscal_year import calendar_refusals
@@ -989,17 +1011,42 @@ def update_settings(
     # next start (the window that changes it reloads itself): a save from
     # elsewhere, an agent or a script, is told so in a sentence (#828).
     type_before = get_setting_raw(db, "company_type") or "business"
+    holds_before = get_setting_raw(db, "program_payment_holds") == "true"
+    entity_saved = "entity_type" in cleaned or "llc_tax_election" in cleaned
+    entity_before = entity_info(get_all_settings(db)) if entity_saved else None
     for key, value in cleaned.items():
         set_setting(db, key, value)
+    # Turning on the holds from the paperwork (#1569) holds every open
+    # Sub's bill a fact stands for, now, rather than at the next payment.
+    # The save's answer says what that did (P12-1): how many open bills
+    # were put on hold and their total, or that none needed one.
+    program_held = []
+    holds_turned_on = (
+        cleaned.get("program_payment_holds") == "true" and not holds_before
+    )
+    if holds_turned_on:
+        from app.services import program_holds
+
+        db.flush()
+        program_held = program_holds.place_everywhere(db)
+        holds_note = program_holds.placed_note(program_held)
     # The equity accounts follow a newly chosen entity type while the chart
     # is still the untouched seed and nothing has posted (#488 step 2); the
     # answer says what happened either way.
     equity = None
-    if "entity_type" in cleaned or "llc_tax_election" in cleaned:
+    if entity_saved:
+        from app.seed.chart_of_accounts import equity_family
         from app.services.entity_equity import apply_entity_equity
 
         db.flush()
         equity = apply_entity_equity(db, entity_info(get_all_settings(db)))
+        # The page sends the entity type with every save. That the equity
+        # accounts were left as they are is said when the choice moves the
+        # company to another set of them, not at each save after (round 13).
+        if equity["note"] and equity["family"] == equity_family(
+            entity_before.get("return_form")
+        ):
+            equity["note"] = ""
     db.commit()
     if "company_name" in incoming:
         from app.services.company_service import sync_manifest_name
@@ -1014,6 +1061,10 @@ def update_settings(
         result["feature_notes"] = feature_notes
     if account_notes:
         result["account_notes"] = account_notes
+    if holds_turned_on:
+        result["program_holds_placed"] = len(program_held)
+        result["program_holds_total"] = str(program_holds.held_total(program_held))
+        result["program_holds_note"] = holds_note
     type_after = cleaned.get("company_type", type_before) or "business"
     if type_after != type_before:
         result["restart_note"] = COMPANY_TYPE_RESTART_NOTE.format(

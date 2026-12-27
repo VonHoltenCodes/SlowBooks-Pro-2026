@@ -54,8 +54,8 @@ UPLOAD = "a file"  # the logo picker sends the image itself, not JSON
 
 # Settings: what a bookkeeper keeps, and the answer it gets.
 SETTINGS_KEPT = {
-    "Email Templates › Seed Default Templates": [
-        ("POST", "/api/email-templates/seed-defaults", None, 200)
+    "Email Templates › Send Test": [
+        ("POST", "/api/email-templates/{template}/send-test", None, 200)
     ],
     "Email Templates › Edit": [("GET", "/api/email-templates/{template}", None, 200)],
     "Edit Email Template › Preview": [
@@ -148,6 +148,12 @@ SETTINGS_KEPT = {
     ],
     "Equipment › Deactivate": [
         ("PUT", "/api/equipment/{equipment}", {"is_active": False}, 200)
+    ],
+    # the fixed asset a unit is on the books as (#1568): the picker reads
+    # the fixed assets, Save sends the unit its asset
+    "Equipment › Fixed asset": [
+        ("GET", "/api/fixed-assets?include_disposed=false", None, 200),
+        ("PUT", "/api/equipment/{equipment}", {"fixed_asset_id": None}, 200),
     ],
     # The post-transaction sound (#476) is a per-user preference, not a
     # company setting, so a bookkeeper keeps it and sets their own.
@@ -282,6 +288,11 @@ SETTINGS_TAKEN = {
         "/api/backups/download/harbor-light_2026-09-25_2210.db",
         None,
     ),
+    "Backup / Restore › Delete": (
+        "DELETE",
+        "/api/backups/harbor-light_2026-09-25_2210.db",
+        None,
+    ),
     "AI Insights › Save AI settings": (
         "PUT",
         "/api/analytics/ai-config",
@@ -355,8 +366,18 @@ SETTINGS_TAKEN_FROM_A_SIGN_IN = {
         "/api/users/invite",
         {"username": "pat", "display_name": "Pat CPA"},
     ),
+    # the backup at close (#1538): an administrator's own sign-in turns it on
+    # and says how many to keep; no API token may, whatever it was allowed
+    "Backup / Restore › Save automatic backups": (
+        "PUT",
+        "/api/backups/at-close",
+        {"enabled": True, "keep": 5},
+    ),
 }
 SETTINGS_TAKEN_PARTS = {
+    "Backup / Restore › #backup-at-close-keep": (
+        "Backup / Restore › Save automatic backups"
+    ),
     "Check Printing › #check-bank-account": "Check Printing › Save bank account details",
     "Check Printing › #check-bank-name": "Check Printing › Save bank account details",
     "Check Printing › #check-bank-city": "Check Printing › Save bank account details",
@@ -424,10 +445,16 @@ SETTINGS_TAKEN_PARTS = {
     "API Tokens — agents & integrations › #token-new-role": (
         "API Tokens — agents & integrations › Create Token"
     ),
+    "API Tokens — agents & integrations › #token-new-pack": (
+        "API Tokens — agents & integrations › Create Token"
+    ),
     # the new token's boxes are Create Token's, not Settings fields
     # (NEW-221); payroll and imports stay locked until the role is
     # bookkeeper (#755), so only backups is offered as the form opens
     "API Tokens — agents & integrations › #token-new-backups": (
+        "API Tokens — agents & integrations › Create Token"
+    ),
+    "API Tokens — agents & integrations › #token-new-tax-forms": (
         "API Tokens — agents & integrations › Create Token"
     ),
 }
@@ -650,9 +677,13 @@ def _send(c, method, path, body, made):
 
 
 @pytest.fixture
-def made(client, db_session, seed_accounts, seed_customer):
+def made(client, db_session, seed_accounts, seed_customer, monkeypatch):
     """What the controls act on, made by the administrator."""
     from app.models.invoices import Invoice, InvoiceStatus
+
+    # Sending a template test goes through SMTP; the sweep is about who may
+    # call the route, not reaching a real mail server.
+    monkeypatch.setattr("app.services.email_service.send_email", lambda *a, **k: True)
 
     invoice = Invoice(
         invoice_number="1001",

@@ -48,13 +48,14 @@ TOO_MANY = (
 # with clear: both, closes its floats, so no clearing block of the section's
 # own can trail onto an empty sheet (#1030). The run has one head, the first
 # invoice's, so a page header naming that invoice (#1035) would name it on
-# every invoice's pages: the run's pages are headed "Page n of N" of the
-# run instead, after the first.
+# every invoice's pages. The run's pages carry no header at all: a count of
+# the run ("Page 2 of 3") headed the second customer's one-page invoice
+# (the 2.33.3 gate), and an invoice printed with others is not a page of
+# them. An invoice that runs past one page is headed with its number and
+# page only when printed on its own.
 _PAGE_STYLE = (
     "<style>.sb-print-doc+.sb-print-doc{page-break-before:always;break-before:page}"
-    '@page{@top-center{content:"Page " counter(page) " of " counter(pages);'
-    "font-size:7pt;color:#999}}"
-    "@page :first{@top-center{content:none}}"
+    "@page{@top-center{content:none}}"
     "</style>"
 )
 

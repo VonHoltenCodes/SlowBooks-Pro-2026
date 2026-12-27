@@ -1,0 +1,1065 @@
+{
+ "benefit_ytd": [
+  [
+   "Gale",
+   "TDUES",
+   "20.00",
+   "0.00"
+  ],
+  [
+   "Hana",
+   "TDUES",
+   "20.00",
+   "0.00"
+  ],
+  [
+   "Hana",
+   "THLTH",
+   "0.00",
+   "200.00"
+  ],
+  [
+   "Hana",
+   "TLOAN",
+   "100.00",
+   "0.00"
+  ],
+  [
+   "Hana",
+   "TMED",
+   "50.00",
+   "0.00"
+  ],
+  [
+   "Hana",
+   "TRET",
+   "54.00",
+   "21.60"
+  ],
+  [
+   "Sam",
+   "TMED",
+   "50.00",
+   "0.00"
+  ],
+  [
+   "Sam",
+   "TRET",
+   "150.00",
+   "60.00"
+  ]
+ ],
+ "loan_balance": "50.00",
+ "run1": {
+  "burden": [
+   [
+    "Employer payroll taxes \u2014 Hana Example",
+    "29.73",
+    "6120"
+   ],
+   [
+    "Thlth (THLTH) \u2014 Hana Example",
+    "59.26",
+    "6150"
+   ]
+  ],
+  "burden_status": "posted",
+  "journal": [
+   [
+    "1000",
+    "0.00",
+    "4194.49",
+    "Net payroll"
+   ],
+   [
+    "2310",
+    "0.00",
+    "487.41",
+    "Federal income tax withheld"
+   ],
+   [
+    "2320",
+    "0.00",
+    "151.58",
+    "State income tax withheld"
+   ],
+   [
+    "2330",
+    "0.00",
+    "761.36",
+    "Social Security payable"
+   ],
+   [
+    "2340",
+    "0.00",
+    "178.08",
+    "Medicare payable"
+   ],
+   [
+    "2350",
+    "0.00",
+    "36.84",
+    "FUTA payable"
+   ],
+   [
+    "2360",
+    "0.00",
+    "73.68",
+    "SUTA payable"
+   ],
+   [
+    "2370",
+    "0.00",
+    "644.66",
+    "Other payroll deductions payable"
+   ],
+   [
+    "2380",
+    "0.00",
+    "585.60",
+    "Benefit deductions & contributions payable"
+   ],
+   [
+    "6110",
+    "6240.00",
+    "0.00",
+    "Gross wages"
+   ],
+   [
+    "6120",
+    "592.10",
+    "0.00",
+    "Employer payroll taxes"
+   ],
+   [
+    "6150",
+    "281.60",
+    "0.00",
+    "Employer benefit contributions"
+   ]
+  ],
+  "status": "processed",
+  "stubs": {
+   "Gale": {
+    "benefits": [
+     {
+      "burden_routing": "fringe_pool",
+      "calc_method": "fixed_amount",
+      "category": "posttax",
+      "code": "TDUES",
+      "employee_amount": "20.00",
+      "employee_rate": "20.0000",
+      "employer_amount": "0.00",
+      "employer_rate": "0.0000",
+      "expense": null,
+      "kind": "deduction",
+      "liability": null,
+      "name": "Tdues",
+      "reduces": [
+       false,
+       false,
+       false
+      ],
+      "rule": {
+       "annual_cap": null,
+       "assignment_id": true,
+       "employer_annual_cap": null,
+       "employer_calc_method": null,
+       "employer_match_limit_pct": null,
+       "employer_taxable": false,
+       "per_period_cap": null,
+       "rate_effective_from": "2000-01-01",
+       "source": "assignment",
+       "taxable_base_before": "2160.00",
+       "tiers": null,
+       "wage_base_ceiling": null
+      }
+     }
+    ],
+    "columns": {
+     "doubletime_hours": "0.00",
+     "employer_benefits": "0.00",
+     "employer_medicare_tax": "31.32",
+     "employer_ss_tax": "133.92",
+     "federal_tax": "175.35",
+     "futa_tax": "12.96",
+     "garnishments": "413.18",
+     "gross_pay": "2160.00",
+     "hours": "70.00",
+     "medicare_tax": "31.32",
+     "net_pay": "1219.53",
+     "overtime_hours": "4.00",
+     "posttax_deductions": "20.00",
+     "pretax_deductions": "0.00",
+     "regular_hours": "66.00",
+     "reimbursements": "0.00",
+     "ss_tax": "133.92",
+     "state_other_employee": "15.12",
+     "state_other_employer": "0.00",
+     "state_tax": "151.58",
+     "suta_tax": "25.92",
+     "work_state": "OR"
+    },
+    "detail": {
+     "OR Paid Leave (employee)": "12.96",
+     "OR Paid Leave (employer)": "0.00",
+     "OR income tax": "151.58",
+     "OR statewide transit tax": "2.16",
+     "benefit:TDUES": "20.00",
+     "employer_medicare": "31.32",
+     "employer_social_security": "133.92",
+     "federal_income_tax": "175.35",
+     "futa": "12.96",
+     "garnishment:creditor": "413.18",
+     "medicare_employee": "31.32",
+     "meta:tables_year": "2026",
+     "posttax_deductions": "20.00",
+     "pretax_deductions": "0.00",
+     "social_security_employee": "133.92",
+     "state_income_tax": "151.58",
+     "suta": "25.92"
+    }
+   },
+   "Hana": {
+    "benefits": [
+     {
+      "burden_routing": "fringe_pool",
+      "calc_method": "fixed_amount",
+      "category": "pretax",
+      "code": "TMED",
+      "employee_amount": "50.00",
+      "employee_rate": "50.0000",
+      "employer_amount": "0.00",
+      "employer_rate": "0.0000",
+      "expense": null,
+      "kind": "deduction",
+      "liability": "2380",
+      "name": "Tmed",
+      "reduces": [
+       true,
+       true,
+       true
+      ],
+      "rule": {
+       "annual_cap": null,
+       "assignment_id": true,
+       "employer_annual_cap": null,
+       "employer_calc_method": null,
+       "employer_match_limit_pct": null,
+       "employer_taxable": false,
+       "per_period_cap": null,
+       "rate_effective_from": "2000-01-01",
+       "source": "assignment",
+       "taxable_base_before": "1080.00",
+       "tiers": null,
+       "wage_base_ceiling": null
+      }
+     },
+     {
+      "burden_routing": "fringe_pool",
+      "calc_method": "percent_of_gross",
+      "category": "pretax",
+      "code": "TRET",
+      "employee_amount": "54.00",
+      "employee_rate": "5.0000",
+      "employer_amount": "21.60",
+      "employer_rate": "50.0000",
+      "expense": "6150",
+      "kind": "both",
+      "liability": "2380",
+      "name": "Tret",
+      "reduces": [
+       true,
+       true,
+       false
+      ],
+      "rule": {
+       "annual_cap": null,
+       "assignment_id": true,
+       "employer_annual_cap": null,
+       "employer_calc_method": "match_percent",
+       "employer_match_limit_pct": "4.00",
+       "employer_taxable": false,
+       "per_period_cap": null,
+       "rate_effective_from": "2000-01-01",
+       "source": "assignment",
+       "taxable_base_before": "1030.00",
+       "tiers": null,
+       "wage_base_ceiling": null
+      }
+     },
+     {
+      "burden_routing": "fringe_pool",
+      "calc_method": "fixed_amount",
+      "category": "posttax",
+      "code": "TDUES",
+      "employee_amount": "20.00",
+      "employee_rate": "20.0000",
+      "employer_amount": "0.00",
+      "employer_rate": "0.0000",
+      "expense": null,
+      "kind": "deduction",
+      "liability": null,
+      "name": "Tdues",
+      "reduces": [
+       false,
+       false,
+       false
+      ],
+      "rule": {
+       "annual_cap": null,
+       "assignment_id": true,
+       "employer_annual_cap": null,
+       "employer_calc_method": null,
+       "employer_match_limit_pct": null,
+       "employer_taxable": false,
+       "per_period_cap": null,
+       "rate_effective_from": "2000-01-01",
+       "source": "assignment",
+       "taxable_base_before": "976.00",
+       "tiers": null,
+       "wage_base_ceiling": null
+      }
+     },
+     {
+      "burden_routing": "fringe_pool",
+      "calc_method": "fixed_amount",
+      "category": "posttax",
+      "code": "TLOAN",
+      "employee_amount": "100.00",
+      "employee_rate": "100.0000",
+      "employer_amount": "0.00",
+      "employer_rate": "0.0000",
+      "expense": null,
+      "kind": "deduction",
+      "liability": null,
+      "name": "Tloan",
+      "reduces": [
+       false,
+       false,
+       false
+      ],
+      "rule": {
+       "annual_cap": null,
+       "assignment_id": true,
+       "balance_reduced": "100.00",
+       "employer_annual_cap": null,
+       "employer_calc_method": null,
+       "employer_match_limit_pct": null,
+       "employer_taxable": false,
+       "per_period_cap": null,
+       "rate_effective_from": "2000-01-01",
+       "source": "assignment",
+       "taxable_base_before": "976.00",
+       "tiers": null,
+       "wage_base_ceiling": null
+      }
+     },
+     {
+      "burden_routing": "job_burden",
+      "calc_method": "fixed_amount",
+      "category": "pretax",
+      "code": "THLTH",
+      "employee_amount": "0.00",
+      "employee_rate": "0.0000",
+      "employer_amount": "200.00",
+      "employer_rate": "200.0000",
+      "expense": "6150",
+      "kind": "benefit",
+      "liability": "2380",
+      "name": "Thlth",
+      "reduces": [
+       true,
+       true,
+       false
+      ],
+      "rule": {
+       "annual_cap": null,
+       "assignment_id": true,
+       "employer_annual_cap": null,
+       "employer_calc_method": null,
+       "employer_match_limit_pct": null,
+       "employer_taxable": false,
+       "per_period_cap": null,
+       "rate_effective_from": "2000-01-01",
+       "source": "assignment",
+       "taxable_base_before": "976.00",
+       "tiers": null,
+       "wage_base_ceiling": null
+      }
+     }
+    ],
+    "columns": {
+     "doubletime_hours": "1.00",
+     "employer_benefits": "221.60",
+     "employer_medicare_tax": "14.94",
+     "employer_ss_tax": "63.86",
+     "federal_tax": "35.68",
+     "futa_tax": "6.18",
+     "garnishments": "0.00",
+     "gross_pay": "1080.00",
+     "hours": "25.00",
+     "medicare_tax": "14.94",
+     "net_pay": "724.54",
+     "overtime_hours": "2.00",
+     "posttax_deductions": "120.00",
+     "pretax_deductions": "104.00",
+     "regular_hours": "22.00",
+     "reimbursements": "0.00",
+     "ss_tax": "63.86",
+     "state_other_employee": "16.98",
+     "state_other_employer": "3.00",
+     "state_tax": "0.00",
+     "suta_tax": "12.36",
+     "work_state": "WA"
+    },
+    "detail": {
+     "WA Cares": "6.26",
+     "WA L&I (employee)": "2.00",
+     "WA L&I (employer)": "3.00",
+     "WA PFML (employee)": "8.72",
+     "WA PFML (employer)": "0.00",
+     "benefit:TDUES": "20.00",
+     "benefit:TLOAN": "100.00",
+     "benefit:TMED": "50.00",
+     "benefit:TRET": "54.00",
+     "employer_benefit:THLTH": "200.00",
+     "employer_benefit:TRET": "21.60",
+     "employer_medicare": "14.94",
+     "employer_social_security": "63.86",
+     "federal_income_tax": "35.68",
+     "futa": "6.18",
+     "medicare_employee": "14.94",
+     "meta:tables_year": "2026",
+     "posttax_deductions": "120.00",
+     "pretax_deductions": "104.00",
+     "social_security_employee": "63.86",
+     "state_income_tax": "0.00",
+     "suta": "12.36"
+    }
+   },
+   "Sam": {
+    "benefits": [
+     {
+      "burden_routing": "fringe_pool",
+      "calc_method": "fixed_amount",
+      "category": "pretax",
+      "code": "TMED",
+      "employee_amount": "50.00",
+      "employee_rate": "50.0000",
+      "employer_amount": "0.00",
+      "employer_rate": "0.0000",
+      "expense": null,
+      "kind": "deduction",
+      "liability": "2380",
+      "name": "Tmed",
+      "reduces": [
+       true,
+       true,
+       true
+      ],
+      "rule": {
+       "annual_cap": null,
+       "assignment_id": true,
+       "employer_annual_cap": null,
+       "employer_calc_method": null,
+       "employer_match_limit_pct": null,
+       "employer_taxable": false,
+       "per_period_cap": null,
+       "rate_effective_from": "2000-01-01",
+       "source": "assignment",
+       "taxable_base_before": "3000.00",
+       "tiers": null,
+       "wage_base_ceiling": null
+      }
+     },
+     {
+      "burden_routing": "fringe_pool",
+      "calc_method": "percent_of_gross",
+      "category": "pretax",
+      "code": "TRET",
+      "employee_amount": "150.00",
+      "employee_rate": "5.0000",
+      "employer_amount": "60.00",
+      "employer_rate": "50.0000",
+      "expense": "6150",
+      "kind": "both",
+      "liability": "2380",
+      "name": "Tret",
+      "reduces": [
+       true,
+       true,
+       false
+      ],
+      "rule": {
+       "annual_cap": null,
+       "assignment_id": true,
+       "employer_annual_cap": null,
+       "employer_calc_method": "match_percent",
+       "employer_match_limit_pct": "4.00",
+       "employer_taxable": false,
+       "per_period_cap": null,
+       "rate_effective_from": "2000-01-01",
+       "source": "assignment",
+       "taxable_base_before": "2950.00",
+       "tiers": null,
+       "wage_base_ceiling": null
+      }
+     }
+    ],
+    "columns": {
+     "doubletime_hours": "0.00",
+     "employer_benefits": "60.00",
+     "employer_medicare_tax": "42.78",
+     "employer_ss_tax": "182.90",
+     "federal_tax": "276.38",
+     "futa_tax": "17.70",
+     "garnishments": "0.00",
+     "gross_pay": "3000.00",
+     "hours": "0.00",
+     "medicare_tax": "42.78",
+     "net_pay": "2250.42",
+     "overtime_hours": "0.00",
+     "posttax_deductions": "0.00",
+     "pretax_deductions": "200.00",
+     "regular_hours": "0.00",
+     "reimbursements": "0.00",
+     "ss_tax": "182.90",
+     "state_other_employee": "47.52",
+     "state_other_employer": "8.86",
+     "state_tax": "0.00",
+     "suta_tax": "35.40",
+     "work_state": "WA"
+    },
+    "detail": {
+     "WA Cares": "17.40",
+     "WA L&I (employee)": "5.91",
+     "WA L&I (employer)": "8.86",
+     "WA PFML (employee)": "24.21",
+     "WA PFML (employer)": "0.00",
+     "benefit:TMED": "50.00",
+     "benefit:TRET": "150.00",
+     "employer_benefit:TRET": "60.00",
+     "employer_medicare": "42.78",
+     "employer_social_security": "182.90",
+     "federal_income_tax": "276.38",
+     "futa": "17.70",
+     "medicare_employee": "42.78",
+     "meta:tables_year": "2026",
+     "note:lni": "L&I on 160 hours (salaried, no hours entered): 73.85 hours this period.",
+     "pretax_deductions": "200.00",
+     "social_security_employee": "182.90",
+     "state_income_tax": "0.00",
+     "suta": "35.40"
+    }
+   }
+  },
+  "totals": {
+   "total_employer_benefits": "281.60",
+   "total_employer_taxes": "592.10",
+   "total_gross": "6240.00",
+   "total_net": "4194.49",
+   "total_taxes": "1188.33"
+  },
+  "void_journal": null
+ },
+ "run1_warnings": [
+  "Hana Example: 1 time entry (4.00 hours) from 2026-07-01 to 2026-07-14 is not approved and not paid in this run. Approve them under Time Entries to pay them in a later run."
+ ],
+ "run2": {
+  "burden": null,
+  "journal": [
+   [
+    "1000",
+    "0.00",
+    "3163.95",
+    "Net payroll"
+   ],
+   [
+    "2310",
+    "0.00",
+    "413.23",
+    "Federal income tax withheld"
+   ],
+   [
+    "2320",
+    "0.00",
+    "110.87",
+    "State income tax withheld"
+   ],
+   [
+    "2330",
+    "0.00",
+    "576.60",
+    "Social Security payable"
+   ],
+   [
+    "2340",
+    "0.00",
+    "134.86",
+    "Medicare payable"
+   ],
+   [
+    "2350",
+    "0.00",
+    "27.90",
+    "FUTA payable"
+   ],
+   [
+    "2360",
+    "0.00",
+    "55.80",
+    "SUTA payable"
+   ],
+   [
+    "2370",
+    "0.00",
+    "467.82",
+    "Other payroll deductions payable"
+   ],
+   [
+    "2380",
+    "0.00",
+    "474.00",
+    "Benefit deductions & contributions payable"
+   ],
+   [
+    "6110",
+    "4700.00",
+    "0.00",
+    "Gross wages"
+   ],
+   [
+    "6120",
+    "449.03",
+    "0.00",
+    "Employer payroll taxes"
+   ],
+   [
+    "6140",
+    "12.00",
+    "0.00",
+    "Employee reimbursements"
+   ],
+   [
+    "6150",
+    "264.00",
+    "0.00",
+    "Employer benefit contributions"
+   ]
+  ],
+  "status": "void",
+  "stubs": {
+   "Gale": {
+    "benefits": [
+     {
+      "burden_routing": "fringe_pool",
+      "calc_method": "fixed_amount",
+      "category": "posttax",
+      "code": "TDUES",
+      "employee_amount": "20.00",
+      "employee_rate": "20.0000",
+      "employer_amount": "0.00",
+      "employer_rate": "0.0000",
+      "expense": null,
+      "kind": "deduction",
+      "liability": null,
+      "name": "Tdues",
+      "reduces": [
+       false,
+       false,
+       false
+      ],
+      "rule": {
+       "annual_cap": null,
+       "assignment_id": true,
+       "employer_annual_cap": null,
+       "employer_calc_method": null,
+       "employer_match_limit_pct": null,
+       "employer_taxable": false,
+       "per_period_cap": null,
+       "rate_effective_from": "2000-01-01",
+       "source": "assignment",
+       "taxable_base_before": "1500.00",
+       "tiers": null,
+       "wage_base_ceiling": null
+      }
+     }
+    ],
+    "columns": {
+     "doubletime_hours": "0.00",
+     "employer_benefits": "0.00",
+     "employer_medicare_tax": "21.75",
+     "employer_ss_tax": "93.00",
+     "federal_tax": "96.15",
+     "futa_tax": "9.00",
+     "garnishments": "291.93",
+     "gross_pay": "1500.00",
+     "hours": "0.00",
+     "medicare_tax": "21.75",
+     "net_pay": "855.80",
+     "overtime_hours": "0.00",
+     "posttax_deductions": "20.00",
+     "pretax_deductions": "0.00",
+     "regular_hours": "0.00",
+     "reimbursements": "0.00",
+     "ss_tax": "93.00",
+     "state_other_employee": "10.50",
+     "state_other_employer": "0.00",
+     "state_tax": "110.87",
+     "suta_tax": "18.00",
+     "work_state": "OR"
+    },
+    "detail": {
+     "OR Paid Leave (employee)": "9.00",
+     "OR Paid Leave (employer)": "0.00",
+     "OR income tax": "110.87",
+     "OR statewide transit tax": "1.50",
+     "benefit:TDUES": "20.00",
+     "employer_medicare": "21.75",
+     "employer_social_security": "93.00",
+     "federal_income_tax": "96.15",
+     "futa": "9.00",
+     "garnishment:creditor": "291.93",
+     "medicare_employee": "21.75",
+     "meta:tables_year": "2026",
+     "posttax_deductions": "20.00",
+     "pretax_deductions": "0.00",
+     "social_security_employee": "93.00",
+     "state_income_tax": "110.87",
+     "suta": "18.00"
+    }
+   },
+   "Hana": {
+    "benefits": [
+     {
+      "burden_routing": "fringe_pool",
+      "calc_method": "fixed_amount",
+      "category": "pretax",
+      "code": "TMED",
+      "employee_amount": "50.00",
+      "employee_rate": "50.0000",
+      "employer_amount": "0.00",
+      "employer_rate": "0.0000",
+      "expense": null,
+      "kind": "deduction",
+      "liability": "2380",
+      "name": "Tmed",
+      "reduces": [
+       true,
+       true,
+       true
+      ],
+      "rule": {
+       "annual_cap": null,
+       "assignment_id": true,
+       "employer_annual_cap": null,
+       "employer_calc_method": null,
+       "employer_match_limit_pct": null,
+       "employer_taxable": false,
+       "per_period_cap": null,
+       "rate_effective_from": "2000-01-01",
+       "source": "assignment",
+       "taxable_base_before": "3200.00",
+       "tiers": null,
+       "wage_base_ceiling": null
+      }
+     },
+     {
+      "burden_routing": "fringe_pool",
+      "calc_method": "percent_of_gross",
+      "category": "pretax",
+      "code": "TRET",
+      "employee_amount": "160.00",
+      "employee_rate": "5.0000",
+      "employer_amount": "64.00",
+      "employer_rate": "50.0000",
+      "expense": "6150",
+      "kind": "both",
+      "liability": "2380",
+      "name": "Tret",
+      "reduces": [
+       true,
+       true,
+       false
+      ],
+      "rule": {
+       "annual_cap": null,
+       "assignment_id": true,
+       "employer_annual_cap": null,
+       "employer_calc_method": "match_percent",
+       "employer_match_limit_pct": "4.00",
+       "employer_taxable": false,
+       "per_period_cap": null,
+       "rate_effective_from": "2000-01-01",
+       "source": "assignment",
+       "taxable_base_before": "3150.00",
+       "tiers": null,
+       "wage_base_ceiling": null
+      }
+     },
+     {
+      "burden_routing": "fringe_pool",
+      "calc_method": "fixed_amount",
+      "category": "posttax",
+      "code": "TDUES",
+      "employee_amount": "20.00",
+      "employee_rate": "20.0000",
+      "employer_amount": "0.00",
+      "employer_rate": "0.0000",
+      "expense": null,
+      "kind": "deduction",
+      "liability": null,
+      "name": "Tdues",
+      "reduces": [
+       false,
+       false,
+       false
+      ],
+      "rule": {
+       "annual_cap": null,
+       "assignment_id": true,
+       "employer_annual_cap": null,
+       "employer_calc_method": null,
+       "employer_match_limit_pct": null,
+       "employer_taxable": false,
+       "per_period_cap": null,
+       "rate_effective_from": "2000-01-01",
+       "source": "assignment",
+       "taxable_base_before": "2990.00",
+       "tiers": null,
+       "wage_base_ceiling": null
+      }
+     },
+     {
+      "burden_routing": "fringe_pool",
+      "calc_method": "fixed_amount",
+      "category": "posttax",
+      "code": "TLOAN",
+      "employee_amount": "50.00",
+      "employee_rate": "100.0000",
+      "employer_amount": "0.00",
+      "employer_rate": "0.0000",
+      "expense": null,
+      "kind": "deduction",
+      "liability": null,
+      "name": "Tloan",
+      "reduces": [
+       false,
+       false,
+       false
+      ],
+      "rule": {
+       "annual_cap": null,
+       "assignment_id": true,
+       "balance_reduced": "50.00",
+       "employer_annual_cap": null,
+       "employer_calc_method": null,
+       "employer_match_limit_pct": null,
+       "employer_taxable": false,
+       "per_period_cap": null,
+       "rate_effective_from": "2000-01-01",
+       "source": "assignment",
+       "taxable_base_before": "2990.00",
+       "tiers": null,
+       "wage_base_ceiling": null
+      }
+     },
+     {
+      "burden_routing": "job_burden",
+      "calc_method": "fixed_amount",
+      "category": "pretax",
+      "code": "THLTH",
+      "employee_amount": "0.00",
+      "employee_rate": "0.0000",
+      "employer_amount": "200.00",
+      "employer_rate": "200.0000",
+      "expense": "6150",
+      "kind": "benefit",
+      "liability": "2380",
+      "name": "Thlth",
+      "reduces": [
+       true,
+       true,
+       false
+      ],
+      "rule": {
+       "annual_cap": null,
+       "assignment_id": true,
+       "employer_annual_cap": null,
+       "employer_calc_method": null,
+       "employer_match_limit_pct": null,
+       "employer_taxable": false,
+       "per_period_cap": null,
+       "rate_effective_from": "2000-01-01",
+       "source": "assignment",
+       "taxable_base_before": "2990.00",
+       "tiers": null,
+       "wage_base_ceiling": null
+      }
+     }
+    ],
+    "columns": {
+     "doubletime_hours": "0.00",
+     "employer_benefits": "264.00",
+     "employer_medicare_tax": "45.68",
+     "employer_ss_tax": "195.30",
+     "federal_tax": "317.08",
+     "futa_tax": "18.90",
+     "garnishments": "0.00",
+     "gross_pay": "3200.00",
+     "hours": "80.00",
+     "medicare_tax": "45.68",
+     "net_pay": "2308.15",
+     "overtime_hours": "0.00",
+     "posttax_deductions": "80.00",
+     "pretax_deductions": "215.00",
+     "regular_hours": "80.00",
+     "reimbursements": "12.00",
+     "ss_tax": "195.30",
+     "state_other_employee": "50.79",
+     "state_other_employer": "9.60",
+     "state_tax": "0.00",
+     "suta_tax": "37.80",
+     "work_state": "WA"
+    },
+    "detail": {
+     "WA Cares": "18.56",
+     "WA L&I (employee)": "6.40",
+     "WA L&I (employer)": "9.60",
+     "WA PFML (employee)": "25.83",
+     "WA PFML (employer)": "0.00",
+     "benefit:TDUES": "20.00",
+     "benefit:TLOAN": "50.00",
+     "benefit:TMED": "50.00",
+     "benefit:TRET": "160.00",
+     "employer_benefit:THLTH": "200.00",
+     "employer_benefit:TRET": "64.00",
+     "employer_medicare": "45.68",
+     "employer_social_security": "195.30",
+     "federal_income_tax": "317.08",
+     "futa": "18.90",
+     "medicare_employee": "45.68",
+     "meta:tables_year": "2026",
+     "other_posttax_deductions": "10.00",
+     "other_pretax_deductions": "5.00",
+     "posttax_deductions": "80.00",
+     "pretax_deductions": "215.00",
+     "reimbursements": "12.00",
+     "social_security_employee": "195.30",
+     "state_income_tax": "0.00",
+     "suta": "37.80"
+    }
+   }
+  },
+  "totals": {
+   "total_employer_benefits": "264.00",
+   "total_employer_taxes": "449.03",
+   "total_gross": "4700.00",
+   "total_net": "3163.95",
+   "total_taxes": "941.12"
+  },
+  "void_journal": [
+   [
+    "1000",
+    "3163.95",
+    "0.00",
+    "VOID: Net payroll"
+   ],
+   [
+    "2310",
+    "413.23",
+    "0.00",
+    "VOID: Federal income tax withheld"
+   ],
+   [
+    "2320",
+    "110.87",
+    "0.00",
+    "VOID: State income tax withheld"
+   ],
+   [
+    "2330",
+    "576.60",
+    "0.00",
+    "VOID: Social Security payable"
+   ],
+   [
+    "2340",
+    "134.86",
+    "0.00",
+    "VOID: Medicare payable"
+   ],
+   [
+    "2350",
+    "27.90",
+    "0.00",
+    "VOID: FUTA payable"
+   ],
+   [
+    "2360",
+    "55.80",
+    "0.00",
+    "VOID: SUTA payable"
+   ],
+   [
+    "2370",
+    "467.82",
+    "0.00",
+    "VOID: Other payroll deductions payable"
+   ],
+   [
+    "2380",
+    "474.00",
+    "0.00",
+    "VOID: Benefit deductions & contributions payable"
+   ],
+   [
+    "6110",
+    "0.00",
+    "4700.00",
+    "VOID: Gross wages"
+   ],
+   [
+    "6120",
+    "0.00",
+    "449.03",
+    "VOID: Employer payroll taxes"
+   ],
+   [
+    "6140",
+    "0.00",
+    "12.00",
+    "VOID: Employee reimbursements"
+   ],
+   [
+    "6150",
+    "0.00",
+    "264.00",
+    "VOID: Employer benefit contributions"
+   ]
+  ]
+ },
+ "time_entries": [
+  [
+   "2026-07-06",
+   true,
+   false
+  ],
+  [
+   "2026-07-07",
+   true,
+   false
+  ],
+  [
+   "2026-07-08",
+   true,
+   false
+  ],
+  [
+   "2026-07-09",
+   false,
+   true
+  ]
+ ]
+}

@@ -435,7 +435,7 @@ def save_limits(
             raise HTTPException(
                 status_code=400,
                 detail=(
-                    f"{left_out[0]} imports into a SlowBooks account. Keep it "
+                    f"{left_out[0]} imports into a SlowBooks Pro account. Keep it "
                     "ticked, or set it to not imported first"
                 ),
             )
@@ -443,7 +443,7 @@ def save_limits(
             raise HTTPException(
                 status_code=400,
                 detail=(
-                    f"{', '.join(left_out)} import into SlowBooks accounts. "
+                    f"{', '.join(left_out)} import into SlowBooks Pro accounts. "
                     "Keep them ticked, or set them to not imported first"
                 ),
             )

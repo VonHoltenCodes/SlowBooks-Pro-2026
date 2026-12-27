@@ -47,6 +47,17 @@ class Estimate(Base):
         Integer, ForeignKey("customers.id"), nullable=False, index=True
     )
     status = Column(Enum(EstimateStatus), default=EstimateStatus.PENDING)
+    # The customer contact this estimate is addressed to ("Attn:", #1231).
+    contact_id = Column(
+        Integer,
+        ForeignKey("contacts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    # The contact's name as it was when it was picked (#1231): an issued
+    # document prints the name it was issued with after the contact is
+    # renamed, or its row goes and contact_id is cleared.
+    contact_name = Column(String(200), nullable=True)
 
     date = Column(Date, nullable=False)
     expiration_date = Column(Date, nullable=True)
@@ -121,6 +132,7 @@ class Estimate(Base):
     )
 
     customer = relationship("Customer", backref="estimates")
+    contact = relationship("Contact", foreign_keys=[contact_id], lazy="selectin")
     lines = relationship(
         "EstimateLine",
         back_populates="estimate",

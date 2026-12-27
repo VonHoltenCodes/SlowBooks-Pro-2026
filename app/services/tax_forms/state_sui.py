@@ -13,6 +13,7 @@ from sqlalchemy.orm import joinedload, selectinload
 
 from app.models.payroll import Employee, PayRun, PayStub, PayRunStatus
 from app.services.accounting import _q
+from app.services.earnings_types import wages_added
 
 
 def _quarter_bounds(year: int, quarter: int) -> tuple[date, date]:
@@ -53,6 +54,7 @@ def compute_sui(db, year: int, quarter: int, state: str | None = None) -> dict:
             joinedload(PayStub.pay_run),
             joinedload(PayStub.employee),
             selectinload(PayStub.benefits),
+            selectinload(PayStub.earnings),
         )
         .filter(PayRun.status == PayRunStatus.PROCESSED)
         .filter(PayRun.pay_date >= date(year, 1, 1))
@@ -90,7 +92,7 @@ def compute_sui(db, year: int, quarter: int, state: str | None = None) -> dict:
             )
         if st not in bases:
             bases[st] = Decimal(str(get_engine(st, year).suta_wage_base or 0))
-        wages = stub_taxable_wages(s)["fica"]
+        wages = stub_taxable_wages(s)["suta"]
         taxable_of[s.id] = _capped_wages(wages, filled[key], bases[st])
         filled[key] += wages
 
@@ -111,7 +113,8 @@ def compute_sui(db, year: int, quarter: int, state: str | None = None) -> dict:
     for s in stubs:
         emp = s.employee
         emp_id = s.employee_id
-        gross = Decimal(str(s.gross_pay or 0))
+        # with what SUTA applies to and was not paid in cash (#1729)
+        gross = Decimal(str(s.gross_pay or 0)) + wages_added(s, "suta")
         suta = Decimal(str(s.suta_tax or 0))
         total_wages += gross
         total_suta_tax += suta

@@ -53,7 +53,7 @@ const API = {
             } catch (err) {
                 // The browser's bare "Failed to fetch" means the local server is
                 // gone (desktop shell still showing the page). Say so.
-                throw new Error("SlowBooks isn't responding (network error) — if this keeps happening, close and relaunch SlowBooks Pro.");
+                throw new Error("SlowBooks Pro isn't responding (network error) — if this keeps happening, close and relaunch SlowBooks Pro.");
             }
             if (res.status === 401 && window.SlowbooksAuth) {
                 // Session expired, never authed, or fresh install -- let auth.js
@@ -169,15 +169,13 @@ const API = {
         } catch (e) { /* no channel: this window still hears its own */ }
     },
     // The closed-period warning, one at a time like the
-    // password dialog. A plain confirm(): the desktop app and the browser
-    // each show their own.
+    // password dialog, in the app's own question (utils.js askConfirm).
     askClosingDateConfirm(message) {
         // The refusal's second sentence ("The change was not saved: ...")
         // is for a caller that cannot confirm; the person here can, so the
         // dialog gives the date and asks.
         const dated = String(message).split(' The change was not saved:')[0];
-        const ask = () => Promise.resolve(window.confirm(
-            `${dated}\n\nSave the change anyway?`));
+        const ask = () => askConfirm(`${dated}\n\nSave the change anyway?`);
         const next = API._closingPromptChain.then(ask, ask);
         API._closingPromptChain = next.catch(() => {});
         return next;
@@ -233,7 +231,9 @@ const API = {
             buttons.append(cancel, ok);
             box.append(title, text, label, note, buttons);
             overlay.appendChild(box);
-            const opener = document.activeElement;
+            // the focused control, or the one just pressed (utils.js
+            // dialogOpener: WebKit focuses no clicked button, NEW-320)
+            const opener = typeof dialogOpener === 'function' ? dialogOpener() : document.activeElement;
             const finish = value => {
                 document.removeEventListener('keydown', onKey, true);
                 overlay.remove();
@@ -292,6 +292,21 @@ const API = {
             return `${fallback || 'Request failed'} (HTTP ${res.status})`;
         }
         return API.errorMessage(detail, fallback);
+    },
+    // fetch() for a request a page sends itself: an upload's FormData, a
+    // file it reads. When the sign-in has ended (401) the sign-in box opens,
+    // as it does for request(); the upload buttons used to show "Not
+    // authenticated" in red and leave the person to work out why. While the
+    // box is up this never answers: the page reloads once the person is in,
+    // and the upload is not sent again by itself, because the person who
+    // signs in may be someone else or may open another company.
+    async fetch(url, opts) {
+        const res = await fetch(url, opts);
+        if (res.status === 401 && window.SlowbooksAuth) {
+            const waiting = await window.SlowbooksAuth.promptAuth();
+            if (waiting === true) return new Promise(() => {});
+        }
+        return res;
     },
     // post/put accept an optional opts.query → appended as a query string.
     // Used e.g. by vendors/customers to retry with ?force=true after a

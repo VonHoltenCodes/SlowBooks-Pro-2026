@@ -16,6 +16,7 @@ from app.schemas.common import check_quarter
 from app.services.tax_forms import form_941, form_940, w2_w3, state_sui, tax_liability
 from app.services import form_1099
 from app.services.payroll_documents import employer_block
+from app.services.w2_box12 import box12_opening_notes
 from app.services.request_utils import content_disposition, file_name
 
 router = APIRouter(prefix="/api/tax-forms", tags=["tax-forms"])
@@ -39,6 +40,10 @@ def _company(db: Session) -> dict:
     return employer_block(db)
 
 
+# The employer a form asks for: its name, its address and its EIN.
+_FORM_EMPLOYER_FIELDS = ("name", "address", "city", "state", "zip", "ein")
+
+
 def _pdf(content: bytes, *name) -> Response:
     """A form's PDF, named for the form and the person it is for
     ("W-2_2026_Lena-Ortiz.pdf", "941_2026_Q3.pdf"). The names used to
@@ -55,7 +60,14 @@ def _pdf(content: bytes, *name) -> Response:
 # --- Form 941 — quarterly federal -----------------------------------------
 @router.get("/941")
 def get_941(year: TaxYear, quarter: TaxQuarter, db: Session = Depends(get_db)):
-    return form_941.compute_941(db, year, quarter)
+    """The quarter's figures, and the employer the form is for: what the PDF
+    prints at the top (#1753). Added here, not in compute_941, whose figures
+    are hashed beside the employer block (document_audit.form_content_hash)."""
+    company = _company(db)
+    return {
+        **form_941.compute_941(db, year, quarter),
+        "company": {field: company[field] for field in _FORM_EMPLOYER_FIELDS},
+    }
 
 
 @router.get("/941/pdf")
@@ -104,9 +116,15 @@ def get_w2_pdf(employee_id: int, year: TaxYear, db: Session = Depends(get_db)):
 @router.get("/work-state-missing")
 def get_work_state_missing(year: TaxYear, db: Session = Depends(get_db)):
     """The employees paid in the year with no work state: their wages are
-    on no state's SUI report and the W-2 leaves the state boxes empty. The
-    Tax Forms page shows these sentences."""
-    return {"year": year, "warnings": w2_w3.missing_work_state(db, year)}
+    on no state's SUI report and the W-2 leaves the state boxes empty; and
+    the employees whose opening balance the W-2's local boxes (#1691) or
+    box 12 (#1728) can't include. The Tax Forms page shows these sentences."""
+    return {
+        "year": year,
+        "warnings": w2_w3.missing_work_state(db, year)
+        + w2_w3.local_opening_notes(db, year)
+        + box12_opening_notes(db, year),
+    }
 
 
 # --- State unemployment ----------------------------------------------------
@@ -135,7 +153,7 @@ def get_tax_liability(
 @router.get("/1099")
 def get_1099(year: TaxYear, db: Session = Depends(get_db)):
     """The year's 1099-NEC vendors and the 1096. A 1099 vendor paid nothing
-    in the year has no form to file and is left off the list and the Tax
+    in the year, or paid only by card (#1756), has no form to file and is left off the list and the Tax
     Forms picker; `unpaid` counts them, so the picker can say why it is
     empty (2.31.3 gate, #813)."""
     every = form_1099.compute_1099_data(db, year)

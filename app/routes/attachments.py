@@ -24,6 +24,7 @@ from app.models.contacts import Customer, Vendor
 from app.models.estimates import Estimate
 from app.models.field_tickets import FieldTicket
 from app.models.invoices import Invoice
+from app.models.lien_waivers import IncomingLienWaiver, LienNotice
 from app.models.payments import Payment
 from app.models.purchase_orders import PurchaseOrder
 from app.models.vendor_credits import VendorCredit
@@ -70,6 +71,10 @@ _ENTITY_TYPE_DIRS = {
     # (QuickBooks keeps documents on both).
     "payment": "payment",
     "bill_payment": "bill_payment",
+    # The signed paper behind a lien waiver a sub or supplier gave us, and
+    # a lien notice received on a job (#1569).
+    "incoming_lien_waiver": "incoming_lien_waiver",
+    "lien_notice": "lien_notice",
 }
 
 # Whitelist of MIME types we accept for attachments. An attachment is served
@@ -151,6 +156,8 @@ _RECORD_TABLES = {
     "billing_schedule": (BillingSchedule, "Billing schedule"),
     "payment": (Payment, "Payment"),
     "bill_payment": (BillPayment, "Bill payment"),
+    "incoming_lien_waiver": (IncomingLienWaiver, "Lien waiver"),
+    "lien_notice": (LienNotice, "Lien notice"),
 }
 
 

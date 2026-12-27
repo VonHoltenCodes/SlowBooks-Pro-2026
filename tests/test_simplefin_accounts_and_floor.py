@@ -536,7 +536,7 @@ def test_saving_refuses_what_a_sync_cannot_use(client, db_session):
         ({"only_accounts": []}, "at least one account"),
         ({"not_before": "12/05/2026"}, "Do not import lines dated before"),
         # an account that imports somewhere is set to not imported first
-        ({"only_accounts": ["HOME"]}, "Business imports into a SlowBooks account"),
+        ({"only_accounts": ["HOME"]}, "Business imports into a SlowBooks Pro account"),
     ):
         r = client.post("/api/simplefin/limits", json=body)
         assert r.status_code == 400, (body, r.text)

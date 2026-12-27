@@ -303,6 +303,16 @@ def get_db(request: HTTPConnection = None):
     db = SessionLocal()
     try:
         if request is not None:
+            # every audit row this request writes is one save's, however
+            # many times it commits: a record's Activity shows it as one
+            # entry (2.33.1)
+            from app.services.audit import begin_request_save
+
+            begin_request_save(db)
+    except Exception:
+        pass  # attribution must never break a request
+    try:
+        if request is not None:
             # an import's writes say which import made them (#894)
             from app.services.request_context import import_source
 

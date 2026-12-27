@@ -8,7 +8,7 @@
 //   "responses": [{"status": 403, "body": {...}, "headers": {...}}, ...],
 //   "answers": ["pw", null],  // what the closing-date prompt returns, in turn
 //   "auth": true,             // what SlowbooksAuth.promptAuth() resolves to
-//   "confirms": [true]        // window.confirm's answers (the closed-period warning)
+//   "confirms": [true]        // askConfirm's answers (the closed-period warning)
 // }
 // A call still unsettled after a moment is reported as {"pending": true}.
 const fs = require('fs'), vm = require('vm');
@@ -46,7 +46,7 @@ const ctx = {
 };
 const confirmAnswers = (scenario.confirms || []).slice();
 const confirms = [];
-ctx.window.confirm = (message) => { confirms.push(message); return confirmAnswers.length ? !!confirmAnswers.shift() : false; };
+ctx.askConfirm = (message) => { confirms.push(message); return confirmAnswers.length ? !!confirmAnswers.shift() : false; };
 let authPrompts = 0;
 if ('auth' in scenario) {
   ctx.window.SlowbooksAuth = { promptAuth: async () => { authPrompts++; return scenario.auth; } };

@@ -422,3 +422,89 @@ def test_settings_and_payroll_carry_the_s_corp_note():
     # the save toast names what happened to the equity accounts
     assert "saved.entity_equity" in settings
     assert "equity.note" in settings
+
+
+# ---------------------------------------------------------------------------
+# Round 13 (P13-2): the page sends the entity type with every save, and a
+# company with postings was told at each one that its equity accounts were
+# left as they are.
+# ---------------------------------------------------------------------------
+
+
+def _one_posting(db_session, seed_accounts):
+    create_journal_entry(
+        db_session,
+        date(2026, 3, 1),
+        "an opening deposit",
+        [
+            {
+                "account_id": seed_accounts["1000"].id,
+                "debit": Decimal("100"),
+                "credit": 0,
+            },
+            {
+                "account_id": seed_accounts["3000"].id,
+                "debit": 0,
+                "credit": Decimal("100"),
+            },
+        ],
+    )
+    db_session.commit()
+
+
+def test_the_left_alone_note_is_said_once_not_at_every_save(
+    client, db_session, seed_accounts
+):
+    _one_posting(db_session, seed_accounts)
+    r = client.put("/api/settings", json={"entity_type": "general_partnership"})
+    assert "already have postings" in r.json()["entity_equity"]["note"]
+    # the same choice sent again, alone or with the rest of the page
+    for body in (
+        {"entity_type": "general_partnership"},
+        {"entity_type": "general_partnership", "company_name": "Alder Partners"},
+        {"entity_type": "general_partnership", "llc_tax_election": ""},
+    ):
+        r = client.put("/api/settings", json=body)
+        assert r.status_code == 200, r.text
+        equity = r.json()["entity_equity"]
+        assert equity["note"] == "", body
+        assert equity["applied"] is False
+        assert equity["family"] == "partnership"
+    db_session.expire_all()
+    assert _equity(db_session) == SOLE
+
+
+def test_another_entity_with_the_same_accounts_says_nothing_again(
+    client, db_session, seed_accounts
+):
+    _one_posting(db_session, seed_accounts)
+    r = client.put("/api/settings", json={"entity_type": "general_partnership"})
+    assert r.json()["entity_equity"]["note"] != ""
+    # an LLC taxed as a partnership keeps the partnership's equity accounts
+    r = client.put(
+        "/api/settings",
+        json={"entity_type": "llc", "llc_tax_election": "partnership"},
+    )
+    assert r.json()["entity_equity"]["family"] == "partnership"
+    assert r.json()["entity_equity"]["note"] == ""
+
+
+def test_a_move_to_another_set_of_accounts_is_said(client, db_session, seed_accounts):
+    _one_posting(db_session, seed_accounts)
+    client.put("/api/settings", json={"entity_type": "general_partnership"})
+    r = client.put("/api/settings", json={"entity_type": "s_corp"})
+    equity = r.json()["entity_equity"]
+    assert "already have postings" in equity["note"]
+    assert "Shareholder Distributions" in equity["note"]
+    # and an edited chart is still named the first time, then not again
+    r = client.put("/api/settings", json={"entity_type": "s_corp"})
+    assert r.json()["entity_equity"]["note"] == ""
+
+
+def test_an_edited_chart_is_named_once(client, db_session, seed_accounts):
+    seed_accounts["3100"].name = "Draws"
+    db_session.commit()
+    r = client.put("/api/settings", json={"entity_type": "c_corp"})
+    assert "have been edited" in r.json()["entity_equity"]["note"]
+    r = client.put("/api/settings", json={"entity_type": "c_corp"})
+    assert r.json()["entity_equity"]["note"] == ""

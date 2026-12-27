@@ -53,6 +53,7 @@ for (const kind of ['manual_void', 'qbo_ledger_void', 'bill_payment', 'deposit']
 
 // 2.18.0: an entry already voided says "Voided" and offers no Void, in the
 // list and in its view (a second Void used to answer "already voided").
+// In the list its Void stays in its place, unavailable, saying why (#1647).
 function listPage(entries) {
     const context = {
         $: () => null,
@@ -67,6 +68,9 @@ function listPage(entries) {
         openModal: (title, html) => { context.shown = html; },
     };
     vm.createContext(context);
+    // the list draws its Edit and Void with utils.js's rowAction (#1647)
+    const utils = fs.readFileSync(path.join(__dirname, '../../app/static/js/utils.js'), 'utf8');
+    vm.runInContext(utils.slice(utils.indexOf('let _rowActionSeq = 0;'), utils.indexOf('// An unavailable row action (rowAction) does nothing')), context);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../../app/static/js/journal.js'), 'utf8') + '\nthis.JournalPage = JournalPage;', context);
     return context;
 }
@@ -79,7 +83,8 @@ for (const kind of ['manual', 'qbo_journal']) {
         const html = await f.JournalPage.render();
         const [first, second] = html.split('<tr>').slice(2);
         assert.match(first, /Voided/);
-        assert.doesNotMatch(first, /JournalPage\.void\(/);
+        assert.match(first, /onclick="JournalPage\.void\(7\)" aria-disabled="true" data-unavailable title="This entry is already void"/);
+        assert.equal(first.match(/JournalPage\.void\(/g).length, 1);
         assert.doesNotMatch(second, /Voided/);
         assert.match(second, /JournalPage\.void\(8\)/);
         await f.JournalPage.view(7);

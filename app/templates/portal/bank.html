@@ -8,12 +8,19 @@
 {% if saved %}
 <div class="banner banner-success">Bank account added.</div>
 {% endif %}
+{% if updated %}
+<div class="banner banner-success">Direct-deposit split updated.</div>
+{% endif %}
+{% if removed %}
+<div class="banner banner-success">Bank account removed.</div>
+{% endif %}
 {% if error %}
 <div class="banner banner-error">{{ error }}</div>
 {% endif %}
 
-<p class="muted">Direct-deposit accounts. Account and routing numbers are stored
-encrypted and never displayed.</p>
+<p class="muted" style="margin-bottom:14px;">Direct-deposit accounts. Account and routing numbers are stored
+encrypted and never displayed. To split your paycheck across multiple accounts, set fixed dollar or
+percentage amounts on your secondary accounts and set your main account to <strong>Balance Remaining</strong>.</p>
 
 {% if accounts %}
 <table class="data-table">
@@ -22,23 +29,119 @@ encrypted and never displayed.</p>
             <th>Nickname</th>
             <th>Type</th>
             <th>Account</th>
-            <th>Deposit</th>
+            <th>Deposit Split</th>
             <th>Status</th>
+            <th>Actions</th>
         </tr>
     </thead>
     <tbody>
         {% for acct in accounts %}
+        {% set dt_val = acct.deposit_type.value %}
+        {% set dv_num = (acct.deposit_value or 0)|float %}
+        {% set needs_amount = acct.is_active and dt_val in ('fixed', 'percent') and dv_num <= 0 %}
         <tr>
             <td>{{ acct.nickname or '—' }}</td>
             <td style="text-transform: capitalize;">{{ acct.account_kind.value }}</td>
             <td>&bull;&bull;&bull;&bull;{{ acct.account_last_four or '????' }}</td>
-            <td style="text-transform: capitalize;">{{ acct.deposit_type.value }}</td>
+            <td>
+                {% if dt_val == 'full' %}
+                    Entire check (100%)
+                {% elif dt_val == 'remainder' %}
+                    Balance remaining
+                {% elif dt_val == 'fixed' %}
+                    {% if dv_num > 0 %}
+                        Fixed: ${{ "%.2f"|format(dv_num) }} / check
+                        {% if acct.priority %}<span class="muted">(#{{ acct.priority }})</span>{% endif %}
+                    {% else %}
+                        <span class="pill pill-denied">Fixed &mdash; needs amount</span>
+                    {% endif %}
+                {% elif dt_val == 'percent' %}
+                    {% if dv_num > 0 %}
+                        {{ "%.2f"|format(dv_num) }}% of check
+                        {% if acct.priority %}<span class="muted">(#{{ acct.priority }})</span>{% endif %}
+                    {% else %}
+                        <span class="pill pill-denied">Percent &mdash; needs %</span>
+                    {% endif %}
+                {% else %}
+                    {{ dt_val|capitalize }}
+                {% endif %}
+            </td>
             <td>
                 {% if acct.is_active %}
                 <span class="pill pill-active">Active</span>
                 {% else %}
                 <span class="pill pill-inactive">Inactive</span>
                 {% endif %}
+            </td>
+            <td style="white-space:nowrap;">
+                <button type="button"
+                        class="btn btn-small js-toggle-edit"
+                        data-target="edit-bank-{{ acct.id }}"
+                        style="background:#eef2f7;color:#1a1a2e;border:1px solid #c0c8d0;">
+                    Edit
+                </button>
+                <form class="inline-form" method="post" action="/portal/bank/{{ acct.id }}/delete"
+                      onsubmit="return confirm('Remove this bank account?');">
+                    <button type="submit" class="btn btn-small"
+                            style="background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;">
+                        Remove
+                    </button>
+                </form>
+            </td>
+        </tr>
+        <tr id="edit-bank-{{ acct.id }}"
+            style="{% if not needs_amount %}display:none;{% endif %}background:#f8fafc;">
+            <td colspan="6" style="padding:14px 16px;">
+                <form class="portal-form" method="post" action="/portal/bank/{{ acct.id }}/update" style="margin-top:0;">
+                    <div class="field-row">
+                        <div class="field">
+                            <label for="edit-nickname-{{ acct.id }}">Nickname</label>
+                            <input type="text" id="edit-nickname-{{ acct.id }}" name="nickname"
+                                   value="{{ acct.nickname or '' }}" placeholder="e.g. Crawfish Savings">
+                        </div>
+                        <div class="field">
+                            <label for="edit-deposit-type-{{ acct.id }}">Deposit Type</label>
+                            <select id="edit-deposit-type-{{ acct.id }}" name="deposit_type"
+                                    class="js-deposit-type" data-scope="edit-{{ acct.id }}">
+                                <option value="full" {% if dt_val == 'full' %}selected{% endif %}>Entire Check (100%)</option>
+                                <option value="fixed" {% if dt_val == 'fixed' %}selected{% endif %}>Fixed Dollar Amount ($)</option>
+                                <option value="percent" {% if dt_val == 'percent' %}selected{% endif %}>Percentage of Check (%)</option>
+                                <option value="remainder" {% if dt_val == 'remainder' %}selected{% endif %}>Balance Remaining</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="field-row" id="edit-{{ acct.id }}-value-row"
+                         style="{% if dt_val not in ('fixed', 'percent') %}display:none;{% endif %}">
+                        <div class="field">
+                            <label for="edit-{{ acct.id }}-value" id="edit-{{ acct.id }}-value-label">
+                                {% if dt_val == 'percent' %}Percentage of Net Pay (%){% else %}Fixed Amount per Check ($){% endif %}
+                            </label>
+                            <input type="number" step="0.01" min="0.01"
+                                   id="edit-{{ acct.id }}-value" name="deposit_value"
+                                   value="{{ '%.2f'|format(dv_num) if dv_num > 0 else '' }}"
+                                   placeholder="{% if dt_val == 'percent' %}e.g. 10{% else %}e.g. 150.00{% endif %}"
+                                   {% if dt_val in ('fixed', 'percent') %}required{% endif %}>
+                        </div>
+                        <div class="field" style="max-width:160px;">
+                            <label for="edit-{{ acct.id }}-priority">Split Order</label>
+                            <input type="number" min="1" step="1"
+                                   id="edit-{{ acct.id }}-priority" name="priority"
+                                   value="{{ acct.priority or '' }}" placeholder="1, 2, 3…">
+                        </div>
+                    </div>
+                    <div class="field checkbox" style="margin-bottom:10px;">
+                        <label>
+                            <input type="checkbox" name="is_active" value="true" {% if acct.is_active %}checked{% endif %}>
+                            Active (include in payroll direct deposit)
+                        </label>
+                    </div>
+                    <button type="submit" class="btn btn-small">Save Split</button>
+                    <button type="button" class="btn btn-small js-toggle-edit"
+                            data-target="edit-bank-{{ acct.id }}"
+                            style="background:#eef2f7;color:#1a1a2e;border:1px solid #c0c8d0;margin-left:6px;">
+                        Cancel
+                    </button>
+                </form>
             </td>
         </tr>
         {% endfor %}
@@ -48,11 +151,11 @@ encrypted and never displayed.</p>
 <p class="muted">You have no bank accounts on file.</p>
 {% endif %}
 
-<h3>Add a Bank Account</h3>
+<h3 style="margin-top:24px;">Add a Bank Account</h3>
 <form class="portal-form" method="post" action="/portal/bank">
     <div class="field">
         <label for="nickname">Nickname</label>
-        <input type="text" id="nickname" name="nickname" placeholder="e.g. Primary Checking">
+        <input type="text" id="nickname" name="nickname" placeholder="e.g. College Fund or Primary Checking">
     </div>
     <div class="field-row">
         <div class="field">
@@ -65,11 +168,22 @@ encrypted and never displayed.</p>
         </div>
         <div class="field">
             <label for="deposit_type">Deposit Type</label>
-            <select id="deposit_type" name="deposit_type">
-                {% for dt in deposit_types %}
-                <option value="{{ dt.value }}">{{ dt.value|capitalize }}</option>
-                {% endfor %}
+            <select id="deposit_type" name="deposit_type" class="js-deposit-type" data-scope="add">
+                <option value="full">Entire Check (100%)</option>
+                <option value="fixed">Fixed Dollar Amount ($)</option>
+                <option value="percent">Percentage of Check (%)</option>
+                <option value="remainder">Balance Remaining</option>
             </select>
+        </div>
+    </div>
+    <div class="field-row" id="add-value-row" style="display:none;">
+        <div class="field">
+            <label for="add-value" id="add-value-label">Fixed Amount per Check ($)</label>
+            <input type="number" step="0.01" min="0.01" id="add-value" name="deposit_value" placeholder="e.g. 150.00">
+        </div>
+        <div class="field" style="max-width:160px;">
+            <label for="add-priority">Split Order (optional)</label>
+            <input type="number" min="1" step="1" id="add-priority" name="priority" placeholder="Auto (1, 2, 3…)">
         </div>
     </div>
     <div class="field-row">
@@ -86,4 +200,43 @@ encrypted and never displayed.</p>
     </div>
     <button type="submit" class="btn">Add Account</button>
 </form>
+
+<script>
+(function () {
+    function syncSplitRow(sel) {
+        var scope = sel.getAttribute('data-scope');
+        var row = document.getElementById(scope + '-value-row');
+        var input = document.getElementById(scope + '-value');
+        var label = document.getElementById(scope + '-value-label');
+        if (!row || !input || !label) return;
+        var val = sel.value;
+        var show = (val === 'fixed' || val === 'percent');
+        row.style.display = show ? 'flex' : 'none';
+        input.required = show;
+        if (val === 'percent') {
+            label.textContent = 'Percentage of Net Pay (%)';
+            input.placeholder = 'e.g. 10';
+            input.max = '100';
+        } else {
+            label.textContent = 'Fixed Amount per Check ($)';
+            input.placeholder = 'e.g. 150.00';
+            input.removeAttribute('max');
+        }
+    }
+
+    document.querySelectorAll('.js-deposit-type').forEach(function (sel) {
+        syncSplitRow(sel);
+        sel.addEventListener('change', function () { syncSplitRow(sel); });
+    });
+
+    document.querySelectorAll('.js-toggle-edit').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var id = btn.getAttribute('data-target');
+            var row = document.getElementById(id);
+            if (!row) return;
+            row.style.display = (row.style.display === 'none') ? 'table-row' : 'none';
+        });
+    });
+})();
+</script>
 {% endblock %}

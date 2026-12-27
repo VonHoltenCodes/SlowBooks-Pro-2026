@@ -114,10 +114,11 @@ def test_only_a_button_is_read_for_its_word_and_the_lists_name_their_links():
     assert entry.startswith('<a href="${href}" data-row-open onclick=')
     assert "data-row-open" not in posting
     # a completed reconciliation opens its report from Banking too, as in
-    # the Report Center (whose button is View)
+    # the Report Center (whose button is View); an unfinished one's Report is
+    # drawn unavailable (#1647) and is not the row's way in
     assert (
-        'data-row-open onclick="BankingPage.showReconReport(${r.id})">Report</button>'
-        in banking
+        "rowAction('Report', `BankingPage.showReconReport(${r.id})`, "
+        "{ attrs: done ? 'data-row-open' : ''" in banking
     )
     # a report line opens the document its own link opens, beside TxnEdit's Edit
     reports = _js("reports.js")
@@ -141,7 +142,8 @@ def test_a_vendor_credit_row_has_a_view_button():
     assert row.count(view) == 1
     # first among the row's buttons, on a void credit too
     assert row.index(view) < row.index("VendorCreditsPage.showApply(")
-    assert row.index(view) < row.index("c.status !== 'void'")
+    # (a void credit's Void is drawn unavailable since #1647; View stays first)
+    assert row.index(view) < row.index("VendorCreditsPage.void(")
     # View reads; a read-only sign-in keeps it
     app = _js("app.js")
     writes = app[app.index("WRITE_ACTIONS") : app.index("hideWriteControls(root)")]
@@ -153,9 +155,10 @@ def test_the_rows_that_open_on_one_click_keep_their_own_click():
     row still opens the job's own page, not a dialog."""
     assert 'onclick="CustomersPage.showDetails(${c.id})"' in _js("customers.js")
     assert 'onclick="VendorsPage.showDetails(${v.id})"' in _js("vendors.js")
-    assert '<tr class="clickable" onclick="App.navigate(\'#/jobs/${j.id}\')">' in _js(
-        "jobs.js"
-    )
+    assert (
+        '<tr class="clickable" data-id="${Number(j.id)}" '
+        "onclick=\"App.navigate('#/jobs/${j.id}')\">"
+    ) in _js("jobs.js")
     # and RowOpen leaves a row with a click of its own alone
     assert "!row.hasAttribute('onclick')" in _js("row_open.js")
 
@@ -164,11 +167,12 @@ def test_a_card_charge_row_has_a_view_button_and_a_collections_row_names_its_lin
     """Credit Card Charges had Files and Void only, Vendor Credits' gap; a
     Collections row opens its invoice by the invoice number's link (#1317)."""
     js = _js("cc_charges.js")
-    row = js[js.index("for (const c of charges)") : js.index("async showForm(")]
+    row = js[js.index("row: c =>") : js.index("async showForm(")]
     view = 'onclick="CCChargesPage.view(${c.id})">View</button>'
     assert row.count(view) == 1
     assert row.index(view) < row.index("CCChargesPage.showFiles(")
-    assert row.index(view) < row.index("${voided ? ''")  # a void charge has it too
+    # a void charge has it too (its Void is drawn unavailable, #1647)
+    assert row.index(view) < row.index("CCChargesPage.voidCharge(")
     opened = js[js.index("    async view(id) {") :]
     opened = opened[: opened.index("\n    },")]
     assert "await JournalPage.view(id);" in opened

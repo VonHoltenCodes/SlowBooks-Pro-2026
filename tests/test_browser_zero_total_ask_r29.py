@@ -16,6 +16,7 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
+from tests.app_questions import on_question
 from tests.test_browser_grid import _open_at  # noqa: E402
 from tests.test_theme_contrast import (  # noqa: E402, F401
     browser_fixture,
@@ -397,7 +398,7 @@ def test_every_line_form_asks_before_saving_nothing(browser, company):
             asked.append(d.message)
             d.accept() if answer[0] else d.dismiss()
 
-        page.on("dialog", on_dialog)
+        on_question(page, on_dialog)
         page.on(
             "request",
             lambda r, writes=writes: (
@@ -474,7 +475,7 @@ def test_every_line_form_asks_before_saving_nothing(browser, company):
     assert r.status_code == 200, r.text
     page, handled = _open_at(browser, company, "#/quick-entry")
     asked, writes = [], []
-    page.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    on_question(page, lambda d: (asked.append(d.message), d.dismiss()))
     page.on(
         "request",
         lambda r: (
@@ -515,7 +516,7 @@ def test_every_line_form_asks_before_saving_nothing(browser, company):
     )
     page, handled = _open_at(browser, company, "#/invoices")
     asked = []
-    page.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    on_question(page, lambda d: (asked.append(d.message), d.dismiss()))
     try:
         page.evaluate(f"async () => {{ await {edit_invoice}; }}")
         page.wait_for_function(MODAL_SHOWN)
@@ -607,7 +608,7 @@ def _the_shown_total_decides(browser, client):
             asked.append(d.message)
             d.accept() if answer[0] else d.dismiss()
 
-        page.on("dialog", on_dialog)
+        on_question(page, on_dialog)
         page.on(
             "request",
             lambda r: (
@@ -818,9 +819,24 @@ FLIP_SWITCH = """(form) => {
 }"""
 
 
-def _note(page, handled, form):
+NOTE_SAYS = """([form, text]) => {
+    const n = document.querySelector(form + ' .tax-exempt-warning');
+    const said = n ? n.textContent : '';
+    return text ? said.startsWith(text) : said === '';
+}"""
+
+
+def _note(page, handled, form, text=None):
+    """The note under the customer, once it says `text` (or begins with it;
+    "" for nothing). The note is a live region that is there before it is
+    filled, and its sentence is the server's: it arrives after the page has
+    gone quiet, so a pause of a fixed length read it empty, or still saying
+    the last answer, on a slow runner (#1740). With no `text` the note is
+    read as it stands after the pause."""
     settle(page, handled)
     page.wait_for_timeout(100)
+    if text is not None:
+        page.wait_for_function(NOTE_SAYS, arg=[form, text])
     return page.evaluate(NOTE, form)
 
 
@@ -894,7 +910,7 @@ def test_a_sales_form_warns_about_a_missing_or_expired_certificate(
                 assert page.evaluate(NOTE, form) is None, route
                 page.evaluate(SET_DATE, [form, "2026-09-21"])
                 page.evaluate(PICK, [picker, exempt])
-                note = _note(page, handled, form)
+                note = _note(page, handled, form, expected)
                 assert note == {
                     "text": expected,
                     "role": "status",
@@ -903,12 +919,12 @@ def test_a_sales_form_warns_about_a_missing_or_expired_certificate(
                 if expected == EXPIRED:
                     # as of the document's date: dated while it ran, quiet
                     page.evaluate(SET_DATE, [form, "2026-06-15"])
-                    assert _note(page, handled, form)["text"] == "", route
+                    assert _note(page, handled, form, "")["text"] == "", route
                     page.evaluate(SET_DATE, [form, "2026-09-21"])
-                    assert _note(page, handled, form)["text"] == EXPIRED, route
+                    assert _note(page, handled, form, EXPIRED)["text"] == EXPIRED, route
                 # a taxable customer: the warning goes
                 page.evaluate(PICK, [picker, taxable])
-                assert _note(page, handled, form)["text"] == "", route
+                assert _note(page, handled, form, "")["text"] == "", route
                 assert errors == [], route
             finally:
                 page.close()
@@ -961,7 +977,7 @@ def test_a_sales_form_warns_about_a_missing_or_expired_certificate(
         try:
             page.evaluate(f"async () => {{ await RecurringPage.showForm({rec_id}); }}")
             page.wait_for_function(MODAL_SHOWN)
-            note = _note(page, handled, "#modal-body form")
+            note = _note(page, handled, "#modal-body form", expected)
             assert (note["text"] if note else "") == expected, rec_id
         finally:
             page.close()
@@ -993,20 +1009,20 @@ def test_a_sales_form_warns_about_a_missing_or_expired_certificate(
             settle(page, handled)
             page.evaluate(SET_DATE, [form, "2026-09-21"])
             page.evaluate(PICK, [picker, taxable])
-            note = _note(page, handled, form)
+            note = _note(page, handled, form, "")
             assert (note["text"] if note else "") == "", route
             page.evaluate(PICK, [form + ' select[name="job_id"]', library["id"]])
-            note = _note(page, handled, form)
+            note = _note(page, handled, form, JOB_EXPIRED)
             assert page.evaluate(SWITCH, form) is True, route
             assert note == {"text": JOB_EXPIRED, "role": "status", "shown": True}, route
             page.evaluate(SET_DATE, [form, "2026-06-15"])
-            assert _note(page, handled, form)["text"] == "", route
+            assert _note(page, handled, form, "")["text"] == "", route
             page.evaluate(SET_DATE, [form, "2026-09-21"])
-            assert _note(page, handled, form)["text"] == JOB_EXPIRED, route
+            assert _note(page, handled, form, JOB_EXPIRED)["text"] == JOB_EXPIRED, route
             page.evaluate(FLIP_SWITCH, form)
-            assert _note(page, handled, form)["text"] == "", route
+            assert _note(page, handled, form, "")["text"] == "", route
             page.evaluate(FLIP_SWITCH, form)
-            assert _note(page, handled, form)["text"] == JOB_EXPIRED, route
+            assert _note(page, handled, form, JOB_EXPIRED)["text"] == JOB_EXPIRED, route
             assert errors == [], route
         finally:
             page.close()
@@ -1016,7 +1032,12 @@ def test_a_sales_form_warns_about_a_missing_or_expired_certificate(
     try:
         page.evaluate(f"async () => {{ await CustomersPage.showDetails({exempt}); }}")
         page.wait_for_function(MODAL_SHOWN)
-        note = _note(page, handled, "#modal-body")
+        note = _note(
+            page,
+            handled,
+            "#modal-body",
+            "Cedar Hill School's exemption certificate expired on",
+        )
         assert note["role"] == "status" and note["shown"]
         assert note["text"].startswith(
             "Cedar Hill School's exemption certificate expired on"

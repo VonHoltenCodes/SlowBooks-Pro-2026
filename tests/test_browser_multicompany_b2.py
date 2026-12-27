@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 import pytest
 
 from app.services import switchboard_link as link
+from tests.app_questions import on_question
 from tests.test_switchboard_multicompany_b2 import (  # noqa: F401  (fixtures)
     _connected_with,
     _record,
@@ -66,7 +67,7 @@ def _page(person, engine):
         asked.append(dialog.message)
         dialog.accept()
 
-    page.on("dialog", confirm)
+    on_question(page, confirm)
 
     def serve(route):
         url = urlsplit(route.request.url)

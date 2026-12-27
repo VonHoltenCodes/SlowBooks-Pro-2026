@@ -1102,7 +1102,7 @@ def batch_email_statements(request: Request, db: Session = Depends(get_db)):
                 )
             )
 
-    return with_notes({"sent": sent, "failed": failed, "errors": errors}, notes)
+    return with_notes({"sent": sent, "failed": failed, "errors": errors}, notes, db)
 
 
 @router.post("/collection-letters")
@@ -1219,5 +1219,5 @@ def collection_letters(
             errors.append(f"{customer.name}: unable to generate collection letter")
 
     return with_notes(
-        {"generated": generated, "emailed": emailed, "errors": errors}, notes
+        {"generated": generated, "emailed": emailed, "errors": errors}, notes, db
     )

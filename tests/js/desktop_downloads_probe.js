@@ -60,6 +60,8 @@ async function shim() {
     fetch: async (url, opts) => { fetched.push([url, (opts && opts.headers) || {}]); return response(url); },
     toast() {}, toastAction() {},
   };
+  // the page's own uploads and file reads go through API.fetch, which is fetch() here
+  if (ctx.API && !ctx.API.fetch) ctx.API.fetch = (...a) => ctx.fetch(...a);
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync('app/static/js/desktop_shim.js', 'utf8'), ctx, { filename: 'desktop_shim.js' });
 
@@ -125,6 +127,8 @@ async function iifExport(desktop) {
     App: { setStatus() {} },
     API: { responseError: async () => 'refused' },
   };
+  // the page's own uploads and file reads go through API.fetch, which is fetch() here
+  if (ctx.API && !ctx.API.fetch) ctx.API.fetch = (...a) => ctx.fetch(...a);
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync('app/static/js/iif.js', 'utf8') + '\nthis.IIFPage = IIFPage;', ctx);
   await ctx.IIFPage._download('/api/iif/export/all', 'fallback.iif');

@@ -96,6 +96,8 @@ def _check_retainage_pct(v):
 
 class POCreate(StrictModel):
     vendor_id: int
+    # The vendor's contact this order is addressed to ("Attn:", #1231).
+    contact_id: Optional[int] = None
     date: dt_date
     expected_date: Optional[dt_date] = None
     ship_to: Optional[str] = None
@@ -129,6 +131,7 @@ class POCreate(StrictModel):
 
 class POUpdate(StrictModel):
     vendor_id: Optional[int] = None
+    contact_id: Optional[int] = None
     date: Optional[dt_date] = None
     expected_date: Optional[dt_date] = None
     ship_to: Optional[str] = None
@@ -181,6 +184,8 @@ class POResponse(BaseModel):
     id: int
     po_number: str
     vendor_id: int
+    contact_id: Optional[int] = None
+    contact_name: Optional[str] = None
     job_id: Optional[int] = None
     vendor_name: Optional[str] = None
     status: str

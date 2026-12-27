@@ -1,7 +1,8 @@
 """Budgets by fiscal period (#1504, part 4).
 
 On the Months fiscal calendar a budget is twelve calendar months of a
-calendar year, as it always was, and nothing here is used. On a period
+calendar year, as it always was; a fiscal year that starts after January
+reads those stored months in place (``fiscal_months``, #1517, at the end). On a period
 fiscal calendar (13 four-week periods, 4-4-5, 4-5-4, 5-4-4) a budget holds
 one amount per fiscal period of a fiscal year, and the year is named as the
 calendar names it: FY2026 is ``year`` 2026 (fiscal_calendar.year_label, the
@@ -132,4 +133,76 @@ def calendar_answer(
         "this_year": year_of(cal, date.today()),
         "monthly_years": monthly_years,
         "monthly_in_year": year in monthly_years,
+    }
+
+
+# ── a fiscal year of months that starts after January (#1517) ───────────
+#
+# Budgets are stored by calendar year and month, and stay that way: a
+# company whose fiscal year runs July to June reads FY2027's budget in
+# place, July to December 2026 and January to June 2027, and saves each
+# month back under the calendar year it really is. Nothing stored moves,
+# so a budget entered by calendar year before shows up in the fiscal years
+# its months belong to. A January start is the calendar year: FY "2026" is
+# the twelve months of 2026, as it always was.
+
+MONTH_NAMES = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+
+
+def fiscal_months(cal: fc.FiscalCalendar, fiscal_year: int) -> list[tuple[int, int]]:
+    """The twelve stored (calendar year, month) slots of the months fiscal
+    year named ``fiscal_year``, in fiscal order: FY2027 starting in July is
+    (2026, 7) ... (2026, 12), (2027, 1) ... (2027, 6). Months calendars
+    only."""
+    y = fiscal_year - 1 if cal.start_month > 1 else fiscal_year
+    m = cal.start_month
+    out = []
+    for _ in range(12):
+        out.append((y, m))
+        m += 1
+        if m > 12:
+            y, m = y + 1, 1
+    return out
+
+
+def months_year_bounds(cal: fc.FiscalCalendar, fiscal_year: int) -> tuple[date, date]:
+    """First and last day of the months fiscal year named ``fiscal_year``."""
+    first = fiscal_months(cal, fiscal_year)[0]
+    return fc.year_bounds(cal, date(first[0], first[1], 1))
+
+
+def month_entry(year: int, month: int) -> dict:
+    """A stored month as the Budgets page and Budget vs Actual head it:
+    "Jul" over "2026", "Jul 2026" in full."""
+    name = MONTH_NAMES[month - 1]
+    return {
+        "key": f"{year}-{month:02d}",
+        "year": year,
+        "month": month,
+        "name": name,
+        "label": f"{name} {year}",
+    }
+
+
+def fiscal_months_answer(
+    cal: fc.FiscalCalendar, fiscal_year: int, monthly_years: list[int]
+) -> dict:
+    """What the Budgets page needs to draw a months fiscal year by its name
+    (GET /api/budgets/calendar?fiscal_year=): its label, dates, sentence
+    and its twelve months in fiscal order, each with the calendar year it
+    is stored under."""
+    start, end = months_year_bounds(cal, fiscal_year)
+    return {
+        "basis": "month",
+        "fiscal_year": fiscal_year,
+        "label": fc.year_label(start, end),
+        "start_month": cal.start_month,
+        "start_date": start.isoformat(),
+        "end_date": end.isoformat(),
+        "sentence": fc.describe_year(cal, end),
+        "months": [month_entry(y, m) for y, m in fiscal_months(cal, fiscal_year)],
+        "periods": None,
+        "has_quarters": True,
+        "this_year": year_of(cal, date.today()),
+        "monthly_years": monthly_years,
     }

@@ -199,7 +199,9 @@ test('Rule… on a line hands its unknown Name over, and keeps the vendor made a
     assert.match(rule, /new_vendor: picks\.payee \|\| '',/);
     assert.match(rule, /if \(vendor && picks\.payee\) await BankingPage\._keepNewVendor\(lineId, vendor\);/);
     // before the rules run over the queue and the register is drawn again
-    assert.ok(rule.indexOf('_keepNewVendor(lineId') < rule.indexOf("API.post('/bank-rules/apply')"));
+    // (on the line's own account, #1577)
+    assert.ok(rule.indexOf("/bank-rules/apply") > 0);
+    assert.ok(rule.indexOf('_keepNewVendor(lineId') < rule.indexOf("/bank-rules/apply"));
     assert.match(rule, /box\.value = vendor\.name;\n\s+await BankingPage\.setPicks\(lineId\);/);
 });
 

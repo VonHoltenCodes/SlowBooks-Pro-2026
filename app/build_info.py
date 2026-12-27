@@ -31,6 +31,7 @@ from pathlib import Path
 from app import __version__
 
 BUILD_FILE_NAME = "BUILD_SHA"
+MODULES_FILE_NAME = "BUILD_MODULES"
 SHORT_SHA_LEN = 12
 
 _SHA_RE = re.compile(r"^[0-9a-f]{7,40}$")
@@ -45,12 +46,12 @@ def normalize_sha(value) -> str | None:
     return sha[:SHORT_SHA_LEN]
 
 
-def _build_file_candidates() -> list[Path]:
-    here = Path(__file__).resolve().parent / BUILD_FILE_NAME
+def _build_file_candidates(name: str = BUILD_FILE_NAME) -> list[Path]:
+    here = Path(__file__).resolve().parent / name
     out = [here]
     bundle = getattr(sys, "_MEIPASS", None)
     if bundle:
-        out.append(Path(bundle) / "app" / BUILD_FILE_NAME)
+        out.append(Path(bundle) / "app" / name)
     return out
 
 
@@ -82,3 +83,44 @@ def version_string(version: str | None = None, sha: str | None = None) -> str:
         sha = build_sha()
     sha = normalize_sha(sha)
     return f"{version}+{sha}" if sha else version
+
+
+def baked_modules() -> list[str] | None:
+    """Every module of the app the packaged build was told to carry, or None
+    when this is not a packaged build (no ``BUILD_MODULES`` file).
+
+    The specs write the list from the source tree. A module the app reaches
+    only by name is one the build's scanner cannot see, and a build that
+    leaves one out still starts: the page that needs it fails later, in
+    front of a customer. So the list ships with the bundle and the smoke
+    test asks for every name on it."""
+    for path in _build_file_candidates(MODULES_FILE_NAME):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        names = [line.strip() for line in text.splitlines() if line.strip()]
+        if names:
+            return names
+    return None
+
+
+def missing_modules(names: list[str] | None = None) -> list[str] | None:
+    """The listed modules this build cannot find, or None with no list. A
+    module is looked up, never run, so a missing optional library does not
+    count against one that is there."""
+    from importlib.util import find_spec
+
+    if names is None:
+        names = baked_modules()
+    if names is None:
+        return None
+    missing = []
+    for name in names:
+        try:
+            found = find_spec(name) is not None
+        except (ImportError, ValueError):
+            found = False
+        if not found:
+            missing.append(name)
+    return missing

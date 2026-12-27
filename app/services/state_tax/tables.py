@@ -44,6 +44,10 @@ class OtherItem:
     label: str
     rate: Decimal  # of gross
     wage_base: Decimal | None = None  # annual cap on wages the rate applies to
+    # "ui" = the employee's share of state unemployment, which is paid to
+    # the state with the employer's on one return (#1730), so a pay run owes
+    # it from the SUTA payable account; anything else stays "other"
+    kind: str = "other"
 
 
 @dataclass(frozen=True)
@@ -115,7 +119,9 @@ _add(
         "none",
         D(54200),
         employee_items=(
-            OtherItem("AK employee unemployment insurance", D("0.005"), D(54200)),
+            OtherItem(
+                "AK employee unemployment insurance", D("0.005"), D(54200), kind="ui"
+            ),
         ),
         year="2026",
         source="Alaska DOL Employment Security Tax, 2026 Industry / Experience Rates (taxable wage base $54,200; employee rate 0.50%), https://labor.alaska.gov/estax/2026-experience-rates.html",
@@ -367,7 +373,9 @@ _add(
         D(10000),
         flat_rate=D("0.0307"),
         employee_items=(
-            OtherItem("PA employee unemployment contribution", D("0.0007"), None),
+            OtherItem(
+                "PA employee unemployment contribution", D("0.0007"), None, kind="ui"
+            ),
         ),
         year="2026",
         source="PA Department of Revenue, Employer Withholding (pa.gov/agencies/revenue/resources/tax-types-and-information/employer-withholding): flat 3.07% of compensation, no deductions or exemptions; Employer Withholding Guide REV-415. PA L&I UC Yearly Tax Highlights (pa.gov/agencies/dli/resources/for-employers-uc-tax-services/yearly-tax-highlights): 2026 employee UC withholding 0.07% of all gross wages (no cap); employer taxable wage base $10,000. Verified 2026-10-31.",
@@ -855,7 +863,12 @@ _add(
         ),
         exemption=D(1000),
         employee_items=(
-            OtherItem("NJ unemployment + workforce (employee)", D("0.00425"), D(44800)),
+            OtherItem(
+                "NJ unemployment + workforce (employee)",
+                D("0.00425"),
+                D(44800),
+                kind="ui",
+            ),
             OtherItem("NJ disability insurance (employee)", D("0.0019"), D(171100)),
             OtherItem("NJ family leave insurance", D("0.0023"), D(171100)),
         ),

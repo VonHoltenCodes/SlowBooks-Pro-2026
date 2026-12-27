@@ -43,6 +43,7 @@ from app.services.donor_documents import document_label
 from app.services.terminology import document_reference, terms_from_db
 from app.services.undeposited_funds import (
     dead_transaction_ids,
+    deposit_bank_line,
     reconciled,
     refuse_inactive_deposit_account,
     waiting_balance,
@@ -193,13 +194,14 @@ def list_deposits(skip: int = 0, limit: int = 25, db: Session = Depends(get_db))
     )
     dead = dead_transaction_ids(db, txns)
     other_counts = other.counts(db, ids)
-    bank_ids = {ln.account_id for t in txns for ln in t.lines if ln.debit > 0}
+    banks = {t.id: deposit_bank_line(t) for t in txns}
+    bank_ids = {ln.account_id for ln in banks.values() if ln is not None}
     names = {
         a.id: a.name for a in db.query(Account).filter(Account.id.in_(bank_ids)).all()
     }
     out = []
     for t in txns:
-        bank = next((ln for ln in t.lines if ln.debit > 0), None)
+        bank = banks[t.id]
         out.append(
             DepositResponse(
                 id=t.id,
@@ -288,7 +290,7 @@ def get_deposit(deposit_id: int, db: Session = Depends(get_db)):
         .all()
     )
     details = _payment_details(db, [t for _, t in taken])
-    bank = next((ln for ln in txn.lines if ln.debit > 0), None)
+    bank = deposit_bank_line(txn)
     account = db.get(Account, bank.account_id) if bank else None
     # the lines for money never invoiced (#792); a void deposit keeps them
     # listed (they were never Undeposited Funds' to give back)
@@ -313,6 +315,7 @@ def get_deposit(deposit_id: int, db: Session = Depends(get_db)):
         other_total=float(
             _q(sum((Decimal(str(o["amount"])) for o in others), Decimal("0")))
         ),
+        fee=other.describe_fee(db, other.stored_fee(db, txn.id)),
     )
 
 
@@ -378,6 +381,10 @@ def create_deposit(data: DepositCreate, db: Session = Depends(get_db)):
     # posts nothing.
     others = other.validate(db, data.other_lines, uf_id)
     other_total = other.total(others)
+    # What the processor kept (#1689) comes off the total, so the one bank
+    # debit is the net amount the bank's statement shows.
+    fee = other.validate_fee(db, data.fee)
+    fee_total = other.fee_amount(fee)
 
     chosen: list[TransactionLine] = []
     if data.line_ids:
@@ -399,19 +406,29 @@ def create_deposit(data: DepositCreate, db: Session = Depends(get_db)):
             chosen.append(line)
         _lock_taken(db, chosen)
         paid = _q(sum((Decimal(str(ln.debit)) for ln in chosen), Decimal("0")))
-        if data.total is not None and _q(data.total) != paid + other_total:
+        whole = paid + other_total - fee_total
+        other.refuse_fee_over(fee, paid + other_total)
+        if data.total is not None and _q(data.total) != whole:
             raise HTTPException(
                 status_code=400,
                 detail=(
                     (
-                        f"The payments ticked and the other lines add up to "
-                        f"${paid + other_total:,.2f}, not ${_q(data.total):,.2f}. "
-                        "Reload Make Deposits and try again."
-                    )
-                    if others
-                    else (
-                        f"The payments ticked add up to ${paid:,.2f}, not "
+                        f"The payments ticked{' and the other lines' if others else ''} "
+                        f"less the ${fee_total:,.2f} fee come to ${whole:,.2f}, not "
                         f"${_q(data.total):,.2f}. Reload Make Deposits and try again."
+                    )
+                    if fee
+                    else (
+                        (
+                            f"The payments ticked and the other lines add up to "
+                            f"${whole:,.2f}, not ${_q(data.total):,.2f}. "
+                            "Reload Make Deposits and try again."
+                        )
+                        if others
+                        else (
+                            f"The payments ticked add up to ${paid:,.2f}, not "
+                            f"${_q(data.total):,.2f}. Reload Make Deposits and try again."
+                        )
                     )
                 ),
             )
@@ -428,11 +445,14 @@ def create_deposit(data: DepositCreate, db: Session = Depends(get_db)):
         # Other lines and no payments ticked: the deposit is those lines,
         # and takes nothing from Undeposited Funds.
         paid = Decimal("0")
-        if data.total is not None and _q(data.total) != other_total:
+        whole = other_total - fee_total
+        other.refuse_fee_over(fee, other_total)
+        if data.total is not None and _q(data.total) != whole:
             raise HTTPException(
                 status_code=400,
                 detail=(
-                    f"The other lines add up to ${other_total:,.2f}, not "
+                    f"The other lines{' less the fee' if fee else ''} add up to "
+                    f"${whole:,.2f}, not "
                     f"${_q(data.total):,.2f}. Reload Make Deposits and try again."
                 ),
             )
@@ -440,20 +460,25 @@ def create_deposit(data: DepositCreate, db: Session = Depends(get_db)):
         # No payments ticked: a typed lump sum. Cap it at what is actually
         # waiting in Undeposited Funds — the waiting items less what an
         # earlier partial lump deposit already took from them — otherwise a
-        # number the page added up can post more than ever came in.
+        # number the page added up can post more than ever came in. The
+        # amount typed is what reached the bank, so a fee (#1689) was taken
+        # out of the payments beside it.
         paid = _q(data.total or 0)
+        if paid > 0:
+            paid += fee_total
         waiting_total = _q(waiting_balance(db, uf_id))
         if paid > waiting_total:
             raise HTTPException(
                 status_code=400,
                 detail=(
                     f"Only ${waiting_total:,.2f} is waiting in Undeposited "
-                    f"Funds; you asked to deposit ${paid:,.2f}. Reload Make "
+                    f"Funds; you asked to deposit ${paid:,.2f}"
+                    f"{', the fee included' if fee else ''}. Reload Make "
                     f"Deposits and try again."
                 ),
             )
 
-    total = paid + other_total
+    total = paid + other_total - fee_total
     if total <= 0:
         raise HTTPException(status_code=400, detail="Deposit amount must be positive")
 
@@ -476,6 +501,7 @@ def create_deposit(data: DepositCreate, db: Session = Depends(get_db)):
             }
         )
     journal_lines += other.posting_lines(others, label)
+    journal_lines += other.fee_posting(fee, label)
 
     txn = create_journal_entry(
         db,
@@ -490,6 +516,7 @@ def create_deposit(data: DepositCreate, db: Session = Depends(get_db)):
     for line in chosen:
         line.deposit_transaction_id = txn.id
     other.store(db, txn.id, others)
+    other.store_fee(db, txn.id, fee)
 
     db.commit()
     return {
@@ -506,8 +533,9 @@ def update_deposit(deposit_id: int, data: DepositUpdate, db: Session = Depends(g
     """Edit a deposit in place from the register (#388), the way the
     bank-entry edit rewrites a register entry: the same journal entry, its
     date, slip reference, class and job, which undeposited payments it
-    takes, and its lines for money never invoiced (#792). The ledger lines
-    (DR bank / CR Undeposited Funds / CR each other line's account) are
+    takes, its lines for money never invoiced (#792) and its fee (#1689).
+    The ledger lines (DR bank / DR the fee's account / CR Undeposited Funds /
+    CR each other line's account) are
     reposted through `replace_journal_lines` — not mutated by hand — so the
     deposit's statement match and audit trail stay with it; the payments it
     no longer takes go back on the Make Deposits list and the new ones are
@@ -527,7 +555,7 @@ def update_deposit(deposit_id: int, data: DepositUpdate, db: Session = Depends(g
             status_code=400,
             detail="This deposit is void; a void deposit is not edited.",
         )
-    bank_line = next((ln for ln in txn.lines if ln.debit > 0), None)
+    bank_line = deposit_bank_line(txn)
     if bank_line is None:
         raise HTTPException(status_code=400, detail="This deposit has no bank line")
     bank_account = db.get(Account, bank_line.account_id)
@@ -543,10 +571,13 @@ def update_deposit(deposit_id: int, data: DepositUpdate, db: Session = Depends(g
     old_other_total = _q(
         sum((Decimal(str(o.amount)) for o in own_others), Decimal("0"))
     )
-    old_paid = old_total - old_other_total
+    own_fee = other.stored_fee(db, txn.id)
+    old_fee = other.fee_as_dict(own_fee)
+    old_paid = old_total - old_other_total + other.fee_amount(old_fee)
     # A deposit Make Deposits posted is exactly DR bank / CR Undeposited
-    # Funds for the payments / CR each of its other lines (#792), and only
-    # that shape is reposted from the payments it takes and its lines. An
+    # Funds for the payments / CR each of its other lines (#792) / DR its
+    # fee (#1689; below, a credit of less than zero), and only that shape is
+    # reposted from the payments it takes and its lines. An
     # IIF or QuickBooks-report import posts deposits with their own splits —
     # straight to income or other accounts, with classes and memos — and
     # rewriting one as bank / Undeposited Funds would take its income off
@@ -557,15 +588,17 @@ def update_deposit(deposit_id: int, data: DepositUpdate, db: Session = Depends(g
     expected = Counter((o.account_id, _q(o.amount)) for o in own_others)
     if old_paid > 0:
         expected[(uf_id, old_paid)] += 1
+    if old_fee:
+        expected[(old_fee["account_id"], -old_fee["amount"])] += 1
     standard = (
         old_paid >= 0
         and bool(expected)
-        and all(_q(ln.debit) == 0 for ln in others)
-        and Counter((ln.account_id, _q(ln.credit)) for ln in others) == expected
+        and Counter((ln.account_id, _q(ln.credit) - _q(ln.debit)) for ln in others)
+        == expected
     )
     if not standard:
         moved = data.line_ids and set(data.line_ids) != {ln.id for ln in held}
-        if moved or data.other_lines:
+        if moved or data.other_lines or data.fee is not None:
             accts = [db.get(Account, ln.account_id) for ln in others]
             names = ", ".join(
                 dict.fromkeys(a.name for a in accts if a is not None and a.id != uf_id)
@@ -625,7 +658,19 @@ def update_deposit(deposit_id: int, data: DepositUpdate, db: Session = Depends(g
         new_others = other.validate(db, data.other_lines, uf_id, own=own_others)
     else:
         new_others = other.as_dicts(db, own_others)
-    new_total = new_paid + other.total(new_others) if standard else old_total
+    # its fee (#1689) the same way: sent, it is the new one (null takes it
+    # off); left out, the deposit keeps it
+    if standard and "fee" in data.model_fields_set:
+        new_fee = other.validate_fee(db, data.fee, own=own_fee)
+    else:
+        new_fee = old_fee
+    if standard:
+        gross = new_paid + other.total(new_others)
+        if gross > 0:
+            other.refuse_fee_over(new_fee, gross)
+        new_total = gross - other.fee_amount(new_fee)
+    else:
+        new_total = old_total
     if new_total <= 0:
         raise HTTPException(
             status_code=400,
@@ -678,6 +723,7 @@ def update_deposit(deposit_id: int, data: DepositUpdate, db: Session = Depends(g
                 }
             )
         lines += other.posting_lines(new_others, label)
+        lines += other.fee_posting(new_fee, label)
     else:
         # every line as it stands, each dimension named so nothing is
         # re-derived: the amounts, memos, classes, jobs and cost codes stay
@@ -715,6 +761,8 @@ def update_deposit(deposit_id: int, data: DepositUpdate, db: Session = Depends(g
         ln.deposit_transaction_id = txn.id
     if standard and data.other_lines is not None:
         other.store(db, txn.id, new_others)
+    if standard and "fee" in data.model_fields_set:
+        other.store_fee(db, txn.id, new_fee)
     db.commit()
     out = get_deposit(txn.id, db)
     # a new total takes the cleared mark off the bank line: say so, as the
@@ -756,7 +804,7 @@ def void_deposit(deposit_id: int, db: Session = Depends(get_db)):
     for line in items:
         line.deposit_transaction_id = None
     db.commit()
-    bank = next((ln for ln in txn.lines if ln.debit > 0), None)
+    bank = deposit_bank_line(txn)
     account = db.get(Account, bank.account_id) if bank else None
     return DepositResponse(
         id=txn.id,

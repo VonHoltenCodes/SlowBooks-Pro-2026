@@ -7,7 +7,6 @@ discount taken with it, an unknown class is 404 and an archived one 400,
 and the cash-basis lines keep reading the documents' own classes.
 """
 
-import re
 from pathlib import Path
 
 from app.models.bills import BillPayment
@@ -392,8 +391,9 @@ def test_the_class_box_is_named_and_marked_data_write():
     group = utils[utils.index("const PaymentClass = {") :]
     group = group[: group.index("\n};")]
     # labelled for its id, named class_id, hidden from a read-only sign-in
-    assert "<label for=\"${id}\">${T('Class')}</label>" in group
-    assert re.search(r'<select id="\$\{id\}" name="class_id" data-write', group)
+    # drawn by the shared class pickers (#1648), which label it for its id
+    assert "id, name: 'class_id', attrs: ` data-write" in group
+    assert "ClassPick.group({" in group
     # shown once the company has a class of its own; archived ones never offered
     assert "!c.is_system_default && !c.is_archived" in group
     assert "ClassWarn.enabled()" in group
@@ -402,9 +402,9 @@ def test_the_class_box_is_named_and_marked_data_write():
     assert "class_id: classIdFromForm(form)," in pay
     assert "await ClassWarn.ok(form)" in pay
     assert "PaymentClass.follow(select, applied.map(inv => inv.class_id))" in pay
-    assert "${p.class_name ?" in pay
+    assert "${ClassPick.said(p.class_name)}" in pay
     bills = _js("bills.js")
     assert "${PaymentClass.groupHtml('pay-class')}" in bills
     assert "class_id: classIdFromForm(form)," in bills
     assert "PaymentClass.follow(select, paid.map(b => b.class_id))" in bills
-    assert "${p.class_name ?" in bills
+    assert "${ClassPick.said(p.class_name)}" in bills

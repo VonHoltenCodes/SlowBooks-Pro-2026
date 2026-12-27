@@ -38,6 +38,7 @@ from sqlalchemy.orm import Session
 
 from app.models.accounts import Account
 from app.models.contacts import Customer, Vendor
+from app.services.two_tense import TwoTense
 
 NAME = "Categorized transactions (Transaction Pro / SaasAnt layout)"
 COLUMNS = ("Transaction Date", "Memo", "Payee", "Account", "Amount")
@@ -155,16 +156,22 @@ def _bank_account(db: Session, name: str):
     """A bank or card account by its name as the sheet gives it: the whole
     name, then the name without the words around it, then by the digits
     at its end ("BofA 9959" finds "Bank of America ...9959")."""
+    from app.services.account_names import AmbiguousAccount, bare_name_account
     from app.services.iif_import import _find_account
 
-    banks = [a for a in db.query(Account).all() if a.bank_kind]
-    exact = _find_account(db, name)
+    banks = [a for a in db.query(Account).order_by(Account.id).all() if a.bank_kind]
+    try:
+        exact = _find_account(db, name)
+    except AmbiguousAccount:
+        exact = None  # one of them may be the only bank of that name
     if exact is not None and exact.bank_kind:
         return exact
     low = name.lower()
-    for a in banks:
-        if a.name.lower() == low:
-            return a
+    # the banks of that name, read as a bare name is everywhere (#1435):
+    # several sub-account banks and no top-level one are refused, not picked
+    same = bare_name_account(name, [a for a in banks if a.name.lower() == low])
+    if same is not None:
+        return same
     for a in banks:
         if low in a.name.lower() or a.name.lower() in low:
             return a
@@ -212,6 +219,7 @@ def _payee_record(db: Session, name: str, money_in: bool, added: list) -> None:
 def import_sheet(
     db: Session, rows: list[list[str]], *, outflow_positive: bool = False
 ) -> dict:
+    from app.services.account_names import AmbiguousAccount
     from app.services.iif_import import _find_account, _same_entries
     from app.services.bank_posting import post_bank_entry
 
@@ -236,16 +244,28 @@ def import_sheet(
         return result
     # every account first: the file is refused whole, never posted in part
     banks, accounts, missing_banks, missing = {}, {}, [], []
+    ambiguous = []  # a bare name several sub-accounts share (#1435)
     for name in OrderedDict.fromkeys(ln["bank"] for ln in lines):
-        acct = _bank_account(db, name)
+        try:
+            acct = _bank_account(db, name)
+        except AmbiguousAccount as problem:
+            ambiguous.append(problem.user_text)
+            continue
         if acct is None:
             missing_banks.append(name)
         banks[name] = acct
     for name in OrderedDict.fromkeys(ln["account"] for ln in lines):
-        acct = _offset_account(db, name, _find_account)
+        try:
+            acct = _offset_account(db, name, _find_account)
+        except AmbiguousAccount as problem:
+            ambiguous.append(problem.user_text)
+            continue
         if acct is None:
             missing.append(name)
         accounts[name] = acct
+    if ambiguous:
+        ambiguous[-1] += " Nothing was posted."
+        result["errors"].extend(ambiguous)
     if missing_banks:
         result["errors"].append(
             "No bank or card account here is named "
@@ -357,16 +377,23 @@ def import_sheet(
     db.commit()
     if result["payees_added"]:
         names = result["payees_added"]
+        head = f"{len(names)} payee(s) in the sheet"
+        tail = "added from their names: " + "; ".join(names[:20])
+        tail += " …" if len(names) > 20 else ""
+        done = f"{head} were not on the Vendors or Customers list and were {tail}"
         result["warnings"].append(
-            f"{len(names)} payee(s) in the sheet were not on the Vendors or Customers "
-            "list and were added from their names: "
-            + "; ".join(names[:20])
-            + (" …" if len(names) > 20 else "")
+            TwoTense(
+                f"{head} are not on the Vendors or Customers list and will be {tail}",
+                done,
+                done,
+            )
         )
     if result["splits"]:
-        result["warnings"].append(
-            f"{result['splits']} entr{'y' if result['splits'] == 1 else 'ies'} posted as "
-            "a split: rows sharing the bank account, date, payee and memo are one entry "
-            "across their accounts."
+        head = f"{result['splits']} entr{'y' if result['splits'] == 1 else 'ies'}"
+        tail = (
+            "a split: rows sharing the bank account, date, payee and memo are one "
+            "entry across their accounts."
         )
+        done = f"{head} posted as {tail}"
+        result["warnings"].append(TwoTense(f"{head} will post as {tail}", done, done))
     return result

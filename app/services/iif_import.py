@@ -29,6 +29,7 @@ from app.models.payments import Payment, PaymentAllocation
 from app.models.estimates import Estimate, EstimateLine, EstimateStatus
 from app.models.bills import Bill, BillLine, BillStatus
 from app.models.transactions import Transaction
+from app.services.account_names import bare_name_account
 from app.services.account_label import label_for
 from app.services.column_fit import add_notes, fit_notes, fit_to_columns
 from app.services.csv_export import strip_formula_guard
@@ -323,50 +324,36 @@ _WELL_KNOWN_ACCOUNTS = {
 }
 
 
-def _by_bare_name(db: Session, same_name):
-    """The account a name with no parent path means. The list import keeps
-    a sub-account under its own short name, so a top-level "Insurance" and an
-    "AP:Insurance" sub-account are both named "Insurance"; a line naming the
-    top-level one took whichever the database returned first, and could post
-    an expense to the payables sub-account in silence. A bare name is the
-    top-level account; with none, the only account of that name; with
-    several sub-accounts and no top-level one, nothing (refused, not
-    guessed)."""
-    matches = db.query(Account).filter(same_name).order_by(Account.id).all()
-    top_level = [acct for acct in matches if acct.parent_id is None]
-    if top_level:
-        return top_level[0]
-    if len(matches) == 1:
-        return matches[0]
-    return None
-
-
 def _find_account(db: Session, name: str) -> Account:
     """Find an account by name with fallback strategies.
 
-    1. Exact name match
-    2. Case-insensitive name match
-    3. Well-known account name → account number mapping
-    4. "Parent:Child" path
+    1. The name, in any case, read as account_names.bare_name_account
+       reads it: the top-level account of that name; with none, the only
+       account of that name; several sub-accounts and no top-level one
+       refuse the line with AmbiguousAccount, naming the paths (#1435)
+    2. Well-known account name → account number mapping
+    3. "Parent:Child" path
     """
     if not name:
         return None
 
-    # 1. Exact match, then 2. case-insensitive (an equality, not ILIKE: a
-    # "_" or "%" in the name is a character, not a wildcard)
-    for same_name in (Account.name == name, func.lower(Account.name) == name.lower()):
-        acct = _by_bare_name(db, same_name)
-        if acct:
-            return acct
+    # an equality, not ILIKE: a "_" or "%" in the name is a character, not
+    # a wildcard
+    acct = bare_name_account(
+        name,
+        db.query(Account).filter(func.lower(Account.name) == name.lower()).all(),
+    )
+    if acct:
+        return acct
 
-    # 3. Well-known name → account number fallback
+    # 2. Well-known name → account number fallback
     acct_num = _WELL_KNOWN_ACCOUNTS.get(name.lower().strip())
     if acct_num:
         acct = db.query(Account).filter(Account.account_number == acct_num).first()
         if acct:
             return acct
 
-    # 4. "Parent:Child". The list import keeps a sub-account under its own
+    # 3. "Parent:Child". The list import keeps a sub-account under its own
     # name with its parent linked, and a transaction names the whole path, so
     # a bill to "Automobile Expense:Gasoline" was refused as not found. The
     # sub-account whose parents match the path, in any case; else the only
@@ -445,6 +432,7 @@ def import_classes(db: Session, rows: list) -> dict:
     two match at transaction time.
     """
     imported = 0
+    already_here = 0  # the row's record is in the books; left as it was
     errors = []
 
     for i, row in enumerate(rows):
@@ -481,6 +469,7 @@ def import_classes(db: Session, rows: list) -> dict:
             existing = db.query(TxnClass).filter(TxnClass.name.ilike(name)).first()
             if existing:
                 sp.rollback()
+                already_here += 1
                 continue
 
             # an inactive class is what archived means here (_hidden)
@@ -493,7 +482,7 @@ def import_classes(db: Session, rows: list) -> dict:
             sp.rollback()
             errors.append({"row": i + 1, "message": safe_message(e, "IIF import")})
 
-    return {"imported": imported, "errors": errors}
+    return {"imported": imported, "already_here": already_here, "errors": errors}
 
 
 def import_accounts(db: Session, rows: list) -> dict:
@@ -508,6 +497,7 @@ def import_accounts(db: Session, rows: list) -> dict:
     entirely, so without this the imported books have zero balances.
     """
     imported = 0
+    already_here = 0  # the row's record is in the books; left as it was
     errors = []
     warnings = []
     # {account_id: Decimal} — summed per account, fed to _create_opening_balance_entry.
@@ -622,6 +612,7 @@ def import_accounts(db: Session, rows: list) -> dict:
 
             if existing:
                 sp.rollback()
+                already_here += 1
                 # The chart's detail type is the user's: an import never
                 # changes it, and says where the file's differs
                 if iif_type in IIF_TO_DETAIL_TYPE and existing.detail_type != (
@@ -746,6 +737,8 @@ def import_accounts(db: Session, rows: list) -> dict:
 
     return {
         "imported": imported,
+        "already_here": already_here,
+        "skipped": len(skipped_nonposting),
         "errors": errors,
         "warnings": warnings,
         "opening_balance": ob_result,
@@ -898,6 +891,7 @@ def import_customers(db: Session, rows: list, sub_customers: bool = False) -> di
     file holds; off, a child row is a job, as it always was.
     """
     imported = 0
+    already_here = 0  # the row's record is in the books; left as it was
     errors = []
     warnings: list[str] = []
 
@@ -913,6 +907,7 @@ def import_customers(db: Session, rows: list, sub_customers: bool = False) -> di
             existing = _named(db, Customer, name)
             if existing:
                 sp.rollback()
+                already_here += 1
                 continue
             # "A:B:C" keeps one level, and the result says so (#638 review)
             _warn_nested_name(warnings, name, sub_customers)
@@ -930,6 +925,7 @@ def import_customers(db: Session, rows: list, sub_customers: bool = False) -> di
                 ):
                     # already here: a re-import counted it as imported again
                     sp.rollback()
+                    already_here += 1
                     continue
                 if sub_customers:
                     if not parent:
@@ -963,7 +959,12 @@ def import_customers(db: Session, rows: list, sub_customers: bool = False) -> di
             sp.rollback()
             errors.append({"row": i + 1, "message": safe_message(e, "IIF import")})
 
-    return {"imported": imported, "errors": errors, "warnings": warnings}
+    return {
+        "imported": imported,
+        "already_here": already_here,
+        "errors": errors,
+        "warnings": warnings,
+    }
 
 
 def _vendor_fields(row: dict) -> dict:
@@ -990,6 +991,7 @@ def _vendor_fields(row: dict) -> dict:
 def import_vendors(db: Session, rows: list) -> dict:
     """Import vendor rows from IIF."""
     imported = 0
+    already_here = 0  # the row's record is in the books; left as it was
     errors = []
 
     for i, row in enumerate(rows):
@@ -1004,6 +1006,7 @@ def import_vendors(db: Session, rows: list) -> dict:
             existing = _named(db, Vendor, name)
             if existing:
                 sp.rollback()
+                already_here += 1
                 continue
 
             vend = Vendor(name=name, **_vendor_fields(row))
@@ -1016,12 +1019,13 @@ def import_vendors(db: Session, rows: list) -> dict:
             sp.rollback()
             errors.append({"row": i + 1, "message": safe_message(e, "IIF import")})
 
-    return {"imported": imported, "errors": errors}
+    return {"imported": imported, "already_here": already_here, "errors": errors}
 
 
 def import_items(db: Session, rows: list) -> dict:
     """Import item rows from IIF."""
     imported = 0
+    already_here = 0  # the row's record is in the books; left as it was
     errors = []
 
     for i, row in enumerate(rows):
@@ -1036,6 +1040,7 @@ def import_items(db: Session, rows: list) -> dict:
             existing = db.query(Item).filter(Item.name == name).first()
             if existing:
                 sp.rollback()
+                already_here += 1
                 continue
 
             iif_type = row.get("INVITEMTYPE", "").strip().upper()
@@ -1071,7 +1076,7 @@ def import_items(db: Session, rows: list) -> dict:
             sp.rollback()
             errors.append({"row": i + 1, "message": safe_message(e, "IIF import")})
 
-    return {"imported": imported, "errors": errors}
+    return {"imported": imported, "already_here": already_here, "errors": errors}
 
 
 # The transaction types import_transactions dispatches. A block of any
@@ -1758,11 +1763,14 @@ def _import_deposit(
     ]
     for i, (spl, spl_acct, spl_amount) in enumerate(spl_resolved):
         spl_memo = spl.get("MEMO", "").strip() or None
+        # The block sums to zero, so a split with the bank line's own sign
+        # takes money off the deposit, as a processor's fee does (#1689).
+        taken_off = spl_amount * trns_amt > 0
         journal_lines.append(
             {
                 "account_id": spl_acct.id,
-                "debit": Decimal("0"),
-                "credit": _q(abs(spl_amount)),
+                "debit": _q(abs(spl_amount)) if taken_off else Decimal("0"),
+                "credit": Decimal("0") if taken_off else _q(abs(spl_amount)),
                 "description": spl_memo or description,
                 "class_id": line_classes[i],
             }
@@ -2843,7 +2851,19 @@ def _import_all(
         "transaction_blocks": 0,
         "unsupported": 0,
         "unsupported_blocks": [],
+        "records": {},
     }
+
+    def account_for(section: str, r: dict) -> None:
+        """What became of every row of a list the file holds, under the
+        name Validate counts it by: the four add up to its count (#1707)."""
+        result["records"][section] = {
+            "in_file": len(parsed[section]),
+            "imported": r["imported"],
+            "already_here": r["already_here"],
+            "skipped": r.get("skipped", 0),
+            "failed": len(r["errors"]),
+        }
 
     parsed = parse_iif(content)
     if retitle_names:
@@ -2857,11 +2877,13 @@ def _import_all(
     if parsed["CLASS"]:
         r = import_classes(db, parsed["CLASS"])
         result["classes"] = r["imported"]
+        account_for("CLASS", r)
         result["errors"].extend(r["errors"])
 
     if parsed["ACCNT"]:
         r = import_accounts(db, parsed["ACCNT"])
         result["accounts"] = r["imported"]
+        account_for("ACCNT", r)
         result["errors"].extend(r["errors"])
         result["warnings"].extend(r.get("warnings", []))
         ob = r.get("opening_balance") or {}
@@ -2871,17 +2893,20 @@ def _import_all(
     if parsed["CUST"]:
         r = import_customers(db, parsed["CUST"], sub_customers=sub_customers)
         result["customers"] = r["imported"]
+        account_for("CUST", r)
         result["errors"].extend(r["errors"])
         result["warnings"].extend(r.get("warnings", []))
 
     if parsed["VEND"]:
         r = import_vendors(db, parsed["VEND"])
         result["vendors"] = r["imported"]
+        account_for("VEND", r)
         result["errors"].extend(r["errors"])
 
     if parsed["INVITEM"]:
         r = import_items(db, parsed["INVITEM"])
         result["items"] = r["imported"]
+        account_for("INVITEM", r)
         result["errors"].extend(r["errors"])
 
     # Import transactions
@@ -2904,6 +2929,17 @@ def _import_all(
         result["transaction_blocks"] = len(parsed["TRNS"])
         result["unsupported"] = counts.get("unsupported", 0)
         result["unsupported_blocks"] = r.get("unsupported", [])
+        blocks = len(parsed["TRNS"])
+        result["records"]["TRNS"] = {
+            "in_file": blocks,
+            "imported": blocks
+            - result["duplicates_skipped"]
+            - result["unsupported"]
+            - len(r["errors"]),
+            "already_here": result["duplicates_skipped"],
+            "skipped": result["unsupported"],
+            "failed": len(r["errors"]),
+        }
         result["errors"].extend(r["errors"])
         # said once: a three-level name the customer list already
         # warned about is not repeated for each transaction naming it

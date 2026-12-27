@@ -23,6 +23,12 @@ net-asset line by name with no account until a release, in-kind gift or
 write-off posts; run Settings → Company → Company Type again, or
 `POST /api/nonprofit/setup-accounts`, if a statement shows one.
 
+A new company can be a nonprofit from the start (v2.33.3, #1705): choose
+**Nonprofit** as its Company Type on **+ New Company** or on the desktop's
+company picker, or **Nonprofit corporation** as the Legal entity on the
+first-run setup screen. Either gives it the same accounts as the switch in
+Settings.
+
 ## What changes on screen
 
 | Business word | Nonprofit word |
@@ -187,8 +193,8 @@ Donation so it is revenue the day it arrives.
 Every gift gets a written acknowledgment: **Acknowledgment (PDF)** and
 **Email Acknowledgment** on the donation, payment and in-kind views. The
 wording is yours — **Settings → Email → Email Templates → donation_acknowledgment**
-(press **Seed Default Templates** first if the list is empty; until then the
-built-in wording is used) — with `{{ irs.text }}` supplying the sentence the
+(the default templates are created automatically; until a template is saved
+the built-in wording is used) — with `{{ irs.text }}` supplying the sentence the
 IRS requires (no goods
 or services were provided; or the fair value of what was, and the
 deductible portion). A receipt's own payment is not a second gift; the
@@ -285,7 +291,9 @@ the PDF and in the CSV (`?compare=prior_year` on the API).
 
 **Where a PDF goes.** In the desktop app, Save PDF writes the file to
 *Documents → SlowBooks Pro → Reports*, opens it in a viewer window, and shows
-a "Saved to …" notice with a *Show in folder* button. Filenames carry the
+a "Saved to …" notice with a *Show in folder* button. On Windows, when
+Documents is a OneDrive folder, the notice also says that the folder is synced
+to the cloud by OneDrive. Filenames carry the
 period, so two runs never overwrite each other. Saved report *definitions*
 (the "Add to Saved Reports…" button) are a different thing: they are listed under
 Saved Reports on the Report Center, below the starred reports, as a collapsible list.
@@ -331,7 +339,9 @@ whose `find_operations` and `call_operation` tools reach these paths under the t
 
 ## What is deliberately out
 
-Form 990 filing itself; a donor CRM (campaigns, appeals, events — a
+Form 990 filing itself (Tax Reports → Tax Lines can total the books by lines
+of your own, Own tax lines, as a worksheet for preparing it; v2.33.0, #1574);
+a donor CRM (campaigns, appeals, events — a
 donation's fund is the campaign); endowment spending-policy accounting
 (permanently restricted is a label here); grant compliance rules beyond the
 budgets jobs carry; a year-end closing entry.

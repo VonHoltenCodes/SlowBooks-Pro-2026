@@ -168,7 +168,7 @@ def void_line_memo(description: str | None) -> str:
 def reversing_lines(lines) -> list[dict]:
     """Mirror-image line dicts for a void: debit and credit swapped, the
     description prefixed VOID:, and every dimension (job, class, cost code,
-    cost type, function) carried over so the by-class, by-job and
+    cost type, equipment, function) carried over so the by-class, by-job and
     functional reports net to zero for the voided document instead of
     leaving the tag on one side. The basis comes over too (#483): a cash
     recognition line is undone by a cash line, an accrual one by an
@@ -183,6 +183,7 @@ def reversing_lines(lines) -> list[dict]:
             "class_id": ol.class_id,
             "cost_code_id": ol.cost_code_id,
             "cost_type": ol.cost_type,
+            "equipment_id": getattr(ol, "equipment_id", None),
             "function": ol.function,
             "basis": getattr(ol, "basis", None),
         }
@@ -476,6 +477,7 @@ def create_journal_entry(
             class_id=line_class_id,
             function=function,
             cost_code_id=line_data.get("cost_code_id"),
+            equipment_id=line_data.get("equipment_id"),
             customer_id=line_data.get("customer_id"),
             cost_type=line_data.get("cost_type")
             or _cost_type_of(db, line_data.get("cost_code_id")),

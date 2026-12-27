@@ -506,6 +506,7 @@ def account_register(
     class_id: int | None = None,
     job_id: int | None = None,
     basis: str = "accrual",
+    from_zero: bool = False,
 ) -> dict:
     """Every ledger line on `account`, natural-balance running balance,
     period totals, and — when a start date is given — the balance carried
@@ -521,8 +522,12 @@ def account_register(
     debit_normal = is_debit_normal(account)
     in_class = line_scope(db, class_id, job_id)
 
+    # `from_zero` (#1635): an income or expense account starts each period
+    # at nothing, so its drill-down brings no balance forward (that sum
+    # would be every year since the books began) and the running total
+    # ends on the period's own figure.
     opening = ZERO
-    if start:
+    if start and not from_zero:
         before = (
             db.query(
                 func.coalesce(func.sum(TransactionLine.debit), 0),

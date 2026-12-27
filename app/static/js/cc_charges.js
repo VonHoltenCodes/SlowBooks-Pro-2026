@@ -14,24 +14,33 @@ const CCChargesPage = {
         if (charges.length === 0) {
             html += '<div class="empty-state"><p>No credit card charges recorded yet</p></div>';
         } else {
-            html += `<div class="table-container"><table>
-                <thead><tr><th scope="col">Date</th><th scope="col">Payee</th><th scope="col">Account</th><th scope="col">Card</th><th scope="col">Reference</th>
-                <th scope="col" class="amount">Amount</th><th scope="col"></th></tr></thead><tbody>`;
-            for (const c of charges) {
-                const voided = c.status === 'void';
-                html += `<tr style="${voided ? 'color:var(--gray-400); text-decoration:line-through;' : ''}">
+            html += listViewHtml({
+                id: 'cc-list',
+                columns: [
+                    { label: 'Date', key: 'date' },
+                    { label: 'Payee', key: 'description' },
+                    { label: 'Account', key: 'account_name' },
+                    { label: 'Card', key: 'card_account_name' },
+                    { label: 'Reference', key: 'reference' },
+                    { label: 'Amount', cls: 'amount', key: 'amount' },
+                    'Actions'],
+                sort: { id: 'cc-list' },
+                items: charges,
+                row: c => {
+                    const voided = c.status === 'void';
+                    return `<tr data-id="${Number(c.id)}" style="${voided ? 'color:var(--gray-400); text-decoration:line-through;' : ''}">
                     <td>${formatDate(c.date)}</td>
                     <td>${escapeHtml(c.description || '')}</td>
                     <td>${escapeHtml(c.account_name || '')}</td>
                     <td>${escapeHtml(c.card_account_name || '')}</td>
                     <td>${escapeHtml(c.reference || '')}</td>
                     <td class="amount">${formatCurrency(c.amount)}</td>
-                    <td style="text-decoration:none;"><button class="btn btn-sm btn-secondary" onclick="CCChargesPage.view(${c.id})">View</button>
+                    <td class="actions"><span class="actions-set"><button class="btn btn-sm btn-secondary" onclick="CCChargesPage.view(${c.id})">View</button>
                         <button class="btn btn-sm btn-secondary" onclick="CCChargesPage.showFiles(${c.id})">Files</button>
-                        ${voided ? '' : `<button data-destructive class="btn btn-sm btn-secondary" onclick="CCChargesPage.voidCharge(${c.id})">Void</button>`}</td>
+                        ${rowAction('Void', `CCChargesPage.voidCharge(${c.id})`, { attrs: 'data-destructive', off: voided ? 'This charge is already void' : '' })}</span></td>
                 </tr>`;
-            }
-            html += '</tbody></table></div>';
+                },
+            });
         }
         return html;
     },
@@ -222,7 +231,7 @@ const CCChargesPage = {
         const formData = new FormData();
         formData.append('file', fileInput.files[0]);
         try {
-            const resp = await fetch(`/api/attachments/cc_charge/${id}`, { method: 'POST', body: formData });
+            const resp = await API.fetch(`/api/attachments/cc_charge/${id}`, { method: 'POST', body: formData });
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Upload failed'));
             toast('Attachment uploaded');
             fileInput.value = '';
@@ -231,7 +240,7 @@ const CCChargesPage = {
     },
 
     async deleteAttachment(attachmentId, id) {
-        if (!confirm('Delete this attachment?')) return;
+        if (!(await askConfirm('Delete this attachment?', { danger: true }))) return;
         try {
             await API.del(`/attachments/${attachmentId}`);
             toast('Attachment deleted');
@@ -240,7 +249,7 @@ const CCChargesPage = {
     },
 
     async voidCharge(id) {
-        if (!confirm('Void this charge? A reversing entry is posted.')) return;
+        if (!(await askConfirm('Void this charge? A reversing entry is posted.', { danger: true }))) return;
         try {
             await API.post(`/cc-charges/${id}/void`);
             toast('Charge voided');

@@ -7,7 +7,9 @@ from app.services.terminology import said
 from app.routes._print import print_html
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
@@ -18,9 +20,11 @@ from app.routes.invoices.helpers import _due_date_from_terms, refuse_due_before_
 from app.models.bills import Bill, BillLine, BillStatus
 from app.models.contacts import Vendor
 from app.models.items import Item
+from app.models.job_costing import Equipment
 from app.models.purchase_orders import PurchaseOrder, PurchaseOrderLine
 from app.schemas.bills import (
     BillCreate,
+    BillHoldRequest,
     BillLineCreate,
     BillResponse,
     BillUpdate,
@@ -36,6 +40,8 @@ from app.services.accounting import (
 )
 from app.services import pending_attachments
 from app.services.audit import audited_bulk_delete
+from app.services.bill_holds import clean_reason
+from app.services import program_holds
 from app.services.compliance import vendor_compliance
 from app.services.early_pay_discounts import discounted_on
 from app.services.payment_terms import (
@@ -93,14 +99,38 @@ def list_bills(
     results = []
     # the discounts taken, one query for the page (not one a row)
     terms_reader = DocumentTerms(db, "bill").prefetch(bills)
+    # the paperwork facts behind a suggested hold (#1569), for the page
+    facts = program_holds.standing_facts(db, bills)
+    # a carried-over bill is told apart once for the page (one lookup)
+    from app.services.qbo_export_import import is_carried_payable
+
+    try:
+        carried_ap = get_ap_account_id(db)
+    except Exception:
+        carried_ap = None
     for b in bills:
         resp = BillResponse.model_validate(b)
         terms_reader.fill(resp, b)
         if b.vendor:
             resp.vendor_name = b.vendor.name
             resp.vendor_compliance = VendorCompliance(**vendor_compliance(b.vendor))
+        resp.hold_suggestions = program_holds.suggestions_for(b, facts.get(b.id, []))
+        resp.carried_over = bool(
+            carried_ap is not None and is_carried_payable(db, b, carried_ap)
+        )
         results.append(resp)
     return results
+
+
+def _suggest(db: Session, resp: BillResponse, bill: Bill) -> BillResponse:
+    """The bill's suggested holds from the paperwork (#1569), and whether
+    the QuickBooks Online carry-over made it (#713)."""
+    facts = program_holds.standing_facts(db, [bill]).get(bill.id, [])
+    resp.hold_suggestions = program_holds.suggestions_for(bill, facts)
+    from app.services.qbo_export_import import is_carried_payable
+
+    resp.carried_over = is_carried_payable(db, bill)
+    return resp
 
 
 @router.get("/{bill_id}", response_model=BillResponse)
@@ -113,7 +143,7 @@ def get_bill(bill_id: int, db: Session = Depends(get_db)):
     if bill.vendor:
         resp.vendor_name = bill.vendor.name
         resp.vendor_compliance = VendorCompliance(**vendor_compliance(bill.vendor))
-    return resp
+    return _suggest(db, resp, bill)
 
 
 def _bill_html(db: Session, bill_id: int) -> tuple[Bill, str]:
@@ -186,6 +216,22 @@ def _default_bill_number(db: Session, vendor: Vendor, date) -> str:
     return f"{base}-{n}"
 
 
+def _line_equipment(db: Session, n: int, line_data, booked: dict):
+    """The unit a bill line is coded to (#1568): the one it sends, else the
+    one its stored line had. A unit that is not on the list is refused."""
+    fields = getattr(line_data, "model_fields_set", set())
+    if "equipment_id" in fields:
+        eq_id = line_data.equipment_id
+    else:
+        eq_id = booked.get(getattr(line_data, "id", None))
+    if eq_id is not None and db.get(Equipment, eq_id) is None:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Line {n}: equipment #{eq_id} is not on the equipment list.",
+        )
+    return eq_id
+
+
 def _post_bill_lines(
     db: Session,
     bill: Bill,
@@ -199,6 +245,7 @@ def _post_bill_lines(
     retainage_held: Decimal = Decimal("0"),
     booked_use_tax_rates=None,
     booked_accounts=None,
+    booked_equipment=None,
 ):
     """Write the bill's lines, post its journal (DR each line's account or
     Inventory, CR Accounts Payable) and record its inventory receipts. Used
@@ -212,11 +259,17 @@ def _post_bill_lines(
 
     `booked_accounts` (an edit's): the account each of the bill's lines was
     saved on, by line id. A line sent with its id and that account keeps it
-    even when it is a control a new line is refused (#785)."""
+    even when it is a control a new line is refused (#785).
+
+    `booked_equipment` (an edit's): the unit each of the bill's lines was
+    coded to, by line id (#1568). A line sent with its id and no
+    equipment_id keeps its unit, so a form that does not draw the column
+    leaves it alone; one that sends equipment_id sets it (null clears it)."""
     from app.services.currency import convert_lines
 
     booked_use_tax_rates = booked_use_tax_rates or {}
     booked_accounts = booked_accounts or {}
+    booked_equipment = booked_equipment or {}
 
     # A missing Accounts Payable account is the first thing to say (#119),
     # ahead of anything about one line.
@@ -298,6 +351,7 @@ def _post_bill_lines(
                 vendor.default_expense_account_id
             )
 
+        equipment_id = _line_equipment(db, i + 1, line_data, booked_equipment)
         bill_line = BillLine(
             bill_id=bill.id,
             item_id=line_data.item_id,
@@ -311,6 +365,7 @@ def _post_bill_lines(
             cost_code_id=line_data.cost_code_id,
             cost_type=eff_cost_type,
             purchase_order_line_id=getattr(line_data, "purchase_order_line_id", None),
+            equipment_id=equipment_id,
             function=line_data.function,
             is_billable=line_data.is_billable,
             use_tax=getattr(line_data, "use_tax", None),
@@ -329,6 +384,8 @@ def _post_bill_lines(
                     "class_id": line_data.class_id,
                     "cost_code_id": line_data.cost_code_id,
                     "cost_type": eff_cost_type,
+                    # the unit rides to the journal line, and to its use tax
+                    "equipment_id": equipment_id,
                     "is_billable": line_data.is_billable,
                     # absent = default from the fund; explicit null = unassigned
                     **(
@@ -602,6 +659,10 @@ def create_bill(data: BillCreate, db: Session = Depends(get_db)):
         retainage_held=retainage_held,
         retainage_manual="retainage_held" in data.model_fields_set,
         lien_waiver_status=data.lien_waiver_status,
+        on_hold=bool(data.on_hold),
+        hold_reason=clean_reason(data.hold_reason) if data.on_hold else None,
+        # a hold sent with the bill is the person's own
+        hold_placed_by=None,
         balance_due=_q(total - retainage_held),
         class_id=data.class_id,
         job_id=data.job_id,
@@ -623,6 +684,9 @@ def create_bill(data: BillCreate, db: Session = Depends(get_db)):
     )
     db.flush()
     pending_attachments.bind(db, pending, "bill", bill.id)
+    # a Sub's new bill a paperwork fact stands for is held at once when the
+    # company lets SlowBooks Pro hold bills (#1569)
+    program_holds.place(db, [bill])
 
     db.commit()
     db.refresh(bill)
@@ -631,11 +695,16 @@ def create_bill(data: BillCreate, db: Session = Depends(get_db)):
     resp.vendor_name = vendor.name
     resp.vendor_compliance = VendorCompliance(**vendor_compliance(vendor))
     resp.warnings = use_tax_rate_warnings(db, bill)
-    return resp
+    return _suggest(db, resp, bill)
 
 
 @router.put("/{bill_id}", response_model=BillResponse)
-def update_bill(bill_id: int, data: BillUpdate, db: Session = Depends(get_db)):
+def update_bill(
+    bill_id: int,
+    data: BillUpdate,
+    db: Session = Depends(get_db),
+    request: Request = None,
+):
     """Edit a posted bill the way an invoice is edited (#225): the header,
     the lines, or both. The journal keeps its identity and is re-posted
     through create's own path; an inventory line's earlier receipt is
@@ -663,9 +732,9 @@ def update_bill(bill_id: int, data: BillUpdate, db: Session = Depends(get_db)):
                 detail="purchase_order_line_id is set by converting a commitment, "
                 "not on a bill entered or edited by hand.",
             )
-    # A lien waiver is metadata, not a posting: saving only that moves no
-    # money, so it is allowed on a closed-period bill (#553).
-    if data.model_fields_set - {"lien_waiver_status"}:
+    # Lien waiver and payment hold are metadata, not postings: saving only
+    # those moves no money, so they are allowed on a closed-period bill.
+    if data.model_fields_set - {"lien_waiver_status", "on_hold", "hold_reason"}:
         check_closing_date(db, bill.date)
 
     # The edit form sends a cleared number as null; the generate step below
@@ -675,11 +744,38 @@ def update_bill(bill_id: int, data: BillUpdate, db: Session = Depends(get_db)):
     # below took the stored one); the column is NOT NULL now (#1366).
     if "tax_rate" in sent_fields and sent_fields["tax_rate"] is None:
         del sent_fields["tax_rate"]
-    update_data = reject_null_updates(Bill, sent_fields, allow_null=("bill_number",))
+    update_data = reject_null_updates(
+        Bill, sent_fields, allow_null=("bill_number", "hold_reason")
+    )
     # a discount taken under its terms and date keeps them (#664)
     from app.services.early_pay_discounts import refuse_moving_its_terms
 
     refuse_moving_its_terms(db, bill, update_data, "bill")
+    # A payment hold (#1555): a paid bill has nothing left to hold, and a
+    # bill not on hold keeps no reason for one.
+    if update_data.get("on_hold") and not bill.on_hold:
+        _refuse_hold_on(bill)
+        # a hold a person puts on is the person's (#1569)
+        bill.hold_placed_by = None
+        bill.hold_facts = None
+    if "hold_reason" in update_data:
+        update_data["hold_reason"] = clean_reason(update_data["hold_reason"])
+    if bill.on_hold and "on_hold" in update_data and not update_data["on_hold"]:
+        # released by an edit: the same rules as Release hold (#1569)
+        _release_by_person(request, db, bill)
+    elif (
+        program_holds.placed_by_program(bill)
+        and "hold_reason" in update_data
+        and update_data["hold_reason"] != bill.hold_reason
+    ):
+        # a person rewording SlowBooks Pro's hold makes it theirs; a token
+        # may not, or it could release it as its own next
+        _refuse_token_on_program_hold(request, bill)
+        bill.hold_placed_by = None
+        bill.hold_facts = None
+    if not update_data.get("on_hold", bill.on_hold):
+        if "hold_reason" in update_data or bill.hold_reason is not None:
+            update_data["hold_reason"] = None
     # A retainage the request names is set by hand from here on: later edits
     # of the lines, tax or date keep it instead of re-deriving it (#597).
     if "retainage_held" in update_data:
@@ -799,6 +895,7 @@ def update_bill(bill_id: int, data: BillUpdate, db: Session = Depends(get_db)):
                 # Keep the commitment back-link across a repost (#553), so a
                 # later void still restores the PO line's billed_amount.
                 purchase_order_line_id=ln.purchase_order_line_id,
+                equipment_id=ln.equipment_id,
                 is_billable=bool(ln.is_billable),
                 use_tax=ln.use_tax,
                 id=ln.id,
@@ -899,11 +996,13 @@ def update_bill(bill_id: int, data: BillUpdate, db: Session = Depends(get_db)):
         # what the old ones did, and may not pass a line's scheduled value.
         # Locked and checked here so a refused edit moves nothing.
         new_links = _linked_amounts(effective_lines, from_request=True)
+        # A draft drew nothing on the commitment (it posts nothing, and the
+        # commitment's billed figures leave it out, #1586): saving it posts
+        # it, so its lines now draw their whole amounts.
+        drawn = {} if bill.status == BillStatus.DRAFT else old_links
         retally: dict[int, Decimal] = {}
-        for link in set(old_links) | set(new_links):
-            delta = new_links.get(link, Decimal("0")) - old_links.get(
-                link, Decimal("0")
-            )
+        for link in set(drawn) | set(new_links):
+            delta = new_links.get(link, Decimal("0")) - drawn.get(link, Decimal("0"))
             if delta == 0:
                 continue
             poline = (
@@ -986,6 +1085,7 @@ def update_bill(bill_id: int, data: BillUpdate, db: Session = Depends(get_db)):
         # lines are deleted: the re-post keeps it for a line sent with its id
         booked_use_tax_rates = {ln.id: ln.use_tax_rate for ln in bill.lines}
         booked_accounts = {ln.id: ln.account_id for ln in bill.lines}
+        booked_equipment = {ln.id: ln.equipment_id for ln in bill.lines}
         if data.lines is not None:
             sent_ids = set()
             for sent in data.lines:
@@ -1049,6 +1149,7 @@ def update_bill(bill_id: int, data: BillUpdate, db: Session = Depends(get_db)):
             retainage_held=retainage_held,
             booked_use_tax_rates=booked_use_tax_rates,
             booked_accounts=booked_accounts,
+            booked_equipment=booked_equipment,
         )
         db.flush()
         db.refresh(bill)
@@ -1079,6 +1180,13 @@ def update_bill(bill_id: int, data: BillUpdate, db: Session = Depends(get_db)):
         # A date-only edit moves the posting without replacing its lines.
         txn.date = bill.date
 
+    # a bill moved to another Sub or job may now have a fact standing for
+    # it (#1569); one a person just released keeps its release. A hold
+    # SlowBooks Pro placed is read again, here and on the Sub's other bills
+    # (a paid bill's lien-waiver status may now cover them).
+    db.flush()
+    program_holds.place(db, [bill])
+    program_holds.recheck_for_vendors(db, [bill.vendor_id])
     db.commit()
     db.refresh(bill)
     resp = BillResponse.model_validate(bill)
@@ -1088,7 +1196,7 @@ def update_bill(bill_id: int, data: BillUpdate, db: Session = Depends(get_db)):
     resp.warnings = stock_warnings + (
         use_tax_rate_warnings(db, bill) if needs_repost else []
     )
-    return resp
+    return _suggest(db, resp, bill)
 
 
 @router.post("/{bill_id}/void", response_model=BillResponse)
@@ -1209,6 +1317,11 @@ def void_bill(bill_id: int, db: Session = Depends(get_db)):
 
     bill.status = BillStatus.VOID
     bill.balance_due = Decimal("0")
+    # a void bill is paid by no one: its payment hold ends with it (#1555)
+    bill.on_hold = False
+    bill.hold_reason = None
+    bill.hold_placed_by = None
+    bill.hold_facts = None
     db.commit()
     db.refresh(bill)
     resp = BillResponse.model_validate(bill)
@@ -1218,3 +1331,115 @@ def void_bill(bill_id: int, db: Session = Depends(get_db)):
         resp.vendor_compliance = VendorCompliance(**vendor_compliance(bill.vendor))
     resp.warnings = stock_warnings
     return resp
+
+
+def _refuse_hold_on(bill: Bill) -> None:
+    """A hold is on a bill that is still to be paid: never a void or a paid
+    one (#1555)."""
+    if bill.status == BillStatus.VOID:
+        raise HTTPException(status_code=400, detail="A void bill can't be put on hold.")
+    if bill.status == BillStatus.PAID:
+        raise HTTPException(status_code=400, detail="A paid bill can't be put on hold.")
+
+
+PROGRAM_HOLD_TOKEN_REFUSAL = (
+    "SlowBooks Pro placed this hold from the paperwork on file. A person "
+    "signed in to SlowBooks Pro releases it; an API token or the AI "
+    "assistant can't."
+)
+
+
+def _refuse_token_on_program_hold(request: Optional[Request], bill: Bill) -> None:
+    """A hold SlowBooks Pro placed (#1569) is released by a person signed
+    in, never by an API token (the AI assistant connects with one): no
+    token permission names releasing such a hold, so none is assumed."""
+    if not program_holds.placed_by_program(bill):
+        return
+    state = getattr(request, "state", None) if request is not None else None
+    if getattr(state, "token_principal", None):
+        raise HTTPException(status_code=403, detail=PROGRAM_HOLD_TOKEN_REFUSAL)
+
+
+def _acting(db: Session) -> str:
+    from app.services.request_context import acting_username
+
+    return db.info.get("acting_username") or acting_username.get() or "system"
+
+
+def _release_by_person(request: Optional[Request], db: Session, bill: Bill) -> None:
+    """A person releases a bill's hold (#1569): a hold SlowBooks Pro placed
+    is refused to an API token; the paperwork facts that stand for the bill
+    now are recorded as released, so SlowBooks Pro neither holds the bill
+    again nor suggests it for one of them. The bill's own hold fields are
+    the caller's to clear."""
+    _refuse_token_on_program_hold(request, bill)
+    program_holds.record_release(db, bill, _acting(db))
+    bill.hold_placed_by = None
+    bill.hold_facts = None
+
+
+@router.post("/{bill_id}/hold", response_model=BillResponse)
+def place_bill_hold(
+    bill_id: int,
+    data: Optional[BillHoldRequest] = None,
+    db: Session = Depends(get_db),
+):
+    """Put a bill on payment hold, with an optional reason: it can't be
+    paid, or settled by a discount or a vendor credit, until the hold is
+    released. Moves no money, so a bill in a closed period may be held."""
+    bill = db.query(Bill).filter(Bill.id == bill_id).with_for_update().first()
+    if not bill:
+        raise HTTPException(status_code=404, detail="Bill not found")
+    _refuse_hold_on(bill)
+    bill.on_hold = True
+    bill.hold_reason = clean_reason(data.reason if data else None)
+    # a hold put on by a person is theirs, even over one the program placed
+    bill.hold_placed_by = None
+    bill.hold_facts = None
+    db.commit()
+    db.refresh(bill)
+    return get_bill(bill.id, db)
+
+
+@router.post("/{bill_id}/release-hold", response_model=BillResponse)
+def release_bill_hold(
+    bill_id: int, db: Session = Depends(get_db), request: Request = None
+):
+    """Release a bill's payment hold so it can be paid. A bill not on hold
+    (a paid or void one among them) is answered as it is, nothing written.
+    A hold SlowBooks Pro placed from the paperwork (#1569) is released by a
+    person signed in, not an API token, and the release sticks: the facts
+    behind it do not hold the bill again."""
+    bill = db.query(Bill).filter(Bill.id == bill_id).with_for_update().first()
+    if not bill:
+        raise HTTPException(status_code=404, detail="Bill not found")
+    if bill.on_hold or bill.hold_reason is not None:
+        if bill.on_hold:
+            _release_by_person(request, db, bill)
+        bill.on_hold = False
+        bill.hold_reason = None
+        bill.hold_placed_by = None
+        bill.hold_facts = None
+        db.commit()
+        db.refresh(bill)
+    return get_bill(bill.id, db)
+
+
+@router.post("/apply-program-holds")
+def apply_program_holds(db: Session = Depends(get_db)):
+    """Hold every open Sub's bill a paperwork fact stands for, when the
+    company lets SlowBooks Pro hold bills (#1569); Pay Bills asks first, as
+    a certificate of insurance expires by the date alone. Off, nothing is
+    written. Answers the bills held now."""
+    held = program_holds.place_everywhere(db)
+    # a hold SlowBooks Pro placed whose paperwork is now on file was lifted
+    # too, with the setting on or off
+    db.commit()
+    return {
+        "enabled": program_holds.enabled(db),
+        "placed": len(held),
+        "bills": [
+            {"id": b.id, "bill_number": b.bill_number, "hold_reason": b.hold_reason}
+            for b in held
+        ],
+    }

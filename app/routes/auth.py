@@ -169,6 +169,17 @@ def _company_name(db: Session) -> str:
     return "" if name == placeholder else name
 
 
+def _listed_name() -> str:
+    """The name the company list (the picker, and Server Edition's sign-in
+    list) gives the company in hand, or "" where there is no such list."""
+    from app.services.company_service import current_manifest_name
+
+    try:
+        return current_manifest_name() or ""
+    except Exception:
+        return ""
+
+
 def _desktop_window(request: Request) -> bool:
     """True when the request comes from the desktop app's own window: the
     launcher's flag, not the windowless Server Edition (--serve-lan), and a
@@ -269,6 +280,25 @@ def _app_icon_urls(db: Session, signed_in: bool) -> dict:
         "app_manifest_url": app_icon.manifest_url(t, filename),
         "app_touch_icon_url": app_icon.touch_icon_url(t, filename),
     }
+
+
+def page_app_icon_urls(request: Request) -> dict:
+    """The installed-app addresses the page HTML names before any script runs
+    (#1523). Safari's Add to Dock reads the manifest link the server sent, not
+    one pwa.js swaps in after /api/auth/status, so the shell names the chosen
+    company's manifest and touch icon itself. Never raises."""
+    import app.database as db_module
+
+    try:
+        db = db_module.SessionLocal()
+    except Exception:
+        return {}
+    try:
+        return _app_icon_urls(db, request.session.get("authenticated") is True)
+    except Exception:
+        return {}
+    finally:
+        db.close()
 
 
 # The company's own logo before a sign-in (2.32.0): the image and nothing
@@ -566,6 +596,14 @@ def _auth_status(request: Request, db: Session) -> dict:
     # New Company dialog (F3) nor silently renames a file that already holds
     # a company's books (2.9.0 gate).
     out["company_name"] = _company_name(db)
+    if not setup_needed:
+        # The company list's name for this file when it is another one: a
+        # restored copy is "Lantern Hill Pottery (2)" on the picker while its
+        # books still say "Lantern Hill Pottery", and the unlock screen
+        # names the company as it was picked (#1705).
+        listed = _listed_name()
+        if listed and listed != out["company_name"]:
+            out["company_listed_name"] = listed
     # Its own logo (2.32.0), when it turned "Show the company logo in
     # SlowBooks Pro" on: the address only, and only then, so a company that
     # has not opted in reads as one with no logo.
@@ -938,6 +976,40 @@ def window_closing(request: Request, payload: WindowClosingPayload):
     return {"in_flight": switchboard_link.hold_for_switch(payload.wait)}
 
 
+def _from_this_computer(request: Request) -> bool:
+    host = request.client.host if request.client else ""
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+@router.post("/company-closing")
+@limiter.limit("60/minute")
+def company_closing(request: Request):
+    """The desktop launcher is about to stop this server (#1538): the window
+    closed, the company was switched, or a windowless or Server Edition run
+    was ended. Makes the backup at close of each company open here, when
+    its administrator turned it on, and answers when that is done; a
+    failure is kept for the notice and never refused here, so the close
+    goes on. Only from this computer, with the secret the launcher gave this
+    server when it started it; never an API token."""
+    from app.services import close_backup
+
+    if (
+        request.headers.get("authorization")
+        or not _from_this_computer(request)
+        or not close_backup.close_secret_matches(request.headers)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the SlowBooks Pro launcher can close its company.",
+        )
+    return {"companies": close_backup.run_at_close()}
+
+
 class NewPasswordPayload(StrictModel):
     new_password: str = Field(..., min_length=1, max_length=512)
     # the password in use; not asked of a sign-in that must replace its
@@ -1137,7 +1209,21 @@ def setup(
         from app.services.entity_equity import apply_entity_equity
         from app.services.settings_service import entity_info, get_all_settings
 
+        from app.models.transactions import Transaction
+
         db.flush()
+        if (
+            to_store["entity_type"] == "nonprofit_corp"
+            and db.query(Transaction.id).first() is None
+        ):
+            # A brand-new company set up as a nonprofit corporation is a
+            # nonprofit company too (#1705): its type and that type's
+            # accounts, as Settings gives them. Books that already hold
+            # postings keep the type they have, and so does a company that
+            # changes its entity type in Settings later.
+            from app.services import company_type
+
+            company_type.give(db, "nonprofit")
         apply_entity_equity(db, entity_info(get_all_settings(db)))
 
     set_password(db, payload.password)

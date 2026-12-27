@@ -6,6 +6,7 @@
 import enum
 
 from sqlalchemy import (
+    Boolean,
     Column,
     Integer,
     String,
@@ -15,6 +16,7 @@ from sqlalchemy import (
     Text,
     Enum,
     ForeignKey,
+    false,
     func,
 )
 from sqlalchemy.orm import relationship
@@ -50,6 +52,28 @@ class TimeEntry(Base):
     # Set once the entry has been posted to its job as labor cost
     job_cost_id = Column(Integer, ForeignKey("job_costs.id"), nullable=True)
     notes = Column(Text, nullable=True)
+    # Union payroll (#1654): the classification the hours were worked in,
+    # of the employee's home local or of another local whose area the work
+    # was in (NULL = the employee's own classification), and whether they
+    # are paid at the wage row's second wage (shift or off-hours work).
+    union_classification_id = Column(
+        Integer, ForeignKey("union_classifications.id"), nullable=True, index=True
+    )
+    union_second_wage = Column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    # The sheet's options (#1654): the regular / overtime / double-time
+    # split was changed by hand, so an overtime rule's recompute keeps it;
+    # the hours carry deductions but no employer fund (an apprentice school
+    # day); and the sheet extras chosen for the entry, a JSON list of
+    # union_sheet_extras ids (premiums for its hours, allowances for its day).
+    union_split_by_hand = Column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    union_no_contribution = Column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    union_extras_json = Column(Text, nullable=True)
 
     # Time that came from QuickBooks Desktop's Time by Name by Job detail
     # report (#323): the importer's name (a pay run never sweeps imported
@@ -76,3 +100,4 @@ class TimeEntry(Base):
     employee = relationship("Employee")
     job = relationship("Job")
     cost_code = relationship("CostCode")
+    union_classification = relationship("UnionClassification")

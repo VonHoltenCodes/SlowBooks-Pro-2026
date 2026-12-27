@@ -14,8 +14,8 @@ but the artifact is still called `unsigned` because it is not suitable for
 distribution.
 
 Since 2026-08, the `sign` job then runs `release.py` on the runner itself:
-it imports the Developer ID Application certificate from repo secrets
-(`MACOS_CERT_P12`/`MACOS_CERT_PASSWORD`) into a throwaway keychain, stores
+it imports the Developer ID Application certificate from the `release`
+environment's secrets (`MACOS_CERT_P12`/`MACOS_CERT_PASSWORD`) into a throwaway keychain, stores
 notarization credentials (`APPLE_ID`/`APPLE_TEAM_ID`/`APPLE_APP_PASSWORD`)
 as the `slowbooks-notary` profile, and executes the exact script documented
 below. On `v*` tags the signed, notarized, stapled DMG — the versioned name,

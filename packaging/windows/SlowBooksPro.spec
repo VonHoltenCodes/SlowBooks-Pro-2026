@@ -79,6 +79,20 @@ datas += [(os.path.join(ROOT, "scripts", "repair-schema.py"), "scripts")]
 # The build identity file app/build_info.py reads (#816).
 datas += [(str(BUILD_SHA_FILE), "app")]
 
+# The app's own modules, by name (2.33.2 gate, W1-1): hidden imports for the
+# ones the scanner cannot follow, and the list the smoke test checks the
+# bundle against (app/BUILD_MODULES). See packaging/app_modules.py for why
+# they are read from the source files and not asked of collect_submodules.
+sys.path.insert(0, os.path.join(ROOT, "packaging"))
+import app_modules as _app_modules  # noqa: E402
+
+APP_MODULES = _app_modules.names(ROOT)
+BUILD_MODULES_FILE = _app_modules.write(
+    APP_MODULES, os.path.join(SPECPATH, "build-identity")
+)
+datas += [(BUILD_MODULES_FILE, "app")]
+print(f"SlowBooks Pro build names {len(APP_MODULES)} modules of the app")
+
 # The WeasyPrint DLL set staged by CI (empty when building without it, so a
 # local `pyinstaller SlowBooksPro.spec` still produces a testable bundle).
 binaries = [
@@ -88,7 +102,7 @@ binaries = [
 hiddenimports = (
     # uvicorn.run("app.main:app") passes the app as a STRING — invisible to
     # PyInstaller's import scanner, so pull in the whole package explicitly.
-    collect_submodules("app")
+    APP_MODULES
     + collect_submodules("uvicorn")
     + collect_submodules("alembic")
     + [

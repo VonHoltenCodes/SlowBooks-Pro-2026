@@ -60,6 +60,14 @@ LEGACY_SLUG = "slowbooks"
 PRE_RESTORE_TAG = "before-restore"
 
 
+def staging_name(filename: str) -> str:
+    """The name a backup is written under until it is whole (#1538): a dot
+    first, so the folder's list never shows it, and renamed to ``filename``
+    only once the copy is finished. A copy cut off part-way (the app stopped
+    while closing) leaves this name, never a backup that looks whole."""
+    return f".{filename}.partial"
+
+
 def parse_backup_name(filename: str) -> dict | None:
     """{"slug", "stamp", "tag"} for a name this app makes, else None."""
     m = _NAME_RE.match(filename or "")
@@ -165,7 +173,11 @@ def _owner_only(path: Path) -> None:
 
 
 def _create_sqlite_backup(
-    db: Session, notes: str, backup_type: str, tag: str | None = None
+    db: Session,
+    notes: str,
+    backup_type: str,
+    tag: str | None = None,
+    staged: bool = False,
 ) -> dict:
     """Snapshot the active company's .db file into BACKUP_DIR."""
     src = _sqlite_db_path()
@@ -176,7 +188,8 @@ def _create_sqlite_backup(
         }
 
     filename = _new_backup_filename(tag)
-    filepath = BACKUP_DIR / filename
+    final = BACKUP_DIR / filename
+    filepath = BACKUP_DIR / staging_name(filename) if staged else final
 
     try:
         # sqlite3's online backup API gives a consistent snapshot even if
@@ -198,6 +211,14 @@ def _create_sqlite_backup(
         return {"success": False, "error": "SQLite backup failed. Check logs."}
 
     _owner_only(filepath)
+    if staged:
+        try:
+            os.replace(filepath, final)
+        except OSError:
+            logger.exception("Could not move the finished backup into place")
+            filepath.unlink(missing_ok=True)
+            return {"success": False, "error": "SQLite backup failed. Check logs."}
+        filepath = final
     file_size = filepath.stat().st_size
     backup = Backup(
         filename=filename,
@@ -341,16 +362,23 @@ def _restore_sqlite_backup(
 
 
 def create_backup(
-    db: Session, notes: str = None, backup_type: str = "manual", tag: str = None
+    db: Session,
+    notes: str = None,
+    backup_type: str = "manual",
+    tag: str = None,
+    staged: bool = False,
 ) -> dict:
     """Create a database backup (pg_dump on Postgres, file snapshot on SQLite),
-    named for this company; ``tag`` marks it in the name (PRE_RESTORE_TAG)."""
+    named for this company; ``tag`` marks it in the name (PRE_RESTORE_TAG).
+    ``staged`` writes it under staging_name() and renames it when it is
+    whole (the automatic backup at close, #1538)."""
     if _is_sqlite():
-        return _create_sqlite_backup(db, notes, backup_type, tag)
+        return _create_sqlite_backup(db, notes, backup_type, tag, staged)
 
     params = _parse_db_url(DATABASE_URL)
     filename = _new_backup_filename(tag)
-    filepath = BACKUP_DIR / filename
+    final = BACKUP_DIR / filename
+    filepath = BACKUP_DIR / staging_name(filename) if staged else final
 
     env = {"PGPASSWORD": params["password"]}
 
@@ -376,9 +404,14 @@ def create_backup(
             timeout=300,
         )
         if result.returncode != 0:
+            if staged:
+                filepath.unlink(missing_ok=True)
             return {"success": False, "error": result.stderr}
 
         _owner_only(filepath)
+        if staged:
+            os.replace(filepath, final)
+            filepath = final
         file_size = filepath.stat().st_size
 
         backup = Backup(
@@ -393,6 +426,8 @@ def create_backup(
         return {"success": True, "filename": filename, "file_size": file_size}
 
     except subprocess.TimeoutExpired:
+        if staged:
+            filepath.unlink(missing_ok=True)
         return {"success": False, "error": "Backup timed out"}
     except FileNotFoundError:
         return {
@@ -546,6 +581,58 @@ def put_back_backup_records(
         return 0
     finally:
         db.close()
+
+
+def record_restore_in_restored_books(
+    filename: str, actor: str | None = None, safety_backup: str | None = None
+) -> bool:
+    """After a restore has finished: one RESTORE row in the audit log of
+    the restored books, naming the backup, by actor (the administrator who
+    ran it), now (round 13, N1).
+
+    The route's own RESTORE row is written before the copy, into the books
+    as they were, and so lives on only in the safety backup: the restored
+    books never held a word of the restore, and the Audit Log's RESTORE
+    filter showed nothing after one. This is written once the books are
+    replaced and brought up to date, in a session of its own, the way the
+    backups' records are put back. Never raises: when it cannot be
+    written, that is logged and the restore stands. True when written."""
+    import app.database as database
+    from app.services.audit import log_event
+
+    db = None
+    try:
+        db = database.SessionLocal()
+        db.info["audit_source"] = RESTORE_AUDIT_SOURCE
+        if actor:
+            db.info["acting_username"] = actor
+        values = {"filename": filename}
+        if safety_backup:
+            values["safety_backup"] = safety_backup
+        log_event(
+            db,
+            table_name="backups",
+            record_id=0,
+            action="RESTORE",
+            new_values=values,
+            source=RESTORE_AUDIT_SOURCE,
+        )
+        db.commit()
+        return True
+    except Exception:
+        logger.exception("Could not write the restore into the restored books' log")
+        try:
+            if db is not None:
+                db.rollback()
+        except Exception:
+            pass
+        return False
+    finally:
+        if db is not None:
+            try:
+                db.close()
+            except Exception:
+                pass
 
 
 def list_backup_files() -> list[dict]:
@@ -763,6 +850,47 @@ def list_company_backups(db: Session) -> list[dict]:
     for b in listed:
         del b["_sort"]
     return listed
+
+
+def delete_backup(db: Session, filename: str) -> dict:
+    """Delete one of this company's backups: the file, then its record.
+
+    The listing is the system of record for what may be deleted, the way it
+    is for download. A file that cannot be removed keeps its record (as the
+    automatic pruning leaves it) so the attempt can be made again. Returns
+    {"success": True, "filename"} or {"success": False, "error", "status"}.
+    """
+    path = backup_path(filename)
+    if path is None:
+        return {"success": False, "error": "Invalid filename", "status": 400}
+    listed = {b["filename"] for b in list_company_backups(db)}
+    if path.name not in listed or not path.is_file():
+        return {"success": False, "error": "Backup file not found", "status": 404}
+    try:
+        path.unlink()
+    except OSError:
+        logger.warning("Could not delete backup %s", path.name)
+        return {
+            "success": False,
+            "error": "The backup file could not be deleted.",
+            "status": 500,
+        }
+    row = db.query(Backup).filter(Backup.filename == path.name).first()
+    if row is not None:
+        db.delete(row)  # the audit hook writes its DELETE event
+    else:
+        # an older backup the books have no record of: still say who removed it
+        from app.services.audit import log_event
+
+        log_event(
+            db,
+            table_name="backups",
+            record_id=0,
+            action="DELETE",
+            old_values={"filename": path.name},
+        )
+    db.commit()
+    return {"success": True, "filename": path.name}
 
 
 def other_company(

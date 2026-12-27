@@ -1,0 +1,144 @@
+"""API packs (#1792): each pack is a list of operations the app really has,
+all reached by the token the pack names, and none of them one a pack must
+never hold."""
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.services.api_packs import (
+    NEVER_IN_A_PACK,
+    PACKS,
+    PERMISSION_WORDS,
+    READ_METHODS,
+    ROLE_WORDS,
+    pack,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+METHODS = ("get", "post", "put", "patch", "delete")
+
+
+@pytest.fixture(scope="module")
+def operations():
+    spec = app.openapi()
+    return {
+        (method.upper(), path)
+        for path, item in spec["paths"].items()
+        for method in item
+        if method in METHODS
+    }
+
+
+@pytest.fixture(autouse=True)
+def _chart(seed_accounts):
+    return seed_accounts
+
+
+def _concrete(path):
+    """The path with a number for every {name}: no such record, so a call
+    that gets past the permission check ends in 404 or 422, never a change."""
+    return re.sub(r"\{[^}]+\}", "987654", path)
+
+
+def _token_client(client, label, role, permissions):
+    r = client.post(
+        "/api/tokens",
+        json={"label": label, "role": role, **{p: True for p in permissions}},
+    )
+    assert r.status_code == 201, r.text
+    c = TestClient(app)
+    c.headers["Authorization"] = f"Bearer {r.json()['token']}"
+    return c
+
+
+def test_the_packs_are_named_once_and_found_by_key():
+    keys = [p.key for p in PACKS]
+    assert keys == ["tax-preparation", "payroll-servicer"]
+    assert len(set(keys)) == len(keys)
+    assert pack("tax-preparation") is PACKS[0]
+    assert pack("no-such-pack") is None
+
+
+@pytest.mark.parametrize("p", PACKS, ids=lambda p: p.key)
+def test_every_operation_is_one_the_app_has(p, operations):
+    missing = [op for op in p.operations() if op not in operations]
+    assert not missing, missing
+
+
+@pytest.mark.parametrize("p", PACKS, ids=lambda p: p.key)
+def test_a_pack_lists_an_operation_once_and_every_group_has_some(p):
+    ops = p.operations()
+    twice = sorted({op for op in ops if ops.count(op) > 1})
+    assert not twice, twice
+    for g in p.groups:
+        assert g.operations, g.title
+        assert g.title and g.about.endswith("."), g.title
+    assert p.version >= 1
+    assert set(p.reads()) | set(p.writes()) == set(ops)
+    assert all(m in READ_METHODS for m, _ in p.reads())
+
+
+@pytest.mark.parametrize("p", PACKS, ids=lambda p: p.key)
+def test_no_pack_is_an_administrators_or_holds_what_a_pack_never_may(p):
+    assert p.role in ROLE_WORDS and p.role != "admin"
+    assert all(name in PERMISSION_WORDS for name in p.permissions)
+    assert "allow_backups" not in p.permissions
+    assert "allow_imports" not in p.permissions
+    for method, path in p.operations():
+        concrete = _concrete(path)
+        for never in NEVER_IN_A_PACK:
+            assert not re.match(never, concrete), (method, path)
+        # a pack removes nothing: its writes add, change, process or void
+        assert method != "DELETE", (method, path)
+
+
+def test_the_tax_preparation_pack_writes_journal_entries_and_nothing_else():
+    assert set(pack("tax-preparation").writes()) == {
+        ("POST", "/api/journal"),
+        ("POST", "/api/journal/{entry_id}/void"),
+    }
+
+
+@pytest.mark.parametrize("p", PACKS, ids=lambda p: p.key)
+def test_the_token_the_pack_names_reaches_every_operation(p, client):
+    """Called for real with that token: the permission check answers 401 or
+    403, and anything else (a 404 for a record that is not there, a 422 for
+    a body not sent, a 200) is past it."""
+    c = _token_client(client, f"pack {p.key}", p.role, p.permissions)
+    refused = []
+    for method, path in p.operations():
+        r = c.request(method, _concrete(path))
+        if r.status_code in (401, 403):
+            refused.append((method, path, r.status_code, r.text[:120]))
+    assert not refused, refused
+
+
+@pytest.mark.parametrize("p", PACKS, ids=lambda p: p.key)
+def test_the_pack_needs_each_permission_it_names(p, client):
+    """Without the permission, the same role is refused some of the pack: the
+    pack names the narrowest token, not a wider one than it needs."""
+    for i, dropped in enumerate(p.permissions):
+        kept = tuple(x for x in p.permissions if x != dropped)
+        c = _token_client(client, f"pack {p.key} less {i}", p.role, kept)
+        refused = [
+            (m, path)
+            for m, path in p.operations()
+            if m in READ_METHODS and c.request(m, _concrete(path)).status_code == 403
+        ]
+        assert refused, dropped
+
+
+def test_the_document_is_written_from_the_packs():
+    r = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "gen_api_packs_doc.py"), "--check"],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+    )
+    assert r.returncode == 0, r.stdout + r.stderr

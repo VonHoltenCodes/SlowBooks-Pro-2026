@@ -127,21 +127,24 @@ def test_the_page_offers_the_chart_and_says_what_to_do_when_it_is_empty():
     js = (ROOT / "app/static/js/banking.js").read_text(encoding="utf-8")
     assert "_importOptions(rows, feeds, mapped, kinds) {" in js
     assert 'opts.push(`<option value="acct:${a.account_id}"' in js
-    # each section's row cell draws the list (#718: or says why it is empty)
+    # each section's row cell draws the list (#718: or says why it is empty),
+    # under a name that tells two rows called the same apart
     assert (
-        "BankingPage._importCell('mercury', a.id, a.name, rows, feeds, feed.account_map[a.id], ['bank'])"
-        in js
+        "BankingPage._importCell('mercury', a.id, a.name, rows, feeds, feed.account_map[a.id], ['bank'], "
+        "false, BankingPage._rowSaid(a, feed.accounts))" in js
     )
     assert (
-        "BankingPage._importCell('simplefin', a.id, a.name, rows, feeds, feed.account_map[a.id], ['bank', 'credit_card'])"
-        in js
+        "BankingPage._importCell('simplefin', a.id, a.name, rows, feeds, feed.account_map[a.id], "
+        "['bank', 'credit_card'], false, BankingPage._rowSaid(a, feed.accounts))" in js
     )
     assert "const opts = BankingPage._importOptions(rows, feeds, mapped, kinds);" in js
-    # both saves send a chart account as ledger_mapping
+    # every save sends a chart account as ledger_mapping
     assert (
-        "await API.post('/simplefin/map', { mapping, ledger_mapping, reversed });" in js
+        "return API.post('/simplefin/map', { mapping, ledger_mapping, reversed });"
+        in js
     )
-    assert "await API.post('/mercury/map', { mapping, ledger_mapping });" in js
+    for feed in ("ledgersync", "mercury"):
+        assert f"API.post('/{feed}/map', {{ mapping, ledger_mapping }})," in js, feed
     # a row with nothing to offer says so in the row, with both ways out
     assert "No account in your chart is marked as ${what} yet." in js
     assert ">+ New bank account</button>" in js

@@ -33,6 +33,7 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     company_fixture,
     settle,
 )
+from tests.splash import NO_SPLASH  # noqa: E402
 
 # Each section's key and its heading in each company type's words
 HEADS = {
@@ -148,9 +149,7 @@ def _tab_walk(page, got):
 
 
 def _no_splash(page):
-    page.evaluate(
-        "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-    )
+    page.evaluate(NO_SPLASH)
 
 
 def test_a_business_sees_all_reports_in_sections_alphabetical_within_each(
@@ -269,15 +268,17 @@ def test_a_construction_company_has_a_jobs_section_with_its_job_reports(
             "commitment-status",
             "cost-to-complete",
             "cost-to-complete-forecast",
+            "equipment-earnings",
             "field-ticket-log",
             "job-budget-vs-actual",
             "job-cost-by-vendor",
+            "pending-change-order-log",
             "retainage",
             "compliance",
             "unbilled-job-costs",
             "wip-schedule",
         }
-        assert len(got["cards"]) == 42
+        assert len(got["cards"]) == 44
         _tab_walk(page, got)
     finally:
         page.close()

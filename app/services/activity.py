@@ -336,7 +336,14 @@ _QUIET_FIELDS = {
 }
 # Shown as "<field> changed", never with the values: tax ids and bank numbers
 # a read-only sign-in may not see in their history
-_PRIVATE_FIELDS = {"tax_id", "ssn", "ein", "account_number", "routing_number"}
+_PRIVATE_FIELDS = {
+    "tax_id",
+    "ssn",
+    "ssn_enc",
+    "ein",
+    "account_number",
+    "routing_number",
+}
 # Text long enough to say only that it changed
 _PROSE_FIELDS = {"notes", "memo", "description", "scope_notes", "terms_text"}
 _MONEY_FIELDS = {
@@ -365,6 +372,8 @@ _MONEY_FIELDS = {
 _RATE_FIELDS = {"rate", "unit_cost"}
 # Field names in words; a vocabulary key where the company may say it its way
 _FIELD_WORDS = {
+    # said as changed, never with a value (the snapshot holds none, #1654)
+    "ssn_enc": "Social Security number",
     "date": "Date",
     "due_date": "Due date",
     "expiration_date": "Expiration date",
@@ -1089,6 +1098,43 @@ def _other_number(words: _Words, dt: DocType, doc_id: int, other_id) -> str:
     return "" if number == _number(dt, _row(words.db, dt.table, doc_id)) else number
 
 
+def _held(value) -> bool:
+    """A bill's on_hold as the audit row kept it (a bool, or its text)."""
+    return value is True or str(value).strip().lower() in ("1", "true")
+
+
+# a hold SlowBooks Pro placed, lifted or narrowed itself is written under
+# this name (app/services/program_holds.ACTOR)
+_PROGRAM_ACTOR = "SlowBooks Pro"
+# true of every way a hold's facts go: a paper recorded, a certificate date
+# of today or later (or none) on file, the payment that needed a waiver
+# voided (round 15: "is now on file" was not true of the last)
+_PAPERWORK_ON_FILE = "the paperwork it was placed for is on file or no longer needed"
+
+
+def _only_date_moved(old: dict, new: dict) -> bool:
+    """A hold SlowBooks Pro kept whose certificate date on file changed
+    and is still past (NEW-308), with no other fact gone from it."""
+    was = [k for k in str(old.get("hold_facts") or "").split(",") if k]
+    now = [k for k in str(new.get("hold_facts") or "").split(",") if k]
+    coi = "coi_expired:"
+    moved = any(k.startswith(coi) and k not in now for k in was)
+    others = [k for k in was if not k.startswith(coi)]
+    return moved and all(k in now for k in others)
+
+
+def _hold_reason(values: dict, placed_by=None) -> str | None:
+    """A hold's reason as the feed says it: without the stored "Placed by
+    SlowBooks Pro:" of a hold the program placed (NEW-307); the sentence
+    already says who placed it."""
+    from app.services.bill_holds import shown_reason
+
+    reason = str(values.get("hold_reason") or "").strip()
+    if not reason or reason == REDACTED:
+        return None
+    return shown_reason(reason, placed_by or values.get("hold_placed_by"))
+
+
 def _status_words(value) -> str:
     return str(value or "").replace("_", " ").lower()
 
@@ -1114,15 +1160,37 @@ class _Event:
 
 
 def _group(rows: list[AuditLog]) -> list[list[AuditLog]]:
-    """Rows written by one save: the same actor within a few seconds, in
-    the order they were written."""
+    """Rows written by one save, in the order they were written.
+
+    A row written since 2.33.1 names its save (save_id): the rows with the
+    same id are one save however far apart in time, and rows with another id
+    are another save however close. A row from before has none; those keep
+    the clock's rule they were always read by: the same actor and source,
+    within a few seconds of the row before. A row with an id never joins a
+    group of rows without one, nor the other way round.
+
+    The id stands in for the clock and for nothing else: rows of one save
+    under another actor or source are still a group of their own, as they
+    always were, because an entry is worded from its first row's (a change
+    made past the closing date after the save had begun must still say so)."""
     groups: list[list[AuditLog]] = []
+    saves: dict[tuple[str, str | None, str], list[AuditLog]] = {}
     for r in sorted(rows, key=lambda r: r.id):
+        sid = getattr(r, "save_id", None)
+        if sid:
+            key = (sid, r.username, r.source or "")
+            group = saves.get(key)
+            if group is None:
+                group = saves[key] = []
+                groups.append(group)
+            group.append(r)
+            continue
         if groups:
             last = groups[-1][-1]
             a, b = _utc(last.timestamp), _utc(r.timestamp)
             if (
-                last.username == r.username
+                not getattr(last, "save_id", None)
+                and last.username == r.username
                 and (last.source or "") == (r.source or "")
                 and a is not None
                 and b is not None
@@ -2047,7 +2115,8 @@ class _LineReplay:
 def _without_twins(ledger: list[dict], typed: list[dict]) -> list[dict]:
     """A deposit's journal lines without the twin of each line the person
     typed (B5): the credit on the typed line's account for its amount, one
-    journal line for one typed line."""
+    journal line for one typed line. A fee taken off the deposit (#1689) is
+    typed below zero and its twin is a debit."""
     left = list(ledger)
     for t in typed:
         amount = _decimal(t.get("amount"))
@@ -2055,8 +2124,8 @@ def _without_twins(ledger: list[dict], typed: list[dict]) -> list[dict]:
             if (
                 amount is not None
                 and _same(v.get("account_id"), t.get("account_id"))
-                and _decimal(v.get("credit")) == amount
-                and not _decimal(v.get("debit"))
+                and (_decimal(v.get("credit")) or 0) - (_decimal(v.get("debit")) or 0)
+                == amount
             ):
                 del left[i]
                 break
@@ -2452,6 +2521,13 @@ def _audit_events(
                             f"{noun}{' ' + num if num else ''} created by {who}",
                         )
                     )
+                    if _held(made.get("on_hold")):
+                        # a bill entered on payment hold (#1555)
+                        head = ("hold", f"Put on hold by {who}")
+                        reason = _hold_reason(made)
+                        if reason:
+                            reasons[id(head)] = reason
+                        heads.append(head)
                 elif r.action == "DELETE":
                     heads.append(("deleted", f"{noun} deleted by {who}"))
                 else:
@@ -2483,6 +2559,79 @@ def _audit_events(
                             heads.append(head)
                     if "is_voided" in changed and new.get("is_voided") is True:
                         voided = True
+                    # who placed a hold is said by its sentence, never as
+                    # an edited field (#1569)
+                    hold_skip: set = {"hold_placed_by", "hold_facts"}
+                    if "on_hold" in changed and _held(new.get("on_hold")) != _held(
+                        old.get("on_hold")
+                    ):
+                        # a payment hold put on or released (#1555): its own
+                        # sentence, with the reason typed; a void ends the
+                        # hold with it, said by the void alone
+                        hold_skip = {
+                            "on_hold",
+                            "hold_reason",
+                            "hold_placed_by",
+                            "hold_facts",
+                        }
+                        if _held(new.get("on_hold")) and (
+                            new.get("hold_placed_by") == "program"
+                        ):
+                            # placed by SlowBooks Pro from the paperwork
+                            # (#1569): said so. Since round 14 the row is
+                            # SlowBooks Pro's own, and the reason after it
+                            # says why; a row a build before that wrote
+                            # under a person still names whose change it
+                            # followed.
+                            head = (
+                                "hold",
+                                (
+                                    "Put on hold by SlowBooks Pro"
+                                    if r.username == _PROGRAM_ACTOR
+                                    else "Put on hold by SlowBooks Pro after "
+                                    f"a change by {who}"
+                                ),
+                            )
+                            reason = _hold_reason(new)
+                            if reason:
+                                reasons[id(head)] = reason
+                            heads.append(head)
+                        elif _held(new.get("on_hold")):
+                            head = ("hold", f"Put on hold by {who}")
+                            reason = _hold_reason(new)
+                            if reason:
+                                reasons[id(head)] = reason
+                            heads.append(head)
+                        elif not voided:
+                            head = ("hold", f"Hold released by {who}")
+                            if r.username == _PROGRAM_ACTOR:
+                                # SlowBooks Pro lifted its own hold: the
+                                # paperwork it waited for is on file (R13)
+                                reasons[id(head)] = _PAPERWORK_ON_FILE
+                            heads.append(head)
+                    elif r.username == _PROGRAM_ACTOR and "hold_reason" in changed:
+                        # SlowBooks Pro kept its hold for what is still
+                        # missing, the rest now on file (R13), or for
+                        # another paper missing now where every one it was
+                        # placed for is in (round 15, P14-1)
+                        hold_skip = {"hold_reason", "hold_placed_by", "hold_facts"}
+                        if _only_date_moved(old, new):
+                            # nothing arrived: the certificate's date on
+                            # file changed and is still past (NEW-308)
+                            head = (
+                                "hold",
+                                f"Hold kept by {who} with the certificate of "
+                                "insurance date now on file",
+                            )
+                        else:
+                            head = (
+                                "hold",
+                                f"Hold kept by {who} for what is still missing",
+                            )
+                        reason = _hold_reason(new, "program")
+                        if reason:
+                            reasons[id(head)] = reason
+                        heads.append(head)
                     if voided:
                         reason = str(new.get("void_reason") or "").strip()
                         head = ("voided", f"Voided by {who}")
@@ -2526,14 +2675,19 @@ def _audit_events(
                     totals = {f for f in changed if _is_total_field(f)}
                     details.extend(
                         c
-                        for c in _changes(words, r, skip=_VOID_FIELDS | folded | totals)
+                        for c in _changes(
+                            words, r, skip=_VOID_FIELDS | folded | totals | hold_skip
+                        )
                         if not c.startswith("Void ")
                     )
                     tail.extend(
                         _changes(
                             words,
                             r,
-                            skip=_VOID_FIELDS | folded | (set(changed) - totals),
+                            skip=_VOID_FIELDS
+                            | folded
+                            | hold_skip
+                            | (set(changed) - totals),
                         )
                     )
             elif r.table_name in line_tables:
@@ -2604,7 +2758,7 @@ def _audit_events(
                     first.id * 10 + i,
                     actor,
                     kind,
-                    text + ("" if text.endswith((".", "!", "?")) else "."),
+                    text + ("" if text.endswith((".", "!", "?", "\u2026")) else "."),
                     (details if i == primary else []) + own_details.get(id(head), []),
                 )
             )

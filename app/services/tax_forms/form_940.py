@@ -20,6 +20,7 @@ from sqlalchemy.orm import joinedload, selectinload
 
 from app.models.payroll import PayRun, PayStub, PayRunStatus
 from app.services.accounting import _q
+from app.services.earnings_types import non_cash_total
 from app.services.payroll_service import FUTA_WAGE_BASE, stub_taxable_wages
 from app.services.pdf_service import _jinja_env, render_pdf
 
@@ -63,6 +64,7 @@ def _year_stubs(db, year: int) -> list[PayStub]:
             joinedload(PayStub.pay_run),
             joinedload(PayStub.employee),
             selectinload(PayStub.benefits),
+            selectinload(PayStub.earnings),
         )
         .filter(PayRun.status == PayRunStatus.PROCESSED)
         .filter(PayRun.pay_date >= start)
@@ -77,7 +79,8 @@ def compute_940(db, year: int, legacy: bool = False) -> dict:
     FUTA taxable wages are computed per employee, capped at the $7,000 wage
     base; payments above the cap are exempt. A stub's FUTA wages are what
     the paycheck taxed: gross less Section 125 and the like (which are
-    exempt payments, line 4), never a 401(k).
+    exempt payments, line 4) and the earnings FUTA does not apply to
+    (#1690), never a 401(k).
 
     `legacy` measures each stub's gross instead, as SlowBooks did before
     2.29.0: Form history's Check uses it (document_check).
@@ -111,10 +114,14 @@ def compute_940(db, year: int, legacy: bool = False) -> dict:
     for s in sorted(stubs, key=lambda x: (x.pay_run.pay_date, x.id)):
         emp_id = s.employee_id
         gross = Decimal(str(s.gross_pay or 0))
+        if not legacy:
+            # line 3 is every payment, exempt or not: what was taxed and not
+            # paid in cash is one (#1729)
+            gross += non_cash_total(s)
         total_payments += gross
         futa_tax += Decimal(str(s.futa_tax or 0))
 
-        futa_wages = gross if legacy else stub_taxable_wages(s)["fica"]
+        futa_wages = gross if legacy else stub_taxable_wages(s)["futa"]
         prior = paid_by_employee.get(emp_id, Decimal("0"))
         if prior >= FUTA_WAGE_BASE:
             taxable = Decimal("0")

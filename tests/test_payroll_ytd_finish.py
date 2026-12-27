@@ -242,6 +242,12 @@ def test_stub_taxable_wages_follows_each_taxs_treatment():
         "federal": D("4150"),
         "state": D("4150"),
         "fica": D("4500"),
+        # with no earnings type line (#1690) each tax's own wages are these
+        "local": D("4150"),
+        "ss": D("4500"),
+        "medicare": D("4500"),
+        "futa": D("4500"),
+        "suta": D("4500"),
     }
     # a stub with no codes: the typed pre-tax amount never reduces FICA
     bare = NS(gross_pay=D("2000"), pretax_deductions=D("100"), benefits=[])

@@ -34,6 +34,8 @@ from app.services.closing_date import check_closing_date
 from app.services.dimensions import require_dimensions
 from app.services import request_keys
 from app.services.audit import _actor
+from app.services.bill_holds import held_message, refuse_if_draft, refuse_if_held
+from app.services import program_holds
 from app.schemas.common import BIGINT_MAX
 
 router = APIRouter(prefix="/api/bill-payments", tags=["bill_payments"])
@@ -101,6 +103,19 @@ def _validated(db: Session, payment: BillPayment) -> BillPaymentResponse:
     return resp
 
 
+def _default_pay_from_account_id(db: Session) -> int | None:
+    """The active bank or credit card account Settings names as the default
+    pay-from account (#1457), or None when unset or no longer offered."""
+    from app.models.accounts import Account
+    from app.services.settings_service import get_setting_raw
+
+    text = str(get_setting_raw(db, "default_pay_from_account_id") or "").strip()
+    acct = db.get(Account, int(text)) if text.isdigit() else None
+    if acct is None or not acct.bank_kind or acct.is_active is False:
+        return None
+    return acct.id
+
+
 def _fill_can_take(
     db: Session, payment: BillPayment, resp: BillPaymentResponse
 ) -> None:
@@ -165,6 +180,28 @@ def create_bill_payment(
         raise HTTPException(status_code=404, detail="Vendor not found")
     # the payment's class (#686): one that exists and is not archived
     require_dimensions(db, data.class_id)
+
+    # A bill a paperwork fact stands for, in a company that lets SlowBooks
+    # Pro hold bills (#1569), is held now rather than paid: a certificate of
+    # insurance expires by the date alone. The hold is kept, the payment is
+    # not made, and the answer is the held bill's sentence. (A payment from
+    # the bank feed or a replaced payment meets holds already placed.)
+    # A hold SlowBooks Pro placed whose paperwork is now on file is lifted
+    # first, with the setting on or off (place rechecks before it places).
+    if request is not None:
+        asked = {a.bill_id for a in data.allocations}
+        newly_held = program_holds.place(
+            db,
+            db.query(Bill)
+            .filter(Bill.id.in_(sorted(asked)), Bill.vendor_id == data.vendor_id)
+            .order_by(Bill.id)
+            .all(),
+        )
+        if newly_held:
+            if isinstance(replay, request_keys.Reservation):
+                db.delete(replay.row)
+            db.commit()
+            raise HTTPException(status_code=409, detail=held_message(newly_held[0]))
 
     # A Sub whose certificate of insurance had expired by the payment date is
     # not paid without an explicit override, which the payment records (#553).
@@ -232,7 +269,8 @@ def create_bill_payment(
     # bill balances left behind (#284: the default bank answered None
     # when 1000 was missing, and the payment committed without a journal).
     ap_id = get_ap_account_id(db)
-    bank_id = data.pay_from_account_id or get_checking_account_id(db)
+    pay_from_id = data.pay_from_account_id or _default_pay_from_account_id(db)
+    bank_id = pay_from_id or get_checking_account_id(db)
     # a check number the paying account already has (#481): after the
     # replay check, so a payment sent again answers with itself
     refuse_duplicate(db, bank_id, data.check_number, allow=allow_duplicate_check_number)
@@ -243,7 +281,7 @@ def create_bill_payment(
         amount=data.amount,
         method=data.method,
         check_number=data.check_number,
-        pay_from_account_id=data.pay_from_account_id,
+        pay_from_account_id=pay_from_id,
         notes=data.notes,
         currency=pay_currency,
         exchange_rate=pay_rate,
@@ -283,6 +321,15 @@ def create_bill_payment(
                 status_code=400,
                 detail=f"Bill {bill.bill_number} belongs to a different vendor.",
             )
+        if bill.status == BillStatus.VOID:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Bill {bill.bill_number} is voided.",
+            )
+        # a draft posts nothing yet: paid by no means until it is (#1586)
+        refuse_if_draft(bill)
+        # a bill on payment hold is paid by no means until released (#1555)
+        refuse_if_held(bill)
         if alloc_data.amount > float(bill.balance_due):
             # in the words Receive payment uses for an invoice (W-192); the
             # same bill twice is met here with what the first left due
@@ -446,6 +493,10 @@ def create_bill_payment(
 
     db.flush()
     db.refresh(payment)
+    # a Sub paid without an unconditional waiver on file: its other open
+    # bills on the job wait for it, in a company that lets SlowBooks Pro
+    # hold bills (#1569)
+    program_holds.place_for_vendors(db, [vendor.id])
     resp = _validated(db, payment)
     resp.vendor_name = vendor.name
     resp.discounts = _discounts(db, payment)
@@ -513,6 +564,8 @@ def add_discount(
     bill = db.query(Bill).filter(Bill.id == data.bill_id).with_for_update().first()
     if not bill:
         raise HTTPException(status_code=404, detail="Bill not found")
+    # a discount settles the bill as a payment does: not while it is held
+    refuse_if_held(bill)
     number = bill.bill_number
     paid = next((a for a in payment.allocations if a.bill_id == bill.id), None)
     if paid is None:

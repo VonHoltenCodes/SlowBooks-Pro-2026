@@ -334,7 +334,8 @@ def test_income_by_customer_pdf_and_csv_follow_the_basis(client, books, monkeypa
     for basis in ("accrual", "cash"):
         data = _get(client, "income-by-customer", OCT, basis)
         (section,) = income_by_customer_sections(data)
-        assert section["period"].endswith("(cash basis)") == (basis == "cash")
+        # each basis is named, the accrual one too (#1630)
+        assert section["period"].endswith(f"({basis} basis)")
         assert ("Not income" in section["columns"]) == (basis == "accrual")
         last = section["rows"][-1]
         assert last["style"] == "grand-total" and last["cells"][0] == "TOTAL"
@@ -344,11 +345,13 @@ def test_income_by_customer_pdf_and_csv_follow_the_basis(client, books, monkeypa
             "application/pdf"
         )
         assert "Income by Customer" in pages[-1] and "TOTAL" in pages[-1]
+        assert f"({basis} basis)" in pages[-1]
         assert ("(cash basis)" in pages[-1]) == (basis == "cash")
         csv_text = _ok_text(
             client, f"/api/reports/income-by-customer/csv?{OCT}&basis={basis}"
         )
         lines = csv_text.splitlines()
+        assert f"({basis} basis)" in csv_text
         assert ("(cash basis)" in csv_text) == (basis == "cash")
         assert lines[-1].startswith("TOTAL,") and (
             f",{data['total_sales']:.2f}," in lines[-1]

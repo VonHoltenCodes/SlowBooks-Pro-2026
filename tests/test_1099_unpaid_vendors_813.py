@@ -1,7 +1,9 @@
 """A 1099 vendor paid $0.00 in the year is off the Tax Forms list and its
 picker (#813): it has no form to file. `unpaid` counts them, so the picker
-can say "No 1099-NEC vendor was paid in 2026" rather than telling the
-person to mark vendors who are marked already."""
+can say no 1099-NEC vendor has payments to report for the year rather than
+telling the person to mark vendors who are marked already. The line also
+covers a vendor paid only from a credit card account (#1756, 2.33.4 gate
+W1-3): that vendor was paid, so the picker does not say nobody was."""
 
 from pathlib import Path
 
@@ -27,7 +29,12 @@ def test_an_unpaid_1099_vendor_is_not_listed(client, seed_accounts):
     assert unpaid["id"] not in [v["vendor_id"] for v in data["vendors"]]
 
 
-def test_the_picker_says_nobody_was_paid():
+def test_the_picker_says_nobody_has_payments_to_report():
     js = (ROOT / "app/static/js/tax_forms.js").read_text(encoding="utf-8")
-    assert "No 1099-NEC vendor was paid in ${escapeHtml(String(data.year))}" in js
+    assert (
+        "No 1099-NEC vendor has payments to report for ${escapeHtml(String(data.year))}"
+        " (card payments are left off)"
+    ) in js
+    # a vendor paid by card was paid: the line must not say nobody was
+    assert "No 1099-NEC vendor was paid in" not in js
     assert "data.unpaid" in js

@@ -1289,8 +1289,18 @@ def _append_at_cost(
 
 
 def current_valuation(db: Session) -> dict:
-    """Return aggregate inventory valuation: total_value, item_count, low_stock_count."""
-    items = db.query(Item).filter(Item.track_inventory, Item.is_active).all()  # noqa
+    """Return aggregate inventory valuation: total_value, item_count, low_stock_count.
+
+    An inactive item that still has stock is valued with the rest (#1804).
+    Making an item inactive posts nothing and leaves its quantity and cost
+    alone, so the ledger still holds what it is worth; left out of here,
+    the total stopped matching the ledger. It is not counted as low on
+    stock: nobody reorders an item taken off the lists."""
+    items = [
+        it
+        for it in db.query(Item).filter(Item.track_inventory).all()  # noqa
+        if it.is_active or Decimal(str(it.quantity_on_hand or 0)) != 0
+    ]
     total_value = Decimal("0")
     item_count = 0
     low_stock = 0
@@ -1299,8 +1309,10 @@ def current_valuation(db: Session) -> dict:
         avg = Decimal(str(it.avg_cost or 0))
         total_value += qty * avg
         item_count += 1
-        if Decimal(str(it.reorder_point or 0)) > 0 and qty <= Decimal(
-            str(it.reorder_point)
+        if (
+            it.is_active
+            and Decimal(str(it.reorder_point or 0)) > 0
+            and qty <= Decimal(str(it.reorder_point))
         ):
             low_stock += 1
     total_value = _q(total_value)

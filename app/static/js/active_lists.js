@@ -111,9 +111,9 @@ const ActiveLists = {
         if (!active) {
             const open = Number(record.balance || 0);
             if (k.money && Math.abs(open) >= 0.005
-                && !confirm(`${name} has ${formatCurrency(open)} open. Make this ${k.noun()} inactive anyway? `
-                    + 'Its documents stay as they are; it only leaves the pickers.')) return;
-            if (k.payroll && !confirm(`Make ${name} inactive? An inactive employee isn't included in new pay runs.`)) return;
+                && !(await askConfirm(`${name} has ${formatCurrency(open)} open. Make this ${k.noun()} inactive anyway? `
+                    + 'Its documents stay as they are; it only leaves the pickers.'))) return;
+            if (k.payroll && !(await askConfirm(`Make ${name} inactive? An inactive employee isn't included in new pay runs.`))) return;
         }
         try {
             try {
@@ -122,7 +122,7 @@ const ActiveLists = {
                 // A parent customer with active sub-customers asks about
                 // them (#638): yes makes them inactive with it.
                 if (!(err.status === 409 && err.detail && err.detail.error === 'active_subs')) throw err;
-                if (!confirm(err.detail.message)) return;
+                if (!(await askConfirm(err.detail.message))) return;
                 await API.put(`${k.api}/${id}?with_subs=true`, { is_active: active });
             }
             toast(active ? `${name} is active again` : `${name} is inactive: kept on file, out of the pickers`);

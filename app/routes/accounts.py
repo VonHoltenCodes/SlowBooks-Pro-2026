@@ -937,9 +937,13 @@ def delete_account(account_id: int, db: Session = Depends(get_db)):
     # Anything else still pointing at it — an item's income account, a
     # vendor's default expense account, a bank feed, a budget line. Named,
     # because "referenced by other records" tells the operator nothing about
-    # where to go and undo it.
+    # where to go and undo it. Its tax line choices are settings about the
+    # account, not records: they go with it (#1574).
     others = [
-        (t, n) for t, n in _referencing_rows(db, account_id) if t != "transaction lines"
+        (t, n)
+        for t, n in _referencing_rows(db, account_id)
+        if t
+        not in ("transaction lines", "tax line assignments", "tax category mappings")
     ]
     if others:
         where = ", ".join(f"{n} in {t}" for t, n in others)
@@ -952,6 +956,9 @@ def delete_account(account_id: int, db: Session = Depends(get_db)):
             ),
         )
 
+    from app.services.tax_lines import forget_account
+
+    forget_account(db, account_id)
     db.delete(account)
     try:
         db.commit()

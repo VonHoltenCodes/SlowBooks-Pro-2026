@@ -40,6 +40,9 @@ function load(total) {
         formatCurrency: value => '$' + value,
     };
     vm.createContext(context);
+    // the row's buttons are drawn by utils.js's rowAction (#1647)
+    const utilsSrc = fs.readFileSync(path.join(__dirname, '../../app/static/js/utils.js'), 'utf8');
+    vm.runInContext(utilsSrc.slice(utilsSrc.indexOf('let _rowActionSeq = 0;'), utilsSrc.indexOf('// An unavailable row action (rowAction) does nothing')), context);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../../app/static/js/journal.js'), 'utf8') + '\nthis.JournalPage = JournalPage;', context);
     for (const id of ['journal-count', 'journal-range-note', 'journal-list']) {
         nodes[id] = { textContent: '', innerHTML: '', setAttribute() {}, focus() {}, contains: () => false };

@@ -18,6 +18,8 @@ from sqlalchemy import (
     Enum,
     Boolean,
     ForeignKey,
+    Index,
+    false,
     func,
 )
 from sqlalchemy.orm import relationship
@@ -95,7 +97,23 @@ class Employee(Base):
     id = Column(Integer, primary_key=True, index=True)
     first_name = Column(String(100), nullable=False)
     last_name = Column(String(100), nullable=False)
+    # The company's own number for the employee (2.33.1): typed by the
+    # company, never made up by SlowBooks Pro and never a Social Security
+    # number (app.services.employee_number checks it). Optional; unique
+    # among employees when given, compared without regard to case (the
+    # index uq_employees_employee_number_lower, below the class).
+    employee_number = Column(String(20), nullable=True)
     ssn_last_four = Column(String(4), nullable=True)
+    # The full Social Security number (#1654), for the documents that must
+    # carry it: fund reports and year-end wage forms. Encrypted with the
+    # payroll key the way a direct-deposit account number is
+    # (app.services.encryption; the key is kept outside the database), and
+    # read only through app.services.employee_ssn, which writes an audit row
+    # for every read. Never part of an API answer: the API says
+    # `has_full_ssn` and the last four. `ssn_last_four` is kept in step with
+    # it. An audit snapshot shows this column as changed, never its value
+    # (the `_enc` suffix, app.services.audit_redaction).
+    ssn_enc = Column(Text, nullable=True)
     pay_type = Column(Enum(PayType), default=PayType.HOURLY)
     pay_rate = Column(Numeric(15, 2), default=0)  # hourly rate or annual salary
     pay_frequency = Column(Enum(PayFrequency), default=PayFrequency.BIWEEKLY)
@@ -133,6 +151,24 @@ class Employee(Base):
     state_extra_withholding = Column(Numeric(15, 2), nullable=False, default=0)
     state_rate_override = Column(Numeric(6, 3), nullable=True)
     local_tax_rate = Column(Numeric(6, 3), nullable=True)
+    # Local tax jurisdictions (#1691, app/models/local_tax.py): where the
+    # employee lives and where the work is. With either one set, local tax is
+    # figured from the jurisdictions and local_tax_rate is not used; with
+    # neither, local_tax_rate is used as it always was.
+    resident_tax_jurisdiction_id = Column(
+        Integer, ForeignKey("local_tax_jurisdictions.id"), nullable=True, index=True
+    )
+    work_tax_jurisdiction_id = Column(
+        Integer, ForeignKey("local_tax_jurisdictions.id"), nullable=True, index=True
+    )
+    # Exempt from the Local Services Tax, and why (LST_EXEMPT_REASONS)
+    lst_exempt = Column(Boolean, nullable=False, default=False, server_default=false())
+    lst_exempt_reason = Column(String(20), nullable=True)
+    # A more than 2% shareholder of the S corporation, or family counted as
+    # one (#1729): who an earnings type "for shareholders only" may be paid to
+    scorp_shareholder = Column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
     # Job costing: loaded hourly cost (blank = pay rate; salary / 2080) and a
     # burden % that overrides the labor cost type's
     cost_rate = Column(Numeric(15, 2), nullable=True)
@@ -142,6 +178,23 @@ class Employee(Base):
     employee_group_id = Column(
         Integer, ForeignKey("employee_groups.id"), nullable=True, index=True
     )
+    # Union payroll (#1654): the home local and the classification the
+    # employee works in by default. Pay runs take the wage and the funds
+    # from the local's sheet in force (app/models/union_payroll.py).
+    union_local_id = Column(
+        Integer, ForeignKey("union_locals.id"), nullable=True, index=True
+    )
+    union_classification_id = Column(
+        Integer, ForeignKey("union_classifications.id"), nullable=True, index=True
+    )
+    # The member's number with the union, as fund reports print it (#1654,
+    # piece 3); optional text, shown on the form only with the switch on.
+    union_member_number = Column(String(40), nullable=True)
+    # Hours credited toward the next apprentice step (#1654, a sheet with
+    # "apprentice steps advance by hours"): a starting figure the user types,
+    # then each processed pay run adds the hours worked in the home
+    # classification.
+    union_step_hours = Column(Numeric(10, 2), nullable=True)
 
     hire_date = Column(Date, nullable=True)
     is_active = Column(Boolean, default=True)
@@ -206,6 +259,11 @@ class Employee(Base):
         return f"{self.first_name} {self.last_name}"
 
     @property
+    def has_full_ssn(self) -> bool:
+        """Whether a full Social Security number is on file (never the number)."""
+        return bool(self.ssn_enc)
+
+    @property
     def portal_token(self) -> str | None:
         """The self-service link's token, decrypted for an administrator to
         copy; None when there is none, or when it was saved under a payroll
@@ -222,6 +280,16 @@ class Employee(Base):
 
         self.portal_token_hash = portal_token_digest(token) if token else None
         self.portal_token_enc = encrypt(token) if token else None
+
+
+# An employee number belongs to one employee, whatever its case: "a-7" and
+# "A-7" are the same number. Blank is NULL, and any number of employees may
+# have none.
+Index(
+    "uq_employees_employee_number_lower",
+    func.lower(Employee.employee_number),
+    unique=True,
+)
 
 
 class PayRun(Base):
@@ -248,6 +316,10 @@ class PayRun(Base):
     # draft was figured: its wage bases came from the old figures, so it is
     # not processed until it is figured again.
     stale_reason = Column(String(500), nullable=True)
+    # The states a person chose to figure with an earlier year's tables
+    # because SlowBooks Pro had none of the pay date's year for them
+    # (#1590): "ID:2026,IL:2026". None when every state used its own year's.
+    prior_state_tables = Column(String(200), nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
@@ -319,4 +391,35 @@ class PayStub(Base):
         back_populates="pay_stub",
         cascade="all, delete-orphan",
         order_by="PayStubBenefit.sequence",
+    )
+    # Union payroll (#1654): the wages paid and the funds charged from a
+    # rate sheet, frozen with the stub (empty for every other stub)
+    union_wages = relationship(
+        "PayStubUnionWage",
+        back_populates="pay_stub",
+        cascade="all, delete-orphan",
+        order_by="PayStubUnionWage.sort_order",
+    )
+    union_funds = relationship(
+        "PayStubUnionFund",
+        back_populates="pay_stub",
+        cascade="all, delete-orphan",
+        order_by="PayStubUnionFund.sort_order",
+    )
+    # Earnings types (#1690): the lines of the company's own pay items, in
+    # gross_pay, frozen with the stub (empty for every other stub)
+    earnings = relationship(
+        "PayStubEarning",
+        back_populates="pay_stub",
+        cascade="all, delete-orphan",
+        order_by="PayStubEarning.sort_order",
+    )
+    # Local taxes figured from jurisdictions (#1691), frozen with the stub:
+    # the earned income tax row, then the Local Services Tax row (empty for
+    # every other stub)
+    local_taxes = relationship(
+        "PayStubLocalTax",
+        back_populates="pay_stub",
+        cascade="all, delete-orphan",
+        order_by="PayStubLocalTax.kind",
     )

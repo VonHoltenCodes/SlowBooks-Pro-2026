@@ -32,6 +32,8 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
+from playwright.sync_api import expect  # noqa: E402
+
 from tests.test_browser_text_size import _open as _open_sized  # noqa: E402
 from tests.test_readonly_browser import _signed_in, _user  # noqa: E402
 from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
@@ -42,6 +44,7 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     company_fixture,
     settle,
 )
+from tests.splash import NO_SPLASH  # noqa: E402
 
 SHIPPED = [
     "home",
@@ -79,9 +82,7 @@ RACK = """() => [...document.querySelectorAll('#fast-rack .tb-btn')].map(b => ({
 
 def _no_splash(page):
     # a fresh profile: the terms keep the splash up, over the bar
-    page.evaluate(
-        "() => { const s = document.getElementById('splash'); if (s) s.classList.add('hidden'); }"
-    )
+    page.evaluate(NO_SPLASH)
 
 
 def _put(client, items):
@@ -94,6 +95,15 @@ def _saved(client):
 
 def _ids(page):
     return [b["id"] for b in page.evaluate(RACK)]
+
+
+def _bar_has(page, count):
+    """Wait for the bar Save draws. The save is in the books before the
+    script that asked for it runs again and draws the bar, so a look right
+    after the answer can still see the old one. A locator's own wait, not
+    wait_for_function: that one evals in the page when it has to poll, and
+    the app's CSP refuses it."""
+    expect(page.locator("#fast-rack .tb-btn")).to_have_count(count)
 
 
 def _names_in_group(page, names):
@@ -331,6 +341,7 @@ def test_settings_arranges_it_and_save_draws_the_bar_at_once(browser, company):
             "journal",
         ]
         # the bar is drawn again at once, no reload
+        _bar_has(page, len(saved))
         assert _ids(page) == saved
         # Reset, then Save: the shipped set again
         page.click("#fr-reset")
@@ -338,6 +349,7 @@ def test_settings_arranges_it_and_save_draws_the_bar_at_once(browser, company):
         page.click("#fr-save")
         settle(page, handled)
         assert _saved(company) == SHIPPED
+        _bar_has(page, len(SHIPPED))
         assert _ids(page) == SHIPPED
         # and it is the server's: a fresh window reads it back
         _put(company, ["reports", "home"])

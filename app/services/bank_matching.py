@@ -117,11 +117,24 @@ def _link(bt: BankTransaction, line: TransactionLine, status: str) -> None:
     line.cleared = True
 
 
+def _check_key(value) -> str:
+    """A check number as either side writes it: "001052" and "1052" are one
+    number. "" for none, and for a reference that is not a number (a
+    confirmation code, an invoice number), which says nothing about which
+    check it is."""
+    text = str(value or "").strip()
+    return text.lstrip("0") if text.isdigit() else ""
+
+
 def auto_match(db: Session, bank_account: BankAccount, rows) -> int:
     """Link each unmatched statement line to the one nearest ledger line
     with its amount within ±AUTO_WINDOW_DAYS. A check number narrows to
-    lines carrying it as reference. Two candidates at the same distance is
-    ambiguity, and ambiguity stays unmatched — no guessing."""
+    lines carrying it as reference, and rules out a line carrying another
+    check's number: the statement says check 1052 cleared, so check 1051
+    of the same amount is not it, and was being cleared in its place
+    (#1797). A line with no number of its own still matches on the amount
+    and the date. Two candidates at the same distance is ambiguity, and
+    ambiguity stays unmatched — no guessing."""
     if not bank_account.account_id:
         return 0
     consumed: set[int] = set()
@@ -133,9 +146,17 @@ def auto_match(db: Session, bank_account: BankAccount, rows) -> int:
             db, bank_account.account_id, bt.amount, bt.date, AUTO_WINDOW_DAYS, consumed
         )
         if bt.check_number:
-            by_ref = [c for c in cands if c["reference"] == bt.check_number]
+            number = _check_key(bt.check_number)
+            by_ref = [
+                c
+                for c in cands
+                if c["reference"] == bt.check_number
+                or (number and _check_key(c["reference"]) == number)
+            ]
             if by_ref:
                 cands = by_ref
+            elif number:
+                cands = [c for c in cands if not _check_key(c["reference"])]
         if not cands:
             continue
         nearest = [c for c in cands if c["days_off"] == cands[0]["days_off"]]
@@ -236,7 +257,7 @@ def _entry_vendor(
         if not vendor:
             raise HTTPException(status_code=404, detail="Vendor not found")
         return vendor
-    rule = rule_for(db, bt.payee, bt.amount) if rule_vendor else None
+    rule = rule_for(db, bt.payee, bt.amount, bt.description) if rule_vendor else None
     if rule is not None and rule.vendor_id:
         vendor = db.query(Vendor).filter(Vendor.id == rule.vendor_id).first()
         if vendor is not None:
@@ -307,7 +328,7 @@ def add(
     if not splits:
         from app.services.bank_rules_engine import rule_customer, rule_for, rule_memo
 
-        rule = rule_for(db, bt.payee, bt.amount)
+        rule = rule_for(db, bt.payee, bt.amount, bt.description)
         rule_cust = rule_customer(db, rule, bt.amount)
         rule_text = rule_memo(rule)
         if customer_id is None and rule_cust is not None:
@@ -334,7 +355,7 @@ def add(
         # the caller named none; a split's lines carry their own
         from app.services.bank_rules_engine import rule_dimensions
 
-        rule_class, rule_job = rule_dimensions(db, bt.payee, bt.amount)
+        rule_class, rule_job = rule_dimensions(db, bt.payee, bt.amount, bt.description)
         class_id = class_id if class_id is not None else rule_class
         job_id = job_id if job_id is not None else rule_job
     costs = None
@@ -374,8 +395,11 @@ def add(
         .first()
     )
     _link(bt, line, "added")
-    if category_account_id:
+    if category_account_id and category_account_id != bt.category_account_id:
+        # a category named for the line is a pick of its own, not the
+        # rule's (#1578)
         bt.category_account_id = category_account_id
+        bt.category_rule_id = None
     # the entry has them now; the line is out of To review (#904)
     clear_picks(bt)
     return bt
@@ -474,7 +498,7 @@ def _check_cost_picks(db: Session, bt: BankTransaction, picks: dict) -> None:
     if job_id is None:
         from app.services.bank_rules_engine import rule_dimensions
 
-        job_id = rule_dimensions(db, bt.payee, bt.amount)[1]
+        job_id = rule_dimensions(db, bt.payee, bt.amount, bt.description)[1]
     if not sent:
         # the job changed alone: the kept pair stays while there is a job
         if job_id is None:
@@ -509,7 +533,7 @@ def _entry_costs(db, bt, job_id, cost_code_id, cost_type):
             return code, kind
     from app.services.bank_rules_engine import rule_costs, rule_for
 
-    return rule_costs(db, rule_for(db, bt.payee, bt.amount), job_id)
+    return rule_costs(db, rule_for(db, bt.payee, bt.amount, bt.description), job_id)
 
 
 def _with_picks(db, bt, class_id, job_id, vendor_id, customer_id, payee):
@@ -625,8 +649,11 @@ def set_category(
             status_code=400,
             detail="This statement line is already in the books; its category can't change here",
         )
+    # a category picked or cleared by hand names no rule (#1578): no rule
+    # run replaces it, and deleting or changing a rule leaves it be
     if category_account_id is None:
         bt.category_account_id = None
+        bt.category_rule_id = None
         return bt
     category = db.query(Account).filter(Account.id == category_account_id).first()
     if not category:
@@ -638,6 +665,7 @@ def set_category(
             detail="Pick a category other than the account the statement is for",
         )
     bt.category_account_id = category.id
+    bt.category_rule_id = None
     return bt
 
 

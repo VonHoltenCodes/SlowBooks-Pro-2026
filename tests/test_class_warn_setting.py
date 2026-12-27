@@ -28,7 +28,7 @@ JS = Path(__file__).resolve().parents[1] / "app" / "static" / "js"
 
 FORMS = {
     "bills.js": "ClassWarn.ok(form, { rows: '#bill-lines tr', cls: 'line-function' })",
-    "journal.js": "ClassWarn.ok(form, { rows: '#je-lines tr', cls: 'je-function' })",
+    "journal.js": "ClassWarn.ok(form, { rows: '#je-lines tr', cls: 'je-function', used: JournalPage.lineStarted })",
     "invoices.js": "ClassWarn.ok(form, { rows: '#inv-lines tr', cls: 'line-class' })",
     "expenses.js": "ClassWarn.ok(form, { rows: '#expense-lines tr', cls: 'line-function' })",
     "cc_charges.js": "ClassWarn.ok(form)",
@@ -133,16 +133,23 @@ def test_the_line_cell_is_for_every_company_and_the_function_cell_for_nonprofits
     assert "if (!Nonprofit.enabled()) return;" not in load
     assert "API.get('/classes?include_archived=true')" in load
     # shown once a class of the company's own exists; a nonprofit's always
+    # (#1648: and while Classes is on; off, the cell is drawn hidden,
+    # holding the line's class)
+    assert "return ClassPick.shown()" in np
     assert (
-        "return Nonprofit.enabled() || (Nonprofit._funds || []).some(f => !f.is_system_default && !f.is_archived);"
+        "&& (Nonprofit.enabled() || (Nonprofit._funds || []).some(f => !f.is_system_default && !f.is_archived));"
         in np
     )
-    cell = np[np.index("classCellHtml(cls, fundSelected) {") : np.index("headHtml() {")]
-    assert "if (!Nonprofit.lineClassShown()) return '';" in cell
-    assert 'class="${cls}-fund" data-no-search>' in cell  # named by nameFields
-    assert '<option value="">Same as header</option>' in cell
+    # the cell through the shared class pickers (#1648)
+    cell = np[
+        np.index("classCellHtml(cls, fundSelected, empty = 'Same as header') {") :
+    ]
+    cell = cell[: cell.index("headHtml() {")]
+    assert "if (!Nonprofit._lineClassDrawn()) return '';" in cell
+    assert "cls: `${cls}-fund`, attrs: ' data-no-search'" in cell  # nameFields
+    assert 'lead: `<option value="">${empty}</option>`' in cell
     # an archived class a line carries stays a choice
-    assert ".filter(f => !f.is_archived || f.id === fundSelected)" in cell
+    assert "archived: 'own'" in cell
     both = np[np.index("    cellHtml(cls, selected, fundSelected) {") :]
     both = both[: both.index("\n    },")]
     assert "Nonprofit.classCellHtml(cls, fundSelected) + (Nonprofit.enabled()" in both
@@ -197,13 +204,16 @@ def test_every_document_form_asks_before_saving_without_a_class():
     warn = warn[: warn.index("\n};")]
     assert "App.settings.class_warn_blank === 'true'" in warn
     assert "if (!form || !form.class_id) return true;" in warn
-    assert "return confirm(ClassWarn.message());" in warn
+    assert "return await askConfirm(ClassWarn.message());" in warn
     # the header picker starts blank only with the setting on
     picker = utils[utils.index("async function classFormGroupHtml(selectedId) {") :]
     picker = picker[: picker.index("\n}")]
     assert "const blank = !selectedId && ClassWarn.enabled();" in picker
-    assert re.search(r'<option value="" selected>— choose a \$\{T\(\'class\'\)', picker)
-    assert "c.is_system_default && !blank ? 'selected'" in picker
+    # through the shared class pickers (#1648): blank, or the default chosen
+    assert "lead: blank ? ClassPick.chooseOption() : ''" in picker
+    assert "pickDefault: !blank" in picker
+    choose = utils[utils.index("    chooseOption() {") :]
+    assert re.search(r'<option value="" selected>— choose a \$\{T\(\'class\'\)', choose)
 
 
 def test_settings_draws_the_checkbox_named_and_sends_it_either_way():

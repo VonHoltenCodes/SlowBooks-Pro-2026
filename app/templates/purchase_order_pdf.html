@@ -25,6 +25,12 @@
     .addresses { display: flex; gap: 40px; margin-bottom: 14px; }
     .address-block { flex: 1; }
     .address-label { font-size: 8pt; font-weight: 700; text-transform: uppercase; color: #003366; letter-spacing: 0.05em; margin-bottom: 4px; border-bottom: 1px solid #003366; padding-bottom: 2px; }
+    /* The Attn contact (#1231) is printed on the block's own heading line,
+       at its right end and out of the flow: a document with a contact has
+       every other line exactly where the same document has it without one.
+       A name too long for the line is cut with an ellipsis. */
+    .address-label { position: relative; }
+    .address-label .attn { position: absolute; top: 0; right: 0; max-width: 62%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-transform: none; font-weight: 400; letter-spacing: 0; color: #333; }
     .address-text { font-size: 9pt; color: #333; white-space: normal; }
     table.line-items { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
     table.line-items > thead > tr > th { background: #003366; color: white; padding: 5px 8px; font-size: 8pt; text-transform: uppercase; text-align: left; letter-spacing: 0.03em; }
@@ -65,7 +71,7 @@
 </style>
 </head>
 <body>
-    {% set v = po.vendor %}
+    {% set v = po.vendor %}{% set attn = po.contact_name or (po.contact.display_name if po.contact else '') %}
     <div class="header">
         <div>
             {% if company_logo_data_uri %}<img class="company-logo" src="{{ company_logo_data_uri }}" alt="">{% endif %}
@@ -91,7 +97,7 @@
 
     <div class="addresses">
         <div class="address-block">
-            <div class="address-label">Vendor</div>
+            <div class="address-label">Vendor{% if attn %}<span class="attn">Attn: {{ attn }}</span>{% endif %}</div>
             <div class="address-text">
                 <strong>{{ v.name if v else '' }}</strong><br>
                 {% if v and v.address1 %}{{ v.address1 }}<br>{% endif %}

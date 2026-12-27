@@ -11,6 +11,11 @@
 # the ledger line cannot — the vendor or typed name, the check number and
 # the method — so the slip prints the line with the checks, and an edit
 # reposts the entry from them.
+#
+# A fee taken off the deposit (#1689: a day's card payments that settled net)
+# is a row here too, with an amount below zero and no name, check number or
+# method: money that did not come in. Its posting is a debit to its expense
+# account. A deposit has at most one.
 # ============================================================================
 
 from sqlalchemy import Column, ForeignKey, Integer, Numeric, String

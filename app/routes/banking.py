@@ -388,6 +388,7 @@ def _statement_out(rows: list, db: Session) -> list[dict]:
             "check_number": r.check_number,
             "category_account_id": r.category_account_id,
             "category_name": names.get(r.category_account_id),
+            "category_rule_id": r.category_rule_id,
             "match_status": r.match_status,
             "transaction_id": r.transaction_id,
             "transaction_line_id": r.transaction_line_id,

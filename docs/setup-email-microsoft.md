@@ -61,6 +61,8 @@ them (Step 3 does not apply).
 
 Press **Send test email** at the end of the wizard. It sends to the address you name (e.g. `you@example.com`) through `smtp.office365.com:587` (Microsoft 365) or `smtp-mail.outlook.com:587` (Outlook.com) with STARTTLS. If it fails, the wizard says why in a plain sentence.
 
+While **Send all email to a test address** is on (Settings → Email (SMTP)), the test email goes to the **Test address** instead, as every other email does, and the wizard names that address.
+
 ## Still on a password with Microsoft?
 
 When the sign-in method is **Password** and the mail server is `smtp.office365.com` or `smtp-mail.outlook.com` Settings, Email shows: "Microsoft is turning off password sign-in for Office 365 mail. Switch to Sign in with Microsoft to keep email working." A **Switch** button opens the Microsoft wizard; **Dismiss** hides the warning until you reload the page. A send or test email that Microsoft refuses with a username/password error says the same thing in one sentence.

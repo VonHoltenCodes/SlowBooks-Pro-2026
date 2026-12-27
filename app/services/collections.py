@@ -812,6 +812,7 @@ def run_reminders(
             "ran_on": today.isoformat(),
         },
         notes,
+        db,
     )
 
 
@@ -922,7 +923,10 @@ def remind_invoice(db: Session, invoice_id: int, admin: bool = False) -> dict:
     note = note_for_last_send(db, "reminder", inv.id)
     if note:
         answer["note"] = note
-    return answer
+    from app.services.email_errors import with_test_mode
+
+    # while test mode is on, where it went (#1556)
+    return with_test_mode(db, answer)
 
 
 def invoice_rows(
@@ -1271,5 +1275,7 @@ def run_statements(db: Session, force: bool = False, admin: bool = False) -> dic
     from app.services.email_errors import with_notes
 
     return with_notes(
-        {"sent": sent, "failed": failed, "skipped": skipped, "errors": errors}, notes
+        {"sent": sent, "failed": failed, "skipped": skipped, "errors": errors},
+        notes,
+        db,
     )

@@ -5,8 +5,10 @@ Batch Payments, Pay Bills, Receive Payment, the credit screens and the
 credit-limit check read that page and kept the open ones, so once a
 company had more than 500 an old unpaid one never appeared: the oldest,
 most overdue, the ones most worth collecting. The lists take open_only,
-filtered on the server, and the pages read every page of it. The Invoices
-and Bills list pages show the newest 500 and say so, with Show all.
+filtered on the server, and the pages read every page of it. The record
+lists (Invoices, Bills and the rest) open on their first page and read
+every other row in the background, so each row is reachable through the
+list's pager (#1647; until then they showed the newest 500 with Show all).
 """
 
 import json
@@ -117,7 +119,7 @@ def test_every_screen_that_applies_money_reads_every_open_page():
         ],
         "invoices.js": [
             "fetchAllPages(`/invoices?customer_id=${encodeURIComponent(customer.id)}&open_only=true`)",
-            "listCapNote(rows, 500, 'InvoicesPage.showAll()'",
+            "listSource('/invoices?is_sales_receipt=false')",
         ],
     }
     for name, needles in uses.items():
@@ -126,7 +128,7 @@ def test_every_screen_that_applies_money_reads_every_open_page():
             assert needle in text, (name, needle)
     bills = (JS / "bills.js").read_text(encoding="utf-8")
     assert "API.get('/bills?status=unpaid')" not in bills
-    assert "listCapNote(rows, 500, 'BillsPage.showAll()'" in bills
+    assert "listSource('/bills')" in bills
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
@@ -140,12 +142,10 @@ const ctx = { console, window: {}, document: { addEventListener: () => {} },
     return Array.from({ length: skip < 2000 ? 1000 : skip === 2000 ? 3 : 0 }, (_, i) => skip + i); } } };
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync('app/static/js/utils.js', 'utf8')
-  + '\nthis.fetchAllPages = fetchAllPages; this.listCapNote = listCapNote;', ctx);
+  + '\nthis.fetchAllPages = fetchAllPages;', ctx);
 (async () => {
   const rows = await ctx.fetchAllPages('/invoices?open_only=true');
-  const note = ctx.listCapNote(new Array(501), 500, 'X.showAll()', 'invoices');
-  const none = ctx.listCapNote(new Array(500), 500, 'X.showAll()', 'invoices');
-  console.log(JSON.stringify({ n: rows.length, asked, note, none }));
+  console.log(JSON.stringify({ n: rows.length, asked }));
 })();
 """
     out = subprocess.run(
@@ -167,66 +167,32 @@ vm.runInContext(fs.readFileSync('app/static/js/utils.js', 'utf8')
         "/invoices?open_only=true&skip=2000&limit=1000",
         "/invoices?open_only=true&skip=2003&limit=1000",
     ]
-    assert "Showing the newest 500 invoices." in got["note"]
-    assert "X.showAll()" in got["note"] and got["none"] == ""
 
 
-def test_every_capped_list_page_says_so_and_offers_show_all():
+def test_every_paged_list_reads_every_row():
+    """Each document list opens on its first rows and hands the endpoint
+    to the shared list, which reads the rest (tests/js/list_pager_1647)."""
     pages = {
-        "estimates.js": ("EstimatesPage", "'/estimates'"),
-        "sales_receipts.js": ("SalesReceiptsPage", "'/sales-receipts'"),
-        "credit_memos.js": ("CreditMemosPage", "'/credit-memos'"),
-        "purchase_orders.js": ("PurchaseOrdersPage", "'/purchase-orders'"),
-        "vendor_credits.js": ("VendorCreditsPage", "'/vendor-credits'"),
-        "payments.js": ("PaymentsPage", "'/payments'"),
-        "payroll.js": ("PayrollPage", "'/payroll'"),
+        "estimates.js": "'/estimates'",
+        "sales_receipts.js": "'/sales-receipts'",
+        "credit_memos.js": "'/credit-memos'",
+        "purchase_orders.js": "'/purchase-orders'",
+        "vendor_credits.js": "'/vendor-credits'",
+        "payments.js": "'/payments'",
+        "payroll.js": "'/payroll'",
+        "bills.js": "'/bills'",
+        "invoices.js": "'/invoices?is_sales_receipt=false'",
     }
-    for name, (obj, path) in pages.items():
+    for name, path in pages.items():
         text = (JS / name).read_text(encoding="utf-8")
-        assert f"await listRows({obj}, {path}, '{obj}.showAll()'" in text, name
-        assert f"showAll() {{ {obj}._showAll = true;" in text, name
-    # the payroll list is capped at 200 by its endpoint
-    assert "'pay runs', 200)" in (JS / "payroll.js").read_text(encoding="utf-8")
+        assert f"await listSource({path})" in text, name
+        assert "source," in text or "source })" in text, name
+        # no page keeps a cap of its own any more
+        assert "showAll" not in text and "listCapNote" not in text, name
+    utils = (JS / "utils.js").read_text(encoding="utf-8")
+    assert "function listCapNote" not in utils and "function listRows(" not in utils
     # the review queue and a customer's payments are read to the end
     banking = (JS / "banking.js").read_text(encoding="utf-8")
     assert "review = await fetchAllPages(`/banking/transactions?" in banking
     customers = (JS / "customers.js").read_text(encoding="utf-8")
     assert "fetchAllPages(`/payments?customer_id=${id}`)" in customers
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_list_rows_shows_the_newest_and_then_all():
-    probe = r"""
-const fs = require('fs'), vm = require('vm');
-const asked = [];
-const rows = (n, from = 0) => Array.from({ length: n }, (_, i) => ({ id: from + i }));
-const ctx = { console, window: {}, document: { addEventListener: () => {} },
-  API: { get: async (url) => { asked.push(url);
-    if (url.includes('limit=501')) return rows(501);
-    const skip = Number((/skip=(\d+)/.exec(url) || [0, 0])[1]);
-    return skip === 0 ? rows(700) : []; } } };
-vm.createContext(ctx);
-vm.runInContext(fs.readFileSync('app/static/js/utils.js', 'utf8')
-  + '\nthis.listRows = listRows;', ctx);
-(async () => {
-  const page = {};
-  const first = await ctx.listRows(page, '/estimates', 'P.showAll()', 'estimates');
-  page._showAll = true;
-  const all = await ctx.listRows(page, '/estimates', 'P.showAll()', 'estimates');
-  console.log(JSON.stringify({ first: first.rows.length, note: first.note,
-    all: all.rows.length, allNote: all.note, flag: page._showAll, asked }));
-})();
-"""
-    out = subprocess.run(
-        ["node", "-e", probe],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=60,
-    )
-    assert out.returncode == 0, out.stderr
-    got = json.loads(out.stdout)
-    assert got["first"] == 500 and "Showing the newest 500 estimates." in got["note"]
-    assert got["all"] == 700 and got["allNote"] == "" and got["flag"] is False
-    assert got["asked"][0] == "/estimates?limit=501"

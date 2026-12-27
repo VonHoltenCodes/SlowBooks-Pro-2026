@@ -3,7 +3,9 @@
 # Phase 10: Quick Wins + Medium Effort Features
 # ============================================================================
 
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -14,7 +16,7 @@ from app.models.classes import TxnClass
 from app.models.cost_codes import CostCode
 from app.models.contacts import Customer, Vendor
 from app.models.jobs import Job
-from app.models.banking import BankTransaction
+from app.models.banking import BankAccount, BankTransaction
 from app.schemas.bank_rules import BankRuleCreate, BankRuleUpdate, BankRuleResponse
 from app.services.account_label import account_label
 from app.services.accounting import _q
@@ -67,6 +69,11 @@ def _out(db: Session, rules: list[BankRule]) -> list[BankRuleResponse]:
     out = []
     for r in rules:
         resp = BankRuleResponse.model_validate(r)
+        # a rule that reads the payee alone has no description pattern: one
+        # stored from before (a box hidden under "any") is not shown, so it
+        # cannot come back when AND or OR is chosen on the form
+        if (r.description_join or "none") == "none":
+            resp.description_pattern = None
         a = accounts.get(r.account_id)
         if a is not None:
             resp.account_name = account_label(a.account_number, a.name, numbered)
@@ -87,14 +94,35 @@ MEMO_MAX = 500
 def _check_refs(db: Session, fields: dict, rule: BankRule | None = None) -> None:
     """Each record a rule names exists. `rule` is the rule being edited, so
     a field the edit leaves out is checked as the rule has it."""
-    if "pattern" in fields:
+    keys = ("pattern", "description_join", "description_pattern")
+    if any(k in fields for k in keys):
         # a pattern of only `*` or spaces matched nothing and was saved
-        # anyway (W-193)
-        from app.services.bank_rules_engine import pattern_problem
+        # anyway (W-193); with the description joined, the description
+        # pattern needs text and the payee pattern may be blank
+        from app.services.bank_rules_engine import rule_problem
 
-        problem = pattern_problem(fields["pattern"])
+        if "description_pattern" in fields:
+            fields["description_pattern"] = (
+                fields["description_pattern"] or ""
+            ).strip() or None
+        now = {k: fields[k] if k in fields else getattr(rule, k, None) for k in keys}
+        problem = rule_problem(
+            now["pattern"], now["description_join"], now["description_pattern"]
+        )
         if problem:
             raise HTTPException(status_code=422, detail=problem)
+    # the payee alone ("any"): the description box is hidden and never read,
+    # so a save keeps no description pattern, whatever was sent or stored
+    join = (
+        fields["description_join"]
+        if "description_join" in fields
+        else getattr(rule, "description_join", None)
+    )
+    if (join or "none") == "none" and (
+        fields.get("description_pattern") is not None
+        or getattr(rule, "description_pattern", None) is not None
+    ):
+        fields["description_pattern"] = None
     if fields.get("vendor_id") is not None and not db.get(Vendor, fields["vendor_id"]):
         raise HTTPException(status_code=404, detail="Vendor not found")
     if fields.get("account_id") is not None and not db.get(
@@ -235,6 +263,13 @@ def update_rule(rule_id: int, data: BankRuleUpdate, db: Session = Depends(get_db
     _check_refs(db, fields, rule)
     for key, val in fields.items():
         setattr(rule, key, val)
+    db.flush()
+    # the edited rule runs again (#1578): the To Review lines it set and no
+    # longer matches lose the category, the ones it now matches with no
+    # category are filled; a category picked by hand stays
+    from app.services.bank_rules_engine import rerun_rule
+
+    rerun_rule(db, rule)
     db.commit()
     db.refresh(rule)
     return _out(db, [rule])[0]
@@ -242,24 +277,69 @@ def update_rule(rule_id: int, data: BankRuleUpdate, db: Session = Depends(get_db
 
 @router.delete("/{rule_id}")
 def delete_rule(rule_id: int, db: Session = Depends(get_db)):
+    """Delete the rule. The category it set on lines still waiting in To
+    Review goes with it (#1578), and the other rules may fill them again;
+    lines already in the books keep theirs. `lines_changed` counts the To
+    Review lines whose category changed."""
     rule = db.query(BankRule).filter(BankRule.id == rule_id).first()
     if not rule:
         raise HTTPException(status_code=404, detail="Rule not found")
+    from app.services.bank_rules_engine import release_rule
+
+    changed = release_rule(db, rule)
+    db.flush()
     db.delete(rule)
     db.commit()
-    return {"status": "deleted"}
+    return {"status": "deleted", "lines_changed": changed}
 
 
 @router.post("/apply")
-def apply_rules(db: Session = Depends(get_db)):
-    """Apply all active rules to every unmatched statement line (category
-    only — adding to the books stays a click)."""
-    from app.services.bank_rules_engine import apply_bank_rules
+def apply_rules(
+    bank_account_id: Optional[int] = Query(
+        None,
+        description="Run on this bank or card account's To Review only; "
+        "left out, on every account's.",
+    ),
+    db: Session = Depends(get_db),
+):
+    """Run the active rules over the To Review statement lines of one bank
+    or card account, or of every one (#1577; category only, adding to the
+    books stays a click). A line with no category is filled and a category
+    a rule set follows the rules; a category picked by hand is never
+    replaced (#1578). `matched` counts the lines whose category changed,
+    `total_unmatched` the lines waiting in To Review where the rules ran,
+    and `accounts` the changes by account ({bank_account_id, name,
+    changed}, most first), each account with a change, `name` being the
+    account's name in the chart, as Banking shows it."""
+    from app.services.bank_rules_engine import apply_bank_rules_by_account
 
-    matched = apply_bank_rules(db)
-    total_unmatched = (
-        db.query(BankTransaction)
-        .filter(BankTransaction.match_status == "unmatched")
-        .count()
+    if bank_account_id is not None and db.get(BankAccount, bank_account_id) is None:
+        raise HTTPException(status_code=404, detail="Bank account not found")
+    by_account = apply_bank_rules_by_account(db, bank_account_id)
+    q = db.query(BankTransaction).filter(BankTransaction.match_status == "unmatched")
+    if bank_account_id is not None:
+        q = q.filter(BankTransaction.bank_account_id == bank_account_id)
+    # each account by the name Banking shows it under, its own To Review's
+    # heading: the account in the chart, so a run from Bank Rules and one
+    # from that To Review name it the same way; the feed's own name only
+    # for a feed with no account
+    names = (
+        {
+            b.id: (b.account.name if b.account is not None else "") or b.name
+            for b in db.query(BankAccount).filter(BankAccount.id.in_(by_account))
+        }
+        if by_account
+        else {}
     )
-    return {"matched": matched, "total_unmatched": total_unmatched}
+    accounts = sorted(
+        (
+            {"bank_account_id": i, "name": names.get(i) or "", "changed": n}
+            for i, n in by_account.items()
+        ),
+        key=lambda a: (-a["changed"], a["name"].lower()),
+    )
+    return {
+        "matched": sum(by_account.values()),
+        "total_unmatched": q.count(),
+        "accounts": accounts,
+    }

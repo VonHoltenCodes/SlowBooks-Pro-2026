@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 import pytest
 
 from app.models.pay_applications import PayApplication
+from tests.app_questions import on_question
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
@@ -66,7 +67,7 @@ def _pay_apps_tab(client, job_id, test):
         page = browser.new_page(viewport={"width": 1400, "height": 1000})
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.on("dialog", lambda dialog: dialog.accept())
+        on_question(page, lambda dialog: dialog.accept())
 
         def serve(route):
             url = urlsplit(route.request.url)
@@ -106,6 +107,16 @@ def _row(page, number):
     return page.locator("#pa-log tbody tr", has_text=number)
 
 
+def _unavailable(row, name, why):
+    """The row's button is drawn in its place but cannot be used (#1647):
+    it says why, and a click on it does nothing."""
+    button = row.get_by_role("button", name=name, exact=True)
+    assert button.count() == 1, name
+    assert button.get_attribute("aria-disabled") == "true", name
+    assert button.get_attribute("title") == why, name
+    return button
+
+
 def test_an_empty_draft_is_deleted_and_new_works(
     client, db_session, seed_accounts, seed_customer
 ):
@@ -116,8 +127,9 @@ def test_an_empty_draft_is_deleted_and_new_works(
 
     def test(page):
         row = _row(page, number)
-        assert row.get_by_role("button", name="Submit").count() == 0
-        assert row.get_by_role("button", name="Approve").count() == 0
+        no_lines = "This application has no lines: delete it"
+        _unavailable(row, "Submit", no_lines).click(force=True)
+        _unavailable(row, "Approve", no_lines).click(force=True)
         row.get_by_role("button", name="Edit").click()
         note = page.locator("#pa-empty [role=note]")
         note.wait_for()
@@ -181,9 +193,14 @@ def test_an_empty_approved_application_is_voided_and_new_works(
 
     def test(page):
         row = _row(page, f"PA-{job['id']}-01")
-        assert row.get_by_role("button", name="Delete").count() == 0
+        _unavailable(
+            row, "Delete", "An approved application is voided, not deleted"
+        ).click(force=True)
         row.get_by_role("button", name="Void").click()
-        _row(page, f"PA-{job['id']}-01").get_by_text("Void", exact=True).wait_for()
+        voided = _row(page, f"PA-{job['id']}-01")
+        voided.locator(".badge", has_text="Void").wait_for()
+        # and its own Void is drawn but spent
+        _unavailable(voided, "Void", "This application is already void")
         page.get_by_role("button", name="+ New pay application").click()
         page.locator("#pa-form #pa-grid").wait_for()
 

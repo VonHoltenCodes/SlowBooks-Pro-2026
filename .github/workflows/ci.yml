@@ -404,6 +404,11 @@ jobs:
           DATABASE_URL: "sqlite:///:memory:"
           SESSION_SECRET_KEY: ci-secret-key
           RATE_LIMIT_ENABLED: "0"
+          # A worker stopped at the limit logs nothing itself here: each
+          # keeps the test it is running, and every thread's stack once that
+          # test is most of the way to its limit, in this folder (#1715,
+          # tests/stall_stacks.py). Printed below when the run fails.
+          SLOWBOOKS_STALL_STACKS: stall-stacks
         shell: pwsh
         run: |
           # -v names each test as it starts, so a mid-run death is identified
@@ -418,7 +423,17 @@ jobs:
           # own scratch folder and migration cache, and the skip budget
           # reads the same summary line, shard by shard (#1095).
           pytest "@shard-files.txt" -q -n auto --dist worksteal --timeout=120 --tb=short --junitxml=junit.xml -o junit_family=xunit1 | Tee-Object -Variable out
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Get-ChildItem stall-stacks -Filter 'stall-*.txt' -ErrorAction SilentlyContinue |
+              Where-Object { (Get-Content $_.FullName | Measure-Object -Line).Lines -gt 1 } |
+              ForEach-Object {
+                Write-Host "::group::$($_.Name): a test most of the way to its time limit, and where it was"
+                Get-Content $_.FullName | Write-Host
+                Write-Host "::endgroup::"
+              }
+            exit $code
+          }
           $line = ($out | Select-String -Pattern '\d+ passed').Line
           Write-Host "summary: $line"
           $skips = 0
@@ -434,6 +449,7 @@ jobs:
             shard-files.txt
             skips.txt
             junit.xml
+            stall-stacks/
           retention-days: 14
 
   test-windows-gate:
@@ -754,7 +770,116 @@ jobs:
           # 523 with a wide logo giving way to the form's heading: ten layout checks in
           # test_logo_size.py measure the printed page with WeasyPrint, which is not
           # installed on the Windows runner, so each skips there.
-          MAX_SKIPS: "523"
+          # 524 with payment holds on bills (#1555): test_bill_holds.py walks its migration
+          # on PostgreSQL too, and that one check skips where no PostgreSQL is set up.
+          # 525 with the bank rule that set a line's category (#1578):
+          # test_bank_rule_link_1578.py walks its migration on PostgreSQL too, and
+          # that one check skips where no PostgreSQL is set up.
+          # 526 with an account's own Apply rules (#1577):
+          # test_browser_apply_rules_1577.py is a browser module, and playwright is
+          # not installed on the Windows runner, so it skips there as one.
+          # 527 with a company's own tax lines (#1574): test_tax_lines_1574.py walks its
+          # migration on PostgreSQL too, and that one check skips where no PostgreSQL is set up.
+          # 528 with lien waivers received (#1569): test_incoming_lien_waivers_1569.py walks
+          # its migration on PostgreSQL too, and that one check skips where no PostgreSQL is set up.
+          # 529 with a backup when the company closes (#1538): test_backup_at_close_1538.py makes
+          # the backups folder read-only with POSIX permissions to see the failure named, and
+          # those do not bind on Windows, so that one check skips there.
+          # 530 with a read-only sign-in's allocation preview (round 13, NEW-306):
+          # test_browser_allocate_preview_r13.py is a browser module, and playwright is
+          # not installed on the Windows runner, so it skips there as one.
+          # 531 with Bill Quick Entry's Job box reading a customer's jobs apart (round 14,
+          # NEW-309): test_browser_bill_quick_entry_job_names_r14.py is a browser module, and
+          # skips on the Windows runner as one, as the one above.
+          # 532 with the Bills list drawn again behind a bill's dialogs (round 16, NEW-313):
+          # test_browser_bills_list_behind_r16.py is a browser module, and skips on the
+          # Windows runner as one, as the two above.
+          # 533 with the two-choice Basis box and the Reports section of Settings (#1630):
+          # test_browser_report_basis_1630.py is a browser module, and skips on the
+          # Windows runner as one.
+          # 535 with union rate sheets (#1654): test_browser_union_sheet_1654.py is a
+          # browser module, and skips on the Windows runner as one, and
+          # test_union_rate_sheets_1654.py walks its migration on PostgreSQL too, and
+          # that one check skips where no PostgreSQL is set up.
+          # 537 with an employee's full Social Security number (#1654):
+          # test_employee_ssn_show_browser_1654.py is a browser module, and
+          # test_migration_employee_full_ssn_1654.py has one PostgreSQL check that skips
+          # where no PostgreSQL is set up.
+          # 539 with union pay runs (#1654): test_browser_union_pay_runs_1654.py is a
+          # browser module, and skips on the Windows runner as one, and
+          # test_migration_union_pay_runs_1654.py has one PostgreSQL check that skips
+          # where no PostgreSQL is set up.
+          # 541 with union fund reports (#1654): test_browser_union_fund_reports_1654.py
+          # is a browser module, and skips on the Windows runner as one, and
+          # test_migration_union_fund_reports_1654.py has one PostgreSQL check that
+          # skips where no PostgreSQL is set up. 546: the rest of union payroll
+          # (#1654) adds two browser modules, test_browser_union_labor_rate_1654.py
+          # and test_browser_certified_payroll_1654.py, and three PostgreSQL
+          # checks, one each in test_migration_union_labor_rate_1654.py,
+          # test_migration_union_sheet_options_1654.py and
+          # test_migration_union_certified_payroll_1654.py. 554, counted from the
+          # Windows runner's own skip list against main's (533): one more browser
+          # module, test_browser_union_time_entry_1654.py, and the seven union
+          # tests that render a document to PDF (the pay stub, the fund report,
+          # the labor rate sheet, the certified payroll week), which need
+          # WeasyPrint's native stack and skip on this runner as every test
+          # that renders a PDF does. 556 with the Attn contact and the lien
+          # notice joint check (#1231, #1569): one PostgreSQL check each, in
+          # test_document_attention_1231.py and test_lien_notice_joint_check_1569.py,
+          # that skips where no PostgreSQL is set up. 568 with the rest of
+          # 2.33.1, counted file by file from the Windows runner's skip list
+          # against the 554 run: six modules that need a browser
+          # (test_browser_account_picker_width_1475.py,
+          # test_browser_line_move_keys_1458.py, test_line_move_keys_1458.py,
+          # test_browser_list_pager_1647.py,
+          # test_equipment_earnings_browser_1568.py and
+          # test_pending_change_orders_browser_1570.py), four PostgreSQL checks
+          # (test_account_name_lookup.py, test_equipment_earnings_1568.py,
+          # test_pending_change_orders_1570.py and
+          # test_migration_employee_number.py) and the two construction reports
+          # rendered to PDF (#1568, #1570). 571 with the three fixes after
+          # them: the More menu's browser module
+          # (test_browser_row_more_menu_1647.py), the PostgreSQL check in
+          # test_migration_audit_save_id.py and the laid-out page compared in
+          # test_document_attention_1231.py, which needs the PDF engine. 590
+          # with the fixes of the release's third round: the pages laid out
+          # in test_union_stub_one_page_1654.py (16) and
+          # test_certified_payroll_columns_1654.py (2), which need the PDF
+          # engine, and the browser module
+          # test_browser_inactive_item_kept.py. 591 with the fourth round's
+          # one more laid-out page in test_union_stub_one_page_1654.py. 592
+          # with the fifth round's browser module
+          # test_browser_review_pager_1686.py. 598 at 2.33.2: three browser
+          # modules (test_browser_processing_fee_1689.py,
+          # test_browser_earnings_types_1690.py, test_browser_local_tax_1691.py),
+          # the PostgreSQL step of test_migration_earnings_types_1690.py and
+          # of test_migration_local_tax_1691.py, and the local tax report's
+          # PDF in test_local_tax_1691.py, which needs the PDF engine. 599
+          # with the browser module test_browser_first_run_short_window_1704.py.
+          # One more with the browser module test_browser_company_picker_1705.py.
+          # 601 with the browser module
+          # test_browser_print_no_browser_header_1706.py. 606 at 2.33.3's
+          # additions: the browser module test_browser_non_cash_1729.py, the
+          # PostgreSQL step of test_migration_w2_box12_1728.py and of
+          # test_migration_non_cash_1729.py, and two tests in
+          # test_w2_box12_1728.py that render a W-2, which needs the PDF engine.
+          # 607: test_the_pay_stub_of_such_a_run_still_prints in
+          # test_payroll_published_2027_figures_1392.py prints a pay stub, which
+          # needs the PDF engine.
+          # 610 on the release candidate: the journal form's two browser
+          # modules (test_browser_journal_next_line.py for #1687,
+          # test_browser_account_add_journal_and_item.py for #1688) and the
+          # browser module test_browser_own_questions_1706.py.
+          # 611 with the browser module test_browser_uploads_ask_to_sign_in.py.
+          # 612 with the browser module test_ledgersync_browser.py.
+          # 613 with the browser module test_browser_report_fill_1785.py (608 on
+          # main).
+          # 614 with the browser module test_browser_back_under_dialog_1790.py.
+          # 615 with the browser module test_browser_item_lines_view_1790.py.
+          # 616 with the browser module test_browser_row_more_clickable_1819.py.
+          # 617 with the PostgreSQL step of test_migration_api_token_pack.py
+          # (#1792), which needs a server CI does not have.
+          MAX_SKIPS: "617"
         run: |
           total=0
           for f in shards/*/skips.txt; do
@@ -784,8 +909,15 @@ jobs:
       # a known-vulnerable dep via PR. Strict mode (no --ignore-vuln) —
       # if a CVE pops up that has no fix yet, add an ignore here with a
       # comment explaining why + tracking ticket.
+      # Ignored, one advisory (2026-12-21): CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9,
+      # Pillow's ImageMath integer divide and modulo. It covers every Pillow
+      # release through 13.0.0 and no fixed release exists yet. Nothing here
+      # calls ImageMath (the app opens, resizes and saves images; WeasyPrint
+      # does not use it either), so the app is not exposed. Take this ignore
+      # out when Pillow ships the fix. The weekly scan in pip-audit.yml stays
+      # strict, so it keeps reporting the advisory until then.
       - name: Audit requirements.txt
-        run: pip-audit --requirement requirements.txt --strict
+        run: pip-audit --requirement requirements.txt --strict --ignore-vuln CVE-2026-137940
 
   docker-build:
     name: Docker build

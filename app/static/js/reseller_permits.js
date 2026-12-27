@@ -48,9 +48,7 @@ const ResellerPermitsPage = {
                 </ul>
             </div>`;
 
-        const tableBody = permits.length === 0 ? `
-            <tr><td colspan="8"><em>No reseller permits on file. Click "+ Add Permit" to record one.</em></td></tr>` :
-            permits.map(p => {
+        const permitRow = p => {
                 const status = p.is_expired
                     ? '<span style="color:var(--text-danger);font-weight:600">Expired</span>'
                     : (p.days_to_expire !== null && p.days_to_expire <= 30
@@ -66,7 +64,7 @@ const ResellerPermitsPage = {
                 const taxId = ResellerPermitsPage._taxIdFor(p, customers, vendors);
                 // Copy buttons: lets the operator paste the permit # + business
                 // name + tax ID into the state form without manual retyping.
-                return `<tr>
+                return `<tr data-id="${Number(p.id)}">
                     <td>${escapeHtml(businessName)}</td>
                     <td>${escapeHtml(p.jurisdiction)}</td>
                     <td><code>${escapeHtml(p.permit_number)}</code></td>
@@ -79,7 +77,7 @@ const ResellerPermitsPage = {
                         <button data-destructive class="btn btn-sm btn-danger" onclick="ResellerPermitsPage.del(${p.id})">Delete</button>
                     </td>
                 </tr>`;
-            }).join('');
+            };
 
         return `
             <div class="page-header">
@@ -89,20 +87,16 @@ const ResellerPermitsPage = {
                 <button class="btn btn-primary" onclick="ResellerPermitsPage.showForm()">+ Add Permit</button>
             </div>
             ${expiringStrip}
-            <div class="table-container">
-                <table>
-                    <thead><tr>
-                        <th scope="col">Held by</th>
-                        <th scope="col">State</th>
-                        <th scope="col">Permit #</th>
-                        <th scope="col">Expires</th>
-                        <th scope="col">Status</th>
-                        <th scope="col">Last verified</th>
-                        <th scope="col">Actions</th>
-                    </tr></thead>
-                    <tbody>${tableBody}</tbody>
-                </table>
-            </div>`;
+            ${permits.length === 0
+                ? '<div class="empty-state"><p>No reseller permits on file. Click "+ Add Permit" to record one.</p></div>'
+                : listViewHtml({
+                    id: 'permits-list',
+                    columns: ['Held by', { label: 'State', key: 'jurisdiction' }, { label: 'Permit #', key: 'permit_number' },
+                        { label: 'Expires', key: 'expires_at' }, 'Status', { label: 'Last verified', key: 'last_verified_at' }, 'Actions'],
+                    sort: { id: 'permits-list' },
+                    items: permits,
+                    row: permitRow,
+                })}`;
     },
 
     async showForm(id = null) {
@@ -231,7 +225,7 @@ const ResellerPermitsPage = {
     },
 
     async markVerified(id) {
-        const who = prompt('Verifier (your name or initials):', '');
+        const who = await askText('Verifier (your name or initials):', '');
         if (who === null) return;  // operator cancelled
         try {
             await API.post(`/reseller-permits/${id}/mark-verified`, { verified_by: who });
@@ -360,14 +354,14 @@ const ResellerPermitsPage = {
             </div>`);
     },
 
-    _openLookup() {
+    async _openLookup() {
         const cur = ResellerPermitsPage._currentVerify;
         if (!cur || !cur.url) return;
         // Always confirm before sending the operator off to an external
         // site — partly because state-DoR pages aren't sandboxed and we
         // want the operator to consciously leave the app, partly so popup
         // blockers don't fire silently.
-        const ok = confirm(
+        const ok = await askConfirm(
             `Open the ${cur.state} reseller-permit lookup in your default browser?\n\n` +
             `URL: ${cur.url}\n\n` +
             `After you verify there, come back here to record the outcome.`
@@ -411,7 +405,7 @@ const ResellerPermitsPage = {
     },
 
     async del(id) {
-        if (!confirm('Delete this permit record? The audit trail goes away too.')) return;
+        if (!(await askConfirm('Delete this permit record? The audit trail goes away too.', { danger: true }))) return;
         try {
             await API.del(`/reseller-permits/${id}`);
             toast('Permit deleted');

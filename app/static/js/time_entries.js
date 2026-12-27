@@ -3,8 +3,6 @@
  * Feature 17: Payroll basics
  */
 const TimeEntriesPage = {
-    _selectedEmpId: '',
-
     async render() {
         const [entries, emps] = await Promise.all([
             API.get('/time-entries'),
@@ -16,67 +14,65 @@ const TimeEntriesPage = {
             empMap[e.id] = `${e.first_name} ${e.last_name}`;
         }
 
-        const empOptions = emps.map(e =>
-            `<option value="${e.id}" ${String(e.id) === String(TimeEntriesPage._selectedEmpId) ? 'selected' : ''}>${escapeHtml(e.first_name)} ${escapeHtml(e.last_name)}</option>`
-        ).join('');
-
-        let html = `
-            <div class="page-header">
-                <h2>Time Entries</h2>
-                <button class="btn btn-primary" onclick="TimeEntriesPage.showForm()">+ Log Time</button>
-            </div>
-            <div class="form-group" style="max-width:280px;margin-bottom:16px;">
-                <label>Filter by Employee</label>
-                <select onchange="TimeEntriesPage.filterByEmployee(this.value)">
-                    <option value="">All Employees</option>
-                    ${empOptions}
-                </select>
-            </div>`;
-
-        const filtered = TimeEntriesPage._selectedEmpId
-            ? entries.filter(en => String(en.employee_id) === String(TimeEntriesPage._selectedEmpId))
-            : entries;
-
-        if (filtered.length === 0) {
-            html += '<div class="empty-state"><p>No time entries found</p></div>';
-        } else {
-            html += `<div class="table-container"><table>
-                <thead><tr>
-                    <th scope="col">Date</th>
-                    <th scope="col">Employee</th>
-                    <th scope="col">${T('Job')}</th>
-                    <th scope="col" class="amount">Regular Hrs</th>
-                    <th scope="col" class="amount">OT Hrs</th>
-                    <th scope="col" class="amount">DT Hrs</th>
-                    <th scope="col">Description</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Actions</th>
-                </tr></thead><tbody>`;
-            const hrs = (v) => Number(v || 0).toFixed(2);
-            for (const en of filtered) {
+        // Union Payroll (#1654): the classification each entry was worked in
+        const union = typeof App !== 'undefined' && App.featureOn('union_payroll') && typeof UnionPage !== 'undefined';
+        const hrs = (v) => Number(v || 0).toFixed(2);
+        // the employee filter sits in the heading row and keeps that
+        // employee's entries on every page of the list (#1647)
+        return renderListPage({
+            title: 'Time Entries',
+            headerHtml: `<button class="btn btn-primary" onclick="TimeEntriesPage.showForm()">+ Log Time</button>`,
+            filter: {
+                id: 'te-emp-filter',
+                key: 'employee_id',
+                label: 'Employee',
+                all: 'All Employees',
+                options: emps.map(e => [String(e.id), `${escapeHtml(e.first_name)} ${escapeHtml(e.last_name)}`]),
+            },
+            empty: '<p>No time entries found</p>',
+            columns: [
+                { label: 'Date', key: 'date' },
+                'Employee',
+                T('Job'),
+                { label: 'Regular Hrs', cls: 'amount', key: 'hours_regular' },
+                { label: 'OT Hrs', cls: 'amount', key: 'hours_overtime' },
+                { label: 'DT Hrs', cls: 'amount', key: 'hours_doubletime' },
+                ...(union ? ['Classification'] : []),
+                'Description',
+                { label: 'Status', key: 'status' },
+                'Actions'],
+            sort: { id: 'te-list' },
+            items: entries,
+            row: en => {
                 const empName = escapeHtml(empMap[en.employee_id] || `Employee ${en.employee_id}`);
                 // A new entry is a draft; the employee portal submits one.
                 // Either can be approved (only approved time is paid) or
                 // rejected, until a pay run has paid it.
                 const undecided = (en.status === 'draft' || en.status === 'submitted') && !en.pay_run_id;
-                html += `<tr>
+                return `<tr data-id="${Number(en.id)}">
                     <td>${formatDate(en.date)}</td>
                     <td>${empName}</td>
                     <td>${escapeHtml(en.job_name || en.customer_job || '')}${en.cost_code_label ? ` <span style="font-size:10px;color:var(--text-muted)">${escapeHtml(en.cost_code_label)}</span>` : ''}${en.service ? ` <span style="font-size:10px;color:var(--text-muted)">${escapeHtml(en.service)}${en.billing ? ` · ${escapeHtml(en.billing.replace('_', ' '))}` : ''}</span>` : ''}${en.job_cost_id ? ' <span class="badge" style="font-size:9px">posted</span>' : ''}</td>
                     <td class="amount">${hrs(en.hours_regular)}</td>
                     <td class="amount">${hrs(en.hours_overtime)}</td>
                     <td class="amount">${hrs(en.hours_doubletime)}</td>
+                    ${union ? `<td>${UnionPage.timeEntryClassCell(en)}</td>` : ''}
                     <td>${escapeHtml(en.notes || '')}</td>
                     <td>${statusBadge(en.status)}${en.pay_run_id ? ' <span class="badge" style="font-size:9px">paid</span>' : ''}${en.source ? ' <span class="badge" style="font-size:9px" title="Imported from QuickBooks; never paid by a pay run">QuickBooks</span>' : ''}</td>
                     <td class="actions">
-                        ${undecided ? `<button class="btn btn-sm btn-primary" onclick="TimeEntriesPage.approve(${en.id})">Approve</button>` : ''}
-                        ${undecided ? `<button class="btn btn-sm btn-secondary" onclick="TimeEntriesPage.reject(${en.id})">Reject</button>` : ''}
+                        ${rowAction('Approve', `TimeEntriesPage.approve(${en.id})`, { cls: 'btn-primary', off: undecided ? '' : TimeEntriesPage.decidedWhy(en) })}
+                        ${rowAction('Reject', `TimeEntriesPage.reject(${en.id})`, { off: undecided ? '' : TimeEntriesPage.decidedWhy(en) })}
                     </td>
                 </tr>`;
-            }
-            html += '</tbody></table></div>';
-        }
-        return html;
+            },
+        });
+    },
+
+    // Why a row's Approve and Reject are unavailable, said on the grayed
+    // buttons (#1647): a pay run paid it, or it is already decided.
+    decidedWhy(en) {
+        if (en.pay_run_id) return 'A pay run has paid this time';
+        return en.status === 'approved' ? 'This time is already approved' : 'This time was rejected';
     },
 
     async showForm() {
@@ -87,30 +83,33 @@ const TimeEntriesPage = {
         const empOptions = emps.map(e =>
             `<option value="${e.id}">${escapeHtml(e.first_name)} ${escapeHtml(e.last_name)}</option>`
         ).join('');
+        // Union Payroll (#1654): the classification and the shift mark, shown
+        // for an employee with a home local while the area is on
+        const unionGroup = typeof UnionPage !== 'undefined' ? await UnionPage.timeEntryFieldsHtml(emps) : '';
 
         openModal('Log Time Entry', `
             <form onsubmit="TimeEntriesPage.save(event)">
                 <div class="form-grid">
                     <div class="form-group"><label>Employee *</label>
-                        <select name="employee_id" required>
+                        <select name="employee_id" required${unionGroup ? ' onchange="UnionPage.timeEntryEmployeeChanged(this.value)"' : ''}>
                             <option value="">Select employee…</option>
                             ${empOptions}
                         </select></div>
                     <div class="form-group"><label>Date *</label>
-                        <input name="date" type="date" required value="${todayISO()}"></div>
+                        <input name="date" type="date" required value="${todayISO()}"${unionGroup ? ' onchange="UnionPage.timeEntryContextChanged()"' : ''}></div>
                     <div class="form-group"><label>Regular Hours *</label>
-                        <input name="regular_hours" type="number" step="0.01" min="0" required value="0"></div>
+                        <input name="regular_hours" type="number" step="0.01" min="0" required value="0"${unionGroup ? ' oninput="UnionPage.timeEntrySplitTyped(this)"' : ''}></div>
                     <div class="form-group"><label>Overtime Hours</label>
-                        <input name="overtime_hours" type="number" step="0.01" min="0" value="0"></div>
+                        <input name="overtime_hours" type="number" step="0.01" min="0" value="0"${unionGroup ? ' oninput="UnionPage.timeEntrySplitTyped(this)"' : ''}></div>
                     <div class="form-group"><label>Double-Time Hours</label>
-                        <input name="doubletime_hours" type="number" step="0.01" min="0" value="0"></div>
+                        <input name="doubletime_hours" type="number" step="0.01" min="0" value="0"${unionGroup ? ' oninput="UnionPage.timeEntrySplitTyped(this)"' : ''}></div>
                     <div class="form-group"><label>Clock In (optional)</label>
                         <input name="clock_in" type="time" oninput="TimeEntriesPage._hoursFromClock(this.form)"></div>
                     <div class="form-group"><label>Clock Out (optional) ${hint('Clock times work out Regular Hours', 'Clock Out')}</label>
                         <input name="clock_out" type="time" oninput="TimeEntriesPage._hoursFromClock(this.form)"></div>
                     <div class="form-group"><label>Break (minutes)</label>
                         <input name="break_minutes" type="number" min="0" value="0" oninput="TimeEntriesPage._hoursFromClock(this.form)"></div>
-                    ${jobGroup}${codeGroup}
+                    ${jobGroup}${codeGroup}${unionGroup}
                 </div>
                 <div class="form-group"><label>Description</label>
                     <textarea name="description" rows="3" style="width:100%;box-sizing:border-box;"></textarea></div>
@@ -155,11 +154,6 @@ const TimeEntriesPage = {
         } catch (err) { toast(err.message, 'error'); }
     },
 
-    filterByEmployee(empId) {
-        TimeEntriesPage._selectedEmpId = empId;
-        App.navigate('#/hr/time-entries');
-    },
-
     async save(e) {
         e.preventDefault();
         const data = Object.fromEntries(new FormData(e.target).entries());
@@ -176,6 +170,7 @@ const TimeEntriesPage = {
         // (_hoursFromClock); an entry stores hours only, and the API refuses
         // fields it does not know.
         delete data.break_minutes; delete data.clock_in; delete data.clock_out;
+        if (typeof UnionPage !== 'undefined') UnionPage.timeEntryPayload(data);
         try {
             await API.post('/time-entries', data);
             toast('Time entry logged');

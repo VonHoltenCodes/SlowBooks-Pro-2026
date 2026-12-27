@@ -270,8 +270,9 @@ The refusal says:
 > Account > All accounts rather than adding an Account column.
 
 Before importing, make a backup (**Settings → Backups → Backup / Restore →
-Create Backup**). Import your lists IIF first, then upload the report under
-**Interoperability → Import from Report CSV**. Every deposit, check,
+Create Backup**). Import your lists IIF first, then choose the report under
+**Interoperability → Import from Report CSV**, click **Dry Run**, and when it
+passes, **Import**. Every deposit, check,
 transfer, general journal entry and opening balance comes across as a
 journal entry with its date, number, name and memo, and each account ends
 with the balance QuickBooks shows. Uploading it again posts nothing twice.
@@ -286,7 +287,10 @@ doubled Deposit Detail also makes Books Check as of today flag Undeposited
 Funds); restore the backup you made before the import (Settings → Backups →
 Backup / Restore) and import only this report.
 
-The file is checked first. One that checks out imports at once. A row
+The Dry Run checks the file and writes nothing. For one that checks out it
+says what would come in, and **Import** then brings in that file; choosing
+another file, or changing a box, asks for a new Dry Run, as every report in
+this section does. A row
 whose date or amount cannot be read refuses the whole file, every such row
 listed: a guess would post a wrong date or amount. A date is read as
 month/day/year (01/31/2024), the way QuickBooks Desktop writes it in the
@@ -425,7 +429,8 @@ QuickBooks Desktop does not export timesheets to IIF (it only imports them),
 so the way across is a report: **Reports > Jobs, Time & Mileage > Time by
 Job Detail**, with the dates covering the time you want, saved as CSV or
 Excel (a Time by Name report customized to group by job reads too). Upload
-it under Interoperability → Import from Report CSV. Every row becomes an approved
+it under Interoperability → Import from Report CSV: **Dry Run** says what would
+come in, and **Import** brings it in. Every row becomes an approved
 time entry under its employee, with the hours (2.25 or 2:15; QuickBooks'
 minutes are kept exact, and an Excel file's Total rows read from the values
 Excel computed), the notes, the
@@ -441,7 +446,8 @@ entries are left out and named, the entries of the people already on the list
 come in, and the report imports the rest once an administrator has added
 them. Over the API it is `add_employees` on the import (`false` leaves them
 out for anyone; `true` from a caller who may not add employees is refused,
-403, with nothing imported). Imported time is history: HR → Time Entries shows it marked
+403, with nothing imported). Adding `?dry_run=true` answers with what the
+import would bring in and writes nothing. Imported time is history: HR → Time Entries shows it marked
 as QuickBooks', and a pay run never picks it up. The whole file is checked
 against QuickBooks' own Total rows before anything is written, and refused
 whole if it does not add up; a second upload posts nothing twice.
@@ -451,7 +457,7 @@ whole if it does not add up; a second upload posts nothing twice.
 A bookkeeper catching up a client's books often cleans the bank export in a
 spreadsheet, adds the account each line belongs to, and bulk-posts the sheet
 with a paid importer. The sheet is the finished work, and **Interoperability →
-Import from Report CSV** takes it as it is. Its columns, in any order:
+Import from Report CSV** takes it as it is: **Dry Run**, then **Import**. Its columns, in any order:
 
 | Column | Meaning |
 |---|---|
@@ -586,8 +592,9 @@ Desktop does not export transactions to IIF natively. Two other options:
   5. **Excel → Create New Worksheet → Create a comma separated values
      (.csv) file → Export** (or Print → Print to: File → Comma delimited
      file).
-  6. Upload it under **Interoperability → Import from Report CSV**; the
-     report type is detected. Each receipt imports as a paid sale + its payment, with
+  6. Choose it under **Interoperability → Import from Report CSV**; the
+     report type is detected. **Dry Run** says what would come in and
+     writes nothing; **Import** then brings it in. Each receipt imports as a paid sale + its payment, with
      balanced journals; applied-deposit and discount lines keep their
      signs, tax rows are recognized by the percentage in Sales Price,
      and re-uploads skip duplicates.
@@ -614,8 +621,8 @@ a second time.
    the report again with the column and the invoices here that have
    nothing paid on them are marked paid or partly paid from it.
 4. Excel → Create New Worksheet → Create a comma separated values (.csv)
-   file → Export, and upload it under **Interoperability → Import from
-   Report CSV**. The report type is
+   file → Export, and choose it under **Interoperability → Import from
+   Report CSV**: **Dry Run**, then **Import**. The report type is
    detected from the rows: an invoice's header row posts to Accounts
    Receivable, a receipt's to the deposit account, so one file can hold
    both.
