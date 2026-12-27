@@ -259,6 +259,13 @@
     "form_940": {
       "total_payments": "392616.88",
       "exempt_payments": "358717.38",
+      "line_4_exempt_payments": "15300.00",
+      "line_4_boxes": {
+        "4a": "7200.00",
+        "4c": "8100.00"
+      },
+      "line_5_over_wage_base": "343417.38",
+      "line_6_subtotal": "358717.38",
       "futa_taxable_wages": "33899.50",
       "total_futa_tax": "203.43"
     },
