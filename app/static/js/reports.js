@@ -6065,7 +6065,7 @@ ReportsPage.booksCheckUpdate = async function () {
     const path = '/reports/books-check/update';
     const done = await API.get(path);
     const unpaid = done.paid_with_nothing_behind;
-    const read = (behind, count) => (count ? listSource(`${path}/changes?paid_with_nothing_behind=${behind}`) : null);
+    const read = (behind, count) => (count ? listSource(`/reports/books-check/update/changes?paid_with_nothing_behind=${behind}`) : null);
     // both read before either is drawn: a list reads its later pages once
     // its box is in the document
     const [first, others] = await Promise.all([read(true, unpaid), read(false, done.changed - unpaid)]);
