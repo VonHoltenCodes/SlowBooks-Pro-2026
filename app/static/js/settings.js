@@ -1625,8 +1625,8 @@ const SettingsPage = {
                 <div class="settings-section" data-group="sales" id="settings-cost-categories" role="group" aria-labelledby="settings-h-cost-categories">
                     <div class="settings-h-row"><h3 id="settings-h-cost-categories">Cost Categories</h3>${hintList('Cost Categories', [
                         { id: 'settings-cost-categories-help', text: Terms.text("The kinds of cost you pass on to customers. An invoice with a line in one prints your own lines first, then each category under its name, with its markup and its total. An invoice with none prints as it always has, and until a category here is active no form asks for one.") },
-                        { name: 'Where a cost starts', text: Terms.text('An expense account or an item can name a category; a job cost entered to it starts there, and can be moved when it is picked.') },
-                        { name: 'Posts to', text: "Where the cost billed is posted: to the account of the item it is billed on, back to the account it was entered to, so the two cancel out, or to an income account of the category's own. An invoice keeps the accounts it was saved with." },
+                        { text: Terms.text('<strong>Where a cost starts.</strong> An expense account or an item can name a category; a job cost entered to it starts there, and can be moved when it is picked.') },
+                        { text: "<strong>Posts to</strong> is where the cost billed is posted: to the account of the item it is billed on, back to the account it was entered to, so the two cancel out, or to an income account of the category's own. An invoice keeps the accounts it was saved with." },
                     ])}</div>
                     <div style="display:flex; gap:8px; margin-bottom:12px;" data-admin data-write>
                         <button type="button" class="btn btn-sm btn-secondary" onclick="SettingsPage.editCostCategory()">+ Add Category</button>
@@ -5191,9 +5191,9 @@ const SettingsPage = {
                             <option value="cost_account" ${v.posting === 'cost_account' ? 'selected' : ''}>The account the cost was entered to</option>
                             <option value="income_account" ${v.posting === 'income_account' ? 'selected' : ''}>An income account</option>
                         </select></div>
-                    <div class="form-group" id="cat-income-group"><label for="cat-income">Income account for the costs</label>
+                    <div class="form-group" id="cat-income-group"><label for="cat-income">${T('Income')} account for the costs</label>
                         <select id="cat-income" name="income_account_id">${income(v.income_account_id, 'Select...')}</select></div>
-                    <div class="form-group"><label for="cat-markup-account">Income account for the markup</label>
+                    <div class="form-group"><label for="cat-markup-account">${T('Income')} account for the markup</label>
                         <select id="cat-markup-account" name="markup_account_id">${income(v.markup_account_id, 'Same as the line')}</select></div>
                 </div>
                 <div class="form-actions">
