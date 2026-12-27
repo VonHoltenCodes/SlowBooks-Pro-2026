@@ -55,23 +55,28 @@ Details, known gaps and how to report a barrier:
 
 ## What's New
 
-**v2.34.0 release candidate 1 — a bank feed from LedgerSync, Form 941's tax by
-month, a Cash Flow statement that sets apart what moved no cash, and lists that
-keep their buttons in view.** A pre-release for trying the next version,
-published from the `release-candidate` branch as `v2.34.0-rc.1`; SlowBooks
-Pro's update check does not offer it, so try it on a copy or on the sample
-company. It carries everything in 2.33.5. A customer of LedgerSync, a bank-data
-service, pastes a one-time setup token in Settings → Connections → Bank Feeds
-and their checking and savings accounts feed To review; the connection only
-reads. The 941 PDF lists the quarter's tax by month under line 12 (#1753). The
-Cash Flow statement lists equipment bought on a loan under Noncash investing
-and financing activities, not as money paid out and received (#1796). A list
-too wide for its window keeps its row buttons in view at every text size
-(#1682), and the app's questions are its own box in place of the web view's
-(#1706). A journal entry opens its next line by itself (#1688) and adds a
-missing account from the line (#1687). A bank file's check number is kept, and
-a bank feed's sync times read in your own time. The notes are in
-[docs/release-notes/2.34.0-rc.1.md](docs/release-notes/2.34.0-rc.1.md).
+**v2.34.0 release candidate 2 — one balance wherever you read it, refunds and
+returned checks, a Sales Tax page, Form 1099-MISC, employee timesheets, real
+estate, and a bank feed from LedgerSync.** A pre-release for trying the next
+version, published from the `release-candidate` branch as `v2.34.0-rc.2`;
+SlowBooks Pro's update check does not offer it. It changes how a company file
+is stored, so a file it has opened no longer opens in 2.33.6 or in release
+candidate 1: try it on a copy or on the sample company. It carries everything
+in release candidate 1 and in 2.33.6. What a customer owes, what you owe a
+vendor, what is left of a credit, an account's balance and an item's quantity
+on hand each have one definition inside the company file, which every screen
+reads and the file itself keeps the stored figures to; the cash basis is
+worked out from the same entries as the accrual basis, and a closed period
+keeps the figures it was filed with (#1843). A customer's credit can be
+refunded (#1840) and a returned check recorded (#1841). Sales tax has its own
+page with a collection allowance (#1830). Form 1099-MISC and its 1096 are
+generated with a box per vendor (#1833). Employees can keep weekly timesheets
+in their portal (#1805). A Real Estate company type brings Brokerage (#1696)
+and Property Management with leases and a rent roll (#1631). A form can be
+moved and resized (#1835). API packs, tokens limited to a pack and a developer
+sandbox are there for people who build on SlowBooks Pro (#1792), and the server
+edition can sign in through OpenID Connect (#1627). The notes are in
+[docs/release-notes/2.34.0-rc.2.md](docs/release-notes/2.34.0-rc.2.md).
 
 **v2.33.0 — contacts on customers and vendors, billing schedules, bill job
 costs, a fiscal calendar of periods, a Bank Accounts overview, and lists and

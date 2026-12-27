@@ -1,15 +1,21 @@
 {
   "2.34.0": {
-    "title": "A bank feed from LedgerSync, Form 941's tax by month, a Cash Flow statement that sets apart what moved no cash, and lists that keep their buttons in view",
+    "title": "One balance wherever you read it, refunds and returned checks, a Sales Tax page, Form 1099-MISC, employee timesheets, real estate, and a bank feed from LedgerSync",
     "items": [
-      "Release candidate 1 of 2.34.0, for trying the next version: work on a copy of your company file or on the sample company.",
+      "Release candidate 2 of 2.34.0, for trying the next version: work on a copy of your company file or on the sample company. A company file this candidate has opened no longer opens in 2.33.6.",
+      "One balance wherever you read it: what a customer owes and what you owe a vendor are worked out in one place inside the company file, so the list, the page, the aging and the statement agree, and Books Check holds every stored figure to it.",
+      "Cash and accrual are two views of the same entries: the cash basis is worked out from the same documents and payments, and a closed period keeps the figures it was filed with.",
+      "Refund a customer's credit, and record a returned check: both are on the payment, and Refund is on a credit memo with a balance.",
+      "Account history on the customer page lists every invoice, payment, credit, refund and returned check in date order, with the balance after each.",
+      "Sales tax has a page of its own under Accounting, and Pay Sales Tax takes a collection allowance.",
+      "Form 1099-MISC and its Form 1096, with a box chosen per vendor. Two vendor records with the same tax ID are counted together toward the 1099 threshold.",
+      "Employee weekly timesheets in the self-service portal, off until an administrator turns on Employee Timesheets under Settings → Company → Features.",
+      "A Real Estate company type with two areas, each off until ticked: Brokerage (deals, agents, commission plans, closings and earnest money) and Property Management (leases, monthly billing and a rent roll).",
+      "A form can be moved, resized and made as large as the window, and Ctrl+K (⌘K on a Mac) finds screens and actions as well as records.",
+      "Automatic Emails, under Settings → Email, lists payment reminders, monthly statements and collection letters in one place, with Pause for each.",
       "A bank feed from LedgerSync: paste the one-time setup token from LedgerSync in Settings → Connections → Bank Feeds, choose the bank account each checking or savings account imports into, and Sync LedgerSync on Bank Accounts brings posted deposits and withdrawals into To review. The connection only reads.",
-      "Form 941 lists the quarter's tax by month under line 12, for a monthly schedule depositor's line 16. No tax figure changes.",
-      "The Cash Flow statement lists what moved no cash below the statement: equipment bought on a loan is no longer shown as money paid out and money received.",
-      "A list's row buttons stay in view at every text size: a list too wide for its window stands its columns closer, then puts a row's buttons under More.",
-      "The app's questions (\"Void this bill?\") are SlowBooks Pro's own box. Enter is still OK and Escape is still Cancel.",
-      "A journal entry opens its next line by itself, and each line has an Add button for an account missing from the chart.",
-      "A bank file's check number is kept, so a paid check finds the check written in the books; and a bank feed's sync times read in your own time."
+      "Form 941 lists the quarter's tax by month under line 12, and line 2 leaves out pre-tax deductions as W-2 box 1 does. The Cash Flow statement lists what moved no cash below the statement.",
+      "A list's row buttons stay in view at every text size, and the app's questions (\"Void this bill?\") are SlowBooks Pro's own box."
     ]
   },
   "2.33.6": {
