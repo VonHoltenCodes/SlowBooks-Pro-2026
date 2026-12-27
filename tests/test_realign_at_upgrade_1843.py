@@ -4,7 +4,10 @@ the ledger, each change in the audit log and on Books Check. On SQLite and on
 PostgreSQL where SLOWBOOKS_TEST_POSTGRES_URL names a server."""
 
 import logging
+import shutil
+import subprocess
 from datetime import date, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -542,3 +545,12 @@ def test_a_document_deleted_since_is_still_on_the_list(client, db_session, off_b
     assert (gone["document_id"], gone["number"]) == (None, "")
     assert other["number"] == "0002"
     assert client.get("/api/reports/books-check").status_code == 200
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_list_and_the_notice_in_the_window():
+    script = Path(__file__).parent / "js" / "realign_1843.test.cjs"
+    done = subprocess.run(
+        ["node", "--test", str(script)], capture_output=True, text=True, timeout=60
+    )
+    assert done.returncode == 0, done.stdout + done.stderr

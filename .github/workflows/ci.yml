@@ -912,7 +912,9 @@ jobs:
           # test_stored_figure_triggers_1843.py (6) and
           # test_restore_triggers_1843.py (2) (#1843)
           # 643 with the PostgreSQL step of test_cash_reading_1843.py (#1843)
-          MAX_SKIPS: "643"
+          # 648 with the PostgreSQL side of
+          # test_realign_at_upgrade_1843.py (5) (#1843)
+          MAX_SKIPS: "648"
         run: |
           total=0
           for f in shards/*/skips.txt; do
