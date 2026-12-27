@@ -83,6 +83,8 @@ const PaymentsPage = {
         if (p.discount_override_note) {
             allocHtml += `<div class="terms-note" style="margin:8px 0; padding:6px 10px; border-radius:4px; background:#fff4d6; color:#7a5500;">${escapeHtml(p.discount_override_note)}</div>`;
         }
+        // what was paid back to the customer from it (#1840)
+        if ((p.refunds || []).length) allocHtml += CustomerRefunds.listHtml('payment', p);
         const unapplied = p.is_voided ? 0 : (parseFloat(p.unapplied) || 0);
 
         // No "Print Check" here: this is money the customer paid US. A
@@ -104,6 +106,7 @@ const PaymentsPage = {
             ${unapplied > 0 ? `<div style="margin:12px 0; padding:8px 10px; border-radius:4px; background:#fff4d6; color:#7a5500;">
                 ${formatCurrency(unapplied)} of this payment is not applied to any ${Terms.text('invoice')} yet; it is a credit for this ${Terms.text('customer')}.
                 <button class="btn btn-sm btn-primary" style="margin-left:8px;" onclick="PaymentsPage.showApplyCredit('payment', ${p.id}, ${p.customer_id})">Apply to ${T('Invoices')}</button>
+                <button class="btn btn-sm btn-secondary" data-write onclick="CustomerRefunds.show('payment', ${p.id})">Refund</button>
             </div>` : ''}
             ${p.is_voided ? '<div style="color:var(--danger);font-weight:700;margin:12px 0;">This payment has been voided.</div>' : ''}
             ${typeof Replace === 'undefined' ? '' : Replace.links(p, 'payment', n => `#/payments/${n}`)}

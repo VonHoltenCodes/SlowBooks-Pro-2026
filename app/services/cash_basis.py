@@ -204,6 +204,35 @@ def recognized_sales(db: Session, start_date, end_date) -> dict[int, dict]:
     Sales Tax Payable, `other` the lines on the accounts an item that posts
     to no income account sells through (a security deposit's liability,
     W-205): billed and paid, but not income."""
+    return _sales_in_cash_lines(
+        db,
+        TransactionLine.recognizes_invoice_id,
+        start_date,
+        end_date,
+        TransactionLine.recognizes_invoice_id.isnot(None),
+        TransactionLine.transaction_id.in_(_standing_settlements()),
+    )
+
+
+def refunded_sales(db: Session, start_date, end_date) -> dict[int, dict]:
+    """What the cash basis took back of each credit memo from `start_date`
+    to `end_date`, by its refunds (#1840), as recognized_sales gives an
+    invoice's: {credit_memo_id: {"income", "tax", "other"}}, each negative.
+    A credit memo nobody was paid for counts for nothing."""
+    from app.services import customer_refunds as cr
+
+    return _sales_in_cash_lines(
+        db,
+        Transaction.source_id,
+        start_date,
+        end_date,
+        *cr.standing(cr.CREDIT_MEMO_REFUND, "credit_memo_refund_void"),
+    )
+
+
+def _sales_in_cash_lines(db: Session, key_column, start_date, end_date, *which):
+    """The cash lines `which` picks, dated in the period, summed by
+    `key_column` into income, tax and other (see recognized_sales)."""
     from app.models.accounts import Account
     from app.services.control_accounts import MissingControlAccount
     from app.services.sales_income import non_income_accounts
@@ -217,25 +246,25 @@ def recognized_sales(db: Session, start_date, end_date) -> dict[int, dict]:
     other_ids = non_income_accounts(db) - {tax_id}
     rows = (
         db.query(
-            TransactionLine.recognizes_invoice_id,
+            key_column,
             TransactionLine.account_id,
             Account.account_type,
             TransactionLine.debit,
             TransactionLine.credit,
         )
+        .select_from(TransactionLine)
         .join(Transaction, TransactionLine.transaction_id == Transaction.id)
         .join(Account, TransactionLine.account_id == Account.id)
         .filter(
             TransactionLine.basis == BASIS_CASH,
-            TransactionLine.recognizes_invoice_id.isnot(None),
             Transaction.date >= start_date,
             Transaction.date <= end_date,
-            TransactionLine.transaction_id.in_(_standing_settlements()),
+            *which,
         )
         .execution_options(**reading(READ_ALL))
     )
     out: dict[int, dict] = {}
-    for invoice_id, account_id, account_type, debit, credit in rows:
+    for document_id, account_id, account_type, debit, credit in rows:
         amount = Decimal(str(credit or 0)) - Decimal(str(debit or 0))
         if account_type == AccountType.INCOME:
             key = "income"
@@ -246,7 +275,7 @@ def recognized_sales(db: Session, start_date, end_date) -> dict[int, dict]:
         else:
             continue
         entry = out.setdefault(
-            invoice_id,
+            document_id,
             {"income": Decimal("0"), "tax": Decimal("0"), "other": Decimal("0")},
         )
         entry[key] += amount
@@ -257,7 +286,7 @@ def unapplied_cash_income(db: Session, start_date, end_date) -> dict[int, Decima
     """{customer_id: amount}: the Unapplied Cash Payment Income the cash
     basis counts from `start_date` to `end_date`, by the customer whose
     payment it is: money received and not yet applied to an invoice, less
-    what was applied later (the cash P&L's 4950 line)."""
+    what was applied later or refunded (the cash P&L's 4950 line)."""
     out: dict[int, Decimal] = {}
     for payment, amount in unapplied_cash_payments(db, start_date, end_date):
         out[payment.customer_id] = out.get(payment.customer_id, Decimal("0")) + amount
@@ -267,13 +296,27 @@ def unapplied_cash_income(db: Session, start_date, end_date) -> dict[int, Decima
 def unapplied_cash_payments(db: Session, start_date, end_date) -> list[tuple]:
     """[(payment, amount)]: unapplied_cash_income by payment, in date
     order, each payment's 4950 cash lines netted (a payment applied in full
-    since nets to nothing and is left out)."""
+    since nets to nothing and is left out) with those of the refunds of it
+    (#1840), which count on their own dates."""
+    from sqlalchemy import and_, or_
+
     from app.models.accounts import Account
+    from app.services import customer_refunds
 
     number, _name, _type = UNAPPLIED_INCOME
+    entry_of = or_(
+        Payment.transaction_id == Transaction.id,
+        and_(
+            Payment.id == Transaction.source_id,
+            *customer_refunds.standing(
+                customer_refunds.PAYMENT_REFUND, "payment_refund_void"
+            ),
+        ),
+    )
     rows = (
         db.query(Payment, TransactionLine.debit, TransactionLine.credit)
-        .join(Transaction, Payment.transaction_id == Transaction.id)
+        .select_from(Payment)
+        .join(Transaction, entry_of)
         .join(TransactionLine, TransactionLine.transaction_id == Transaction.id)
         .join(Account, TransactionLine.account_id == Account.id)
         .filter(

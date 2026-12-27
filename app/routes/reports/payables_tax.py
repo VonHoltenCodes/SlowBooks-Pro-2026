@@ -189,7 +189,9 @@ def _sales_tax_cash(db: Session, start_date, end_date):
     its own 2200 cash lines were written by (#804): the rounded share of
     all that has been settled less what the earlier settlements took, so a
     fully paid invoice reads its whole tax, as 2200 does. Credit
-    memos are accrual documents and never counted: no cash came for them.
+    memos are accrual documents, not counted while no cash moved for them;
+    one paid back to the customer (#1840) takes back its sales and tax on
+    the refund's date, in the proportion refunded.
     An early-payment discount is the exception (#664): it settles its share
     as a payment does, and its cash lines take that share of the tax."""
     from sqlalchemy.orm import joinedload, selectinload
@@ -270,6 +272,7 @@ def _sales_tax_cash(db: Session, start_date, end_date):
             if (type(pay).__name__, pay.id) in in_dates:
                 rows.append(
                     (
+                        "invoice",
                         pay,
                         inv,
                         cash_basis.running_share(subtotal_full, prior, applied, due),
@@ -278,28 +281,31 @@ def _sales_tax_cash(db: Session, start_date, end_date):
                     )
                 )
             prior += applied
-    rows.sort(key=lambda r: (r[0].date, r[0].id, str(r[1].invoice_number)))
+    rows += _refunded_memo_rows(db, start_date, end_date)
+    rows.sort(key=lambda r: (r[1].date, r[1].id, _document_number(r[0], r[2])))
 
     exempt = _ExemptSales(db)
     items = [
         {
-            "type": "invoice",
-            "date": pay.date.isoformat(),
-            "number": inv.invoice_number,
-            "invoice_number": inv.invoice_number,
-            "memo_number": None,
-            "customer_name": inv.customer.name if inv.customer else "",
+            "type": kind,
+            "date": moved.date.isoformat(),
+            "number": _document_number(kind, doc),
+            "invoice_number": doc.invoice_number if kind == "invoice" else None,
+            "memo_number": doc.memo_number if kind == "credit_memo" else None,
+            "customer_name": doc.customer.name if doc.customer else "",
             "subtotal": float(subtotal),
             "taxable": float(taxable),
-            "tax_rate": float(inv.tax_rate or 0) if taxable else None,
+            "tax_rate": float(doc.tax_rate or 0) if taxable else None,
             "tax_amount": float(tax),
-            "exempt_reason": exempt.add(inv, subtotal - taxable),
+            "exempt_reason": exempt.add(doc, subtotal - taxable),
         }
-        for pay, inv, subtotal, taxable, tax in rows
+        for kind, moved, doc, subtotal, taxable, tax in rows
     ]
-    total_sales = sum((r[2] for r in rows), Decimal(0))
-    total_taxable = sum((r[3] for r in rows), Decimal(0))
-    total_tax = sum((r[4] for r in rows), Decimal(0))
+    total_sales = sum((r[3] for r in rows), Decimal(0))
+    total_taxable = sum((r[4] for r in rows), Decimal(0))
+    tax_on_sales = sum((r[5] for r in rows if r[0] == "invoice"), Decimal(0))
+    tax_credited = -sum((r[5] for r in rows if r[0] == "credit_memo"), Decimal(0))
+    total_tax = tax_on_sales - tax_credited
     return {
         "start_date": start_date.isoformat(),
         "end_date": end_date.isoformat(),
@@ -307,8 +313,8 @@ def _sales_tax_cash(db: Session, start_date, end_date):
         "total_sales": float(total_sales),
         "total_taxable": float(total_taxable),
         "total_non_taxable": float(total_sales - total_taxable),
-        "tax_on_sales": float(total_tax),
-        "tax_credited": 0.0,
+        "tax_on_sales": float(tax_on_sales),
+        "tax_credited": float(tax_credited),
         "total_tax": float(total_tax),
         "exempt_sales": exempt.rows(),
         "ledger": _sales_tax_ledger(db, start_date, end_date, total_tax, "cash"),
@@ -316,6 +322,54 @@ def _sales_tax_cash(db: Session, start_date, end_date):
         "basis": "cash",
         "basis_note": cash_basis.receivable_note(db, end_date, "cash"),
     }
+
+
+def _document_number(kind: str, doc) -> str:
+    return str(doc.invoice_number if kind == "invoice" else doc.memo_number)
+
+
+def _refunded_memo_rows(db: Session, start_date, end_date) -> list[tuple]:
+    """The cash basis's rows for credit memos paid back to their customers in
+    the dates (#1840), as _sales_tax_cash builds an invoice's, each negative:
+    ("credit_memo", refund, memo, sales, taxable, tax). Refunds in parts take
+    the running total's share, as their cash lines do."""
+    from sqlalchemy.orm import joinedload, selectinload
+
+    from app.models.credit_memos import CreditMemo
+    from app.services.customer_refunds import CREDIT_MEMO_REFUND, live_refunds
+
+    by_memo: dict[int, list] = {}
+    for refund in live_refunds(db, CREDIT_MEMO_REFUND):
+        by_memo.setdefault(refund.document_id, []).append(refund)
+    wanted = [
+        i
+        for i, refunds in by_memo.items()
+        if any(start_date <= r.date <= end_date for r in refunds)
+    ]
+    if not wanted:
+        return []
+    rows = []
+    for cm in (
+        db.query(CreditMemo)
+        .options(joinedload(CreditMemo.customer), selectinload(CreditMemo.lines))
+        .filter(CreditMemo.id.in_(wanted))
+    ):
+        total = _q(cm.total or 0)
+        if total == 0:
+            continue
+        tax_full = _q(cm.tax_amount or 0)
+        taxable_full = taxable_subtotal(cm.lines) if tax_full > 0 else _q(0)
+        full = (_q(cm.subtotal or 0), taxable_full, tax_full)
+        prior = Decimal("0")
+        # in the order they were entered, as their cash lines were written
+        for refund in sorted(by_memo[cm.id], key=lambda r: r.id):
+            shares = [
+                -cash_basis.running_share(f, prior, refund.amount, total) for f in full
+            ]
+            prior += refund.amount
+            if start_date <= refund.date <= end_date:
+                rows.append(("credit_memo", refund, cm, *shares))
+    return rows
 
 
 class _ExemptSales:

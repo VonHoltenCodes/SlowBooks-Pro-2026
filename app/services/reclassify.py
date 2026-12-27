@@ -91,6 +91,8 @@ SOURCE_LABELS = {
     "invoice": "Invoice",
     "invoice_edit": "Invoice",
     "payment": "Payment",
+    "payment_refund": "Refund",
+    "credit_memo_refund": "Refund",
     "deposit": "Deposit",
     "credit_memo": "Credit memo",
     "vendor_credit": "Vendor credit",

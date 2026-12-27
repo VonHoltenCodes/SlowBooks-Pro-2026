@@ -91,16 +91,19 @@ const CreditMemosPage = {
                 <div class="total-row"><span class="label">Tax</span><span class="value">${formatCurrency(cm.tax_amount)}</span></div>
                 <div class="total-row grand-total"><span class="label">Total Credit</span><span class="value">${formatCurrency(cm.total)}</span></div>
                 <div class="total-row"><span class="label">Applied</span><span class="value">${formatCurrency(cm.amount_applied)}</span></div>
+                ${parseFloat(cm.amount_refunded) > 0 ? `<div class="total-row"><span class="label">Refunded</span><span class="value">${formatCurrency(cm.amount_refunded)}</span></div>` : ''}
                 <div class="total-row grand-total"><span class="label">Remaining</span><span class="value">${formatCurrency(cm.balance_remaining)}</span></div>
             </div>
             ${appliedHtml}
+            ${(cm.refunds || []).length ? CustomerRefunds.listHtml('credit_memo', cm) : ''}
             ${cm.notes ? `<p style="margin-top:12px;color:var(--gray-500);">${escapeHtml(cm.notes)}</p>` : ''}
             ${typeof Replace === 'undefined' ? '' : Replace.links(cm, 'credit_memo', n => `#/credit-memos/${n}`)}
             ${typeof activityPanelHtml === 'undefined' ? '' : activityPanelHtml('credit_memo', cm.id)}
             <div class="form-actions">
                 <button class="btn btn-secondary" onclick="window.open('/api/credit-memos/${cm.id}/pdf','_blank')">Save PDF</button>
                 <button class="btn btn-secondary" onclick="window.open('/api/credit-memos/${cm.id}/print-preview','_blank')">Print</button>
-                ${cm.status === 'issued' ? `<button class="btn btn-primary" onclick="CreditMemosPage.showApply(${cm.id})">Apply</button>` : ''}
+                ${cm.status === 'issued' ? `<button class="btn btn-primary" onclick="CreditMemosPage.showApply(${cm.id})">Apply</button>
+                <button class="btn btn-secondary" data-write onclick="CustomerRefunds.show('credit_memo', ${cm.id})">Refund</button>` : ''}
                 ${cm.status !== 'void' ? `<button data-destructive class="btn btn-danger" onclick="CreditMemosPage.void(${cm.id})">Void</button>` : ''}
                 <button class="btn btn-secondary" onclick="closeModal()">Close</button>
             </div>`);

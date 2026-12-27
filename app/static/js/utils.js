@@ -83,6 +83,7 @@ function sourceWord(type, kind, doc) {
     const words = {
         invoice: () => T('Invoice'), bill: 'Bill', payment: 'Payment', bill_payment: 'Bill payment',
         vendor_credit: 'Vendor credit', credit_memo: 'Credit memo', sales_receipt: 'Sales receipt',
+        payment_refund: 'Refund', credit_memo_refund: 'Refund',
         journal: 'Journal entry', manual_journal: 'Journal entry', manual: 'Journal entry',
         expense: 'Expense', deposit: 'Deposit', cc_charge: 'Card charge', transfer: 'Transfer',
         bank_entry: 'Bank entry', opening_balance: 'Opening balance', item_opening: 'Opening inventory', check: 'Check',

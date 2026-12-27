@@ -231,7 +231,9 @@ def unapplied_credit_memos_as_of(
 ) -> list[tuple[CreditMemo, Decimal]]:
     """Credit memos dated on or before `as_of` with the part not yet applied
     to an invoice then (an application to an invoice dated after `as_of` was
-    not made yet)."""
+    not made yet), nor refunded by then (#1840)."""
+    from app.services.customer_refunds import CREDIT_MEMO_REFUND, refunded
+
     later = {
         cid: _dec(amt)
         for cid, amt in db.query(
@@ -242,11 +244,16 @@ def unapplied_credit_memos_as_of(
         .group_by(CreditApplication.credit_memo_id)
         .all()
     }
+    refunded_later = refunded(db, CREDIT_MEMO_REFUND, after=as_of)
     out = []
     for cm in db.query(CreditMemo).filter(
         CreditMemo.status != CreditMemoStatus.VOID, CreditMemo.date <= as_of
     ):
-        left = _dec(cm.balance_remaining) + later.get(cm.id, ZERO)
+        left = (
+            _dec(cm.balance_remaining)
+            + later.get(cm.id, ZERO)
+            + refunded_later.get(cm.id, ZERO)
+        )
         if left > 0:
             out.append((cm, left))
     return out
@@ -254,7 +261,9 @@ def unapplied_credit_memos_as_of(
 
 def unapplied_payments_as_of(db: Session, as_of: date) -> list[tuple[Payment, Decimal]]:
     """Payments dated on or before `as_of` with the part not applied to an
-    invoice then, in the payment's currency."""
+    invoice then, nor refunded by then (#1840), in the payment's currency."""
+    from app.services.customer_refunds import PAYMENT_REFUND, refunded
+
     applied = {
         pid: _dec(amt)
         for pid, amt in db.query(
@@ -265,11 +274,12 @@ def unapplied_payments_as_of(db: Session, as_of: date) -> list[tuple[Payment, De
         .group_by(PaymentAllocation.payment_id)
         .all()
     }
+    given_back = refunded(db, PAYMENT_REFUND, until=as_of)
     out = []
     for p in db.query(Payment).filter(
         _not_void(Payment.is_voided), Payment.date <= as_of
     ):
-        left = _q(_dec(p.amount) - applied.get(p.id, ZERO))
+        left = _q(_dec(p.amount) - applied.get(p.id, ZERO) - given_back.get(p.id, ZERO))
         if left > 0:
             out.append((p, left))
     return out

@@ -6,7 +6,7 @@
 from contextlib import contextmanager
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.services.donor_documents import an_invoice
@@ -26,6 +26,7 @@ from app.schemas.payments import (
     PaymentDiscountResponse,
     PaymentResponse,
 )
+from app.schemas.customer_refunds import CreditRefundCreate, CreditRefundOut
 from app.services.accounting import (
     _q,
     all_lines,
@@ -44,7 +45,7 @@ from app.services.payments.clearing import (
     existing_clearing_account,
     is_fee_line,
 )
-from app.services import cash_basis, processing_fees, request_keys
+from app.services import cash_basis, customer_refunds, processing_fees, request_keys
 from app.services.audit import _actor
 from app.schemas.common import BIGINT_MAX
 
@@ -84,10 +85,13 @@ def _all_or_nothing(rows: int, what: str):
         raise
 
 
-def _response(payment: Payment, customer_name: str = None) -> PaymentResponse:
+def _response(
+    payment: Payment, customer_name: str = None, refunds: list = None
+) -> PaymentResponse:
     """The payment as the screens read it: allocations by invoice NUMBER,
     and how much of it is not applied to any invoice yet (a credit the
-    customer holds). Callers eager-load .allocations and their invoices."""
+    customer holds). Callers eager-load .allocations and their invoices;
+    a list passes each payment's `refunds`, read for the page at once."""
     from sqlalchemy.orm import object_session
 
     from app.services import early_pay_discounts
@@ -103,11 +107,23 @@ def _response(payment: Payment, customer_name: str = None) -> PaymentResponse:
             a.can_take_discount = early_pay_discounts.can_take_discount(
                 db, model.invoice, "invoice", payment, bool(model.from_remainder)
             )
+    if refunds is None:
+        refunds = (
+            customer_refunds.live_refunds(
+                db, customer_refunds.PAYMENT_REFUND, [payment.id]
+            )
+            if db is not None
+            else []
+        )
+    resp.refunds = [CreditRefundOut.model_validate(r) for r in refunds]
+    resp.refunded = sum((r.amount for r in refunds), Decimal("0"))
     applied = sum((Decimal(str(a.amount)) for a in payment.allocations), Decimal("0"))
     resp.unapplied = (
         Decimal("0")
         if payment.is_voided
-        else max(_q(Decimal(str(payment.amount)) - applied), Decimal("0"))
+        else max(
+            _q(Decimal(str(payment.amount)) - applied - resp.refunded), Decimal("0")
+        )
     )
     if customer_name is None and payment.customer:
         customer_name = payment.customer.name
@@ -183,7 +199,12 @@ def list_payments(
         .limit(limit)
         .all()
     )
-    return [_response(p) for p in payments]
+    refunds: dict[int, list] = {}
+    for r in customer_refunds.live_refunds(
+        db, customer_refunds.PAYMENT_REFUND, [p.id for p in payments]
+    ):
+        refunds.setdefault(r.document_id, []).append(r)
+    return [_response(p, refunds=refunds.get(p.id, [])) for p in payments]
 
 
 @router.get("/{payment_id}", response_model=PaymentResponse)
@@ -242,7 +263,8 @@ def create_payment(
 
     # Reject non-positive amounts at the boundary; otherwise create_journal_entry
     # raises ValueError on the AR/bank line, which the framework surfaces as a
-    # 500. Refunds belong in a credit memo, not a negative-amount payment.
+    # 500. Money going back to the customer is a refund of the credit they
+    # hold (#1840), not a negative payment.
     from app.services.currency import (
         document_currency,
         fx_gain_loss_account_id,
@@ -256,7 +278,11 @@ def create_payment(
     if data.amount <= 0:
         raise HTTPException(
             status_code=400,
-            detail="Payment amount must be positive; use a credit memo for refunds",
+            detail=(
+                "Payment amount must be positive. To pay a customer back, open "
+                "the payment or credit memo that holds their credit and choose "
+                "Refund."
+            ),
         )
     # The early-payment discounts the customer took (#664): a discount
     # comes with a payment on its invoice, said by the invoice's number.
@@ -577,7 +603,9 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
     )
 
     # Lock the payment for the read-check-write, as the void does: two
-    # applies at once must not both spend the same remainder.
+    # applies at once, or an apply and a refund, must not both spend the
+    # same remainder.
+    _claim(db, Payment, payment_id)
     payment = (
         db.query(Payment).filter(Payment.id == payment_id).with_for_update().first()
     )
@@ -599,8 +627,7 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
                 "received, not when its remainder is applied."
             ),
         )
-    applied = sum((Decimal(str(a.amount)) for a in payment.allocations), Decimal("0"))
-    unapplied = _q(Decimal(str(payment.amount)) - applied)
+    unapplied = customer_refunds.payment_credit(db, payment)
     wanted = _q(sum((Decimal(str(a.amount)) for a in data.allocations), Decimal("0")))
     if wanted > unapplied:
         raise HTTPException(
@@ -865,27 +892,14 @@ def add_discount(
 
 
 def _claim(db: Session, model, row_id: int) -> None:
-    """Write the row before anything is read (#665). On SQLite the write
-    opens the transaction and takes the database's write lock, so a second
-    request waits here for the first to commit and reads what it posted;
-    on PostgreSQL it is the row's lock. The value is left as it was."""
-    from sqlalchemy.exc import OperationalError
-
-    try:
-        db.query(model).filter(model.id == row_id).update(
-            {model.discount_override: model.discount_override},
-            synchronize_session=False,
-        )
-    except OperationalError as e:
-        if "locked" in str(e.orig).lower():
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    "Another discount on this payment is being saved; try "
-                    "again in a moment."
-                ),
-            ) from e
-        raise
+    """Hold the row before anything is read (#665), so two requests can't
+    both act on what it said a moment ago."""
+    customer_refunds.claim(
+        db,
+        model,
+        row_id,
+        "Another change to this payment is being saved; try again in a moment.",
+    )
 
 
 def _paid_out_warning(db, lines, provider) -> str | None:
@@ -935,6 +949,56 @@ def _reclass_unapplied(db: Session, payment: Payment, applied) -> None:
     cash_basis.append_cash_lines(db, txn, lines)
 
 
+@router.post("/{payment_id}/refund", response_model=PaymentResponse, status_code=201)
+def refund_payment(
+    payment_id: int = Path(ge=1, le=BIGINT_MAX),
+    data: CreditRefundCreate = ...,
+    allow_duplicate_check_number: bool = Query(False),
+    request: Request = None,
+    response: Response = None,
+    db: Session = Depends(get_db),
+):
+    """Pay the customer back the part of a payment not applied to an invoice
+    (#1840), all of it or some: Accounts Receivable is debited and the bank or
+    card account credited, dated the day the money went out."""
+    replay = request_keys.reserve(
+        db,
+        request,
+        f"POST /api/payments/{payment_id}/refund",
+        data.model_dump(),
+        _actor(db),
+    )
+    if replay is not None and not isinstance(replay, request_keys.Reservation):
+        return replay
+    customer_refunds.post_refund(
+        db,
+        customer_refunds.PAYMENT_REFUND,
+        payment_id,
+        data,
+        allow_duplicate_check_number,
+    )
+    resp = _response(db.get(Payment, payment_id))
+    request_keys.finish(db, replay, 201, resp.model_dump(mode="json"), response)
+    db.commit()
+    return resp
+
+
+@router.post("/{payment_id}/refunds/{refund_id}/void", response_model=PaymentResponse)
+def void_payment_refund(
+    payment_id: int = Path(ge=1, le=BIGINT_MAX),
+    refund_id: int = Path(ge=1, le=BIGINT_MAX),
+    db: Session = Depends(get_db),
+):
+    """Void a refund: its entry is reversed and the credit is the customer's
+    again."""
+    customer_refunds.void_refund(
+        db, customer_refunds.PAYMENT_REFUND, payment_id, refund_id
+    )
+    resp = _response(db.get(Payment, payment_id))
+    db.commit()
+    return resp
+
+
 @router.post("/{payment_id}/void", response_model=PaymentResponse)
 def void_payment(
     payment_id: int, fee_refunded: bool = False, db: Session = Depends(get_db)
@@ -978,7 +1042,9 @@ def void_payment_unchecked(
     `commit=False` the work is flushed and left for the caller to commit, so
     it can be undone with the caller's."""
     # Row-lock the payment so two concurrent voids can't both pass the
-    # is_voided guard and post duplicate reversing JEs.
+    # is_voided guard and post duplicate reversing JEs, and a refund saved
+    # meanwhile is seen.
+    _claim(db, Payment, payment_id)
     payment = (
         db.query(Payment).filter(Payment.id == payment_id).with_for_update().first()
     )
@@ -986,6 +1052,9 @@ def void_payment_unchecked(
         raise HTTPException(status_code=404, detail="Payment not found")
     if payment.is_voided:
         raise HTTPException(status_code=400, detail="Payment already voided")
+    customer_refunds.refuse_if_refunded(
+        db, customer_refunds.PAYMENT_REFUND, payment.id, "voided or changed"
+    )
     payer = payment.customer.name if payment.customer else None
     check_closing_date(
         db,

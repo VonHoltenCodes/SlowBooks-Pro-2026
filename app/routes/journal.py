@@ -86,6 +86,10 @@ _DOCUMENTS_WITH_A_VOID = frozenset(
         "invoice",
         "invoice_edit",
         "payment",
+        # a customer's credit paid back (#1840), voided on its payment or
+        # credit memo
+        "payment_refund",
+        "credit_memo_refund",
         "bill",
         "bill_edit",
         "bill_payment",

@@ -152,6 +152,9 @@
             {% if cm.amount_applied and cm.amount_applied != 0 %}
             <tr><td class="label">Applied</td><td class="r">{{ cm.amount_applied | currency }}</td></tr>
             {% endif %}
+            {% if refunded %}
+            <tr><td class="label">Refunded</td><td class="r">{{ refunded | currency }}</td></tr>
+            {% endif %}
             {% if cm.status.value != 'void' %}
             <tr><td class="label grand">Remaining Credit</td><td class="r grand">{{ cm.balance_remaining | currency }}</td></tr>
             {% endif %}

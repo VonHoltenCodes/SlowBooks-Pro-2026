@@ -215,6 +215,7 @@ const CustomersPage = {
                 <ul style="margin:0;padding-left:18px;font-size:13px">${creditList.map(c => `<li style="margin:2px 0">
                     ${escapeHtml(PaymentsPage._creditLabel(c))}: <strong>${formatCurrency(c.available)}</strong>
                     <button class="btn btn-sm btn-secondary" style="margin-left:6px" onclick="PaymentsPage.showApplyCredit('${c.kind}', ${c.id}, ${id})">Apply</button>
+                    <button class="btn btn-sm btn-secondary" data-write onclick="CustomerRefunds.show('${c.kind}', ${c.id})">Refund</button>
                 </li>`).join('')}</ul>
             </div>`;
         // the figure on the page is what sits on the customer's A/R

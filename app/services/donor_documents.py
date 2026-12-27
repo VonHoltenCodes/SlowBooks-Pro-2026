@@ -435,10 +435,12 @@ def gift_from_invoice(inv, start=None, end=None) -> dict:
 def payment_gift_amount(db, payment) -> Decimal:
     """The part of a payment that is a gift, in home currency at the
     payment's own rate (the dollars received): everything except what it
-    paid on a sales receipt (that receipt is acknowledged on its own)."""
+    paid on a sales receipt (that receipt is acknowledged on its own) and
+    what was paid back to the donor (#1840)."""
     from app.models.invoices import Invoice
     from app.models.payments import PaymentAllocation
     from app.services.contact_balances import home_amount
+    from app.services.customer_refunds import PAYMENT_REFUND, refunded_amount
 
     on_receipts = (
         db.query(PaymentAllocation)
@@ -451,7 +453,8 @@ def payment_gift_amount(db, payment) -> Decimal:
     )
     total = _q(Decimal(str(payment.amount or 0)))
     receipts = sum((Decimal(str(a.amount)) for a in on_receipts), Decimal("0"))
-    return home_amount(max(total - receipts, Decimal("0")), payment.exchange_rate)
+    kept = total - receipts - refunded_amount(db, PAYMENT_REFUND, payment.id)
+    return home_amount(max(kept, Decimal("0")), payment.exchange_rate)
 
 
 def gift_from_payment(db, payment) -> dict:
@@ -459,6 +462,10 @@ def gift_from_payment(db, payment) -> dict:
         raise NotAGift("This payment is void")
     amount = payment_gift_amount(db, payment)
     if amount <= 0:
+        from app.services.customer_refunds import PAYMENT_REFUND, refunded_amount
+
+        if refunded_amount(db, PAYMENT_REFUND, payment.id) > 0:
+            raise NotAGift("This payment was refunded")
         raise NotAGift(
             "This payment belongs to a donation receipt — acknowledge the receipt"
         )
