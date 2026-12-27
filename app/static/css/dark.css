@@ -300,7 +300,7 @@
 }
 
 [data-theme="dark"] .modal-header h2 { color: #e0e4ec; }
-[data-theme="dark"] .modal-close { color: var(--text-secondary); }
+[data-theme="dark"] :is(.modal-close, .modal-tool) { color: var(--text-secondary); }
 
 /* Buttons */
 [data-theme="dark"] .btn {

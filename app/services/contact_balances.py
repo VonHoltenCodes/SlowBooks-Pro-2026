@@ -12,7 +12,7 @@ currency, the way account 1100 / 2000 carries it:
 
     customer = open invoices' balance due
                − credit memos not yet applied
-               − payments (or parts of payments) not yet applied
+               − payments (or parts of payments) not yet applied or refunded
                + journal lines on A/R naming the customer (#897)
     vendor   = open bills' balance due
                − vendor credits not yet applied
@@ -74,7 +74,8 @@ class UnappliedPayment:
     currency: Optional[str]
     exchange_rate: Decimal
     amount: Decimal  # the whole payment, document currency
-    unapplied: Decimal  # the part not on any invoice, document currency
+    # the part not on any invoice and not refunded, document currency
+    unapplied: Decimal
 
     @property
     def unapplied_home(self) -> Decimal:
@@ -93,7 +94,11 @@ def unapplied_payments(
 ) -> list[UnappliedPayment]:
     """Every non-void customer payment dated in [start, end] whose amount is
     more than what is allocated to invoices — a prepayment, an overpayment,
-    or a payment recorded without applying it. One query."""
+    or a payment recorded without applying it — less what of it was refunded
+    (#1840). One the bank returned (#1841) is no credit. Two queries."""
+    from app.services.customer_refunds import PAYMENT_REFUND, refunded
+    from app.services.returned_checks import returned_ids
+
     applied = (
         db.query(
             PaymentAllocation.payment_id.label("payment_id"),
@@ -113,7 +118,7 @@ def unapplied_payments(
             func.coalesce(applied.c.applied, 0),
         )
         .outerjoin(applied, applied.c.payment_id == Payment.id)
-        .filter(_not_voided(Payment.is_voided))
+        .filter(_not_voided(Payment.is_voided), Payment.id.notin_(returned_ids()))
     )
     ids = _ids(customer_ids)
     if ids is not None:
@@ -123,13 +128,18 @@ def unapplied_payments(
     if end is not None:
         q = q.filter(Payment.date <= end)
     out = []
+    given_back = refunded(db, PAYMENT_REFUND)
     wanted = None if customer_ids is None else {int(i) for i in customer_ids}
     for pid, cid, pdate, currency, rate, amount, applied_amt in q.order_by(
         Payment.date, Payment.id
     ):
         if wanted is not None and cid not in wanted:
             continue
-        left = _q(Decimal(str(amount or 0)) - Decimal(str(applied_amt or 0)))
+        left = _q(
+            Decimal(str(amount or 0))
+            - Decimal(str(applied_amt or 0))
+            - given_back.get(pid, ZERO)
+        )
         if left > 0:
             out.append(
                 UnappliedPayment(

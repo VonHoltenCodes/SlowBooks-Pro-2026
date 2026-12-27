@@ -57,6 +57,11 @@ const App = {
         // ReportsPage._VIEWS (docs/dev/report-views.md).
         '/reports/:view': { page: 'reports',         label: 'Report',             render: (view, query) => App.withDocument(() => ReportsPage.render(), () => ReportsPage.openView(view, query)) },
         '/settings':      { page: 'settings',        label: 'Company Settings',   render: () => SettingsPage.render() },
+        // Automatic Emails (#1680): reached from Settings, so it lights that
+        // entry; the second address is who gets one kind. Listed after
+        // '/settings', which stays the page's own address (App.pageUnder).
+        '/automatic-emails': { page: 'settings',     label: 'Automatic Emails',   render: () => AutomaticEmails.render() },
+        '/automatic-emails/:id': { page: 'settings', label: 'Automatic Emails',   render: (kind) => AutomaticEmails.renderKind(kind) },
         '/iif':           { page: 'iif',             label: 'Interoperability',   render: () => IIFPage.render() },
         '/quick-entry':   { page: 'quick-entry',     label: 'Quick Entry',        render: () => App.renderQuickEntry(), mount: () => () => PendingFiles.discard() },
         // Phase 1: Foundation
@@ -84,6 +89,8 @@ const App = {
         // Phase 5: Advanced Integration
         '/tax':           { page: 'tax',             label: 'Tax Reports',        render: () => TaxPage.render() },
         '/tax/lines':     { page: 'tax',             label: 'Tax Lines',          render: () => TaxLinesPage.render() },
+        // Sales tax on a page of its own (#1830): what is owed, the payments, Pay Sales Tax
+        '/sales-tax':     { page: 'sales-tax',       label: 'Sales Tax',          render: () => SalesTaxPage.render() },
         // Phase 6: Ambitious
         '/companies':     { page: 'companies',       label: 'Companies',          render: () => CompaniesPage.render() },
         '/employees':     { page: 'employees',       label: 'Employees',          render: () => EmployeesPage.render() },
@@ -106,6 +113,13 @@ const App = {
         '/hr/local-taxes':  { page: 'hr-local-tax',    label: 'Local Taxes',       render: () => LocalTaxPage.render() },
         '/hr/deductions':   { page: 'hr-deductions',   label: 'Garnishments',      render: () => DeductionsPage.render() },
         '/hr/tax-forms':    { page: 'hr-tax-forms',    label: 'Tax Forms',         render: () => TaxFormsPage.render() },
+        // Brokerage (#1696): a Real Estate company's deals, agents and plans
+        '/brokerage/deals':     { page: 'brokerage-deals',  label: 'Deals',            realEstate: true, render: () => BrokeragePage.renderDeals() },
+        '/brokerage/deals/:id': { page: 'brokerage-deals',  label: 'Deal',             realEstate: true, posting: true, render: (id) => BrokeragePage.renderDeal(id) },
+        '/brokerage/agents':    { page: 'brokerage-agents', label: 'Agents',           realEstate: true, render: () => BrokeragePage.renderAgents() },
+        '/brokerage/plans':     { page: 'brokerage-plans',  label: 'Commission Plans', realEstate: true, render: () => BrokeragePage.renderPlans() },
+        '/brokerage/trust':     { page: 'brokerage-trust',  label: 'Trust Accounts',   realEstate: true, render: () => BrokeragePage.renderTrust() },
+        '/brokerage/trust/:id': { page: 'brokerage-trust',  label: 'Trust Account',    realEstate: true, posting: true, render: (id) => BrokeragePage.renderTrustAccount(id) },
         '/reseller-permits':{ page: 'reseller-permits',label: 'Reseller Permits', render: () => ResellerPermitsPage.render() },
         // Phase 9: Analytics (real-time business intelligence)
         '/analytics':     { page: 'analytics',       label: 'Analytics & AI',     render: () => AnalyticsPage.render() },
@@ -126,6 +140,9 @@ const App = {
         '/budgets':       { page: 'budgets',         label: 'Budget vs Actual',   render: () => BudgetsPage.render() },
         '/bank-rules':    { page: 'bank-rules',      label: 'Bank Rules',         render: () => BankRulesPage.render() },
         '/fixed-assets':  { page: 'fixed-assets',    label: 'Fixed Assets',       render: () => FixedAssetsPage.render() },
+        // Property Management (#1631, leases.js): a Real Estate company's
+        '/leases':        { page: 'leases',          label: 'Leases',             realEstate: true, render: () => LeasesPage.render() },
+        '/rent-roll':     { page: 'rent-roll',       label: 'Rent Roll',          realEstate: true, render: () => RentRollPage.render() },
         '/migrate':       { page: 'migrate',         label: 'Migrate Data',       render: () => MigrationPage.render() },
         '/xero-import':   { page: 'migrate',         label: 'Migrate Data',       render: () => MigrationPage.render('xero') },
         '/myob-import':   { page: 'migrate',         label: 'Migrate Data',       render: () => MigrationPage.render('myob') },
@@ -447,6 +464,8 @@ const App = {
         btn.disabled = !App.canGoBack();
         // under a form's overlay, not above it (App.editingDialog)
         btn.classList.toggle('tb-back--under', App.editingDialog());
+        // and under a report's dialog moved up over the bar (#1835)
+        if (typeof DialogFrame !== 'undefined' && DialogFrame.covers(btn)) btn.classList.add('tb-back--under');
     },
     // An address is on the bar (pushed, stamped or replaced): noted for the
     // next stamp, and Back follows it.
@@ -902,11 +921,18 @@ const App = {
             App.setStatus(`${route.label} — construction companies only`);
             return;
         }
+        // And for a real estate company's own pages (#1696).
+        if (route.realEstate && !Terms.isRealEstate()) {
+            $('#page-content').innerHTML = App._realEstateOnlyHtml(route.label);
+            App.setStatus(`${route.label} — real estate companies only`);
+            return;
+        }
         // An area the company turned off (#1320): its pages say so, by any
         // address. A posting's own address (a pay run opened from a
         // register line) still opens, so what is on the books stays
         // reachable; the API is not touched.
-        const offArea = route.document ? null : App.featureOfPage(route.page, true);
+        // (`posting`: a full page that is also where a posting opens, a deal)
+        const offArea = route.document || route.posting ? null : App.featureOfPage(route.page, true);
         if (offArea) {
             $('#page-content').innerHTML = App._featureOffHtml(route.label, App.FEATURES[offArea].label);
             App.setStatus(`${route.label} — turned off for this company`);
@@ -1016,6 +1042,18 @@ const App = {
             <h3>${escapeHtml(label)} is for construction companies</h3>
             <p>This company is not set up for construction, so there is nothing to record here.
                If it is a contractor, change its Company Type in Settings first.</p>
+            <p style="margin-top:12px;">
+                <a href="#/" class="btn btn-secondary">Return to Dashboard</a>
+                <a href="#/settings" class="btn btn-secondary">Open Settings</a>
+            </p>
+        </div>`;
+    },
+
+    _realEstateOnlyHtml(label) {
+        return `<div class="empty-state">
+            <h3>${escapeHtml(label)} is for real estate companies</h3>
+            <p>This company is not set up for real estate, so there is nothing to record here.
+               If it is a brokerage or it rents out property, change its Company Type in Settings first.</p>
             <p style="margin-top:12px;">
                 <a href="#/" class="btn btn-secondary">Return to Dashboard</a>
                 <a href="#/settings" class="btn btn-secondary">Open Settings</a>
@@ -1243,11 +1281,12 @@ const App = {
     },
 
     WRITE_ACTIONS: new Set([
-        'InvoicesPage.void', 'InvoicesPage.markSent', 'InvoicesPage.duplicate', 'InvoicesPage.uploadAttachment',
+        'InvoicesPage.void', 'InvoicesPage.markSent', 'InvoicesPage.duplicate', 'InvoicesPage.makeRecurring', 'InvoicesPage.uploadAttachment',
         'InvoicesPage.deleteAttachment', 'InvoicesPage.showApplyCredit', 'InvoicesPage.showWriteOff',
         'InvoicesPage.emailInvoice', 'InvoicesPage.copyPaymentLink', 'InvoicesPage.checkPaymentStatus',
         'EstimatesPage.convert', 'EstimatesPage.accept', 'EstimatesPage.markLost', 'EstimatesPage.void', 'EstimatesPage.confirmVoid', 'EstimatesPage.emailEstimate',
         'FieldTickets.del', 'FieldTickets.voidTicket', 'FieldTickets.deleteAttachment', 'FieldTickets.upload',
+        'LeasesPage.setUpBilling', 'LeasesPage.remove',
         'BillingSchedulePage.edit', 'BillingSchedulePage.remove', 'BillingSchedulePage.complete', 'BillingSchedulePage.reopen', 'BillingSchedulePage.invoice',
         'SalesReceiptsPage.void', 'CreditMemosPage.void', 'CreditMemosPage.showApply',
         'CreditMemosPage.doApply', 'PaymentsPage.void', 'PaymentsPage.doVoid', 'PaymentsPage.showApplyCredit', 'DepositsPage.voidDeposit',
@@ -3045,7 +3084,9 @@ const App = {
     // area marked `offByDefault` is off until the setting is "true". A
     // construction company keeps the areas marked `construction`: its
     // contractor features are built on them; a nonprofit keeps the ones
-    // marked `nonprofit` (Classes: its funds are its classes).
+    // marked `nonprofit` (Classes: its funds are its classes). An area with
+    // `only` is for that one company type: no other is offered its switch,
+    // and it is off there whatever is stored.
     FEATURES: {
         estimates: { setting: 'feature_estimates', label: 'Estimates', construction: true,
             hides: "The Estimates page and its Fast Rack buttons, estimates in Search, the Estimate Closing Rate report and a job budget's Seed from an estimate.",
@@ -3076,6 +3117,16 @@ const App = {
         // portal link, and the server answers 404 there while it is off.
         portal_timesheets: { setting: 'feature_portal_timesheets', label: 'Employee Timesheets', offByDefault: true,
             hides: "The Timesheets tab of the employee portal, where employees enter their own hours for a week and submit them, and the Weekly Review button on Time Entries, where an administrator approves or returns them. Employees will see the names of your active customers and jobs to pick from. It is off until turned on; time already entered stays." },
+        // Off until turned on, and offered to a Real Estate company only (#1696).
+        brokerage: { setting: 'feature_brokerage', label: 'Brokerage', offByDefault: true, only: 'real_estate',
+            hides: "A real estate brokerage's deals, agents, commission plans and earnest money: the Deals, Agents, Commission Plans and Trust Accounts pages, their Fast Rack buttons and the Brokerage reports. It is off until turned on; what was entered stays.",
+            pages: ['brokerage-deals', 'brokerage-agents', 'brokerage-plans', 'brokerage-trust'], rack: ['new_deal'],
+            reports: ['brokerage-agents', 'brokerage-pending', 'brokerage-sources', 'brokerage-agent-statement', 'brokerage-earnest-money',
+                'brokerage-trust-balances', 'brokerage-trust-ledger', 'brokerage-trust-reconciliation', 'brokerage-state-record'] },
+        // The same way: a Real Estate company's leases (#1631).
+        property_management: { setting: 'feature_property_management', label: 'Property Management', offByDefault: true, only: 'real_estate',
+            hides: "A landlord's or a property manager's leases: the Leases and Rent Roll pages and their Fast Rack buttons. It is off until turned on; what was entered stays, and a lease's monthly bill keeps running under Recurring Invoices until it is paused.",
+            pages: ['leases', 'rent-roll'], rack: ['new_lease'] },
         // #1648: a pay link the company cannot see it is sending would be
         // sent unseen, so documents and emails stop offering one while off
         // (invoice_pay_url in app/services/payments). The pay page and the
@@ -3084,6 +3135,8 @@ const App = {
             hides: "The Online Payments section of Settings, an invoice's Copy Payment Link button and No online payment box (each invoice keeps its choice), and the Pay Online link in invoice emails. A link already sent still works, and a payment made through it is recorded as before." },
         email_reminders: { setting: 'feature_email_reminders', label: 'Email Reminders',
             hides: "The Collections page and its Fast Rack button, the Collections section of Settings with the reminder rules, and a customer's Send invoice reminders box (each customer keeps its choice). No reminder is sent from the window while it is off. Statements and collection letters still go out from Reports.",
+            // page markup after the sentence, for the Features help
+            more: '<a href="#/automatic-emails">Automatic Emails</a> shows what goes out and can pause one kind without turning the area off.',
             pages: ['collections'], rack: ['collections'] },
         // #1648: every class field, column and filter is drawn by ClassPick
         // (utils.js), which asks this switch; a hidden field keeps a
@@ -3098,6 +3151,7 @@ const App = {
     featureOn(key) {
         const f = App.FEATURES[key];
         if (!f) return true;
+        if (f.only && !(typeof Terms !== 'undefined' && Terms.mode === f.only)) return false;
         if (f.construction && typeof Terms !== 'undefined' && Terms.isConstruction && Terms.isConstruction()) return true;
         if (f.nonprofit && typeof Terms !== 'undefined' && Terms.isNonprofit && Terms.isNonprofit()) return true;
         return String((App.settings || {})[f.setting] ?? (f.offByDefault ? 'false' : 'true')) !== 'false';
@@ -3149,7 +3203,8 @@ const App = {
     MOVED_SECTIONS: {
         'section:Payroll & HR': ['hr-onboarding', 'hr-time-entries', 'hr-pto', 'hr-benefits', 'hr-earnings', 'hr-deductions', 'hr-tax-forms', 'reseller-permits'],
         'section:Banking': ['section:Banking', 'fixed-assets', 'opening-balances', 'migrate'],
-        'section:Accounting': ['accounts', 'journal', 'classes', 'releases', 'functional-allocations', 'budgets', 'reports', 'analytics', 'tax'],
+        // 'sales-tax' (#1830) was a button on Tax Reports then, so it goes where 'tax' goes
+        'section:Accounting': ['accounts', 'journal', 'classes', 'releases', 'functional-allocations', 'budgets', 'reports', 'analytics', 'tax', 'sales-tax'],
         'section:System': ['audit', 'companies'],
     },
 
@@ -3372,7 +3427,7 @@ const App = {
     // Sidebar entries the server serves to admins only (app.main RBAC).
     // Migrate Data too: its dry run and its import are refused to every
     // other role, so a bookkeeper had a page on which nothing worked.
-    ADMIN_ONLY_PAGES: ['employees', 'payroll', 'hr-onboarding', 'hr-benefits', 'hr-earnings', 'hr-union', 'hr-local-tax', 'hr-deductions', 'hr-tax-forms', 'users', 'migrate'],
+    ADMIN_ONLY_PAGES: ['employees', 'payroll', 'hr-onboarding', 'hr-benefits', 'hr-earnings', 'hr-union', 'hr-local-tax', 'hr-deductions', 'hr-tax-forms', 'brokerage-deals', 'brokerage-agents', 'brokerage-plans', 'brokerage-trust', 'users', 'migrate'],
     // Pages the server refuses a read-only sign-in, reads included.
     NOT_FOR_READONLY_PAGES: ['audit'],
 
@@ -3414,6 +3469,7 @@ const App = {
         App.labelSearchKeys();
         const np = Terms.isNonprofit();
         const con = Terms.isConstruction();
+        const re = Terms.isRealEstate();
         // a sidebar item keeps its own mark for this (see syncSidebarHidden)
         const kind = (el, hide) => {
             if (el.matches('#sidebar li')) el.dataset.hiddenKind = hide ? '1' : '';
@@ -3421,6 +3477,7 @@ const App = {
         };
         $$('[data-nonprofit]').forEach(el => kind(el, !np));
         $$('[data-construction]').forEach(el => kind(el, !con));
+        $$('[data-real-estate]').forEach(el => kind(el, !re));
         // [data-business-only] means "not nonprofit": a contractor is a
         // business, so construction keeps these too — hide only for nonprofit.
         $$('[data-business-only]').forEach(el => kind(el, np));
@@ -3886,6 +3943,16 @@ const App = {
                     banner.setAttribute('role', 'status');
                     banner.style.cssText = 'background:var(--primary-light); border-bottom:1px solid var(--gray-300); padding:6px 16px; font-size:12px;';
                     banner.innerHTML = `Accountant's copy of <strong>${escapeHtml(a.accountants_copy.company_name)}</strong>: journal entries dated on or before <strong>${escapeHtml(a.accountants_copy.dividing_date)}</strong> only. <a href="#/companies">Send changes back</a> when they are in.`;
+                    const main = document.getElementById('page-content');
+                    if (main && main.parentElement) main.parentElement.insertBefore(banner, main);
+                }
+                if (a.sandbox && !document.getElementById('sandbox-banner')) {
+                    // a developer sandbox says so on every page (#1792)
+                    const banner = document.createElement('div');
+                    banner.id = 'sandbox-banner';
+                    banner.setAttribute('role', 'status');
+                    banner.style.cssText = 'background:var(--primary-light); border-bottom:1px solid var(--gray-300); padding:6px 16px; font-size:12px;';
+                    banner.textContent = 'Developer sandbox: this company and everything in it is made up.';
                     const main = document.getElementById('page-content');
                     if (main && main.parentElement) main.parentElement.insertBefore(banner, main);
                 }

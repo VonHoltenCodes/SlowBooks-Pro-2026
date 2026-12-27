@@ -1655,15 +1655,27 @@ def render_credit_memo_html(credit_memo, company_settings: dict) -> str:
     Invoice #:" line names the original invoice by its own document on a
     nonprofit (a program-fee invoice is an Invoice, a pledge a Pledge, a
     donation receipt a Donation Receipt), as the window's line does; any
-    other company's reads "Invoice", as it always has."""
+    other company's reads "Invoice", as it always has. One paid back to the
+    customer (#1840) says how much, so its figures still add up."""
+    from sqlalchemy.orm import object_session
+    from sqlalchemy.orm.exc import UnmappedInstanceError
+
+    from app.services.customer_refunds import CREDIT_MEMO_REFUND, refunded_amount
     from app.services.donor_documents import invoice_name
     from app.services.terminology import terms_for
 
     original = getattr(credit_memo, "original_invoice", None)
+    try:
+        db = object_session(credit_memo)
+    except UnmappedInstanceError:
+        db = None  # a sample memo, not a row
     return _render(
         "credit_memo_pdf.html",
         company_settings,
         cm=credit_memo,
+        refunded=(
+            refunded_amount(db, CREDIT_MEMO_REFUND, credit_memo.id) if db else None
+        ),
         for_label=(
             invoice_name(original, terms_for(company_settings)) if original else None
         ),

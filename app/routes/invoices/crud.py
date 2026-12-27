@@ -3,6 +3,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 from fastapi import Depends, HTTPException
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy.exc import IntegrityError
 
@@ -81,11 +82,14 @@ def list_invoices(
     is_sales_receipt: bool = None,
     open_only: bool = False,
     billed_to: bool = False,
+    search: str = None,
     skip: int = 0,
     limit: int = 500,
     db: Session = Depends(get_db),
 ):
     """Newest first, a page at a time (500 by default, at most 1,000).
+    search: the invoices whose number or customer's name holds the words,
+    so a picker can reach one older than its newest page (#1848).
     open_only: the invoices money can still be applied to (draft, sent or
     partial, with a balance due) — what Receive Payment, Batch Payments
     and the credit screens offer. Filtered here, so an old open invoice is
@@ -124,6 +128,14 @@ def list_invoices(
         q = q.filter(Invoice.customer_id == customer_id)
     if is_sales_receipt is not None:
         q = q.filter(Invoice.is_sales_receipt == is_sales_receipt)
+    if search and search.strip():
+        like = f"%{search.strip()}%"
+        q = q.filter(
+            or_(
+                Invoice.invoice_number.ilike(like),
+                Invoice.customer.has(Customer.name.ilike(like)),
+            )
+        )
     invoices = (
         q.order_by(Invoice.date.desc(), Invoice.id.desc())
         .offset(skip)
@@ -159,7 +171,7 @@ def get_invoice(invoice_id: int, db: Session = Depends(get_db)):
     resp.release_only = invoice_is_release_only(inv)
     resp.retainage_lines = invoice_retainage_lines(inv, resp.pay_application_number)
     resp.linked_purchase_orders = linked_purchase_orders(db, inv.id)
-    resp.applied_money = money_applied(db, inv)
+    resp.applied_money = money_applied(db, inv, history=True)
     # The View names each line's item as the invoice holds it, an item made
     # inactive since included (NEW-318)
     items = {line.id: line.item for line in inv.lines}

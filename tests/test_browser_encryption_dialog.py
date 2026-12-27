@@ -11,13 +11,22 @@ import pytest
 pytest.importorskip("playwright.sync_api")
 from tests.test_browser_classes import classed as _classed  # noqa: E402,F401
 from tests.test_dialog_contrast import OPEN  # noqa: E402
+from tests.splash import NO_SPLASH  # noqa: E402
 from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
-    _open,
+    _open as _open_under_splash,
     _visit,
     browser_fixture,
     company_fixture,
     settle,
 )
+
+
+def _open(browser, company, *args, **kwargs):
+    """The page with the start-up splash put away: while it is up it keeps
+    the keyboard (#1736), so no field under it takes focus."""
+    page, handled = _open_under_splash(browser, company, *args, **kwargs)
+    page.evaluate(NO_SPLASH)
+    return page, handled
 
 
 @pytest.fixture(name="classed")

@@ -74,6 +74,7 @@ from app.routes import vendor_credits
 
 # Phase 3: Productivity
 from app.routes import recurring, batch_payments, memorized
+from app.routes import automatic_emails as automatic_emails_routes
 from app.routes import collections as collections_routes
 
 # Phase 4: Communication & Export
@@ -101,6 +102,7 @@ from app.routes import trade_packages as trade_packages_routes
 from app.routes import change_orders as change_orders_routes
 from app.routes import field_tickets as field_tickets_routes
 from app.routes import billing_schedules as billing_schedules_routes
+from app.routes import leases as leases_routes
 from app.routes import pay_applications as pay_applications_routes
 from app.routes import lien_waivers as lien_waivers_routes
 from app.routes import incoming_lien_waivers as incoming_lien_waivers_routes
@@ -131,6 +133,7 @@ from app.routes import analytics
 
 # Phase 9.7: Single-user authentication
 from app.routes import auth as auth_routes
+from app.routes import oidc as oidc_routes
 
 # System info + update check (desktop installs)
 from app.routes import system as system_routes
@@ -150,6 +153,7 @@ from app.routes import union_payroll as union_payroll_routes
 from app.routes import union_labor_rate as union_labor_rate_routes
 from app.routes import local_tax as local_tax_routes
 from app.routes import certified_payroll as certified_payroll_routes
+from app.routes import brokerage as brokerage_routes
 
 # Tier 3: HR admin + employee self-service portal
 from app.routes import onboarding, portal
@@ -641,6 +645,9 @@ async def lifespan(app: FastAPI):
     fail-hard production guard — keep them on the startup side of the yield
     so a misconfigured deploy never serves a single request."""
     _run_startup_security_checks()
+    from app.services import oidc, served_companies as oidc_companies
+
+    oidc.validate_server(FORCE_HTTPS, oidc_companies.enabled())
     try:
         from app.services.company_service import warn_if_manifest_missing
 
@@ -1408,6 +1415,9 @@ _ADMIN_ONLY_PREFIXES = (
     "/api/onboarding",
     # union locals, rate sheets and fund rates (#1654): payroll's
     "/api/union",
+    # what each agent earns, owes and is paid (#1696)
+    "/api/brokerage",
+    "/api/reports/brokerage",
 )
 # The parts of an employee record that are a credential or a bank account:
 # the self-service portal token (a full login as that employee —
@@ -2116,6 +2126,7 @@ if FORCE_HTTPS:
 
 # Phase 9.7: Auth routes MUST be included (they're exempt from the session gate)
 app.include_router(auth_routes.router)
+app.include_router(oidc_routes.router)
 
 # Original API routes
 app.include_router(dashboard.router)
@@ -2133,6 +2144,7 @@ app.include_router(trade_packages_routes.router)
 app.include_router(change_orders_routes.router)
 app.include_router(field_tickets_routes.router)
 app.include_router(billing_schedules_routes.router)
+app.include_router(leases_routes.router)
 app.include_router(pay_applications_routes.router)
 app.include_router(lien_waivers_routes.router)
 app.include_router(incoming_lien_waivers_routes.router)
@@ -2172,6 +2184,7 @@ app.include_router(vendor_credits.router)
 app.include_router(recurring.router)
 app.include_router(memorized.router)
 app.include_router(collections_routes.router)
+app.include_router(automatic_emails_routes.router)
 app.include_router(batch_payments.router)
 # Phase 4: Communication & Export
 app.include_router(csv_routes.router)
@@ -2239,6 +2252,7 @@ app.include_router(union_payroll_routes.router)
 app.include_router(union_labor_rate_routes.router)
 app.include_router(local_tax_routes.router)
 app.include_router(certified_payroll_routes.router)  # #1654 piece 5
+app.include_router(brokerage_routes.router)  # #1696
 app.include_router(tax_forms.router)
 
 # Tier 3: Employee onboarding workflows + self-service portal

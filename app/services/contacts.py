@@ -260,6 +260,37 @@ def send_addresses(db: Session, customer, document: str) -> tuple[str, list[str]
     return to, [a for a in flagged if a.lower() != to.lower()]
 
 
+def send_addresses_many(
+    db: Session, customers, document: str
+) -> dict[int, tuple[str, list[str], bool]]:
+    """customer id -> (To, CC, box_off), as send_addresses() says them, read
+    for a whole list at once. ``box_off``: there is nobody to write to,
+    though an active contact has an email address; its Receives box for this
+    kind of document is not ticked."""
+    flag = DOCUMENT_FLAGS[document]
+    wanted = {c.id: c for c in customers if c is not None}
+    ids = list(wanted)
+    held: dict[int, list[Contact]] = {}
+    for start in range(0, len(ids), 500):
+        part = ids[start : start + 500]
+        held.update(contacts_of(db, Contact.customer_id, part))
+    out = {}
+    for cid, customer in wanted.items():
+        active = [
+            c for c in held.get(cid, []) if c.is_active and (c.email or "").strip()
+        ]
+        seen, flagged = set(), []
+        for contact in active:
+            address = contact.email.strip()
+            if getattr(contact, flag) and address.lower() not in seen:
+                seen.add(address.lower())
+                flagged.append(address)
+        to = _own_email(customer) or (flagged[0] if flagged else "")
+        copies = [a for a in flagged if a.lower() != to.lower()]
+        out[cid] = (to, copies, bool(active) and not to)
+    return out
+
+
 def copies_for(db: Session, customer, document: str, data, recipient: str):
     """The CC of a send made from a send window or by an API caller.
 

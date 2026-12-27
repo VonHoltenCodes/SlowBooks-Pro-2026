@@ -577,7 +577,8 @@ def test_1096_misc_pdf_counts_and_totals_only_reportable_forms(
     _stub_pdf(monkeypatch)
     big = _vendor(client, "Harbor Rent LLC", box="1")
     small = _vendor(client, "River Royalties Co", box="2")
-    below = _vendor(client, "Dock Rent LLC", box="1")
+    # another payee: records with one tax ID are counted together
+    below = _vendor(client, "Dock Rent LLC", box="1", tax_id="98-7654321")
     _pay_bill(client, seed_accounts, big["id"], "2500.00", day=1)
     _pay_bill(client, seed_accounts, small["id"], "25.00", day=2)
     _pay_bill(client, seed_accounts, below["id"], "1500.00", day=3)
@@ -643,7 +644,8 @@ def test_1096_box_5_adds_up_every_other_box(client, seed_accounts):
 def test_summary_uses_each_misc_box_threshold_and_marks_boxes(client, seed_accounts):
     royalties = _vendor(client, "River Royalties Co", box="2")  # $25, $10
     attorney = _vendor(client, "Oak Legal LLP", box="10")  # $750, $600
-    rent_below = _vendor(client, "Harbor Rent LLC", box="1")  # $1,500, $2,000
+    # $1,500, $2,000; another payee than rent_at, so counted apart from it
+    rent_below = _vendor(client, "Harbor Rent LLC", box="1", tax_id="98-7654321")
     rent_at = _vendor(client, "Dock Rent LLC", box="1", w9=True)  # $2,000
     nec = _vendor(client, "Blue Heron Installs", vtype="NEC")  # $2,500
     _pay_bill(client, seed_accounts, royalties["id"], "25.00", day=1)

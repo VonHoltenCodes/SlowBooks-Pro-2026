@@ -48,8 +48,15 @@ const CollectionsPage = {
                 </span>
             </div>
             ${typeof EmailTestMode !== 'undefined' ? EmailTestMode.noticeHtml() : ''}
+            ${CollectionsPage._pausedHtml()}
             <div id="coll-totals" role="status" style="margin:8px 0; font-size:13px;"></div>
             <div id="coll-results" class="list-host" data-list-view></div>`;
+    },
+
+    // Reminders or statements paused for the whole company (#1680)
+    _pausedHtml() {
+        if (typeof AutomaticEmails === 'undefined') return '';
+        return AutomaticEmails.noticeHtml('reminders') + AutomaticEmails.noticeHtml('statements');
     },
 
     // Read the controls, fetch, and redraw the results
@@ -242,6 +249,7 @@ const CollectionsPage = {
         let summary;
         try { summary = await CollectionsPage.dueSummary(); } catch (err) { toast(err.message, 'error'); return; }
         const due = summary.due;
+        if (due.paused) { toast('Payment reminders are paused under Settings, Automatic Emails, so none can be sent from here.', 'info'); return; }
         if (!due.items.length) {
             const why = due.skipped.length ? ` ${due.skipped.length} left out: ${CollectionsPage._reasonSummary(due.skipped)}.` : '';
             toast(`No reminders are due today.${why}`, 'info');
@@ -262,6 +270,7 @@ const CollectionsPage = {
     async sendStatements() {
         let due;
         try { due = await API.get('/collections/statements/due'); } catch (err) { toast(err.message, 'error'); return; }
+        if (due.paused) { toast('Monthly statements are paused under Settings, Automatic Emails, so none can be sent from here.', 'info'); return; }
         const ready = due.items.filter(i => i.will_send);
         const held = due.items.filter(i => !i.will_send);
         const already = held.filter(i => i.reason === 'already sent this month').length;

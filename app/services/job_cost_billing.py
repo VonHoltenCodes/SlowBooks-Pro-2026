@@ -1,9 +1,10 @@
 """Bill job costs (#1206): put the costs a job ran up on its customer's
 invoice, and know which costs have been billed.
 
-A cost is a bill line, or a line of an expense, marked billable and on a
-job. An invoice line may say which costs it bills and how much of each, at
-cost (``billed_costs`` on the line); each is one ``invoice_line_costs`` row.
+A cost is a bill line, or a line of an expense or a credit card charge,
+marked billable and on a job. An invoice line may say which costs it bills
+and how much of each, at cost (``billed_costs`` on the line); each is one
+``invoice_line_costs`` row.
 What a cost has left to bill is its amount less its rows, so a cost can be
 billed in parts, on one invoice or several, and is never offered past what
 is left. A row is a record and never a posting: the invoice line posts as
@@ -13,15 +14,16 @@ go, and it is offered again.
 
 A bill line's cost is what the bill posted for it: its amount and its
 share of the bill's tax (tax on a purchase is part of what the lines cost,
-and the job's ledger carries it). An expense line's cost is its debit.
+and the job's ledger carries it). An expense's or a card charge's line costs
+its debit.
 
-While a cost is billed, the bill or expense it is on cannot be voided, and
-a bill's edit must keep the bill in the company's currency and the billed
-line billable, on its job, off stock items, and at no less than what is
-billed.
+While a cost is billed, the bill, expense or card charge it is on cannot be
+voided, and a bill's edit must keep the bill in the company's currency and
+the billed line billable, on its job, off stock items, and at no less than
+what is billed.
 
-Not offered: a cost with no job, a voided bill or expense, a credit, a bill
-in a foreign currency, a bill line that bought a stock item (its cost went
+Not offered: a cost with no job, a voided document, a credit, a bill in a
+foreign currency, a bill line that bought a stock item (its cost went
 into Inventory and is billed when the stock is sold), journal entries, bank
 entries and job cost entries. A line that bills a cost is never on a stock
 item: at quantity 1 it would sell one from stock.
@@ -30,6 +32,7 @@ item: at quantity 1 it would sell one from stock.
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import Iterable, Optional
@@ -49,8 +52,24 @@ from app.services.accounting import _q
 from app.services.purchase_posting import spread
 from app.services.terminology import AsWritten, Sentence, said, terms_from_db
 
-EXPENSE_SOURCE = "expense"
-EXPENSE_VOID_SOURCE = "expense_void"
+
+@dataclass(frozen=True)
+class PaidKind:
+    """A cost entered already paid: its line is a line of its own entry."""
+
+    void_source: str
+    word: str
+    prefix: str  # what its entry's description puts before the payee
+    bare: Optional[str]  # the description with no payee typed, read as none
+    has_vendor: bool  # its entry's source_id is the vendor
+
+
+PAID_KINDS = {
+    "expense": PaidKind("expense_void", "Expense", "Expense: ", None, True),
+    "cc_charge": PaidKind(
+        "cc_charge_void", "Card charge", "CC Charge: ", "Credit Card Charge", False
+    ),
+}
 ZERO = Decimal("0")
 
 
@@ -95,12 +114,14 @@ def _billed(
     return out
 
 
-def _voided_expenses(db: Session, txn_ids: Iterable[int]) -> set[int]:
+def _voided_paid(db: Session, txn_ids: Iterable[int]) -> set[int]:
+    """Those of the expenses and card charges named that are voided."""
     ids = list(txn_ids)
+    voids = [kind.void_source for kind in PAID_KINDS.values()]
     out: set[int] = set()
     for start in range(0, len(ids), 500):
         rows = db.query(Transaction.source_id).filter(
-            Transaction.source_type == EXPENSE_VOID_SOURCE,
+            Transaction.source_type.in_(voids),
             Transaction.source_id.in_(ids[start : start + 500]),
         )
         out.update(r[0] for r in rows)
@@ -154,18 +175,21 @@ def _bill_label(bill: Bill, line: BillLine) -> str:
     return f"Bill {bill.bill_number} line {(line.line_order or 0) + 1}"
 
 
-def _expense_payee(db: Session, txn: Transaction, vendors: dict) -> str:
-    if txn.source_id:
+def _payee(db: Session, txn: Transaction, vendors: dict) -> str:
+    kind = PAID_KINDS[txn.source_type]
+    if kind.has_vendor and txn.source_id:
         if txn.source_id not in vendors:
             vendors[txn.source_id] = db.get(Vendor, txn.source_id)
         vendor = vendors[txn.source_id]
         if vendor is not None:
             return vendor.name
-    return (txn.description or "").removeprefix("Expense: ").strip()
+    said_on = (txn.description or "").strip()
+    return "" if said_on == kind.bare else said_on.removeprefix(kind.prefix).strip()
 
 
-def _expense_label(txn: Transaction, payee: str) -> str:
-    what = f"Expense {txn.reference}" if txn.reference else "Expense"
+def _paid_label(txn: Transaction, payee: str) -> str:
+    word = PAID_KINDS[txn.source_type].word
+    what = f"{word} {txn.reference}" if txn.reference else word
     who = f" to {payee}" if payee else ""
     return f"{what}{who} of {txn.date.isoformat()}"
 
@@ -286,7 +310,7 @@ def cost_rows(
         db.query(TransactionLine, Transaction)
         .join(Transaction, Transaction.id == TransactionLine.transaction_id)
         .filter(
-            Transaction.source_type == EXPENSE_SOURCE,
+            Transaction.source_type.in_(PAID_KINDS),
             TransactionLine.is_billable.is_(True),
             TransactionLine.debit > 0,
             txn_job.in_(job_filter),
@@ -294,32 +318,32 @@ def cost_rows(
     )
     if as_of is not None:
         eq = eq.filter(Transaction.date <= as_of)
-    expense_rows = list(eq)
-    voided = _voided_expenses(db, {t.id for _, t in expense_rows})
-    expense_rows = [(ln, t) for ln, t in expense_rows if t.id not in voided]
+    paid_rows = list(eq)
+    voided = _voided_paid(db, {t.id for _, t in paid_rows})
+    paid_rows = [(ln, t) for ln, t in paid_rows if t.id not in voided]
     billed = _billed(
         db,
         InvoiceLineCost.transaction_line_id,
-        [ln.id for ln, _ in expense_rows],
+        [ln.id for ln, _ in paid_rows],
         exclude_invoice_id=exclude_invoice_id,
         as_of=as_of,
     )
     vendors: dict = {}
-    for ln, txn in expense_rows:
+    for ln, txn in paid_rows:
         amount = _q(_d(ln.debit))
         done = min(billed.get(ln.id, ZERO), amount)
         job = jobs[ln.job_id or txn.job_id]
-        payee = _expense_payee(db, txn, vendors)
+        payee = _payee(db, txn, vendors)
         rows.append(
             {
-                "source": "expense",
+                "source": txn.source_type,
                 "bill_line_id": None,
                 "transaction_line_id": ln.id,
                 "document_id": txn.id,
                 "date": txn.date,
                 "vendor_name": payee,
                 "number": txn.reference or "",
-                "label": _expense_label(txn, payee),
+                "label": _paid_label(txn, payee),
                 "account_name": account_name(ln.account_id),
                 "description": ln.description or "",
                 "job_id": job.id,
@@ -447,7 +471,7 @@ def _refuse(status: int, sentence) -> None:
 
 def _locked_cost(db: Session, link) -> tuple[str, object, object]:
     """The cost a link names, its row locked so two invoices saved at once
-    cannot both take what is left: ("bill", BillLine, Bill) or ("expense",
+    cannot both take what is left: ("bill", BillLine, Bill) or ("paid",
     TransactionLine, Transaction). Refused in a sentence when there is no
     such cost, or it cannot be billed."""
     if link.bill_line_id is not None:
@@ -505,26 +529,27 @@ def _locked_cost(db: Session, link) -> tuple[str, object, object]:
         .first()
     )
     txn = db.get(Transaction, line.transaction_id) if line is not None else None
-    if line is None or txn is None or txn.source_type != EXPENSE_SOURCE:
+    if line is None or txn is None or txn.source_type not in PAID_KINDS:
         _refuse(
             404,
-            f"There is no expense line {link.transaction_line_id} to bill. "
-            "transaction_line_id is the id of a line of an expense, as "
-            "the unbilled costs list gives it.",
+            f"There is no expense line {link.transaction_line_id} to bill, and "
+            "no card charge line. transaction_line_id is the id of a line of an expense or "
+            "a card charge, as the unbilled costs list gives it.",
         )
-    label = _expense_label(txn, _expense_payee(db, txn, {}))
-    if txn.id in _voided_expenses(db, [txn.id]):
+    label = _paid_label(txn, _payee(db, txn, {}))
+    if txn.id in _voided_paid(db, [txn.id]):
         _refuse(409, said("{} is voided and cannot be billed.", label))
     if not line.is_billable or _d(line.debit) <= 0:
         _refuse(
             409,
             said(
-                "{} is not marked billable. Change the expense and tick "
+                "{} is not marked billable. Change the {} and tick "
                 "Billable on its line first.",
                 label,
+                PAID_KINDS[txn.source_type].word.lower(),
             ),
         )
-    return "expense", line, txn
+    return "paid", line, txn
 
 
 def check_links(
@@ -581,7 +606,7 @@ def check_links(
                 job_id = cost.job_id or doc.job_id
                 amount = bill_line_costs(doc)[cost.id]
             else:
-                label = _expense_label(doc, _expense_payee(db, doc, {}))
+                label = _paid_label(doc, _payee(db, doc, {}))
                 job_id = cost.job_id or doc.job_id
                 amount = _q(_d(cost.debit))
             job = db.get(Job, job_id) if job_id is not None else None
@@ -622,7 +647,7 @@ def check_links(
             asked[key] += _q(_d(link.amount))
             seen[key] = (label, amount)
     bill_ids = [i for kind, i in asked if kind == "bill"]
-    expense_ids = [i for kind, i in asked if kind == "expense"]
+    paid_ids = [i for kind, i in asked if kind == "paid"]
     billed = {
         **{
             ("bill", k): v
@@ -634,11 +659,11 @@ def check_links(
             ).items()
         },
         **{
-            ("expense", k): v
+            ("paid", k): v
             for k, v in _billed(
                 db,
                 InvoiceLineCost.transaction_line_id,
-                expense_ids,
+                paid_ids,
                 exclude_invoice_id=invoice_id,
             ).items()
         },
@@ -790,10 +815,10 @@ def bill_void_blocker(db: Session, bill: Bill):
     return None
 
 
-def expense_void_blocker(db: Session, txn: Transaction):
-    """The sentence an expense's void (and so its change, which voids it and
-    posts another) is refused with while one of its lines is billed to a
-    customer, else None."""
+def paid_void_blocker(db: Session, txn: Transaction):
+    """The sentence the void of an expense or a card charge (and so its
+    change, which voids it and posts another) is refused with while one of
+    its lines is billed to a customer, else None."""
     ids = [ln.id for ln in txn.lines]
     if not ids:
         return None
@@ -805,8 +830,9 @@ def expense_void_blocker(db: Session, txn: Transaction):
     if not links:
         return None
     return said(
-        "This expense is billed to the customer on {}. Take it off that "
+        "This {} is billed to the customer on {}. Take it off that "
         "invoice, or void the invoice, first.",
+        PAID_KINDS[txn.source_type].word.lower(),
         _invoice_numbers(db, links),
     )
 
@@ -969,27 +995,28 @@ def carry_bill_edit(db: Session, bill: Bill, plan: list[dict]) -> None:
 def journal_line_states(db: Session, lines, t=None) -> dict[int, dict]:
     """For the job page: which ledger lines are billed, by the ledger
     line's id: {"state": "billed" | "part", "invoices": "invoice 1042"}.
-    `lines` are (TransactionLine, Transaction) pairs. An expense's line is
-    its own cost. A bill's ledger line is matched to its bill line when the
+    `lines` are (TransactionLine, Transaction) pairs. An expense's or a card
+    charge's line is its own cost. A bill's ledger line is matched to its
+    bill line when the
     bill's billable lines and its billable ledger lines pair off one to one
     in order; otherwise it gets no reading. With the company's terms `t`,
     a nonprofit's reading names each document by its printed name
     (_billed_on)."""
     out: dict[int, dict] = {}
-    expense_lines = {
+    paid_lines = {
         ln.id: ln
         for ln, txn in lines
-        if txn.source_type == EXPENSE_SOURCE and ln.is_billable
+        if txn.source_type in PAID_KINDS and ln.is_billable
     }
     by_cost: dict[int, list[InvoiceLineCost]] = defaultdict(list)
-    ids = list(expense_lines)
+    ids = list(paid_lines)
     for start in range(0, len(ids), 500):
         for link in db.query(InvoiceLineCost).filter(
             InvoiceLineCost.transaction_line_id.in_(ids[start : start + 500])
         ):
             by_cost[link.transaction_line_id].append(link)
     for line_id, links in by_cost.items():
-        out[line_id] = _state(db, _d(expense_lines[line_id].debit), links, t)
+        out[line_id] = _state(db, _d(paid_lines[line_id].debit), links, t)
 
     bill_ids = sorted(
         {
@@ -1039,7 +1066,8 @@ def _state(db: Session, amount: Decimal, links: list[InvoiceLineCost], t=None) -
 
 def line_is_billed(db: Session, line: TransactionLine, txn: Transaction) -> bool:
     """Whether a ledger line's cost is billed to a customer: an expense's
-    line by its own links; a bill's ledger line when any line of its bill
+    or a card charge's line by its own links; a bill's ledger line when any
+    line of its bill
     is (the bill's lines, not its ledger lines, hold the record)."""
     if (
         db.query(InvoiceLineCost.id)

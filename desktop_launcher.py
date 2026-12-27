@@ -1121,6 +1121,7 @@ PICKER_HTML = """<!DOCTYPE html>
       <option value="business" selected>Business</option>
       <option value="nonprofit">Nonprofit</option>
       <option value="construction">Construction</option>
+      <option value="real_estate">Real Estate</option>
     </select>
     <button id="createbtn" onclick="createCompany()">+ Create New Company</button>
     <button id="backupbtn" class="alt" onclick="openBackup('')">Open a backup…</button>
@@ -1263,7 +1264,8 @@ async function refresh() {
   }
   list.innerHTML = info.companies.map(function (c) {
     const last = c.file === info.last_opened ? ' <span class="open">last opened</span>' : '';
-    const sample = c.sample ? ' <span class="open">sample</span>' : '';
+    const sample = c.sample ? ' <span class="open">sample</span>'
+      : c.sandbox ? ' <span class="open">sandbox</span>' : '';
     // a company whose file was deleted by hand (#1054): said so, and taken
     // off the list on request; nothing on disk is touched
     if (c.missing) {

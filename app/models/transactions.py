@@ -63,7 +63,9 @@ class Transaction(Base):
     source_id = Column(Integer, nullable=True)  # FK to the source record
     # An import's own key for the row it came from (#663): what a second
     # upload of QuickBooks Desktop's Transaction Detail by Account checks,
-    # so the reference can hold QuickBooks' Num. NULL on everything else.
+    # so the reference can hold QuickBooks' Num. On a returned check's entry
+    # (#1841) it names the invoice for the customer's fee. NULL on everything
+    # else.
     source_ref = Column(String(100), nullable=True)
     # The other program's own word for the row, kept by the same import:
     # QuickBooks' Type ("Check", "Bill Pmt -Check", "General Journal"), which

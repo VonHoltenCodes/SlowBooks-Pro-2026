@@ -879,12 +879,34 @@ jobs:
           # 616 with the browser module test_browser_row_more_clickable_1819.py.
           # 617 with the PostgreSQL step of test_migration_api_token_pack.py
           # (#1792), which needs a server CI does not have.
-          # 620 with the browser modules test_browser_search_actions_1565.py,
-          # test_browser_attachment_preview_1565.py and
-          # test_browser_preview_locations_1565.py (#1565).
-          # 621 with the PostgreSQL step of
+          # (#1565's browser tests run inside test_browser_find.py and
+          # test_browser_payment_attachments.py, so they add nothing here.)
+          # 618 with the PostgreSQL step of
           # test_migration_vendor_1099_misc_box.py (#1833).
-          MAX_SKIPS: "621"
+          # 624 with Brokerage (#1696): its three browser modules
+          # (test_browser_brokerage_1696.py,
+          # test_browser_brokerage_trust_1696.py,
+          # test_browser_trust_rules_1696.py) and the PostgreSQL step of its
+          # three migration tests (test_migration_brokerage_1696.py,
+          # test_migration_brokerage_trust_1696.py,
+          # test_migration_trust_rules_1696.py).
+          # 625 with the browser module
+          # test_browser_picker_finds_older_1848.py.
+          # 626 with the browser module
+          # test_browser_tab_covering_layer_1736.py.
+          # 627 with the browser module test_browser_sandbox_1792.py
+          # (#1792)
+          # 628 with the sign-in browser module test_browser_oidc.py (#1627)
+          # 629 with the browser module test_browser_dialog_frame_1835.py
+          # (#1835)
+          # 631 with Leases (#1631): the browser module
+          # test_browser_leases_1631.py and the PostgreSQL step of
+          # test_migration_lease_billing_ties_1631.py
+          # 633 with one PDF test each in
+          # test_customer_refunds_1840.py and
+          # test_returned_checks_1841.py, which skip where WeasyPrint's
+          # native stack is absent
+          MAX_SKIPS: "633"
         run: |
           total=0
           for f in shards/*/skips.txt; do

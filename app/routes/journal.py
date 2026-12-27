@@ -86,6 +86,12 @@ _DOCUMENTS_WITH_A_VOID = frozenset(
         "invoice",
         "invoice_edit",
         "payment",
+        # a customer's credit paid back (#1840), voided on its payment or
+        # credit memo
+        "payment_refund",
+        "credit_memo_refund",
+        # a check the bank returned (#1841), voided on its payment
+        "payment_return",
         "bill",
         "bill_edit",
         "bill_payment",
@@ -757,6 +763,27 @@ def assert_voidable_kind(txn: Transaction) -> None:
             status_code=400,
             detail="This is a pay run's payroll entry. Void the pay run "
             "instead (Payroll, open the run, Void).",
+        )
+    if txn.source_type == "commission_closing":
+        # its bills and what it took from the agents go with it (#1696)
+        raise HTTPException(
+            status_code=400,
+            detail="This is a deal's closing. Reopen the deal instead "
+            "(Brokerage, Deals, open the deal, Reopen), which takes back its "
+            "bills with it.",
+        )
+    if txn.source_type in ("trust_receipt", "trust_payment", "trust_commission"):
+        # the deal's ledger is checked before it changes (#1696)
+        raise HTTPException(
+            status_code=400,
+            detail="This is on a deal's trust ledger. Void it on the deal instead "
+            "(Brokerage, Deals, open the deal, Earnest Money).",
+        )
+    if txn.source_type in ("trust_own_in", "trust_own_fee", "trust_own_out"):
+        raise HTTPException(
+            status_code=400,
+            detail="This is the brokerage's own money in a trust account. Void it "
+            "on the account instead (Brokerage, Trust Accounts, open the account).",
         )
     if txn.source_type == "item_opening":
         # Voiding would remove the value but leave the movement, quantity and

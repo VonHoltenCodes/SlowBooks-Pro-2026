@@ -503,9 +503,10 @@ def test_the_employer_amount_reaches_boxes_1_3_5_and_not_futa(books, db_session)
     q3 = compute_941(db_session, 2026, 3)
     assert q3["total_wages"] == q3["social_security_wages"] == D("4100")
     f940 = compute_940(db_session, 2026)
-    assert f940["total_payments"] == D("4100")
+    # both employees' $100.00 is a payment, the taxable one counted once
+    assert f940["total_payments"] == D("4200")
     assert f940["futa_taxable_wages"] == D("4000")
-    assert f940["exempt_payments"] == D("100")
+    assert f940["exempt_payments"] == D("200")
 
 
 def test_the_employer_side_has_its_own_switches(books, db_session):

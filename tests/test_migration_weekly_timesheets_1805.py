@@ -9,6 +9,7 @@ from alembic.config import Config
 ROOT = Path(__file__).resolve().parents[1]
 PREV = "c1099e5a7b301"
 REVISION = "1805a7e5c001"
+LAST = "1805a7e5c003"
 
 
 def test_weekly_columns_upgrade_and_downgrade_keep_original_time(tmp_path):
@@ -53,13 +54,14 @@ def test_upgrade_from_the_step_before_keeps_what_came_before(tmp_path):
         cfg.set_main_option("script_location", str(ROOT / "migrations"))
         cfg.attributes["database_url"] = "sqlite:///" + path.as_posix()
         command.upgrade(cfg, start)
-        command.upgrade(cfg, "head")
-        command.downgrade(cfg, "-1")
+        # the timesheet steps by name: later steps follow them
+        command.upgrade(cfg, LAST)
+        command.downgrade(cfg, REVISION)
         with sqlite3.connect(path) as db:
             assert "ix_time_entries_employee_date_id" not in {
                 r[1] for r in db.execute("PRAGMA index_list(time_entries)")
             }
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, LAST)
         with sqlite3.connect(path) as db:
             assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [
                 ("1805a7e5c003",)

@@ -1604,6 +1604,10 @@ td.actions > .actions-set { display: inline-block; }
 @media screen {
     .list-view > .table-container.list-scroll--wide { overflow-x: scroll; }
 }
+/* the customer page's account history keeps to part of the page (#1391) */
+@media screen {
+    .cust-history > .list-view > .table-container.list-scroll { max-height: 340px; }
+}
 .list-scroll thead th {
     position: sticky;
     top: 0;
@@ -2109,10 +2113,11 @@ a:hover { text-decoration: underline; }
     width: calc(100% - 12px);
     max-width: 1348px;
 }
-/* A report asked to fill the window (#1785, ReportsPage.toggleFill): as
-   wide as the window, and as tall as it when the report is that long; a
-   short report is still only as tall as it is. It starts below the bar
-   like every dialog (the overlay keeps its 40px at the top): the bar's
+/* A dialog asked to fill the window (#1785 for reports, every dialog since
+   #1835: dialog_frame.js): as wide as the window, and as tall as it when
+   the report is that long; a short report is still only as tall as it is,
+   while a form takes the height too (.modal--fill-tall, below). It starts
+   below the bar like every dialog (the overlay keeps its 40px at the top): the bar's
    Back stands above a report's overlay, and over a report that began
    higher it covered the title. 6px of the page shows at the sides and
    the foot. After .modal--wide, so a report that is both (a comparison,
@@ -2629,6 +2634,79 @@ a:hover { text-decoration: underline; }
     margin: 2px 0;
 }
 .modal-close:hover { color: #ffffff; background: rgba(255, 255, 255, 0.15); }
+
+/* The dialog's frame (#1835, dialog_frame.js): moved, resized, filled. All
+   of it is screen only, so a dialog prints as if it had never been moved,
+   and the two buttons are drawn only where the window has room to use them
+   (.modal-overlay--roomy). They follow Close in the document, for Tab, and
+   stand before it on the bar. */
+.modal-tool { display: none; }
+@media screen {
+    .modal-header h2 { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+    .modal-header button { flex: none; }
+    .modal-header .modal-close { order: 3; }
+    .modal-header .modal-fill { order: 2; }
+    .modal-header .modal-move { order: 1; }
+    .modal-overlay--roomy .modal-tool,
+    .modal--fill .modal-fill {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        height: 20px;
+        margin: 2px 4px 2px 0;
+        padding: 0;
+        background: none;
+        border: none;
+        color: #ffffff;
+        cursor: pointer;
+    }
+    .modal-tool:hover { background: rgba(255, 255, 255, 0.15); }
+    .modal-overlay--roomy .modal-move { cursor: move; }
+    .modal--fill .modal-move,
+    .modal.has-file-preview .modal-move { display: none; }
+    .modal-fill__back,
+    .modal--fill .modal-fill__out { display: none; }
+    .modal--fill .modal-fill__back { display: inline; }
+
+    /* a finger on the title bar or an edge moves the dialog, not the page;
+       two still zoom */
+    .modal-overlay--roomy,
+    .modal-overlay--roomy .modal-header { touch-action: pinch-zoom; }
+    .modal-overlay--roomy .modal-header { -webkit-user-select: none; user-select: none; }
+    .modal-overlay--roomy .modal:not(.modal--fill, .has-file-preview) .modal-header { cursor: move; }
+    .modal-overlay[data-grip="n"], .modal-overlay[data-grip="s"],
+    .modal-overlay[data-grip="n"] .modal-header.modal-header { cursor: ns-resize; }
+    .modal-overlay[data-grip="e"], .modal-overlay[data-grip="w"],
+    .modal-overlay[data-grip="e"] .modal-header.modal-header,
+    .modal-overlay[data-grip="w"] .modal-header.modal-header { cursor: ew-resize; }
+    .modal-overlay[data-grip="nw"], .modal-overlay[data-grip="se"],
+    .modal-overlay[data-grip="nw"] .modal-header.modal-header { cursor: nwse-resize; }
+    .modal-overlay[data-grip="ne"], .modal-overlay[data-grip="sw"],
+    .modal-overlay[data-grip="ne"] .modal-header.modal-header { cursor: nesw-resize; }
+
+    /* Its own place: in the page's pixels, from the script. Not while it
+       fills the window, nor beside an attachment's preview, which is docked
+       at the right with the dialog in the room left of it: the place is
+       kept and comes back after. The height is the usual cap, said of the
+       whole overlay here and of the overlay less its 40px at the top in
+       .modal. */
+    .modal.modal--placed:not(.modal--fill, .has-file-preview) {
+        position: absolute;
+        left: var(--dialog-left);
+        top: var(--dialog-top);
+        max-height: calc(100% - 80px);
+    }
+    .modal.modal--own-width:not(.modal--fill, .has-file-preview) {
+        width: var(--dialog-width);
+        max-width: none;
+    }
+    .modal.modal--own-height:not(.modal--fill, .has-file-preview) {
+        height: var(--dialog-height);
+        max-height: none;
+    }
+    .modal.modal--fill-tall { height: calc(100% - 6px); }
+}
 
 #modal-body {
     padding: 14px 16px;
@@ -5080,3 +5158,10 @@ select {
     .file-preview label { display: none; }
 }
 @media print { .file-preview { display: none; } }
+
+/* Rent roll and leases (leases.js): a property's heading row, its total and
+   the grand total, and the small notes under a field or a rent */
+.rent-roll tr.rr-property td { background: var(--gray-100); font-weight: 700; }
+.rent-roll tr.rr-total td { font-weight: 700; border-top: 1px solid var(--panel-border); }
+.rent-roll tfoot tr.rr-total td { border-top: 2px solid var(--qb-navy); color: var(--qb-navy); }
+.lease-hint, .rr-step { font-size: 10px; color: var(--text-muted); }

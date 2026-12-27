@@ -478,6 +478,30 @@ const SettingsPage = {
         return h;
     },
 
+    // The state items (#1731), drawn as the pieces above are: those of the
+    // states this company pays people in, and any with an account chosen, in
+    // view; the other states' behind one line, still in the form, so Save
+    // keeps what they hold.
+    _payrollStateItemsHtml(data) {
+        const items = data && Array.isArray(data.state_pieces) ? data.state_pieces : [];
+        if (!items.length) return '';
+        const draw = (pieces) => SettingsPage._payrollAccountsHtml({ pieces, choices: data.choices });
+        const used = items.filter(p => p.in_use);
+        const rest = items.filter(p => !p.in_use);
+        let h = '<div role="group" aria-labelledby="settings-h-payroll-state-items" aria-describedby="settings-payroll-state-items-help">';
+        h += '<h4 id="settings-h-payroll-state-items" style="margin:12px 0 4px; font-size:12px;">State payroll items</h4>';
+        if (used.length) h += draw(used);
+        if (rest.length) {
+            h += '<details id="settings-payroll-other-states"><summary>' + (used.length ? 'Other states' : 'Every state') + '</summary>' + draw(rest) + '</details>';
+        }
+        return h + '</div>';
+    },
+    // the note's entry for them, when they are drawn
+    _payrollStateItemsEntry(data) {
+        if (!SettingsPage._payrollStateItemsHtml(data)) return [];
+        return [{ name: 'State payroll items', id: 'settings-payroll-state-items-help', text: 'Disability, paid leave, workers’ compensation and the like, withheld from the employee, charged to you, or both. Each posts with Other payroll deductions payable unless it is given a liability account of its own here, so what is owed to each agency can be kept apart. An amount already posted stays in the account it is in: pay it from there.' }];
+    },
+
     // Each piece's hint from the server, as entries of the Payroll Accounts
     // note (#977): the piece's own name over it.
     _payrollAccountEntries(data) {
@@ -921,7 +945,7 @@ const SettingsPage = {
                         s.company_type === 'construction' ? { name: 'Default estimate terms, inclusions and exclusions', id: 'estimate-terms-help', text: "A new estimate starts with this text; edit it on any estimate. It prints above the acceptance block on the owner's PDF." } : null,
                         s.company_type === 'construction' ? { name: 'Estimate style', id: 'estimate-style-help', text: 'How a new estimate is laid out; an estimate that already uses packages, allowances, alternates or markups opens as a commercial bid.' } : null,
                         s.company_type === 'construction' ? { name: 'Default markup (%)', id: 'estimate-default-markup-help', hidden: s.estimate_style !== 'line_markup', text: 'A new estimate line starts with this markup on its cost; change it on any line.' } : null,
-                        { name: 'Company Type', id: 'company-type-help', text: 'Nonprofit shows donors, pledges, donations and funds in place of customers, invoices, sales receipts and classes, and adds the net-asset accounts and statements. Construction adds the contractor accounts (retainage, customer deposits, use tax, Construction in Progress), the standard cost codes (only if you have none of your own yet), and a Sub vendor type. Your data does not change; switch back any time.' },
+                        { name: 'Company Type', id: 'company-type-help', text: 'Nonprofit shows donors, pledges, donations and funds in place of customers, invoices, sales receipts and classes, and adds the net-asset accounts and statements. Construction adds the contractor accounts (retainage, customer deposits, use tax, Construction in Progress), the standard cost codes (only if you have none of your own yet), and a Sub vendor type. Real Estate keeps the business words and offers two areas under Features: Brokerage (deals, agents and commission plans) and Property Management (leases and the rent roll). Your data does not change; switch back any time.' },
                         { name: 'Entity type', id: 'entity-type-help', text: "Your company's legal form. It decides which tax return applies and, chosen before the first posting, the equity accounts: owner's equity and draw; partner capital and distributions; or common stock, paid-in capital and shareholder distributions. A nonprofit corporation files Form 990 and keeps the equity accounts it has; donor words and the net-asset accounts come with Company Type. Once the books have postings the chart is yours to rename under Chart of Accounts; nothing is reseeded. It never changes your books." },
                         { name: 'Taxed as', id: 'llc-tax-election-help', hidden: s.entity_type !== 'llc', text: 'How this LLC is taxed. A single-member LLC taxed as a sole proprietor files Schedule C; the others file a partnership or corporate return.' },
                         { name: 'Use account numbers', id: 'use-account-numbers-help', text: 'On, the chart has a Number column, accounts list by number, and every picker and report names an account "6100 - Name". Off, for a business that does not number its accounts: the number is left off the chart, the pickers, the reports and the PDFs, accounts list by name within their type, and an imported account without a number stays without one. A number is optional either way; an account keeps the number it has.' },
@@ -965,7 +989,7 @@ const SettingsPage = {
                         <div class="form-group" id="estimate-default-markup-group" ${s.estimate_style !== 'line_markup' ? 'hidden' : ''}><label for="estimate-default-markup">Default markup (%)</label>
                             <input id="estimate-default-markup" name="estimate_default_markup_pct" aria-describedby="estimate-default-markup-help" type="number" step="0.0001" min="0" max="1000" value="${escapeHtml(s.estimate_default_markup_pct || '')}"></div>` : ''}
                         <div class="form-group full-width"><label for="company-type">Company Type</label>
-                            <select id="company-type" name="company_type" aria-describedby="company-type-help" data-prev="${s.company_type === 'nonprofit' ? 'nonprofit' : (s.company_type === 'construction' ? 'construction' : 'business')}" onchange="SettingsPage.changeCompanyType(this)">
+                            <select id="company-type" name="company_type" aria-describedby="company-type-help" data-prev="${['nonprofit', 'construction', 'real_estate'].includes(s.company_type) ? s.company_type : 'business'}" onchange="SettingsPage.changeCompanyType(this)">
                                 ${SettingsPage.companyTypeOptions(s.company_type)}
                             </select>
                         </div>
@@ -1256,6 +1280,14 @@ const SettingsPage = {
                         Send Test Email</button>
                 </div>
 
+                <div class="settings-section" data-group="email" id="settings-automatic-emails" role="group" aria-labelledby="settings-h-automatic-emails">
+                    <div class="settings-h-row"><h3 id="settings-h-automatic-emails">Automatic Emails</h3>${hintList('Automatic Emails', [
+                        { id: 'settings-automatic-emails-help', text: 'Payment reminders, monthly statements and collection letters: whether each is on, when it goes out and who gets it. Each can be paused there for the whole company.' },
+                    ])}</div>
+                    ${typeof AutomaticEmails !== 'undefined' ? AutomaticEmails.kinds().map(k => AutomaticEmails.noticeHtml(k, s)).join('') : ''}
+                    <a class="btn btn-sm btn-secondary" href="#/automatic-emails">Open Automatic Emails</a>
+                </div>
+
                 <div class="settings-section" data-group="email" id="settings-email-recent-sends" data-admin role="group" aria-labelledby="settings-h-email-recent-sends" hidden>
                     <div class="settings-h-row"><h3 id="settings-h-email-recent-sends">Recent sends</h3>${hintList('Recent sends', [
                         { id: 'settings-email-recent-sends-help', text: `Every invoice, statement, collection letter, portal invite and test email, newest first,
@@ -1299,8 +1331,10 @@ const SettingsPage = {
                         the bank against that account. A run already processed keeps the accounts it posted to,
                         and voiding it reverses those.` },
                         ...SettingsPage._payrollAccountEntries(payrollAccounts),
+                        ...SettingsPage._payrollStateItemsEntry(payrollAccounts),
                     ])}</div>
                     ${SettingsPage._payrollAccountsHtml(payrollAccounts)}
+                    ${SettingsPage._payrollStateItemsHtml(payrollAccounts)}
                 </div>
 
                 <div class="settings-section" data-group="payroll" data-feature="payroll"${SettingsPage._featureHidden(s, 'payroll')} id="settings-leave-employer-share" role="group" aria-labelledby="settings-h-leave-employer-share">
@@ -1570,7 +1604,7 @@ const SettingsPage = {
 
                 <div class="settings-section" data-group="sales" id="settings-bill-job-costs" role="group" aria-labelledby="settings-h-bill-job-costs">
                     <div class="settings-h-row"><h3 id="settings-h-bill-job-costs">${Terms.text('Bill job costs')}</h3>${hintList(Terms.text('Bill job costs'), [
-                        { id: 'settings-bill-job-costs-help', text: Terms.text("A bill line or an expense line marked Billable on a job can be put on that customer's invoice with Add job costs.") + ` These are what the ${T('Job')} costs to bill panel starts with; each can be changed there.` },
+                        { id: 'settings-bill-job-costs-help', text: Terms.text("A bill line, an expense line or a card charge marked Billable on a job can be put on that customer's invoice with Add job costs.") + ` These are what the ${T('Job')} costs to bill panel starts with; each can be changed there.` },
                         { name: Terms.text('Item for billed job costs'), id: 'job-cost-item-help', text: "The item a billed cost goes on when its bill line has no item of its own. The item's account is where the amount billed is posted." },
                         { name: 'Item for markup', id: 'job-cost-markup-item-help', text: 'Used only when markup is shown on its own line.' },
                         { name: 'Default markup (%)', id: 'job-cost-markup-help', text: 'Added to each cost billed: 10 bills a 100.00 cost at 110.00. Empty is no markup.' },
@@ -1589,6 +1623,7 @@ const SettingsPage = {
 
                 <div class="settings-section" data-group="sales" id="settings-collections" data-feature="email_reminders"${SettingsPage._featureHidden(s, 'email_reminders')} role="group" aria-labelledby="settings-h-collections">
                     <div id="collections-test-mode-state" data-email-test-mode>${SettingsPage._testModeNotice(s)}</div>
+                    ${typeof AutomaticEmails !== 'undefined' ? AutomaticEmails.noticeHtml('reminders', s) : ''}
                     <div class="settings-h-row"><h3 id="settings-h-collections">Collections</h3>${hintList('Collections', [
                         { id: 'settings-collections-help', text: `Reminders go to ${Terms.text("a customer's email when an invoice")} is coming due or is overdue. Run them from the <a href="#/collections">Collections</a> page, or let SlowBooks Pro send them for you.` },
                         { name: 'Send reminders automatically', id: 'invoice-reminders-auto-help', text: 'Once a day, when SlowBooks Pro is opened. Needs email set up.' },
@@ -1610,6 +1645,7 @@ const SettingsPage = {
                                 <option value="both" ${s.invoice_reminders_billed_sub_to === 'both' ? 'selected' : ''}>Both</option>
                             </select></div>
                     </div>
+                    <p style="margin:8px 0 0; font-size:11px;"><a href="#/automatic-emails">Automatic Emails</a>: who gets reminders, and a pause for them.</p>
                     <h4 id="settings-h-reminder-rules" style="margin:12px 0 4px; font-size:12px;">Reminder rules</h4>
                     <div id="reminder-rules-list" role="group" aria-labelledby="settings-h-reminder-rules" aria-describedby="reminder-rules-help"></div>
                 </div>
@@ -1956,7 +1992,8 @@ const SettingsPage = {
                         or <em>import</em> (the migration imports).
                         <em>Limit to</em> holds a token to one API pack, the
                         operations one kind of outside service needs (a tax
-                        preparer's program, a payroll service's, a receipt-capture
+                        preparer's program, one that only reads the tax
+                        figures, a payroll service's, a receipt-capture
                         program's): it may use those
                         and nothing else, and its role and permissions are the
                         pack's own. The pack is chosen when the token is made and
@@ -2596,10 +2633,10 @@ const SettingsPage = {
                 <td>${escapeHtml(u.username)}</td>
                 <td>${escapeHtml(u.display_name)}</td>
                 <td>
-                    <select onchange="SettingsPage.updateUser(${u.id}, {role: this.value})">
+                    <select ${u.auth_source === "oidc" ? "disabled" : ""} onchange="SettingsPage.updateUser(${u.id}, {role: this.value})">
                         ${['admin', 'bookkeeper', 'accountant', 'readonly'].map(r =>
                             `<option value="${r}" ${u.role === r ? 'selected' : ''}>${r}</option>`).join('')}
-                    </select>
+                    </select>${u.auth_source === "oidc" ? " SSO managed" : ""}
                 </td>
                 <td>${u.last_login_at ? formatDate(u.last_login_at) : '—'}${u.must_change_password ? '<div style="font-size:10px; color:var(--gray-500);">one-time password, not yet replaced</div>' : ''}</td>
                 <td>${u.expires_on
@@ -2610,7 +2647,7 @@ const SettingsPage = {
                 <td class="actions">${u.is_active
                     ? `<button type="button" class="btn btn-sm btn-secondary" onclick="SettingsPage.updateUser(${u.id}, {is_active: false})">Deactivate</button>`
                     : `<button type="button" class="btn btn-sm btn-secondary" onclick="SettingsPage.updateUser(${u.id}, {is_active: true})">Reactivate</button>`}
-                    <button type="button" class="btn btn-sm btn-secondary" onclick="SettingsPage.resetUserPassword(${u.id}, '${escapeHtml(u.username)}')">Reset password</button>
+                    <button ${u.auth_source === "oidc" ? "disabled" : ""} type="button" class="btn btn-sm btn-secondary" onclick="SettingsPage.resetUserPassword(${u.id}, '${escapeHtml(u.username)}')">Reset password</button>
                 </td>
             </tr>`).join('');
             $('#users-list').innerHTML = `<div class="table-container"><table>
@@ -2971,9 +3008,13 @@ const SettingsPage = {
     _featureOnIn(s, key) {
         const f = SettingsPage._featureTable()[key];
         if (!f) return true;
+        if (!SettingsPage._featureOffered(f, s)) return false;
         if (SettingsPage._featureKeptBy(f, s)) return true;
         return String((s || {})[f.setting] ?? (f.offByDefault ? 'false' : 'true')) !== 'false';
     },
+
+    // An area for one company type (Brokerage) is offered to no other.
+    _featureOffered(f, s) { return !f.only || f.only === (s || {}).company_type; },
 
     // The company type that keeps this area on ('construction',
     // 'nonprofit'), or '' when the company may turn it off.
@@ -2988,8 +3029,8 @@ const SettingsPage = {
     },
 
     _featureHints(s) {
-        return Object.entries(SettingsPage._featureTable()).map(([key, f]) => ({
-            name: T(f.label), id: `feature-${key}-help`, text: escapeHtml(Terms.text(f.hides || '')),
+        return Object.entries(SettingsPage._featureTable()).filter(([, f]) => SettingsPage._featureOffered(f, s)).map(([key, f]) => ({
+            name: T(f.label), id: `feature-${key}-help`, text: escapeHtml(Terms.text(f.hides || '')) + (f.more ? ` ${f.more}` : ''),
         }));
     },
 
@@ -2997,7 +3038,7 @@ const SettingsPage = {
 
     _featureSwitches(s) {
         SettingsPage._featureSig = Object.keys(SettingsPage._featureTable()).filter(k => !SettingsPage._featureOnIn(s, k)).join(',');
-        const rows = Object.entries(SettingsPage._featureTable()).map(([key, f]) => {
+        const rows = Object.entries(SettingsPage._featureTable()).filter(([, f]) => SettingsPage._featureOffered(f, s)).map(([key, f]) => {
             const on = SettingsPage._featureOnIn(s, key);
             const kept = SettingsPage._featureKeptBy(f, s);
             return `<div class="feature-switch" data-feature-switch="${escapeHtml(key)}" style="margin-bottom:6px;">
@@ -3459,9 +3500,10 @@ const SettingsPage = {
     // app/services/company_type.py holds the same list for the server, and
     // the desktop's company picker draws it too.
     companyTypeOptions(current) {
-        return `<option value="business" ${(current !== 'nonprofit' && current !== 'construction') ? 'selected' : ''}>Business</option>
+        return `<option value="business" ${!['nonprofit', 'construction', 'real_estate'].includes(current) ? 'selected' : ''}>Business</option>
                                 <option value="nonprofit" ${current === 'nonprofit' ? 'selected' : ''}>Nonprofit</option>
-                                <option value="construction" ${current === 'construction' ? 'selected' : ''}>Construction</option>`;
+                                <option value="construction" ${current === 'construction' ? 'selected' : ''}>Construction</option>
+                                <option value="real_estate" ${current === 'real_estate' ? 'selected' : ''}>Real Estate</option>`;
     },
 
     // Legal entity type (#488) — a plain form field saved with Save Settings,
@@ -3542,7 +3584,7 @@ const SettingsPage = {
     // the whole shell has to come up again in the new words.
     async changeCompanyType(sel) {
         const value = sel.value;
-        // Three types now, so the one the select held is remembered on it
+        // Several types, so the one the select held is remembered on it
         // rather than inferred (data-prev, set when the form rendered).
         const previous = sel.dataset.prev || 'business';
         // The switch reloads the page; other changes on it are saved with
@@ -3551,6 +3593,7 @@ const SettingsPage = {
         const prompts = {
             nonprofit: 'Switch this company to nonprofit mode? Screens will say donor, pledge, donation and fund; the net-asset accounts are added. Nothing in your data changes.',
             construction: 'Switch this company to construction mode? A subcontractor says "Sub"; the contractor accounts (retainage receivable and payable, customer deposits, use tax, construction in progress, equipment and other job costs) are added, and the standard division and section cost codes if you have none of your own yet. Nothing in your data changes.',
+            real_estate: 'Switch this company to real estate mode? Screens keep the business words. Under Settings → Company → Features, turn on Brokerage for deals, agents and commission plans, Property Management for leases and the rent roll, or both. Nothing in your data changes.',
             business: 'Switch this company back to business mode? Screens return to customer, invoice, sales receipt and class. Nothing in your data changes.',
         };
         const msg = (prompts[value] || prompts.business)
@@ -4906,7 +4949,9 @@ const SettingsPage = {
         try { summary = await CollectionsPage.dueSummary(); } catch (err) { toast(err.message, 'error'); return; }
         const n = summary.due.items.length;
         if (!n) { toast('Nothing is due today. Once saved, the first automatic run sends whatever is due when SlowBooks Pro next opens.', 'info'); return; }
-        openModal('Reminders the first run will send', `
+        const held = summary.due.paused && typeof AutomaticEmails !== 'undefined'
+            ? AutomaticEmails.noticeHtml('reminders', { auto_email_pause_reminders: 'true' }) : '';
+        openModal('Reminders the first run will send', `${held}
             <p>The first automatic run, the next time SlowBooks Pro opens after you save, emails <strong>${n}</strong> reminder${n === 1 ? '' : 's'}:</p>
             ${summary.html}
             <p style="font-size:11px; color:var(--text-muted);">To hold any of them back, turn reminders off on that ${T('customer').toLowerCase()} first, or send them yourself from Collections and review the result.</p>

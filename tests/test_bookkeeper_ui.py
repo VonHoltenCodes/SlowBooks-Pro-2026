@@ -75,6 +75,11 @@ SETTINGS_KEPT = {
         )
     ],
     "Edit Email Template › Cancel": [],
+    # the way to the Automatic Emails page (#1680): a bookkeeper reads what
+    # goes out there; pausing a kind stays the administrator's
+    "Automatic Emails › Open Automatic Emails": [
+        ("GET", "/api/automatic-emails", None, 200)
+    ],
     # the groups' list and Find a setting (#720): they only show a group,
     # and send nothing. The probe is the desktop app (/api/system says so),
     # where Users and security holds Sign-in, shown locked to a bookkeeper,
@@ -463,6 +468,8 @@ COMPANIES_TAKEN = {
     "+ New Company": ("POST", "/api/companies", {"name": "Harbor Light Catering"}),
     # the sample company is a new company file too (#684)
     "Try a sample company": ("POST", "/api/companies/sample", None),
+    # and so is a developer sandbox (#1792)
+    "Make a developer sandbox": ("POST", "/api/companies/sandbox", None),
     # applying an accountant's changes posts to the books (#346): an administrator's
     "Apply accountant's changes…": (
         "POST",

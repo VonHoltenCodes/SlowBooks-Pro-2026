@@ -17,7 +17,15 @@ COMPANY_TYPES = {
     "business": "Business",
     "nonprofit": "Nonprofit",
     "construction": "Construction",
+    # keeps the business words; offers the Brokerage (#1696) and Property
+    # Management (#1631) areas
+    "real_estate": "Real Estate",
 }
+
+
+# Words a stored type is read as: the leases work first came with a type of
+# its own (#1631), which is the Real Estate type's Property Management area.
+STORED_AS = {"property_management": "real_estate"}
 
 
 def set_up_nonprofit(db: Session) -> dict:

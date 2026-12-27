@@ -155,6 +155,7 @@ def test_the_receipt_capture_pack_withholds_the_vendor_tax_id_and_says_so():
     assert any("tax ID" in line for line in p.not_in_it)
     # the packs that prepare tax forms need the number and keep it
     assert not pack("tax-preparation").withholds
+    assert not pack("tax-preparation-read-only").withholds
 
 
 def test_a_receipt_capture_token_reads_vendors_without_the_tax_id(

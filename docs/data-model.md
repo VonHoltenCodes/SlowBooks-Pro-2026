@@ -84,6 +84,10 @@ and job-cost tables are described in their own sections below the table.
 | `in_kind_gifts`, `in_kind_gift_lines` | In-kind gifts |
 | `restriction_releases` | Releases from restriction between net-asset classes |
 | `jobs`, `job_budgets`, `job_costs`, `job_cost_lines`, `job_cost_to_complete`, `job_deposits`, `cost_codes`, `cost_types`, `equipment`, `trade_packages`, `trade_package_sections`, `sov_lines`, `change_orders`, `change_order_lines`, `pay_applications`, `pay_application_lines`, `lien_waivers` | Jobs, job costing and construction mode: described section by section below |
+| `brokerage_deals`, `brokerage_deal_agents`, `brokerage_deal_referrals`, `brokerage_deal_bills`, `brokerage_agents`, `brokerage_teams`, `agent_charges`, `agent_charges_taken`, `commission_plans`, `commission_plan_tiers`, `commission_plan_fees` | A real estate brokerage's deals (each on a job of its own), agents (each on a vendor), what agents owe and what closings took toward it, and commission plans (#1696); a closed deal keeps its statement as posted, and an agent's plan-year totals are added up from closed deals |
+| `trust_accounts`, `trust_entries`, `brokerage_earnest_held` | Earnest money (#1696): the bank accounts marked as trust accounts; each deal's receipts and payments in one, every row with the journal entry it posted and, once void, its reversal; and earnest money someone else holds, with its delivery and release, which posts nothing. A deal's balance is added up from its rows |
+| `trust_own_entries`, `trust_statements` | The brokerage's own money in a trust account for the bank's service charges, each row with its journal entry and, once void, its reversal; and the day each bank statement of a trust account was received and reconciled (#1696). What a state's rule asks to have on file is in columns that post nothing, on `brokerage_deals` (the parties, notice, directions, a dispute), `trust_entries` (when a receipt was deposited and how it was paid) and `trust_accounts` (the bank's address and its minimum); the account number is in `bank_check_details`, encrypted |
+| `leases`, `lease_rent_steps` | A tenant's lease and its scheduled rents (#1631). `leases.prorate` bills part-months by the day; `leases.billed_through` is the last day its bills have covered. The schedule that bills it names it (`recurring_invoices.lease_id`, unique, SET NULL), and `recurring_invoice_lines.lease_role` (`rent`, `recoveries`) marks the lines the lease writes. Nothing here posts |
 
 **Document tax rates (#1366).** `invoices`, `estimates`, `credit_memos`,
 `recurring_invoices`, `bills`, `purchase_orders` and `vendor_credits` each
@@ -191,7 +195,7 @@ blank. `is_billable` on transaction_lines and bill_lines marks a cost
 billable to the job's customer. What has been billed is in
 `invoice_line_costs` (#1206, migration `c1206a3f5d7b`): `invoice_id`,
 `invoice_line_id` (both ON DELETE CASCADE), exactly one of `bill_line_id`
-and `transaction_line_id` (an expense's debit line), `amount` (the part of
+and `transaction_line_id` (an expense's or a card charge's debit line), `amount` (the part of
 the cost billed, at cost, above zero) and `markup_pct`. A cost's unbilled
 amount is its amount (a bill line's with its share of the bill's tax, as
 the bill posted it) less its rows; a row is a record, never a posting, and

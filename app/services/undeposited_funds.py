@@ -92,12 +92,16 @@ def dead_transaction_ids(db: Session, txns: Iterable[Transaction]) -> set[int]:
 def customer_money_sources() -> frozenset[str]:
     """The source types whose debit on Undeposited Funds is money waiting
     for the bank (#821): a customer payment (a sales receipt, a batch of
-    payments and the importers' payments post as one) and a journal entry
-    of any kind the Journal Entries page lists. Anything else on 1200 — a
+    payments and the importers' payments post as one), a brokerage's
+    commission check (#1696) and a journal entry of any kind the Journal
+    Entries page lists. Anything else on 1200 — a
     purchase line saved before #785 — is not offered for deposit."""
     from app.routes.journal import _journal_sources
 
-    return frozenset({"payment", "qbo_ledger", *_journal_sources()})
+    # a deal's closing receives the closing company's check (#1696)
+    return frozenset(
+        {"payment", "qbo_ledger", "commission_closing", *_journal_sources()}
+    )
 
 
 def _uf_rows(db: Session, uf_id: int) -> list[tuple[TransactionLine, Transaction]]:
@@ -303,8 +307,8 @@ def refuse_void_if_deposited(db: Session, payment: Payment, money_in=None) -> No
             status_code=400,
             detail=(
                 "This payment is on a bank statement that has been reconciled, "
-                "so it can't be voided. If the check bounced, charge the "
-                "customer again with a new invoice."
+                "so it can't be voided. If the check bounced, use Returned "
+                "Check on the payment."
             ),
         )
     if kind == "deposit" and reconciled(dep):
@@ -313,8 +317,7 @@ def refuse_void_if_deposited(db: Session, payment: Payment, money_in=None) -> No
             detail=(
                 f"This payment is in {describe_deposit(db, dep)}, which has been "
                 "reconciled with a bank statement, so it can't be voided. If "
-                "the check bounced, charge the customer again with a new "
-                "invoice."
+                "the check bounced, use Returned Check on the payment."
             ),
         )
     if kind == "deposit":

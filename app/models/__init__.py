@@ -294,3 +294,26 @@ from app.models.local_tax import (  # noqa: E402,F401
     LocalTaxRate,
     PayStubLocalTax,
 )
+from app.models.brokerage import (  # noqa: E402,F401
+    AgentCharge,
+    AgentChargeTaken,
+    BrokerageAgent,
+    BrokerageDeal,
+    BrokerageTeam,
+    CommissionPlan,
+    CommissionPlanFee,
+    CommissionPlanTier,
+    DealAgent,
+    DealBill,
+    DealReferral,
+    EarnestHeld,
+    TrustAccount,
+    TrustEntry,
+    TrustOwnEntry,
+    TrustStatement,
+)
+
+# Leases and the rent roll: registered here so the recurring-invoice run
+# (which prices a lease's installment at the rent in effect) knows the tables
+# outside the web app too.
+from app.models.leases import Lease, LeaseRentStep  # noqa: E402,F401

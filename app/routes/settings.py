@@ -35,6 +35,7 @@ from app.services.state_tax.employer_share import (
     SHARE_VALUES,
     refusal as employer_share_refusal,
 )
+from app.services.email_pause import PAUSE_SETTINGS
 from app.services.settings_service import (
     ENCRYPTED_SETTINGS_KEYS,
     SECRET_PLACEHOLDER,
@@ -147,6 +148,8 @@ ENUM_SETTINGS = {
     "program_payment_holds": frozenset({"true", "false"}),
     "auto_enter_on_open": frozenset({"true", "false"}),
     "email_safe_mode_enabled": frozenset({"true", "false"}),
+    # A kind of automatic email paused for the whole company (#1680).
+    **{key: frozenset({"true", "false"}) for key in PAUSE_SETTINGS.values()},
     # A construction estimate's layout (#774).
     "estimate_style": frozenset({"line_markup", "commercial_bid"}),
     # The paid-leave employer share as the agency determined it (#825).
@@ -169,6 +172,7 @@ COMPANY_TYPE_WORDS = {
     "business": "business",
     "nonprofit": "nonprofit",
     "construction": "construction",
+    "real_estate": "real estate",
 }
 COMPANY_TYPE_RESTART_NOTE = (
     "The company is now a {kind} company. An open SlowBooks Pro window keeps "
@@ -296,8 +300,10 @@ def get_payroll_accounts(db: Session = Depends(get_db)):
     with its settings key, the account chosen for it (`chosen`, "" for the
     default), the seeded account it posts to when none is chosen
     (`default`), what it takes in words (`wanted`), and `problem`, the
-    sentence that says why a chosen account no longer works; plus
-    `choices`, per kind (bank, liability, expense), the active accounts a
+    sentence that says why a chosen account no longer works;
+    `state_pieces`, the same for each state item (#1731), with its `state`
+    and `in_use` (the company pays people there, or an account is chosen);
+    plus `choices`, per kind (bank, liability, expense), the active accounts a
     piece of that kind may be pointed at. The Settings page draws its
     Payroll Accounts pickers from this."""
     from app.services import payroll_accounts

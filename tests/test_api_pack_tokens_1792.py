@@ -314,6 +314,24 @@ def test_a_token_with_no_pack_is_unchanged(client):
     assert who["pack"] is None and who["pack_title"] is None
 
 
+def test_the_read_only_tax_token_reads_vendors_whole_and_posts_nothing(client):
+    made = client.post(
+        "/api/vendors", json={"name": "Juniper Supply", "tax_id": "00-0000001"}
+    )
+    assert made.status_code == 201, made.text
+    for key in ("tax-preparation", "tax-preparation-read-only"):
+        api = _bearer(_mint(client, key, pack=key))
+        # a 1099 needs the number, so neither pack withholds it
+        assert [v["tax_id"] for v in api.get("/api/vendors").json()] == ["00-0000001"]
+        paid = api.get(f"/api/vendors/{made.json()['id']}/payment-history")
+        assert paid.status_code == 200, paid.text
+        assert api.get("/api/reports/profit-loss-by-class").status_code == 200
+        assert api.post("/api/vendors", json={"name": "x"}).status_code == 403
+    r = api.post("/api/journal", json={})
+    assert r.status_code == 403
+    assert "Read-only tax preparation pack" in r.json()["detail"]
+
+
 # ---- reading the packs ----------------------------------------------------
 
 

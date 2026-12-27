@@ -563,6 +563,17 @@ def _auth_status(request: Request, db: Session) -> dict:
     # A program's request (it carries an API token, not a sign-in) is told
     # of its own company alone: no usernames, and no other company's name.
     program = not authenticated and _a_program(request)
+    from app.services import oidc
+
+    cfg = oidc.settings()
+    if cfg and not (
+        program
+        or authenticated
+        or setup_needed
+        or served_companies.enabled()
+        or _desktop_window(request)
+    ):
+        out["oidc_label"] = cfg.label
     if out["multi_user"] and not authenticated and not program:
         # The names, so the sign-in screen can offer a list instead of a
         # blank field — the way a desktop bookkeeping package does. Names
@@ -574,7 +585,7 @@ def _auth_status(request: Request, db: Session) -> dict:
         out["usernames"] = [
             u.username
             for u in db.query(User)
-            .filter(User.is_active.is_(True))
+            .filter(User.auth_source == "local", User.is_active.is_(True))
             .order_by(User.username)
             .all()
         ]
@@ -610,6 +621,11 @@ def _auth_status(request: Request, db: Session) -> dict:
     out["accountants_copy"] = (
         {k: v for k, v in copy.items() if k != "token"} if copy else None
     )
+    # a developer sandbox says so on every page (#1792); absent otherwise
+    from app.seed.sandbox_books import is_sandbox
+
+    if is_sandbox(db):
+        out["sandbox"] = True
     out["desktop"] = _desktop_window(request)
     if served_companies.enabled():
         # Several companies on this server (#358): the sign-in screen asks
@@ -701,7 +717,11 @@ def _active_admins(db: Session) -> list:
 
     return (
         db.query(User)
-        .filter(User.role == ROLE_ADMIN, User.is_active.is_(True))
+        .filter(
+            User.auth_source == "local",
+            User.role == ROLE_ADMIN,
+            User.is_active.is_(True),
+        )
         .order_by(User.username)
         .all()
     )
@@ -1026,6 +1046,8 @@ def set_own_password(
     signed_in = request.session.get("authenticated") is True
     user_id = request.session.get("user_id") if signed_in else None
     user = db.get(User, user_id) if user_id else None
+    if user and user.auth_source == "oidc":
+        raise HTTPException(403, "Password managed by your identity provider")
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -1363,6 +1385,17 @@ def _stash_user(request: Request, user) -> None:
     request.session["session_version"] = getattr(user, "session_version", 0) or 0
 
 
+def start_session(request, user):
+    # Same rotation rationale as /setup.
+    company = _working_in_another_company()
+    request.session.clear()
+    request.session["authenticated"] = True
+    remember_this_start(request.session)
+    remember_this_company(request.session)
+    _stash_user(request, user)
+    _note_sign_in(request.session, company, user)
+
+
 @router.post("/login")
 @limiter.limit("5/minute")
 def login(
@@ -1412,14 +1445,7 @@ def login(
             ),
         )
     _record_login_attempt(db, request, success=True)
-    # Same rotation rationale as /setup.
-    company = _working_in_another_company()
-    request.session.clear()
-    request.session["authenticated"] = True
-    remember_this_start(request.session)
-    remember_this_company(request.session)
-    _stash_user(request, user)
-    _note_sign_in(request.session, company, user)
+    start_session(request, user)
     _keep_keyring_current(user, payload.password)
     if served_companies.enabled():
         _remember_opened(
@@ -1439,7 +1465,11 @@ def _user_who_may_open(db: Session, username: str):
 
     user = (
         db.query(User)
-        .filter(User.username == (username or "").strip().lower(), User.is_active)
+        .filter(
+            User.auth_source == "local",
+            User.username == (username or "").strip().lower(),
+            User.is_active,
+        )
         .first()
     )
     if user is None:

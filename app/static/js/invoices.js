@@ -492,6 +492,7 @@ const InvoicesPage = {
                 <button class="btn btn-secondary" data-invoice-logo-action onclick="window.open('/api/invoices/${inv.id}/pdf','_blank')">Save PDF</button>
                 <button class="btn btn-secondary" data-invoice-logo-action onclick="window.open('/api/invoices/${inv.id}/print-preview','_blank')">Print</button>
                 <button class="btn btn-secondary" onclick="InvoicesPage.duplicate(${inv.id})">Duplicate</button>
+                ${InvoicesPage.canRecur(inv) ? `<button class="btn btn-secondary" data-write onclick="InvoicesPage.makeRecurring(${inv.id})">New ${T('Recurring Invoices').replace(/s$/, '')}</button>` : ''}
                 <button class="btn btn-secondary" data-invoice-logo-action onclick="InvoicesPage.emailInvoice(${inv.id})">Email ${InvoicesPage.viewNoun(inv)}</button>
                 ${inv.no_online_payment || !featureOn('online_payments') ? '' : `<button class="btn btn-secondary" onclick="InvoicesPage.copyPaymentLink(${inv.id})">Copy Payment Link</button>`}
                 ${inv.checkout_provider && inv.status !== 'paid' && inv.status !== 'void' ? `<button class="btn btn-secondary" onclick="InvoicesPage.checkPaymentStatus(${inv.id}, '${inv.checkout_provider}')">Check Payment Status</button>` : ''}
@@ -516,8 +517,9 @@ const InvoicesPage = {
         const money = (v) => SalesLines.money(v, inv.currency);
         const link = (r) => {
             const kind = r.kind || '';
-            const href = kind === 'payment' ? `#/payments/${Number(r.id)}` : `#/credit-memos/${Number(r.id)}`;
+            const href = kind === 'payment' || kind === 'returned' ? `#/payments/${Number(r.id)}` : `#/credit-memos/${Number(r.id)}`;
             const word = kind === 'payment' ? 'Payment'
+                : kind === 'returned' ? 'Returned check'
                 : kind === 'write_off' ? 'Write-off'
                     : kind === 'discount' ? 'Early-payment credit'
                         : 'Credit memo';
@@ -756,6 +758,22 @@ const InvoicesPage = {
             if (inv.jobs_left_off && inv.jobs_left_off.length) toast(JobPicker.leftOffNote(inv.jobs_left_off), 'info');
             closeModal();
             App.navigate('#/invoices');
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    // A schedule makes ordinary invoices in home currency: not a sales
+    // receipt, a pay application's invoice or a foreign one.
+    canRecur(inv) {
+        const home = String((App.settings && App.settings.home_currency) || 'USD').toUpperCase();
+        return !inv.is_sales_receipt && !inv.pay_application_id && (inv.lines || []).length > 0
+            && String(inv.currency || home).toUpperCase() === home;
+    },
+
+    // The recurring form filled in from this invoice (#1391); Save there
+    // makes the schedule, and nothing is made before it.
+    async makeRecurring(id) {
+        try {
+            await RecurringPage.fromInvoice(await API.get(`/invoices/${id}`));
         } catch (err) { toast(err.message, 'error'); }
     },
 
@@ -1228,6 +1246,12 @@ const InvoicesPage = {
         return c.bill_line_id != null ? `b${c.bill_line_id}` : `e${c.transaction_line_id}`;
     },
 
+    // The cost's document as the lists name it: "Bill SC-77", "Card charge 1042"
+    jobCostDoc(c) {
+        const word = { bill: 'Bill', cc_charge: 'Card charge' }[c.source] || 'Expense';
+        return `${word} ${c.number || ''}`.trim();
+    },
+
     // What each waiting cost still has to bill once the form's own rows are
     // counted; only those with something left.
     jobCostsLeft() {
@@ -1298,7 +1322,7 @@ const InvoicesPage = {
                 + mine.map(c => {
                     const key = InvoicesPage.jobCostKey(c);
                     const label = escapeHtml(c.label);
-                    const doc = `${c.source === 'bill' ? 'Bill' : 'Expense'} ${c.number || ''}`.trim();
+                    const doc = InvoicesPage.jobCostDoc(c);
                     return `<tr data-cost="${key}">
                         <td style="text-align:center"><input type="checkbox" class="jc-pick" aria-label="Bill ${label}" checked></td>
                         <td>${escapeHtml(c.date)}</td>
@@ -1408,7 +1432,7 @@ const InvoicesPage = {
         // held off by TaxExempt.enforce in recalc.
         const taxable = (id) => !byId[String(id)] || byId[String(id)].is_taxable !== false;
         const lines = picked.map(({ cost, now }) => {
-            const doc = `${cost.source === 'bill' ? 'Bill' : 'Expense'} ${cost.number || ''}`.trim();
+            const doc = InvoicesPage.jobCostDoc(cost);
             const what = [cost.vendor_name, doc].filter(Boolean).join(', ');
             // the bill line's own item when it is still on the list
             const own = cost.item_id && byId[String(cost.item_id)] && !byId[String(cost.item_id)].track_inventory;
@@ -1697,18 +1721,32 @@ const InvoicesPage = {
             .sort((a, b) => String(a.po_number).localeCompare(String(b.po_number), undefined, { numeric: true }));
     },
 
+    poLabel(p) {
+        return `${p.po_number} · ${p.vendor_name || ''} · ${formatCurrency(p.total)}`;
+    },
+
+    // The box that finds an order older than the list's page (#1848): by its
+    // number or its vendor's name, among the ones that can still be linked.
+    async findPOs(q) {
+        const rows = await API.get(`/purchase-orders?search=${encodeURIComponent(q)}&limit=${FindOlder.FOUND}`);
+        return InvoicesPage.linkablePOs(rows).map(p => ({ value: p.id, label: InvoicesPage.poLabel(p) }));
+    },
+
     async linkPOPicker(invId) {
         const el = $('#inv-po-picker');
         if (!el) return;
         let pos;
         try { pos = await API.get('/purchase-orders'); } catch (err) { toast(err.message, 'error'); return; }
         const open = InvoicesPage.linkablePOs(pos);
-        if (!open.length) {
+        // a full page: there are older orders it does not show (#1848)
+        const cut = pos.length >= FindOlder.PAGE;
+        if (!open.length && !cut) {
             el.innerHTML = '<span style="font-size:11px; color:var(--text-muted);">No open purchase orders to link.</span>';
             return;
         }
-        el.innerHTML = `<select id="inv-po-pick" data-write aria-label="Purchase order to link">${open.map(p =>
-            `<option value="${Number(p.id)}">${escapeHtml(p.po_number)} · ${escapeHtml(p.vendor_name || '')} · ${formatCurrency(p.total)}</option>`).join('')}</select>
+        el.innerHTML = `${FindOlder.boxHtml('inv-po-pick', 'linkPO', cut, 'Find a purchase order by number or vendor')}
+            <select id="inv-po-pick" data-write aria-label="Purchase order to link">${open.map(p =>
+            `<option value="${Number(p.id)}">${escapeHtml(InvoicesPage.poLabel(p))}</option>`).join('')}</select>
             <button type="button" data-write class="btn btn-sm btn-primary" onclick="InvoicesPage.linkPO(${Number(invId)})">Link</button>`;
     },
 

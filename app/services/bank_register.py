@@ -127,11 +127,35 @@ _LINKS = {
     # An owner deposit (#555) has no document page of its own (it lives in
     # the job's Pay apps tab), so it and its void open as the journal entry.
     "job_deposit": "/#/journal/{txn}",
+    "commission_closing": "/#/brokerage/deals/{id}",
+    "trust_receipt": "/#/brokerage/deals/{id}",
+    "trust_payment": "/#/brokerage/deals/{id}",
+    "trust_commission": "/#/brokerage/deals/{id}",
+    # a void names the posting it reversed, opened as a journal entry
+    "trust_receipt_void": "/#/journal/{id}",
+    "trust_payment_void": "/#/journal/{id}",
+    "trust_commission_void": "/#/journal/{id}",
+    # the brokerage's own money, on the trust account's page
+    "trust_own_in": "/#/brokerage/trust/{id}",
+    "trust_own_fee": "/#/brokerage/trust/{id}",
+    "trust_own_out": "/#/brokerage/trust/{id}",
+    "trust_own_in_void": "/#/journal/{id}",
+    "trust_own_fee_void": "/#/journal/{id}",
+    "trust_own_out_void": "/#/journal/{id}",
     "job_deposit_void": "/#/journal/{txn}",
     "payroll": "/#/payroll/{id}",
     "payroll_void": "/#/payroll/{id}",
     "credit_memo": "/#/credit-memos/{id}",
     "credit_memo_void": "/#/credit-memos/{id}",
+    # A refund (#1840) is seen on the payment or credit memo it paid back;
+    # its void is keyed by the refund's entry, so it opens that entry.
+    "payment_refund": "/#/payments/{id}",
+    "payment_refund_void": "/#/journal/{id}",
+    "credit_memo_refund": "/#/credit-memos/{id}",
+    # so is a check the bank returned (#1841)
+    "payment_return": "/#/payments/{id}",
+    "payment_return_void": "/#/journal/{id}",
+    "credit_memo_refund_void": "/#/journal/{id}",
     "in_kind_gift": "/#/in-kind-gifts/{id}",
     "in_kind_gift_void": "/#/in-kind-gifts/{id}",
     "restriction_release": "/#/releases/{id}",
@@ -189,6 +213,9 @@ _WORDS = {
     "bill_payment": "Bill payment",
     "vendor_credit": "Vendor credit",
     "credit_memo": "Credit memo",
+    "payment_refund": "Refund",
+    "credit_memo_refund": "Refund",
+    "payment_return": "Returned check",
     "sales_receipt": "Sales receipt",
     "journal": "Journal entry",
     "manual_journal": "Journal entry",
@@ -204,6 +231,13 @@ _WORDS = {
     "job_cost": "Job cost",
     "job_cost_reversal": "Job cost reversal",
     "job_deposit": "Job deposit",
+    "commission_closing": "Commission closing",
+    "trust_receipt": "Trust receipt",
+    "trust_payment": "Trust payment",
+    "trust_commission": "Commission from trust",
+    "trust_own_in": "Own funds put in trust",
+    "trust_own_fee": "Trust service charge",
+    "trust_own_out": "Own funds out of trust",
     "payroll": "Pay run",
     "pto": "Time off accrual",
     "in_kind_gift": "In-kind gift",
@@ -336,6 +370,7 @@ def payees_for(db: Session, txns) -> dict[int, str]:
         pay_names = {p.id: customers.get(p.customer_id, "") for p in pays}
     else:
         pay_names = {}
+    pay_names, memo_names = _refund_payees(db, by_type, pay_names)
     # the names on a register deposit's lines (#606), one query for the page
     entry_ids = [t.id for t in by_type.get("bank_entry", [])]
     # ...and the vendor an entry was linked to (#590) when no payee was typed,
@@ -366,8 +401,10 @@ def payees_for(db: Session, txns) -> dict[int, str]:
             )
         elif t.source_type == "bill_payment":
             name = bp_names.get(t.source_id, "")
-        elif t.source_type == "payment":
+        elif t.source_type in ("payment", "payment_refund", "payment_return"):
             name = pay_names.get(t.source_id, "")
+        elif t.source_type == "credit_memo_refund":
+            name = memo_names.get(t.source_id, "")
         if not name:
             name = (t.description or "").removeprefix("CC Charge: ").strip()
         # a register entry with no payee carries the sentinel "Bank entry" on
@@ -383,6 +420,32 @@ def payees_for(db: Session, txns) -> dict[int, str]:
             name = names[0] if len(names) == 1 else f"Split ({len(names)} names)"
         out[t.id] = name
     return out
+
+
+def _refund_payees(db: Session, by_type: dict, pay_names: dict) -> tuple[dict, dict]:
+    """The customers of the refunds (#1840) and returned checks (#1841) on
+    the page, by payment and by credit memo; `pay_names` holds the payments' own already.
+    """
+    from app.models.credit_memos import CreditMemo
+
+    def names(model, source: str) -> dict:
+        ids = {t.source_id for t in by_type.get(source, []) if t.source_id}
+        if not ids:
+            return {}
+        return dict(
+            db.query(model.id, Customer.name)
+            .join(Customer, Customer.id == model.customer_id)
+            .filter(model.id.in_(ids))
+        )
+
+    return (
+        {
+            **names(Payment, "payment_refund"),
+            **names(Payment, "payment_return"),
+            **pay_names,
+        },
+        names(CreditMemo, "credit_memo_refund"),
+    )
 
 
 def references_for(db: Session, txns) -> dict[int, str]:

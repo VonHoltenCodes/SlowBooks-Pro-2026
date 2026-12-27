@@ -295,7 +295,7 @@ def refuse_due_before_date(
         )
 
 
-def money_applied(db: Session, invoice) -> list[dict]:
+def money_applied(db: Session, invoice, history: bool = False) -> list[dict]:
     """The payments and credit memos (a write-off is one) applied to an
     invoice and still standing, oldest first, each as ``{kind, id,
     number, customer_id, customer_name, date, amount}``: ``kind`` is
@@ -303,7 +303,9 @@ def money_applied(db: Session, invoice) -> list[dict]:
     discount, #664), ``customer_name`` whose money it is ("Parent: Sub"
     for a sub-customer). A voided payment, or a
     credit memo voided (which takes its applications off), is not on the
-    invoice any more."""
+    invoice any more. Nor is one the bank returned (#1841); with `history`,
+    for the invoice's view, it is listed with a second row, "returned", that
+    takes its amount back on the day of the return."""
     from sqlalchemy import or_
 
     from app.models.credit_memos import (
@@ -312,8 +314,10 @@ def money_applied(db: Session, invoice) -> list[dict]:
         CreditMemoStatus,
     )
     from app.models.payments import Payment, PaymentAllocation
+    from app.services.returned_checks import return_dates
 
     found: dict = {}
+    returned = return_dates(db)
 
     def add(kind, doc, number, amount):
         row = found.setdefault(
@@ -338,7 +342,13 @@ def money_applied(db: Session, invoice) -> list[dict]:
             or_(Payment.is_voided.is_(False), Payment.is_voided.is_(None)),
         )
     ):
-        add("payment", payment, payment.check_number or payment.reference, amount)
+        number = payment.check_number or payment.reference
+        if payment.id in returned:
+            if not history:
+                continue
+            add("returned", payment, number, -Decimal(str(amount or 0)))
+            found[("returned", payment.id)]["date"] = returned[payment.id]
+        add("payment", payment, number, amount)
     for memo, amount in (
         db.query(CreditMemo, CreditApplication.amount)
         .join(CreditApplication, CreditApplication.credit_memo_id == CreditMemo.id)
@@ -726,6 +736,15 @@ def _reverse_and_delete_journal(db: Session, transaction_id: int):
         .execution_options(**everything)
         .all()
     )
+    if old_lines:
+        # a trust account's entries (#1696) are not rewritten
+        from app.services.trust import refuse_outside_a_deal
+
+        refuse_outside_a_deal(
+            db,
+            [ol.account_id for ol in old_lines],
+            old_lines[0].transaction.source_type,
+        )
     # Aggregate the reversal per account and apply atomically, the same way
     # the posting path does, so this can't lose a concurrent update.
     balance_deltas: dict = {}

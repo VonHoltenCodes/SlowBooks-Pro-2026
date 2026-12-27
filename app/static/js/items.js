@@ -197,7 +197,7 @@ const ItemsPage = {
                         <input name="name" required maxlength="200" value="${escapeHtml(item.name)}"></div>
                     <div class="form-group"><label>Code</label>
                         <input name="code" maxlength="50" placeholder="Optional, e.g. 2x6-16" value="${escapeHtml(item.code || '')}"></div>
-                    <div class="form-group"><label>Type *</label>
+                    <div class="form-group"><label>Type * ${hint("What kind of thing the item is. <strong>Service</strong>: work sold at a price, such as a repair or a flat fee. <strong>Labor</strong>: time you bill, by the hour or the day. <strong>Product</strong>: goods you sell. <strong>Material</strong>: parts and supplies bought for a job or passed on to a customer. A product or a material can track inventory, and a product or a service can be a discount item. The type shows on the item reports and exports; the accounts are yours to choose below.", 'Type')}</label>
                         <select name="item_type" id="item-type-sel">
                             ${['service','product','material','labor'].map(t =>
                                 `<option value="${t}" ${item.item_type===t?'selected':''}>${t.charAt(0).toUpperCase()+t.slice(1)}</option>`).join('')}

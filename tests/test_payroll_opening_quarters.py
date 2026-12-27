@@ -187,7 +187,8 @@ def test_may_switch_941_by_quarter_and_the_liability_schedule_agrees(
     # Q1: the old system filed it; SlowBooks' is exactly its figures
     q1 = compute_941(db_session, 2026, 1)
     assert q1 == q1_before_runs
-    assert q1["total_wages"] == D("18000.00") and q1["num_stubs"] == 0
+    # line 2 is box 1 of the W-2: the $18,000 less its $900 of pre-tax
+    assert q1["total_wages"] == D("17100.00") and q1["num_stubs"] == 0
     assert q1["federal_income_tax_withheld"] == D("1860.00")
     assert q1["social_security_wages"] == D("17100.00")
     assert q1["social_security_tax_employee"] == D("1060.20")
@@ -195,7 +196,7 @@ def test_may_switch_941_by_quarter_and_the_liability_schedule_agrees(
 
     # Q2: only Q2's opening and the June run, never January through May
     q2 = compute_941(db_session, 2026, 2)
-    assert q2["total_wages"] == D("13000.00")
+    assert q2["total_wages"] == D("12550.00")  # 9,000 - 450 + 4,000
     assert q2["num_stubs"] == 1 and q2["num_employees"] == 1
     assert q2["federal_income_tax_withheld"] == D("930") + _m(june["federal_tax"])
     assert q2["social_security_wages"] == D("12550.00")

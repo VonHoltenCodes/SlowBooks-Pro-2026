@@ -411,6 +411,10 @@ DEFAULT_SETTINGS = {
     # Employee Timesheets (#1805), off until turned on: the employee portal's
     # Timesheets tab shows each employee the active customers and jobs.
     "feature_portal_timesheets": "false",
+    # A real estate company's brokerage (#1696), off until it is turned on;
+    # no other company type is offered it
+    "feature_brokerage": "false",
+    "feature_property_management": "false",
     # Online Payments and Email Reminders (#1648): on, as every company
     # had them before.
     "feature_online_payments": "true",
@@ -448,6 +452,29 @@ DEFAULT_SETTINGS = {
     "payroll_futa_account_id": "",
     "payroll_suta_account_id": "",
     "payroll_other_deductions_account_id": "",
+    # A state item's own liability account (#1731), "" for the account the
+    # other deductions post to; one per item of services/state_items.py.
+    "payroll_state_ca_sdi_account_id": "",
+    "payroll_state_co_famli_account_id": "",
+    "payroll_state_ct_paid_leave_account_id": "",
+    "payroll_state_de_paid_leave_account_id": "",
+    "payroll_state_dc_pfl_account_id": "",
+    "payroll_state_hi_tdi_account_id": "",
+    "payroll_state_me_pfml_account_id": "",
+    "payroll_state_md_famli_account_id": "",
+    "payroll_state_ma_pfml_account_id": "",
+    "payroll_state_mn_paid_leave_account_id": "",
+    "payroll_state_nj_tdi_account_id": "",
+    "payroll_state_nj_fli_account_id": "",
+    "payroll_state_ny_sdi_account_id": "",
+    "payroll_state_ny_pfl_account_id": "",
+    "payroll_state_or_paid_leave_account_id": "",
+    "payroll_state_or_transit_account_id": "",
+    "payroll_state_ri_tdi_account_id": "",
+    "payroll_state_vt_child_care_account_id": "",
+    "payroll_state_wa_pfml_account_id": "",
+    "payroll_state_wa_cares_account_id": "",
+    "payroll_state_wa_lni_account_id": "",
     # The paid-leave employer share as the agency determined it (#825):
     # "yes" (ESD / OED determined it applies), "no" (it does not), or
     # "headcount", the pay run's own count (Washington PFML from 50
@@ -474,6 +501,12 @@ DEFAULT_SETTINGS = {
     # billed with its property): property, tenant or both. The property,
     # whose A/R the invoice sits on, unless chosen otherwise.
     "invoice_reminders_billed_sub_to": "property",
+    # Automatic Emails (#1680): "true" pauses that kind of email for the
+    # whole company, leaving every other setting and each customer's own
+    # boxes as they are (app/services/email_pause.py).
+    "auto_email_pause_reminders": "false",
+    "auto_email_pause_statements": "false",
+    "auto_email_pause_letters": "false",
     # Outbound email safe mode: when "true", every outgoing email (invoices,
     # statements, collection reminders, portal invites, test emails) is
     # redirected to email_safe_mode_redirect_to with CC/BCC stripped so

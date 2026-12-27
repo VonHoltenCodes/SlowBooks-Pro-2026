@@ -288,6 +288,8 @@ def parent_money_on_open_invoices(db: Session, sub: Customer) -> list[dict]:
     }
     if not open_invoices:
         return []
+    from app.services.returned_checks import returned_ids
+
     on_invoice: dict[int, Decimal] = {}
     paid = (
         db.query(PaymentAllocation.invoice_id, func.sum(PaymentAllocation.amount))
@@ -295,6 +297,8 @@ def parent_money_on_open_invoices(db: Session, sub: Customer) -> list[dict]:
         .filter(
             Payment.customer_id == sub.parent_customer_id,
             or_(Payment.is_voided.is_(False), Payment.is_voided.is_(None)),
+            # one the bank returned (#1841) is on no invoice any more
+            Payment.id.notin_(returned_ids()),
             PaymentAllocation.invoice_id.in_(list(open_invoices)),
         )
         .group_by(PaymentAllocation.invoice_id)

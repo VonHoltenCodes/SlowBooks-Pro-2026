@@ -141,7 +141,7 @@ against any of eight providers (Anthropic Claude and xAI Grok first, then
 Groq, Cloudflare Workers AI, OpenAI, Google Gemini, a Cloudflare Worker you
 host yourself, or any OpenAI-compatible endpoint you name) — keys encrypted at rest with versioned, rotatable ciphertext.
 And the whole app is agent-operable: every install serves a
-self-documenting local REST API (1078 operations) — built for Claude
+self-documenting local REST API (1187 operations) — built for Claude
 Code and Grok first, and any agentic CLI works; the
 [AI setup guide](https://www.slowbookspro.com/ai/) has the paste-prompt.
 Settings → Connections → **Connect to AI assistant** connects Claude or
@@ -327,7 +327,8 @@ Production checklist: **[docs/release-checklist.md](docs/release-checklist.md)**
 | [Stripe](docs/setup-stripe.md) · [PayPal](docs/setup-paypal.md) · [Square](docs/setup-square.md) | Payment integrations |
 | [docs/migrate-from-myob.md](docs/migrate-from-myob.md) | MYOB migration walkthrough |
 | [docs/community-tools.md](docs/community-tools.md) | Tools written and published by people who use SlowBooks Pro: the list, and how to get one listed |
-| [docs/api-packs.md](docs/api-packs.md) | API packs: the operations a tax preparer's program or a payroll service's program needs, in the order the job uses them, and the token each one takes |
+| [docs/api-packs.md](docs/api-packs.md) | API packs: the operations a tax preparer's, a payroll service's or a receipt-capture program needs, in the order the job uses them, and the token each one takes |
+| [docs/sandbox.md](docs/sandbox.md) | Developer sandbox: a made-up company to build a program against, with the figures it should arrive at |
 | [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md) | Policy, contributing, history |
 
 ---

@@ -1,6 +1,6 @@
 import html
 import logging
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 from typing import Optional
 
@@ -339,7 +339,8 @@ def income_by_customer_report(db: Session, start_date, end_date, basis=None) -> 
     still owed today on the invoices listed, less the money not yet
     applied, and its heading and the report's note say so. A credit memo
     counts for nothing there, as on the cash P&L: no cash came for the
-    part it credited.
+    part it credited, until it is paid back to the customer (#1840). The
+    refund then takes that part off Sales, Not income, Tax and Paid.
 
     The answer carries `row_rule`, the sentence saying which sum a row
     holds on its basis, and `balance_heading`, for the screen, the PDF and
@@ -407,9 +408,11 @@ def _add_credit_memos(db: Session, by_customer: dict, start_date, end_date):
     """The accrual basis's credit memos (W-198): each memo dated in the
     period, not voided, takes its credit off its customer's row: its income
     lines off Sales, its other lines off Not income, its tax off Tax, what
-    was applied off Paid and what is still open off Balance. Write-offs and
-    early-payment discounts are left out, as Sales by Item leaves them."""
+    was applied or refunded (#1840) off Paid and what is still open off
+    Balance. Write-offs and early-payment discounts are left out, as Sales by
+    Item leaves them."""
     from app.models.credit_memos import CreditMemo, CreditMemoStatus
+    from app.services.customer_refunds import CREDIT_MEMO_REFUND, refunded
     from app.services.sales_income import posts_to_income
 
     memos = (
@@ -424,6 +427,7 @@ def _add_credit_memos(db: Session, by_customer: dict, start_date, end_date):
     if not memos:
         return
     to_income = posts_to_income(db)
+    given_back = refunded(db, CREDIT_MEMO_REFUND, [cm.id for cm in memos])
     for cm in memos:
         r = _income_row(
             by_customer,
@@ -444,6 +448,7 @@ def _add_credit_memos(db: Session, by_customer: dict, start_date, end_date):
         r["total_other"] -= _q(Decimal(str(cm.subtotal or 0))) - income
         r["total_tax"] -= _q(Decimal(str(cm.tax_amount or 0)))
         r["total_paid"] -= _q(Decimal(str(cm.amount_applied or 0)))
+        r["total_paid"] -= given_back.get(cm.id, Decimal(0))
         r["total_balance"] -= _q(Decimal(str(cm.balance_remaining or 0)))
 
 
@@ -600,6 +605,22 @@ def _income_by_customer_cash(db: Session, start_date: date, end_date: date) -> d
             r["total_tax"] += got["tax"]
             r["total_paid"] += got["income"] + other + got["tax"]
             r["total_balance"] += home_amount(inv.balance_due, inv.exchange_rate)
+    taken_back = cash_basis.refunded_sales(db, start_date, end_date)
+    if taken_back:
+        from app.models.credit_memos import CreditMemo
+
+        for cm in (
+            db.query(CreditMemo)
+            .options(joinedload(CreditMemo.customer))
+            .filter(CreditMemo.id.in_(list(taken_back)))
+        ):
+            got = taken_back[cm.id]
+            name = cm.customer.full_name if cm.customer else "Unknown"
+            r = _income_row(by_customer, cm.customer_id, name)
+            r["total_sales"] += got["income"]
+            r["total_other"] += got["other"]
+            r["total_tax"] += got["tax"]
+            r["total_paid"] += got["income"] + got["other"] + got["tax"]
     unapplied = cash_basis.unapplied_cash_income(db, start_date, end_date)
     if unapplied:
         names = {
@@ -635,12 +656,22 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
     payment at what it took off A/R (each part applied to an invoice at
     that invoice's rate, the rest at the payment's own). A EUR 850.00
     invoice was summed as 850 dollars beside the dollar ones (explore
-    2.17.3, A11). A foreign line names its own amount ("EUR 850.00")."""
+    2.17.3, A11). A foreign line names its own amount ("EUR 850.00").
+
+    Each line also says which document it opens (`kind`, `document_id`), for
+    the customer page's Account History (#1391): a refund and a returned
+    check open the payment or credit memo they are about."""
     from app.models.credit_memos import CreditApplication, CreditMemo, CreditMemoStatus
     from app.models.payments import PaymentAllocation
     from app.services.contact_balances import home_amount
     from app.services.currency import home_currency
+    from app.services.customer_refunds import (
+        CREDIT_MEMO_REFUND,
+        PAYMENT_REFUND,
+        live_refunds,
+    )
     from app.services.donor_documents import document_label
+    from app.services.returned_checks import live_returns
     from app.services.terminology import terms_from_db
 
     from app.services.sub_customers import billed_subs
@@ -746,6 +777,26 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
         .all()
     )
 
+    # What was paid back to the statement's customers of their own payments
+    # and credit memos (#1840): a line of its own on the day the money went
+    # out, raising the balance the credit had lowered.
+    def paid_back(kind, docs) -> dict[int, list]:
+        out: dict[int, list] = {}
+        for r in live_refunds(db, kind, [d.id for d in docs if d.customer_id in ours]):
+            if r.date <= as_of_date:
+                out.setdefault(r.document_id, []).append(r)
+        return out
+
+    payment_refunds = paid_back(PAYMENT_REFUND, payments)
+    memo_refunds = paid_back(CREDIT_MEMO_REFUND, memos)
+    # the payments the bank had returned by then (#1841): each keeps its line,
+    # and the return is one of its own that takes it back
+    returns = {
+        pid: r
+        for pid, r in live_returns(db, [p.id for p in payments]).items()
+        if r.date <= as_of_date
+    }
+
     def numbers(docs):
         return ", ".join(f"#{d.invoice_number}" for d in docs if d is not None)
 
@@ -773,6 +824,8 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
         (cm, cm.applications) for cm in memos
     ]:
         if doc.customer_id in ours:
+            continue
+        if isinstance(doc, Payment) and doc.id in returns:
             continue
         for a in applications:
             if a.invoice is not None and a.invoice.customer_id in subs:
@@ -827,6 +880,8 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
                 0,
                 inv.id,
                 {
+                    "kind": "invoice",
+                    "document_id": inv.id,
                     "date": inv.date,
                     "type": document_label(inv, words),
                     "number": inv.invoice_number,
@@ -836,7 +891,32 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
                 },
             )
         )
+    refunded = Decimal(0)
+
+    def add_refunds(kind, doc, refunds, of_what: str) -> None:
+        nonlocal refunded
+        for r in refunds:
+            refunded += r.amount
+            events.append(
+                (
+                    r.date,
+                    3,
+                    r.id,
+                    {
+                        "kind": kind,
+                        "document_id": doc.id,
+                        "date": r.date,
+                        "type": "Refund",
+                        "number": r.reference,
+                        "description": " · ".join(who(doc) + [of_what]),
+                        "amount": r.amount,
+                        "currency": None,
+                    },
+                )
+            )
+
     received = Decimal(0)
+    sent_back = Decimal(0)
     for p in payments:
         code = foreign(p)
         own = p.customer_id in ours
@@ -856,6 +936,40 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
         received += relieved
         for a in here:
             pair(a)
+        if p.id in returns:
+            # what it had taken off this statement is owed again; an invoice
+            # listed beside it as a pair is owed on its own customer's
+            again = relieved - sum(
+                (
+                    relief(a)
+                    for a in here
+                    if a.invoice.customer_id not in ours
+                    and a.invoice.status != InvoiceStatus.VOID
+                ),
+                Decimal(0),
+            )
+            if again:
+                sent_back += again
+                day = p.date.strftime("%b %d, %Y")
+                events.append(
+                    (
+                        returns[p.id].date,
+                        3,
+                        returns[p.id].id,
+                        {
+                            "kind": "payment",
+                            "document_id": p.id,
+                            "date": returns[p.id].date,
+                            "type": "Returned Check",
+                            "number": p.check_number or p.reference or "",
+                            "description": " · ".join(
+                                who(p) + [f"the payment of {day}, returned by the bank"]
+                            ),
+                            "amount": again,
+                            "currency": None,
+                        },
+                    )
+                )
         parts = who(p)
         if code:
             parts.append(f"{code} {Decimal(str(p.amount)):,.2f}")
@@ -864,11 +978,24 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
         paid = numbers(a.invoice for a in here)
         if paid:
             parts.append(f"applied to {paid}")
+        given_back = payment_refunds.get(p.id, [])
+        add_refunds(
+            "payment",
+            p,
+            given_back,
+            f"of the payment of {p.date.strftime('%b %d, %Y')}",
+        )
+        back = sum((r.amount for r in given_back), Decimal(0))
+        if back:
+            parts.append(f"${back:,.2f} refunded")
+            left -= back
+        if p.id in returns:
+            left = Decimal(0)  # no credit of theirs any more
         if left > 0:
             left_text = f"{code} {left:,.2f}" if code else f"${left:,.2f}"
             parts.append(
                 words.text(f"{left_text} not applied to an invoice yet")
-                if paid
+                if paid or back
                 else words.text("not applied to an invoice yet")
             )
         events.append(
@@ -877,6 +1004,8 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
                 1,
                 p.id,
                 {
+                    "kind": "payment",
+                    "document_id": p.id,
                     "date": p.date,
                     "type": "Payment",
                     "number": p.check_number or p.reference or "",
@@ -898,6 +1027,12 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
         if amount == 0:
             continue
         credited += amount
+        add_refunds(
+            "credit_memo",
+            cm,
+            memo_refunds.get(cm.id, []),
+            f"of credit memo {cm.memo_number}",
+        )
         for a in here:
             pair(a)
         applied_to = numbers(a.invoice for a in here)
@@ -907,6 +1042,8 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
                 2,
                 cm.id,
                 {
+                    "kind": "credit_memo",
+                    "document_id": cm.id,
                     "date": cm.date,
                     "type": "Credit Memo",
                     "number": cm.memo_number,
@@ -931,6 +1068,8 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
                 0,
                 inv.id,
                 {
+                    "kind": "invoice",
+                    "document_id": inv.id,
                     "date": inv.date,
                     "type": document_label(inv, words),
                     "number": inv.invoice_number,
@@ -956,6 +1095,8 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
         "total_invoiced": invoiced,
         "total_payments": received,
         "total_credits": credited,
+        "total_refunds": refunded,
+        "total_returned": sent_back,
         "balance_due": running,
         "retainage_held": retainage,
         "home_currency": home,
@@ -1111,7 +1252,15 @@ def collection_letters(
     request: Request,
     db: Session = Depends(get_db),
 ):
-    """Generate and optionally email collection letters."""
+    """Generate and optionally email collection letters. While they are
+    paused under Automatic Emails (#1680) none are emailed."""
+    from app.services.collections import LETTER_DAYS, letter_invoices
+    from app.services.email_pause import (
+        LETTERS,
+        EmailPaused,
+        is_paused,
+        stopped_line,
+    )
     from app.services.email_service import send_email
 
     letter_type = data.letter_type
@@ -1120,35 +1269,12 @@ def collection_letters(
     settings = get_settings(db)
     today = date.today()
 
-    # Map letter type to minimum days overdue
-    min_days = {"30": 30, "60": 60, "90": 90}.get(letter_type, 30)
+    if send_email_flag and is_paused(db, LETTERS):
+        raise HTTPException(status_code=400, detail=EmailPaused(LETTERS).message)
 
-    # A draft was never sent, so it can't be overdue (as for statements).
-    q = (
-        db.query(Invoice)
-        .filter(Invoice.status.in_([InvoiceStatus.SENT, InvoiceStatus.PARTIAL]))
-        .filter(Invoice.balance_due > 0)
-        .filter(Invoice.due_date <= today - timedelta(days=min_days))
+    by_customer = letter_invoices(
+        db, today, LETTER_DAYS.get(letter_type, 30), customer_ids
     )
-    if customer_ids:
-        from app.services.sub_customers import billed_subs
-
-        # a parent picked covers the sub-customers billed with it (#638)
-        wanted = set(customer_ids)
-        for cid in customer_ids:
-            wanted.update(s.id for s in billed_subs(db, cid))
-        q = q.filter(Invoice.customer_id.in_(wanted))
-
-    overdue_invoices = q.all()
-
-    # Group by the customer the invoice is billed to: the parent's letter
-    # lists the invoices of the sub-customers billed with it (#638).
-    from app.services.sub_customers import billed_to
-
-    owners = billed_to(db, {inv.customer_id for inv in overdue_invoices})
-    by_customer = {}
-    for inv in overdue_invoices:
-        by_customer.setdefault(owners[inv.customer_id], []).append(inv)
 
     generated = 0
     emailed = 0
@@ -1159,6 +1285,10 @@ def collection_letters(
         customer = db.query(Customer).filter(Customer.id == cid).first()
         if not customer:
             continue
+        if send_email_flag and is_paused(db, LETTERS):
+            # paused while this run was sending
+            errors.append(stopped_line(LETTERS))
+            break
 
         # Add days_overdue to each invoice for the template
         for inv in invs:

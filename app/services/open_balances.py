@@ -113,13 +113,20 @@ def standing_late_fee(db: Session, invoice_id: int) -> Decimal:
 def open_invoices_as_of(db: Session, as_of: date) -> list[tuple[Invoice, Decimal]]:
     """Every invoice dated on or before `as_of` with what was still owed on
     it then (its own currency), the open ones only."""
+    from app.services.returned_checks import return_dates, returned_ids
+
     later_paid = {
         iid: _dec(amt)
         for iid, amt in db.query(
             PaymentAllocation.invoice_id, func.sum(PaymentAllocation.amount)
         )
         .join(Payment, PaymentAllocation.payment_id == Payment.id)
-        .filter(_not_void(Payment.is_voided), Payment.date > as_of)
+        .filter(
+            _not_void(Payment.is_voided),
+            Payment.date > as_of,
+            # one the bank returned (#1841) is off the balance already
+            Payment.id.notin_(returned_ids()),
+        )
         .group_by(PaymentAllocation.invoice_id)
         .all()
     }
@@ -134,6 +141,16 @@ def open_invoices_as_of(db: Session, as_of: date) -> list[tuple[Invoice, Decimal
         .all()
     }
     later = set(later_paid) | set(later_credited)
+    # a payment received by `as_of` and returned after it still paid then
+    still_paid: dict[int, Decimal] = {}
+    not_back_yet = [pid for pid, day in return_dates(db).items() if day > as_of]
+    if not_back_yet:
+        for iid, amt in (
+            db.query(PaymentAllocation.invoice_id, PaymentAllocation.amount)
+            .join(Payment, PaymentAllocation.payment_id == Payment.id)
+            .filter(Payment.id.in_(not_back_yet), Payment.date <= as_of)
+        ):
+            still_paid[iid] = still_paid.get(iid, ZERO) + _dec(amt)
     voided_later = _void_after(db, "invoice_void", Invoice, as_of)
 
     q = db.query(Invoice).filter(Invoice.date <= as_of)
@@ -161,6 +178,7 @@ def open_invoices_as_of(db: Session, as_of: date) -> list[tuple[Invoice, Decimal
                 _dec(inv.balance_due)
                 + later_paid.get(inv.id, ZERO)
                 + later_credited.get(inv.id, ZERO)
+                - still_paid.get(inv.id, ZERO)
             )
         bal -= sum((a for d, a in fees.get(inv.id, []) if d > as_of), ZERO)
         if bal > 0:
@@ -231,7 +249,9 @@ def unapplied_credit_memos_as_of(
 ) -> list[tuple[CreditMemo, Decimal]]:
     """Credit memos dated on or before `as_of` with the part not yet applied
     to an invoice then (an application to an invoice dated after `as_of` was
-    not made yet)."""
+    not made yet), nor refunded by then (#1840)."""
+    from app.services.customer_refunds import CREDIT_MEMO_REFUND, refunded
+
     later = {
         cid: _dec(amt)
         for cid, amt in db.query(
@@ -242,11 +262,16 @@ def unapplied_credit_memos_as_of(
         .group_by(CreditApplication.credit_memo_id)
         .all()
     }
+    refunded_later = refunded(db, CREDIT_MEMO_REFUND, after=as_of)
     out = []
     for cm in db.query(CreditMemo).filter(
         CreditMemo.status != CreditMemoStatus.VOID, CreditMemo.date <= as_of
     ):
-        left = _dec(cm.balance_remaining) + later.get(cm.id, ZERO)
+        left = (
+            _dec(cm.balance_remaining)
+            + later.get(cm.id, ZERO)
+            + refunded_later.get(cm.id, ZERO)
+        )
         if left > 0:
             out.append((cm, left))
     return out
@@ -254,22 +279,37 @@ def unapplied_credit_memos_as_of(
 
 def unapplied_payments_as_of(db: Session, as_of: date) -> list[tuple[Payment, Decimal]]:
     """Payments dated on or before `as_of` with the part not applied to an
-    invoice then, in the payment's currency."""
+    invoice then, nor refunded by then (#1840), in the payment's currency.
+    One the bank returned by then (#1841) is no credit."""
+    from app.services.customer_refunds import PAYMENT_REFUND, refunded
+    from app.services.returned_checks import return_dates, returned_ids
+
     applied = {
         pid: _dec(amt)
         for pid, amt in db.query(
             PaymentAllocation.payment_id, func.sum(PaymentAllocation.amount)
+        ).join(Invoice, PaymentAllocation.invoice_id == Invoice.id)
+        # an invoice is only void under a payment the bank returned, which
+        # was a credit until it did
+        .filter(
+            Invoice.date <= as_of,
+            or_(
+                Invoice.status != InvoiceStatus.VOID,
+                PaymentAllocation.payment_id.notin_(returned_ids()),
+            ),
         )
-        .join(Invoice, PaymentAllocation.invoice_id == Invoice.id)
-        .filter(Invoice.date <= as_of)
         .group_by(PaymentAllocation.payment_id)
         .all()
     }
+    returned = return_dates(db)
+    given_back = refunded(db, PAYMENT_REFUND, until=as_of)
     out = []
     for p in db.query(Payment).filter(
         _not_void(Payment.is_voided), Payment.date <= as_of
     ):
-        left = _q(_dec(p.amount) - applied.get(p.id, ZERO))
+        if p.id in returned and returned[p.id] <= as_of:
+            continue
+        left = _q(_dec(p.amount) - applied.get(p.id, ZERO) - given_back.get(p.id, ZERO))
         if left > 0:
             out.append((p, left))
     return out

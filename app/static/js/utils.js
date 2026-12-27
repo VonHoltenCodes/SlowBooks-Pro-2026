@@ -83,11 +83,12 @@ function sourceWord(type, kind, doc) {
     const words = {
         invoice: () => T('Invoice'), bill: 'Bill', payment: 'Payment', bill_payment: 'Bill payment',
         vendor_credit: 'Vendor credit', credit_memo: 'Credit memo', sales_receipt: 'Sales receipt',
+        payment_refund: 'Refund', credit_memo_refund: 'Refund', payment_return: 'Returned check',
         journal: 'Journal entry', manual_journal: 'Journal entry', manual: 'Journal entry',
         expense: 'Expense', deposit: 'Deposit', cc_charge: 'Card charge', transfer: 'Transfer',
         bank_entry: 'Bank entry', opening_balance: 'Opening balance', item_opening: 'Opening inventory', check: 'Check',
         job_cost: () => `${T('Job')} cost`, job_cost_reversal: () => `${T('Job')} cost reversal`,
-        job_deposit: () => `${T('Job')} deposit`, payroll: 'Pay run', pto: 'Time off accrual',
+        job_deposit: () => `${T('Job')} deposit`, commission_closing: 'Commission closing', trust_receipt: 'Trust receipt', trust_payment: 'Trust payment', trust_commission: 'Commission from trust', trust_own_in: 'Own funds put in trust', trust_own_fee: 'Trust service charge', trust_own_out: 'Own funds out of trust', payroll: 'Pay run', pto: 'Time off accrual',
         in_kind_gift: 'In-kind gift', restriction_release: 'Release from restriction',
         functional_allocation: 'Functional allocation', late_fee: 'Late fee',
         adjustment: 'Inventory adjustment', inventory_adjustment: 'Inventory adjustment', sales_tax_payment: 'Sales tax payment',
@@ -1785,9 +1786,9 @@ function openModal(title, html, opts) {
     modal.classList.toggle('modal--wide', !!(opts && opts.wide));
     // opts.fill: as large as the window allows (a report asked to fill it,
     // #1785); the overlay gives up its margin at the top for it
-    const fill = !!(opts && opts.fill);
-    modal.classList.toggle('modal--fill', fill);
-    $('#modal-overlay').classList.toggle('modal-overlay--fill', fill);
+    // Every dialog opens at its usual size and place, whatever was done to
+    // the one before it (dialog_frame.js, #1835).
+    if (typeof DialogFrame !== 'undefined') DialogFrame.opened(!!(opts && opts.fill));
     // No address of its own until the router gives it one (a document, a
     // page, a report view: App.dialogAddressed); over a plain form the
     // toolbar's Back is inert, and sits under the overlay (App.syncBack).
@@ -1844,8 +1845,7 @@ function closeModal(opts) {
     const wasOpen = !overlay.classList.contains('hidden');
     overlay.classList.add('hidden');
     $('#modal').classList.remove('modal--wide');
-    $('#modal').classList.remove('modal--fill');
-    overlay.classList.remove('modal-overlay--fill');
+    if (typeof DialogFrame !== 'undefined') DialogFrame.closed();
     delete $('#modal').dataset.address;
     if (window.App && typeof window.App.syncBack === 'function') window.App.syncBack();
     if (wasOpen) _modalCloses++;
@@ -1941,6 +1941,65 @@ function modalKeydown(e) {
     _tabTo(next);
 }
 document.addEventListener('keydown', modalKeydown);
+
+// Whether `el` is behind something: the point at its middle belongs to
+// another part of the page. One out of the window's view counts as behind.
+function _isCovered(el) {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return !hit || !el.contains(hit);
+}
+
+// Keeps the keyboard on a layer that covers the page and is not a dialog:
+// the splash (bootstrap.js), sign-in and first-run Setup (auth.js).
+// `layer()` answers with its element while it is up and on top, else null.
+//
+// The browser's own Tab walks the layer, and is turned round at its first
+// and last stop. That alone left a hole on a Mac (#1736): with Full
+// Keyboard Access off, as macOS ships, WebKit's Tab passes over buttons and
+// links, so it never stopped on a first or last stop that is one, and went
+// on to the search box under the layer. So focus that lands on something
+// the layer covers is sent back as it lands: after a Tab to the stop next
+// along from where it was (a button takes focus from a script whatever the
+// setting), else to where it was. What opens over the layer keeps its focus.
+function keepFocusOn(layer) {
+    let tab = null;  // the Tab now down: which way, and where it was pressed
+    document.addEventListener('keydown', (e) => {
+        tab = e.key === 'Tab' ? { back: e.shiftKey, from: document.activeElement } : null;
+    }, true);
+    document.addEventListener('keyup', () => { tab = null; }, true);
+    document.addEventListener('keydown', (e) => {
+        const el = e.key === 'Tab' ? layer() : null;
+        if (!el) return;
+        const at = document.activeElement;
+        // a dialog open under the layer took this Tab (modalKeydown), and
+        // the focus it moved has been sent back already, below
+        if (e.defaultPrevented && el.contains(at)) return;
+        const stops = _tabStops(el, null);
+        if (!stops.length) return;
+        const first = stops[0], last = stops[stops.length - 1];
+        if (el.contains(at) && at !== (e.shiftKey ? first : last)) return;
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+    });
+    document.addEventListener('focusin', (e) => {
+        const el = layer();
+        if (!el || el.contains(e.target) || !_isCovered(e.target)) return;
+        const from = [tab && tab.from, e.relatedTarget].find(n => n && el.contains(n));
+        const stops = _tabStops(el, from);
+        if (!tab) {
+            const to = from || stops[0];
+            if (to) to.focus({ preventScroll: true });
+            return;
+        }
+        const after = (s) => from && s !== from
+            && !!(from.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING);
+        const to = tab.back
+            ? (from && stops.filter(s => s !== from && !after(s)).pop()) || stops[stops.length - 1]
+            : stops.find(after) || stops[0];
+        if (to) _tabTo(to);
+    }, true);
+}
 
 function statusBadge(status) {
     return `<span class="badge badge-${status}">${status}</span>`;
@@ -2203,7 +2262,10 @@ function listViewHtml(opts) {
         ...opts, id, sort,
         items: opts.items || [],
         page: kept && samePath ? kept.page : 0,
-        filterValue: opts.filter ? (kept ? kept.filterValue : '') || '' : '',
+        // a list never opened starts on its filter's `initial` choice (the
+        // onboarding list's, #1828); after that, whatever was last chosen,
+        // "all" included
+        filterValue: opts.filter ? (kept ? kept.filterValue || '' : opts.filter.initial || '') : '',
         loading: !!source,
         likelyMore: !!source && !source.ended && (opts.items || []).length >= source.asked,
         seq: typeof App !== 'undefined' ? App._navSeq : 0,
@@ -2225,12 +2287,12 @@ function _listFilterHtml(filter, value) {
                 <option value="">${filter.all || 'All Statuses'}</option>${opts}</select>`;
 }
 
-function renderListPage({ title, headerHtml = '', filter = null, empty, columns, items, row, sort = null, source = null, id = null }) {
+function renderListPage({ title, headerHtml = '', filter = null, empty, columns, items, row, sort = null, source = null, id = null, noneText = null }) {
     const listId = id || (sort && sort.id);
     if (filter) filter = { ...filter, listId };
     const kept = _listSortState[listId];
     const filterHtml = filter && items.length
-        ? `<div class="page-header__filters">${_listFilterHtml(filter, kept ? kept.filterValue || '' : '')}</div>` : '';
+        ? `<div class="page-header__filters">${_listFilterHtml(filter, kept ? kept.filterValue || '' : filter.initial || '')}</div>` : '';
     const html = `
         <div class="page-header${filterHtml ? ' page-header--filters' : ''}">
             <h2>${title}</h2>
@@ -2241,7 +2303,7 @@ function renderListPage({ title, headerHtml = '', filter = null, empty, columns,
         delete _listSortState[listId];
         return html + `<div class="empty-state">${empty}</div>`;
     }
-    return html + listViewHtml({ id: listId, columns, items, row, sort, filter, source });
+    return html + listViewHtml({ id: listId, columns, items, row, sort, filter, source, noneText });
 }
 
 // The first rows of a paged list endpoint (newest first), for the list to
@@ -2854,6 +2916,91 @@ async function fetchAllPages(path, pageSize = 1000) {
     }
     return all;
 }
+
+// A picker lists the newest page of a list. When that page came back full
+// there are older rows it cannot show, so the picker gets a box that asks
+// the server by number or name and puts what it finds in the list (#1848).
+// Each kind answers [{ value, label }, ...]; label is plain text, escaped here.
+const FindOlder = {
+    PAGE: 500,   // what a list endpoint sends when no limit is asked for
+    FOUND: 100,  // most matches asked for at a time
+    // looked up when the box is used, so a page's file can load in any order
+    kinds: {
+        fillsInvoice: (q) => PurchaseOrdersPage.findInvoices(q),
+        linkPO: (q) => InvoicesPage.findPOs(q),
+        assetDocument: (q) => FixedAssetsPage.findDocuments(q),
+    },
+    _first: new WeakMap(),   // each list as it was before anything was typed
+    _timers: new WeakMap(),
+    _asked: new WeakMap(),
+
+    // The box for the <select> with this id; nothing when the list is whole.
+    boxHtml(selectId, kind, cut, label) {
+        if (!cut) return '';
+        const id = escapeHtml(selectId);
+        return `<input type="search" class="find-older" id="${id}-find" data-find-for="${id}" data-find-kind="${escapeHtml(kind)}"
+                aria-label="${escapeHtml(label)}" placeholder="${escapeHtml(label)}" autocomplete="off" aria-describedby="${id}-found"
+                oninput="FindOlder.typed(this)" onkeydown="FindOlder.key(event, this)" style="margin-bottom:4px;">
+            <div id="${id}-found" class="find-older-status" role="status" style="font-size:10px; color:var(--gray-500);">The list shows the newest. Type here to find an older one.</div>`;
+    },
+
+    // Enter looks at once and must not save the form the box sits in.
+    key(e, box) {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        clearTimeout(FindOlder._timers.get(box));
+        FindOlder.run(box);
+    },
+
+    typed(box) {
+        clearTimeout(FindOlder._timers.get(box));
+        FindOlder._timers.set(box, setTimeout(() => FindOlder.run(box), 250));
+    },
+
+    async run(box) {
+        const select = document.getElementById(box.dataset.findFor);
+        const find = FindOlder.kinds[box.dataset.findKind];
+        if (!select || !find) return;
+        const status = document.getElementById(box.dataset.findFor + '-found');
+        const say = (text) => { if (status) status.textContent = text; };
+        if (!FindOlder._first.has(select)) FindOlder._first.set(select, select.innerHTML);
+        const chosen = select.value;
+        const q = box.value.trim();
+        const asked = (FindOlder._asked.get(box) || 0) + 1;
+        FindOlder._asked.set(box, asked);
+        if (!q) {
+            // the list as it opened, with what is chosen now still chosen
+            const kept = FindOlder._option(select, chosen);
+            select.innerHTML = FindOlder._first.get(select);
+            FindOlder._keep(select, chosen, kept);
+            say('The list shows the newest. Type here to find an older one.');
+            return;
+        }
+        let rows;
+        try { rows = await find(q, box); } catch (err) { say(err.message || 'Could not look that up.'); return; }
+        if (FindOlder._asked.get(box) !== asked) return;  // an answer to older typing
+        const kept = FindOlder._option(select, chosen);
+        const blank = FindOlder._option(select, '');
+        select.innerHTML = (blank || '') + rows
+            .map(r => `<option value="${escapeHtml(r.value)}">${escapeHtml(r.label)}</option>`).join('');
+        FindOlder._keep(select, chosen, kept);
+        if (!rows.length) say('None found.');
+        else say(`${rows.length} found.` + (rows.length >= FindOlder.FOUND ? ' There may be more: type more to narrow it.' : ''));
+    },
+
+    _option(select, value) {
+        const opt = Array.from(select.options).find(o => o.value === String(value));
+        return opt ? opt.outerHTML : null;
+    },
+
+    // What was chosen stays chosen, and stays in the list, whatever was found.
+    _keep(select, chosen, html) {
+        if (chosen && html && !Array.from(select.options).some(o => o.value === chosen)) {
+            select.insertAdjacentHTML('beforeend', html);
+        }
+        select.value = chosen;
+    },
+};
 
 function filterRows(selectId, rowSelector) {
     const status = $(`#${selectId}`)?.value;

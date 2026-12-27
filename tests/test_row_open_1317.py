@@ -40,7 +40,9 @@ def test_one_handler_for_every_list_and_no_page_wires_its_own():
     # the row's own button is clicked: the row opens as the button opens it
     assert "opener.click();" in row_open
     for path in sorted(JS.glob("*.js")):
-        if path.name in ("row_open.js", "chart.umd.js"):
+        # dialog_frame.js: a double-click on a dialog's title bar fills the
+        # window (#1835); that is the dialog's frame, not a row of a list
+        if path.name in ("row_open.js", "chart.umd.js", "dialog_frame.js"):
             continue
         assert "dblclick" not in path.read_text(encoding="utf-8"), path.name
 

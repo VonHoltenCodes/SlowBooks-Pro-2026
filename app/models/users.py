@@ -9,7 +9,7 @@
 
 from datetime import datetime, timezone
 
-from sqlalchemy import Date, Boolean, Column, DateTime, Integer, String
+from sqlalchemy import Index, Date, Boolean, Column, DateTime, Integer, String
 
 from sqlalchemy import false as sa_false
 from app.database import Base
@@ -36,6 +36,14 @@ class User(Base):
     username = Column(String(100), unique=True, nullable=False, index=True)
     display_name = Column(String(200), nullable=False, default="")
     password_hash = Column(String(512), nullable=False)
+    auth_source = Column(
+        String(10), nullable=False, default="local", server_default="local"
+    )
+    oidc_issuer = Column(String(512))
+    oidc_subject = Column(String(255))
+    __table_args__ = (
+        Index("uq_users_oidc", "oidc_issuer", "oidc_subject", unique=True),
+    )
     role = Column(String(20), nullable=False, default=ROLE_ADMIN)
     is_active = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime, default=_utcnow, nullable=False)

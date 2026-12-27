@@ -6,7 +6,7 @@
 from app.routes._print import print_html
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.responses import HTMLResponse, Response
 from sqlalchemy import Numeric, select, type_coerce
 from sqlalchemy.orm import Session, joinedload, selectinload
@@ -30,7 +30,11 @@ from app.schemas.credit_memos import (
     CreditApplicationCreate,
     CreditApplicationResponse,
 )
-from app.services import attention
+from app.schemas.common import BIGINT_MAX
+from app.schemas.customer_refunds import CreditRefundCreate, CreditRefundOut
+from app.services import attention, customer_refunds, request_keys
+from app.services.audit import _actor
+from app.services.returned_checks import is_returned
 from app.services.accounting import (
     create_journal_entry,
     get_ar_account_id,
@@ -79,9 +83,13 @@ def list_credit_memos(
         .limit(limit)
         .all()
     )
+    refunded = customer_refunds.refunded(
+        db, customer_refunds.CREDIT_MEMO_REFUND, [m.id for m in memos]
+    )
     results = []
     for m in memos:
         resp = CreditMemoResponse.model_validate(m)
+        resp.amount_refunded = refunded.get(m.id, Decimal("0"))
         if m.customer:
             resp.customer_name = m.customer.name
         results.append(resp)
@@ -110,6 +118,11 @@ def get_credit_memo(cm_id: int, db: Session = Depends(get_db)):
             .all()
         )
     ]
+    refunds = customer_refunds.live_refunds(
+        db, customer_refunds.CREDIT_MEMO_REFUND, [cm.id]
+    )
+    resp.refunds = [CreditRefundOut.model_validate(r) for r in refunds]
+    resp.amount_refunded = sum((r.amount for r in refunds), Decimal("0"))
     return resp
 
 
@@ -350,8 +363,10 @@ def apply_credit(
     """Apply credit memo to an invoice."""
     # Lock both rows for the read-check-write. Two concurrent applies of the
     # same credit memo would otherwise both read the same balance_remaining
-    # and both pass the check, double-spending the credit. No-op on SQLite;
+    # and both pass the check, double-spending the credit, and so would an
+    # apply beside a refund. The write takes SQLite's lock; the read is a
     # real row lock on Postgres.
+    _claim(db, cm_id)
     cm = db.query(CreditMemo).filter(CreditMemo.id == cm_id).with_for_update().first()
     if not cm:
         raise HTTPException(status_code=404, detail="Credit memo not found")
@@ -454,19 +469,82 @@ def apply_credit(
     return {"message": f"Applied {data.amount} to invoice {invoice.invoice_number}"}
 
 
+def _claim(db: Session, cm_id: int) -> None:
+    customer_refunds.claim(
+        db,
+        CreditMemo,
+        cm_id,
+        "Another change to this credit memo is being saved; try again in a moment.",
+    )
+
+
+@router.post("/{cm_id}/refund", response_model=CreditMemoResponse, status_code=201)
+def refund_credit_memo(
+    cm_id: int = Path(ge=1, le=BIGINT_MAX),
+    data: CreditRefundCreate = ...,
+    allow_duplicate_check_number: bool = Query(False),
+    request: Request = None,
+    response: Response = None,
+    db: Session = Depends(get_db),
+):
+    """Pay the customer back what is left of a credit memo (#1840), all of it
+    or some: Accounts Receivable is debited and the bank or card account
+    credited, dated the day the money went out."""
+    replay = request_keys.reserve(
+        db,
+        request,
+        f"POST /api/credit-memos/{cm_id}/refund",
+        data.model_dump(),
+        _actor(db),
+    )
+    if replay is not None and not isinstance(replay, request_keys.Reservation):
+        return replay
+    customer_refunds.post_refund(
+        db,
+        customer_refunds.CREDIT_MEMO_REFUND,
+        cm_id,
+        data,
+        allow_duplicate_check_number,
+    )
+    resp = get_credit_memo(cm_id, db)
+    request_keys.finish(db, replay, 201, resp.model_dump(mode="json"), response)
+    db.commit()
+    return resp
+
+
+@router.post("/{cm_id}/refunds/{refund_id}/void", response_model=CreditMemoResponse)
+def void_credit_memo_refund(
+    cm_id: int = Path(ge=1, le=BIGINT_MAX),
+    refund_id: int = Path(ge=1, le=BIGINT_MAX),
+    db: Session = Depends(get_db),
+):
+    """Void a refund: its entry is reversed and the credit is the customer's
+    again."""
+    customer_refunds.void_refund(
+        db, customer_refunds.CREDIT_MEMO_REFUND, cm_id, refund_id
+    )
+    resp = get_credit_memo(cm_id, db)
+    db.commit()
+    return resp
+
+
 @router.post("/{cm_id}/void", response_model=CreditMemoResponse)
 def void_credit_memo(cm_id: int, db: Session = Depends(get_db)):
     """Reverse a credit memo: put every application back on its invoice,
     post the mirror-image entry, return any inventory the memo took back,
     and mark it void. This is also how a mistaken write-off is undone."""
 
+    _claim(db, cm_id)
     cm = db.query(CreditMemo).filter(CreditMemo.id == cm_id).with_for_update().first()
     if not cm:
         raise HTTPException(status_code=404, detail="Credit memo not found")
     if cm.status == CreditMemoStatus.VOID:
         raise HTTPException(status_code=400, detail="Credit memo is already void")
-    # A discount taken in Receive Payments goes with its payment (#664).
-    if cm.discount_payment_id is not None:
+    # A discount taken in Receive Payments goes with its payment (#664). One
+    # the bank returned (#1841) can't be voided, so its discount can be.
+    if cm.discount_payment_id is not None and not is_returned(
+        db, cm.discount_payment_id
+    ):
         raise HTTPException(
             status_code=409,
             detail=(
@@ -474,6 +552,9 @@ def void_credit_memo(cm_id: int, db: Session = Depends(get_db)):
                 "taken with a payment; void that payment to undo it."
             ),
         )
+    customer_refunds.refuse_if_refunded(
+        db, customer_refunds.CREDIT_MEMO_REFUND, cm.id, "voided or changed"
+    )
     void_credit_memo_unchecked(db, cm)
     db.commit()
     db.refresh(cm)

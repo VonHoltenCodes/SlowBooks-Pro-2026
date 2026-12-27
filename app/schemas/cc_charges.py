@@ -17,6 +17,8 @@ class CCChargeCreate(StrictModel):
     reference: Optional[str] = None
     class_id: Optional[int] = None
     job_id: Optional[int] = None
+    # billable to the job's customer: Add job costs on an invoice offers it (#1206)
+    is_billable: bool = False
     function: Optional[str] = None  # nonprofit: program | management | fundraising
     # Files attached on the form before this first save (#796)
     pending_attachments: PendingAttachmentIds = []

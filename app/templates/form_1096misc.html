@@ -90,6 +90,9 @@
         Their forms are counted in Box 3.
     </div>
     {% endif %}
+    {% for said in counted_together %}
+    <div class="footer">{{ said }}</div>
+    {% endfor %}
     <div class="footer">
         Transmittal covers 1099-MISC forms only. Vendors below their box's threshold
         for {{ year }} are excluded from this summary.

@@ -59,7 +59,12 @@ def _token_client(client, label, role, permissions):
 
 def test_the_packs_are_named_once_and_found_by_key():
     keys = [p.key for p in PACKS]
-    assert keys == ["tax-preparation", "payroll-servicer", "receipt-capture"]
+    assert keys == [
+        "tax-preparation",
+        "tax-preparation-read-only",
+        "payroll-servicer",
+        "receipt-capture",
+    ]
     assert len(set(keys)) == len(keys)
     assert pack("tax-preparation") is PACKS[0]
     assert pack("no-such-pack") is None
@@ -103,6 +108,30 @@ def test_the_tax_preparation_pack_writes_journal_entries_and_nothing_else():
         ("POST", "/api/journal"),
         ("POST", "/api/journal/{entry_id}/void"),
     }
+
+
+def test_the_tax_preparation_packs_hold_what_a_tax_forms_program_reads():
+    """Form 8825 (one class per rental property), and a 1099's vendor and
+    what it was paid (#1792)."""
+    for key in ("tax-preparation", "tax-preparation-read-only"):
+        assert {
+            ("GET", "/api/reports/profit-loss-by-class"),
+            ("GET", "/api/vendors"),
+            ("GET", "/api/vendors/{vendor_id}/payment-history"),
+        } <= set(pack(key).reads()), key
+
+
+def test_the_read_only_tax_pack_is_the_other_ones_reads_and_no_writes():
+    full, reads_only = pack("tax-preparation"), pack("tax-preparation-read-only")
+    assert reads_only.operations() == full.reads()
+    assert reads_only.writes() == ()
+    assert (reads_only.role, reads_only.permissions) == (
+        "readonly",
+        ("allow_tax_forms",),
+    )
+    # no group's words still speak of a change it no longer holds
+    for g in reads_only.groups:
+        assert not re.search(r"\b(post|void|writes?)\b", g.about), g.title
 
 
 def test_the_receipt_capture_pack_writes_vendors_expenses_and_pending_files():

@@ -155,8 +155,8 @@ def _cash_sales(db: Session, start_date, end_date, customer_id, to_income):
     the payments wrote (cash_basis.recognized_sales), the ones the cash
     Profit and Loss reads, and spread over the invoice's income lines by
     cash_basis.prorate, the rounding cent on the largest, so an invoice's
-    amounts add up to it exactly. Credit memos count on the accrual basis
-    only, as on the P&L, so none is here."""
+    amounts add up to it exactly. A credit memo counts here only when it was
+    paid back to the customer, as on the P&L (_cash_refunds)."""
     from app.services import cash_basis
 
     recognized = {
@@ -188,6 +188,45 @@ def _cash_sales(db: Session, start_date, end_date, customer_id, to_income):
         share = got / total
         for part in cash_basis.prorate(pool, got, total):
             out.append((inv, lines[part["at"]], part["amount"], share))
+    return out
+
+
+def _cash_refunds(db: Session, start_date, end_date, customer_id, to_income):
+    """The credit memo lines a cash-basis Sales by Item takes back: those of
+    each memo paid back to its customer in the period (#1840), [(memo, line,
+    amount, share)] as _cash_sales gives an invoice's, both negative. Read
+    from the refunds' own cash lines, the ones the cash Profit and Loss
+    reads, so the two agree."""
+    from app.services import cash_basis
+
+    taken_back = {
+        cm_id: got["income"]
+        for cm_id, got in cash_basis.refunded_sales(db, start_date, end_date).items()
+        if got["income"] != 0
+    }
+    if not taken_back:
+        return []
+    memos = (
+        db.query(CreditMemo)
+        .options(joinedload(CreditMemo.lines), joinedload(CreditMemo.customer))
+        .filter(CreditMemo.id.in_(list(taken_back)))
+        .order_by(CreditMemo.date, CreditMemo.id)
+    )
+    if customer_id is not None:
+        memos = memos.filter(CreditMemo.customer_id == customer_id)
+    out = []
+    for cm in memos.all():
+        lines = [ln for ln in cm.lines if _cm_line_counts(ln, to_income)]
+        pool = [
+            {"amount": home_amount(ln.amount, None), "at": i}
+            for i, ln in enumerate(lines)
+        ]
+        total = sum((p["amount"] for p in pool), Decimal("0"))
+        if total == 0:
+            continue
+        got = taken_back[cm.id]
+        for part in cash_basis.prorate(pool, got, total):
+            out.append((cm, lines[part["at"]], part["amount"], got / total))
     return out
 
 
@@ -231,7 +270,11 @@ def _unapplied_lines(db, start_date, end_date, customer_id, class_id, job_id):
                 "doc_type": "Payment",
                 "number": p.reference or p.check_number or "",
                 "party": p.customer.name if p.customer else None,
-                "description": "Not applied to an invoice yet",
+                "description": (
+                    "Not applied to an invoice yet"
+                    if amount > 0
+                    else "Applied to an invoice or refunded"
+                ),
                 "quantity": None,
                 "rate": None,
                 "amount": float(amount),
@@ -271,6 +314,7 @@ def _sales_by_item(
         invoices = invoices.filter(Invoice.customer_id == customer_id)
     if basis == "cash":
         sold = _cash_sales(db, start_date, end_date, customer_id, to_income)
+        sold += _cash_refunds(db, start_date, end_date, customer_id, to_income)
     else:
         sold = [
             (inv, line, home_amount(line.amount, inv.exchange_rate), None)
@@ -278,8 +322,10 @@ def _sales_by_item(
             for line in inv.lines
             if to_income(line.item_id)
         ]
-    # an invoice's part on the cash basis, for its cost of goods
+    # an invoice's part on the cash basis, for its cost of goods, and the
+    # part of a credit memo that was paid back
     shares: dict = {}
+    return_shares: dict = {}
 
     # Per item_id (None groups the no-item lines): quantity, amount, count,
     # and the invoice and credit memo ids behind it (for COGS from movements).
@@ -317,11 +363,15 @@ def _sales_by_item(
             b["exact_quantity"] += qty * share
             b["exact_amount"] += (
                 Decimal(str(line.amount or 0))
-                * Decimal(str(inv.exchange_rate or 1))
+                # a credit memo has no rate of its own: home currency
+                * Decimal(str(getattr(inv, "exchange_rate", None) or 1))
                 * share
             )
         b["line_count"] += 1
-        if line.item_id:
+        if line.item_id and isinstance(inv, CreditMemo):
+            b["cm_ids"].add(inv.id)
+            return_shares[inv.id] = -share
+        elif line.item_id:
             b["inv_ids"].add(inv.id)
             if share is not None:
                 shares[inv.id] = share
@@ -361,6 +411,7 @@ def _sales_by_item(
             if item_id and meta.get(item_id, (None, None, False))[2]
         },
         shares if basis == "cash" else None,
+        return_shares,
     )
 
     items = []
@@ -476,7 +527,12 @@ def _cm_line_counts(line, to_income) -> bool:
     return Decimal(str(line.amount or 0)) > 0 and to_income(line.item_id)
 
 
-def _items_cogs(db: Session, ids_by_item: dict, shares: Optional[dict] = None) -> dict:
+def _items_cogs(
+    db: Session,
+    ids_by_item: dict,
+    shares: Optional[dict] = None,
+    return_shares: Optional[dict] = None,
+) -> dict:
     """item_id -> COGS, for every tracked item at once: one read of the
     movements of the report's invoices and credit memos (in chunks), not
     each item's whole history. `ids_by_item` maps an item to its
@@ -490,7 +546,8 @@ def _items_cogs(db: Session, ids_by_item: dict, shares: Optional[dict] = None) -
 
     `shares` (the cash basis, #1062) maps an invoice to the part of it its
     payments recognized in the period: a sale's cost counts in that part,
-    as the cash P&L prorates the cost of goods with the income."""
+    as the cash P&L prorates the cost of goods with the income.
+    `return_shares` is the same for a credit memo: the part paid back."""
     out = {item_id: Decimal("0") for item_id in ids_by_item}
     all_inv_ids = sorted(set().union(*(inv for inv, _cm in ids_by_item.values())))
     all_cm_ids = sorted(set().union(*(cm for _inv, cm in ids_by_item.values())))
@@ -533,8 +590,13 @@ def _items_cogs(db: Session, ids_by_item: dict, shares: Optional[dict] = None) -
                 # sign kept
                 qty = Decimal(str(qty or 0))
                 cost = _q(abs(qty) * Decimal(str(unit_cost or 0)))
-                if shares is not None and source_type != _RETURN_COGS_SOURCE:
-                    cost = cost * shares.get(source_id, Decimal("1"))
+                if shares is not None:
+                    part = (
+                        return_shares or {}
+                        if source_type == _RETURN_COGS_SOURCE
+                        else shares
+                    )
+                    cost = cost * part.get(source_id, Decimal("1"))
                 out[item_id] += cost if qty < 0 else -cost
     if shares is not None:
         out = {item_id: _q(cost) for item_id, cost in out.items()}
@@ -668,9 +730,9 @@ def _cash_sales_lines(
 ) -> dict:
     words = terms_from_db(db)  # each row's document as it prints
     lines = []
-    for inv, line, amount, share in _cash_sales(
-        db, start_date, end_date, customer_id, to_income
-    ):
+    dates = (db, start_date, end_date, customer_id, to_income)
+    for inv, line, amount, share in _cash_sales(*dates) + _cash_refunds(*dates):
+        memo = isinstance(inv, CreditMemo)
         if line.item_id != item_key:
             continue
         if not _dim_ok(
@@ -684,14 +746,17 @@ def _cash_sales_lines(
         lines.append(
             {
                 "date": inv.date.isoformat(),
-                "doc_type": document_label(inv, words),
-                "number": inv.invoice_number,
+                "doc_type": "Credit Memo" if memo else document_label(inv, words),
+                "number": inv.memo_number if memo else inv.invoice_number,
                 "party": inv.customer.name if inv.customer else None,
                 "description": line.description,
                 "quantity": float(qty),
                 "rate": float(line.rate or 0),
                 "amount": float(amount),
-                "link": {"type": _LINK_TYPE["invoice"], "id": inv.id},
+                "link": {
+                    "type": _LINK_TYPE["credit_memo" if memo else "invoice"],
+                    "id": inv.id,
+                },
             }
         )
     lines.sort(key=lambda line_row: line_row["date"])

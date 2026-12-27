@@ -203,6 +203,13 @@ def test_what_sets_the_select_shows_in_the_box(browser, company, books):
     assert picked == ["Harbor District Events", "Harbor District Events"]
 
 
+def _click_away(page):
+    """A click on a blank part of the form, which takes the keyboard off the
+    box. Not on the title bar: that is the handle a dialog is moved by
+    (#1835), and pressing it leaves the caret where it was."""
+    page.locator("#modal-body").click(position={"x": 2, "y": 2})
+
+
 def test_the_keys_and_leaving_the_box(browser, company, books):
     page, handled = _open(browser, company)
     try:
@@ -218,12 +225,12 @@ def test_the_keys_and_leaving_the_box(browser, company, books):
         )
         # a name typed in full is taken when you leave the box
         page.keyboard.type("salt & pine catering co.")
-        page.click("#modal-title")
+        _click_away(page)
         full = _chosen(page, "inv-customer-select")
         # anything else goes back to what was chosen
         page.focus("#inv-customer-select-box")
         page.keyboard.type("xyz")
-        page.click("#modal-title")
+        _click_away(page)
         partial = _chosen(page, "inv-customer-select")
         # the arrows: the whole list open on the choice, then up and down it
         page.focus("#inv-customer-select-box")
@@ -236,7 +243,7 @@ def test_the_keys_and_leaving_the_box(browser, company, books):
         page.keyboard.press("Enter")
         arrowed = _chosen(page, "inv-customer-select")
         # a click opens it, a click on a name takes it
-        page.click("#modal-title")
+        _click_away(page)
         page.click("#inv-customer-select-box")
         page.click("#cbx-listbox [role=option]:has-text('Salt & Pine Catering Co.')")
         clicked = _chosen(page, "inv-customer-select")
@@ -266,7 +273,7 @@ def test_a_required_picker_stops_the_save_and_says_why(browser, company, books):
             """() => { window.__saves = 0;
                 InvoicesPage.save = (e) => { e.preventDefault(); window.__saves++; }; }"""
         )
-        page.click("#modal-title")
+        _click_away(page)
         page.evaluate("() => document.getElementById('invoice-form').requestSubmit()")
         blocked = page.evaluate(
             """() => { const b = document.getElementById('inv-customer-select-box');
@@ -381,6 +388,8 @@ def test_which_pickers_get_type_ahead(browser, company, books):
 def test_a_thousand_names_draw_fifty_and_say_keep_typing(browser, company, books):
     page, handled = _open(browser, company)
     try:
+        # the splash keeps the keyboard while it is up (#1736)
+        page.evaluate(NO_SPLASH)
         _visit(page, handled, "#/invoices")
         page.evaluate("""() => { const g = document.createElement('div');
                 g.className = 'form-group';

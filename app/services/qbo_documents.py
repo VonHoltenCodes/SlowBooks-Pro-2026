@@ -498,6 +498,7 @@ def repair_double_counted_payments(db: Session) -> int:
 
     from app.models.credit_memos import CreditApplication, CreditMemo, CreditMemoStatus
     from app.models.payments import PaymentAllocation
+    from app.services.returned_checks import returned_ids
 
     imported = [
         sid
@@ -511,7 +512,7 @@ def repair_double_counted_payments(db: Session) -> int:
         db.query(PaymentAllocation.invoice_id, func.sum(PaymentAllocation.amount))
         .join(Payment, Payment.id == PaymentAllocation.payment_id)
         .filter(PaymentAllocation.invoice_id.in_(imported))
-        .filter(Payment.is_voided.isnot(True))
+        .filter(Payment.is_voided.isnot(True), Payment.id.notin_(returned_ids()))
         .group_by(PaymentAllocation.invoice_id)
     )
     credited = dict(

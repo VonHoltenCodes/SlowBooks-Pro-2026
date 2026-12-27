@@ -176,12 +176,20 @@ def _standing_settlements():
     """A select of every standing settlement entry of a customer's
     invoices: a payment not voided, and an early-payment discount's credit
     memo not voided. A voided payment's cash lines stay in its entry beside
-    their reversal (which names no invoice), so only these entries count."""
+    their reversal (which names no invoice), so only these entries count. The
+    bank's return of a payment (#1841) counts beside it, on its own date: its
+    lines name the invoices whose sale they take back."""
     from sqlalchemy import union
 
     from app.models.credit_memos import CreditMemo, CreditMemoStatus
+    from app.services import customer_refunds, returned_checks
 
     return union(
+        select(Transaction.id).where(
+            *customer_refunds.standing(
+                returned_checks.PAYMENT_RETURN, returned_checks.PAYMENT_RETURN_VOID
+            )
+        ),
         select(Payment.transaction_id).where(
             Payment.is_voided.isnot(True), Payment.transaction_id.isnot(None)
         ),
@@ -204,6 +212,35 @@ def recognized_sales(db: Session, start_date, end_date) -> dict[int, dict]:
     Sales Tax Payable, `other` the lines on the accounts an item that posts
     to no income account sells through (a security deposit's liability,
     W-205): billed and paid, but not income."""
+    return _sales_in_cash_lines(
+        db,
+        TransactionLine.recognizes_invoice_id,
+        start_date,
+        end_date,
+        TransactionLine.recognizes_invoice_id.isnot(None),
+        TransactionLine.transaction_id.in_(_standing_settlements()),
+    )
+
+
+def refunded_sales(db: Session, start_date, end_date) -> dict[int, dict]:
+    """What the cash basis took back of each credit memo from `start_date`
+    to `end_date`, by its refunds (#1840), as recognized_sales gives an
+    invoice's: {credit_memo_id: {"income", "tax", "other"}}, each negative.
+    A credit memo nobody was paid for counts for nothing."""
+    from app.services import customer_refunds as cr
+
+    return _sales_in_cash_lines(
+        db,
+        Transaction.source_id,
+        start_date,
+        end_date,
+        *cr.standing(cr.CREDIT_MEMO_REFUND, "credit_memo_refund_void"),
+    )
+
+
+def _sales_in_cash_lines(db: Session, key_column, start_date, end_date, *which):
+    """The cash lines `which` picks, dated in the period, summed by
+    `key_column` into income, tax and other (see recognized_sales)."""
     from app.models.accounts import Account
     from app.services.control_accounts import MissingControlAccount
     from app.services.sales_income import non_income_accounts
@@ -217,25 +254,25 @@ def recognized_sales(db: Session, start_date, end_date) -> dict[int, dict]:
     other_ids = non_income_accounts(db) - {tax_id}
     rows = (
         db.query(
-            TransactionLine.recognizes_invoice_id,
+            key_column,
             TransactionLine.account_id,
             Account.account_type,
             TransactionLine.debit,
             TransactionLine.credit,
         )
+        .select_from(TransactionLine)
         .join(Transaction, TransactionLine.transaction_id == Transaction.id)
         .join(Account, TransactionLine.account_id == Account.id)
         .filter(
             TransactionLine.basis == BASIS_CASH,
-            TransactionLine.recognizes_invoice_id.isnot(None),
             Transaction.date >= start_date,
             Transaction.date <= end_date,
-            TransactionLine.transaction_id.in_(_standing_settlements()),
+            *which,
         )
         .execution_options(**reading(READ_ALL))
     )
     out: dict[int, dict] = {}
-    for invoice_id, account_id, account_type, debit, credit in rows:
+    for document_id, account_id, account_type, debit, credit in rows:
         amount = Decimal(str(credit or 0)) - Decimal(str(debit or 0))
         if account_type == AccountType.INCOME:
             key = "income"
@@ -246,7 +283,7 @@ def recognized_sales(db: Session, start_date, end_date) -> dict[int, dict]:
         else:
             continue
         entry = out.setdefault(
-            invoice_id,
+            document_id,
             {"income": Decimal("0"), "tax": Decimal("0"), "other": Decimal("0")},
         )
         entry[key] += amount
@@ -257,7 +294,7 @@ def unapplied_cash_income(db: Session, start_date, end_date) -> dict[int, Decima
     """{customer_id: amount}: the Unapplied Cash Payment Income the cash
     basis counts from `start_date` to `end_date`, by the customer whose
     payment it is: money received and not yet applied to an invoice, less
-    what was applied later (the cash P&L's 4950 line)."""
+    what was applied later or refunded (the cash P&L's 4950 line)."""
     out: dict[int, Decimal] = {}
     for payment, amount in unapplied_cash_payments(db, start_date, end_date):
         out[payment.customer_id] = out.get(payment.customer_id, Decimal("0")) + amount
@@ -267,13 +304,34 @@ def unapplied_cash_income(db: Session, start_date, end_date) -> dict[int, Decima
 def unapplied_cash_payments(db: Session, start_date, end_date) -> list[tuple]:
     """[(payment, amount)]: unapplied_cash_income by payment, in date
     order, each payment's 4950 cash lines netted (a payment applied in full
-    since nets to nothing and is left out)."""
+    since nets to nothing and is left out) with those of the refunds of it
+    (#1840) and of the bank's return of it (#1841), which count on their own
+    dates."""
+    from sqlalchemy import and_, or_
+
     from app.models.accounts import Account
+    from app.services import customer_refunds, returned_checks
 
     number, _name, _type = UNAPPLIED_INCOME
+    entry_of = or_(
+        Payment.transaction_id == Transaction.id,
+        and_(
+            Payment.id == Transaction.source_id,
+            *customer_refunds.standing(
+                customer_refunds.PAYMENT_REFUND, "payment_refund_void"
+            ),
+        ),
+        and_(
+            Payment.id == Transaction.source_id,
+            *customer_refunds.standing(
+                returned_checks.PAYMENT_RETURN, returned_checks.PAYMENT_RETURN_VOID
+            ),
+        ),
+    )
     rows = (
         db.query(Payment, TransactionLine.debit, TransactionLine.credit)
-        .join(Transaction, Payment.transaction_id == Transaction.id)
+        .select_from(Payment)
+        .join(Transaction, entry_of)
         .join(TransactionLine, TransactionLine.transaction_id == Transaction.id)
         .join(Account, TransactionLine.account_id == Account.id)
         .filter(
@@ -450,11 +508,13 @@ def settle(
 
 def _settlement_entries(db: Session, document, invoice: bool):
     """A select of the entry ids that settle part of a document and stand:
-    its non-void payments' and its standing early-payment discounts'."""
+    its payments' that are neither void nor returned by the bank (#1841), and
+    its standing early-payment discounts'."""
     from sqlalchemy import union
 
     from app.models.credit_memos import CreditMemo, CreditMemoStatus
     from app.models.vendor_credits import VendorCredit, VendorCreditStatus
+    from app.services.returned_checks import returned_ids
 
     if invoice:
         paid = (
@@ -463,6 +523,7 @@ def _settlement_entries(db: Session, document, invoice: bool):
             .where(
                 PaymentAllocation.invoice_id == document.id,
                 Payment.is_voided.isnot(True),
+                Payment.id.notin_(returned_ids()),
                 Payment.transaction_id.isnot(None),
             )
         )
@@ -1273,13 +1334,23 @@ def recompute_invoice_cash_lines(
     cash recognition lines of each payment on it. `adopted` is for an invoice
     the QuickBooks Online ledger import had posted: its payments had no
     lines for it, so this writes them."""
+    from app.services import returned_checks
     from app.services.accounting import get_ar_account_id
 
     if _ledger_posted(db, invoice):
         return 0
 
+    # a returned payment's lines were taken back as they stood (#1841)
+    returned = returned_checks.live_returns(
+        db, [a.payment_id for a in invoice.payment_allocations]
+    )
+
     def allocations(inv):
-        return [(a.payment, a) for a in list(inv.payment_allocations)]
+        return [
+            (a.payment, a)
+            for a in list(inv.payment_allocations)
+            if a.payment_id not in returned
+        ]
 
     def fully_applied(payment, alloc):
         n = (
@@ -1460,6 +1531,8 @@ def _insert_cash_lines(db: Session, txn: Transaction, lines: list[dict]) -> int:
 
 
 def _payments_without_cash_lines(db: Session):
+    from app.services.returned_checks import returned_ids
+
     cash_lines = select(TransactionLine.transaction_id).where(
         TransactionLine.basis == BASIS_CASH
     )
@@ -1468,6 +1541,8 @@ def _payments_without_cash_lines(db: Session):
         .filter(
             Payment.transaction_id.isnot(None),
             Payment.is_voided.isnot(True),
+            # its return took back the entry as it stood, with no cash lines
+            Payment.id.notin_(returned_ids()),
             Payment.transaction_id.notin_(cash_lines),
         )
         .order_by(Payment.date, Payment.id)
@@ -1788,8 +1863,10 @@ def _retainage_documents(db: Session, invoice: bool) -> list:
 
 
 def _payments_of(db: Session, document, invoice: bool) -> list[tuple]:
-    """[(payment id, entry date)] of the posted, non-void payments applied to
-    one document."""
+    """[(payment id, entry date)] of the posted payments applied to one
+    document that are neither void nor returned by the bank."""
+    from app.services.returned_checks import returned_ids
+
     if invoice:
         q = (
             db.query(Payment.id, Transaction.date)
@@ -1798,6 +1875,7 @@ def _payments_of(db: Session, document, invoice: bool) -> list[tuple]:
             .filter(
                 PaymentAllocation.invoice_id == document.id,
                 Payment.is_voided.isnot(True),
+                Payment.id.notin_(returned_ids()),
             )
         )
     else:
