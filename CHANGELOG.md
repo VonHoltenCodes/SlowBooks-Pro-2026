@@ -57,6 +57,8 @@ Release candidate 1 (`v2.34.0-rc.1`) is a pre-release for trying the next versio
 
 **Lookups by customer, vendor, job and bill use an index (migration `a7c3e9f1b5d2`).** The database did not index 36 foreign-key columns on the largest tables (`transaction_lines`, `invoice_lines`, `transactions`, `invoices`, `bill_lines`, `payments`, `bills` and `bill_payments`), among them `invoices.customer_id`, `payments.customer_id`, `bill_lines.bill_id` and the job, class and cost code on every line, so a customer's, vendor's or job's records were found by reading the whole table. They are indexed now. On PostgreSQL each is built without blocking writes, in a second or two on a company file of this size; on SQLite the migration adds them in the ordinary way. No figure changes.
 
+**Single sign-on for the server edition.** A single-company HTTPS server can offer [sign-in through OpenID Connect](docs/oidc.md) and map directory groups to SlowBooks Pro roles, alongside sign-in with a password (#1627). It is off until the server's settings turn it on, and the desktop app does not use it. Multi-factor sign-in is the identity provider's job. Turning it on needs the Authlib and joserfc packages, which are already in `requirements.txt`.
+
 ### Unreleased
 
 ### v2.33.6 — An expense entered for a 1099 vendor counts on the 1099

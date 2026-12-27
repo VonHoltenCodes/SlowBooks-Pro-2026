@@ -802,6 +802,8 @@ Company API endpoints use `/api/`. Employee portal requests use `/portal/` and t
 | `/api/packs`, `/api/packs/{key}` | GET | The API packs (#1792): each one's operations by group, the role and permissions a token limited to it has, and what it leaves out ([api-packs.md](api-packs.md)) |
 | `/api/auth/setup` | POST | First-run password setup (min 8 chars); optional `entity_type` / `llc_tax_election` seed the equity accounts (#488) |
 | `/api/auth/login` | POST | Login with password (`username` too once there is more than one user); on a Server Edition host the status also lists `companies`, and `/api/auth/company` chooses one |
+| `/api/auth/oidc/login` | GET | Start [OIDC sign-in](oidc.md) when the sign-in screen receives `oidc_label` from auth status |
+| `/api/auth/oidc/callback` | GET | Receive the provider redirect, validate the ID token and map group membership to a role |
 | `/api/auth/logout` | POST | Clear session (and the person's other sessions; a sign-in that has already ended signs out only itself) |
 | `/api/auth/password` | POST | Change the signed-in user's password; a sign-in that has ended answers 401 with the gate's `detail` and is signed out |
 | `/api/journal` | GET | Hand-entered and posted journal entries, a page at a time (#817): `skip`, `limit` (100 by default, at most 500); answers `{entries, total, skip, limit, start_date, end_date, default_range}`, `total` counting the whole filter; with neither `start_date` nor `end_date`, the current fiscal year; `sort=date\|entered`, `start_date`, `end_date` (v2.31.5, #687) |

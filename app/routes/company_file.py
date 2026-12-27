@@ -48,6 +48,10 @@ PASSWORD_NEEDED_MESSAGE = (
     "your sign-in unlocks the books from now on."
 )
 WRONG_PASSWORD_MESSAGE = "That is not your password."
+NO_PASSWORD_MESSAGE = (
+    "You sign in through your identity provider and have no password here: "
+    "ask an administrator who signs in with a password to do this."
+)
 NO_USER_MESSAGE = (
     "Sign in with a username to turn encryption on: the key is wrapped for "
     "the administrator who turns it on."
@@ -104,6 +108,8 @@ def _signed_in_admin(request: Request, db: Session, password: str | None):
     user = db.get(User, user_id) if user_id else None
     if user is None:
         raise HTTPException(status_code=400, detail=NO_USER_MESSAGE)
+    if user.auth_source == "oidc":
+        raise HTTPException(status_code=403, detail=NO_PASSWORD_MESSAGE)
     if not password:
         raise HTTPException(status_code=400, detail=PASSWORD_NEEDED_MESSAGE)
     if not verify_password(password, user.password_hash):
