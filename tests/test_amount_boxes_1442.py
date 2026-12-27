@@ -1188,6 +1188,10 @@ FIXED = [
     ("billing_schedule.js", 'id="bs-total"'),
     ("lien_papers.js", 'id="lw-amount"'),
     ("lien_papers.js", 'id="ln-amount"'),
+    ("leases.js", 'name="monthly_rent"'),
+    ("leases.js", 'name="monthly_recoveries"'),
+    ("leases.js", 'name="security_deposit"'),
+    ("leases.js", 'name="step_rent"'),
 ]
 
 

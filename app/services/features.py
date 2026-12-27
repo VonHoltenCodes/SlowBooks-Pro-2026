@@ -4,7 +4,7 @@ Each area a company may not use has one switch, a company setting
 "feature_<key>" that is "true" (the default, so an upgraded or new company
 looks as it always did) or "false". An area added later that a company
 would not expect to see is off until turned on (Union Payroll, Employee
-Timesheets). Off hides the area from the window: its
+Timesheets, Property Management). Off hides the area from the window: its
 sidebar entries, pages, Fast Rack buttons, form fields and report cards
 (app.js App.FEATURES holds that side, and the words for what each hides).
 Nothing is deleted, no posting changes, the REST API answers as before (the
@@ -97,6 +97,13 @@ FEATURES: tuple[Feature, ...] = (
     Feature("portal_timesheets", "Employee Timesheets", on_by_default=False),
     # #1696: a real estate company's deals, agents and commissions
     Feature("brokerage", "Brokerage", on_by_default=False, only_for="real_estate"),
+    # #1631: a landlord's or a property manager's leases and rent roll
+    Feature(
+        "property_management",
+        "Property Management",
+        on_by_default=False,
+        only_for="real_estate",
+    ),
     Feature("online_payments", "Online Payments"),
     Feature("email_reminders", "Email Reminders"),
     # #1648: a nonprofit's funds are its classes
@@ -283,6 +290,35 @@ def _brokerage_note(db: Session) -> Optional[str]:
     return (
         " and ".join(parts) + f" {verb} as entered, and what closings posted "
         "stays in the ledger. They show again when Brokerage is turned back on."
+    )
+
+
+def _property_management_note(db: Session) -> Optional[str]:
+    from app.models.leases import Lease
+    from app.models.recurring import RecurringInvoice
+
+    leases = db.query(Lease).count()
+    if not leases:
+        return None
+    billed = (
+        db.query(RecurringInvoice)
+        .filter(
+            RecurringInvoice.lease_id.isnot(None),
+            RecurringInvoice.is_active.is_(True),
+        )
+        .count()
+    )
+    bills = ""
+    if billed:
+        runs, its = ("runs", "it") if billed == 1 else ("run", "them")
+        bills = (
+            f" {_n(billed, 'monthly bill still', 'monthly bills still')} {runs}: "
+            f"pause {its} under Recurring Invoices to stop billing."
+        )
+    return (
+        f"{_n(leases, 'lease stays', 'leases stay')} as entered and "
+        f"{'shows' if leases == 1 else 'show'} again when Property Management is "
+        f"turned back on.{bills}"
     )
 
 
@@ -562,6 +598,7 @@ NOTES: dict[str, Callable[[Session], Optional[str]]] = {
     "union_payroll": _union_payroll_note,
     "portal_timesheets": _portal_timesheets_note,
     "brokerage": _brokerage_note,
+    "property_management": _property_management_note,
     "online_payments": _online_payments_note,
     "email_reminders": _email_reminders_note,
     "classes": _classes_note,

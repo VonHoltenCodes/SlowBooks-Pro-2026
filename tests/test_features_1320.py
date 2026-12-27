@@ -44,12 +44,13 @@ def _customer(client):
     return r.json()["id"]
 
 
-# Union Payroll (#1654), Employee Timesheets (#1805) and Brokerage (#1696)
-# are off until a company turns them on, and Brokerage is offered to a real
-# estate company only
+# Union Payroll (#1654), Employee Timesheets (#1805), Brokerage (#1696) and
+# Property Management (#1631) are off until a company turns them on, and the
+# last two are offered to a real estate company only
 OFF_BY_DEFAULT = [
     "feature_brokerage",
     "feature_portal_timesheets",
+    "feature_property_management",
     "feature_union_payroll",
 ]
 
@@ -66,6 +67,7 @@ def test_every_switch_is_a_setting_that_defaults_on():
         "feature_online_payments",
         "feature_payroll",
         "feature_portal_timesheets",
+        "feature_property_management",
         "feature_purchase_orders",
         "feature_reseller_permits",
         "feature_union_payroll",
@@ -87,7 +89,7 @@ def test_an_upgraded_company_has_every_area_on(client, db_session):
         assert body[key] == ("false" if key in OFF_BY_DEFAULT else "true"), key
     status = _status(client)
     assert set(status) == {f.key for f in features.FEATURES if f.offered("business")}
-    assert "brokerage" not in status
+    assert not {"brokerage", "property_management"} & set(status)
     for st in status.values():
         assert st["on"] is (st["setting"] not in OFF_BY_DEFAULT), st
         assert st["why_not"] is None, st

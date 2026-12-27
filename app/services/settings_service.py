@@ -145,13 +145,21 @@ def get_all_settings(db: Session) -> dict:
     for row in rows:
         if row.key not in _SENSITIVE_KEYS and not row.key.startswith(SETTING_PREFIX):
             result[row.key] = _maybe_decrypt(row.key, row.value)
+    result["company_type"] = _company_type(result.get("company_type"))
     return result
 
 
 def get_setting_raw(db: Session, key: str) -> str | None:
     """Return a single setting value by key (including sensitive keys)."""
     row = db.query(Settings).filter(Settings.key == key).first()
-    return _maybe_decrypt(key, row.value) if row else None
+    value = _maybe_decrypt(key, row.value) if row else None
+    return _company_type(value) if key == "company_type" else value
+
+
+def _company_type(stored: str | None) -> str | None:
+    from app.services.company_type import STORED_AS
+
+    return STORED_AS.get(stored, stored)
 
 
 def set_setting(db: Session, key: str, value: str) -> None:

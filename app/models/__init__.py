@@ -312,3 +312,8 @@ from app.models.brokerage import (  # noqa: E402,F401
     TrustOwnEntry,
     TrustStatement,
 )
+
+# Leases and the rent roll: registered here so the recurring-invoice run
+# (which prices a lease's installment at the rent in effect) knows the tables
+# outside the web app too.
+from app.models.leases import Lease, LeaseRentStep  # noqa: E402,F401

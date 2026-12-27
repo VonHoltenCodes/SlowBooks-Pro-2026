@@ -899,7 +899,10 @@ jobs:
           # 628 with the sign-in browser module test_browser_oidc.py (#1627)
           # 629 with the browser module test_browser_dialog_frame_1835.py
           # (#1835)
-          MAX_SKIPS: "629"
+          # 631 with Leases (#1631): the browser module
+          # test_browser_leases_1631.py and the PostgreSQL step of
+          # test_migration_lease_billing_ties_1631.py
+          MAX_SKIPS: "631"
         run: |
           total=0
           for f in shards/*/skips.txt; do

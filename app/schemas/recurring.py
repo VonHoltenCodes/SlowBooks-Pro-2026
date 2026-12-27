@@ -77,6 +77,9 @@ class RecurringLineResponse(BaseModel):
     rate: float = 0
     is_taxable: bool = True
     line_order: int = 0
+    lease_role: Optional[str] = Field(
+        None, description="rent or recoveries, on a line a lease writes."
+    )
     model_config = {"from_attributes": True}
 
     @field_serializer("quantity")
@@ -146,6 +149,11 @@ class RecurringResponse(BaseModel):
     job_id: Optional[int] = None
     invoices_created: CountOut = 0
     no_online_payment: bool = Field(False, description=RECURRING_NO_ONLINE_PAYMENT)
+    lease_id: Optional[int] = Field(
+        None,
+        description="The lease this schedule bills. How often it bills, when it "
+        "stops, and its lines with a lease_role are changed on the lease.",
+    )
     lines: list[RecurringLineResponse] = []
     model_config = {"from_attributes": True}
 

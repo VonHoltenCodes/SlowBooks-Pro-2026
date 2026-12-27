@@ -101,7 +101,9 @@ const Terms = {
     _re: {},
 
     init(settings) {
-        const type = settings && settings.company_type;
+        let type = settings && settings.company_type;
+        // the server reads this word the same way (company_type.STORED_AS, #1631)
+        if (type === 'property_management') type = 'real_estate';
         // own-key check: `'constructor' in TERMS_DICTS` is true by prototype
         const known = type && Object.prototype.hasOwnProperty.call(TERMS_DICTS, type);
         Terms.mode = known || TERMS_PLAIN_TYPES.includes(type) ? type : 'business';

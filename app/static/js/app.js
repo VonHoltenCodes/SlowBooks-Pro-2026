@@ -140,6 +140,9 @@ const App = {
         '/budgets':       { page: 'budgets',         label: 'Budget vs Actual',   render: () => BudgetsPage.render() },
         '/bank-rules':    { page: 'bank-rules',      label: 'Bank Rules',         render: () => BankRulesPage.render() },
         '/fixed-assets':  { page: 'fixed-assets',    label: 'Fixed Assets',       render: () => FixedAssetsPage.render() },
+        // Property Management (#1631, leases.js): a Real Estate company's
+        '/leases':        { page: 'leases',          label: 'Leases',             realEstate: true, render: () => LeasesPage.render() },
+        '/rent-roll':     { page: 'rent-roll',       label: 'Rent Roll',          realEstate: true, render: () => RentRollPage.render() },
         '/migrate':       { page: 'migrate',         label: 'Migrate Data',       render: () => MigrationPage.render() },
         '/xero-import':   { page: 'migrate',         label: 'Migrate Data',       render: () => MigrationPage.render('xero') },
         '/myob-import':   { page: 'migrate',         label: 'Migrate Data',       render: () => MigrationPage.render('myob') },
@@ -1050,7 +1053,7 @@ const App = {
         return `<div class="empty-state">
             <h3>${escapeHtml(label)} is for real estate companies</h3>
             <p>This company is not set up for real estate, so there is nothing to record here.
-               If it is a brokerage, change its Company Type in Settings first.</p>
+               If it is a brokerage or it rents out property, change its Company Type in Settings first.</p>
             <p style="margin-top:12px;">
                 <a href="#/" class="btn btn-secondary">Return to Dashboard</a>
                 <a href="#/settings" class="btn btn-secondary">Open Settings</a>
@@ -1283,6 +1286,7 @@ const App = {
         'InvoicesPage.emailInvoice', 'InvoicesPage.copyPaymentLink', 'InvoicesPage.checkPaymentStatus',
         'EstimatesPage.convert', 'EstimatesPage.accept', 'EstimatesPage.markLost', 'EstimatesPage.void', 'EstimatesPage.confirmVoid', 'EstimatesPage.emailEstimate',
         'FieldTickets.del', 'FieldTickets.voidTicket', 'FieldTickets.deleteAttachment', 'FieldTickets.upload',
+        'LeasesPage.setUpBilling', 'LeasesPage.remove',
         'BillingSchedulePage.edit', 'BillingSchedulePage.remove', 'BillingSchedulePage.complete', 'BillingSchedulePage.reopen', 'BillingSchedulePage.invoice',
         'SalesReceiptsPage.void', 'CreditMemosPage.void', 'CreditMemosPage.showApply',
         'CreditMemosPage.doApply', 'PaymentsPage.void', 'PaymentsPage.doVoid', 'PaymentsPage.showApplyCredit', 'DepositsPage.voidDeposit',
@@ -3119,6 +3123,10 @@ const App = {
             pages: ['brokerage-deals', 'brokerage-agents', 'brokerage-plans', 'brokerage-trust'], rack: ['new_deal'],
             reports: ['brokerage-agents', 'brokerage-pending', 'brokerage-sources', 'brokerage-agent-statement', 'brokerage-earnest-money',
                 'brokerage-trust-balances', 'brokerage-trust-ledger', 'brokerage-trust-reconciliation', 'brokerage-state-record'] },
+        // The same way: a Real Estate company's leases (#1631).
+        property_management: { setting: 'feature_property_management', label: 'Property Management', offByDefault: true, only: 'real_estate',
+            hides: "A landlord's or a property manager's leases: the Leases and Rent Roll pages and their Fast Rack buttons. It is off until turned on; what was entered stays, and a lease's monthly bill keeps running under Recurring Invoices until it is paused.",
+            pages: ['leases', 'rent-roll'], rack: ['new_lease'] },
         // #1648: a pay link the company cannot see it is sending would be
         // sent unseen, so documents and emails stop offering one while off
         // (invoice_pay_url in app/services/payments). The pay page and the

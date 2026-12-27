@@ -54,12 +54,23 @@ class RecurringInvoice(Base):
         Boolean, nullable=False, default=False, server_default=false()
     )
 
+    # The lease this schedule bills (#1631, app/services/leases.py); one
+    # schedule a lease. The lease sets its customer, dates and lines.
+    lease_id = Column(
+        Integer,
+        ForeignKey("leases.id", ondelete="SET NULL"),
+        nullable=True,
+        unique=True,
+        index=True,
+    )
+
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
     customer = relationship("Customer", backref="recurring_invoices")
+    lease = relationship("Lease", back_populates="recurring_invoice")
     lines = relationship(
         "RecurringInvoiceLine",
         back_populates="recurring_invoice",
@@ -86,6 +97,9 @@ class RecurringInvoiceLine(Base):
     # is taxed.
     is_taxable = Column(Boolean, nullable=False, default=True)
     line_order = Column(Integer, default=0)
+    # 'rent' or 'recoveries': a line the schedule's lease writes. NULL for
+    # every other line.
+    lease_role = Column(String(12), nullable=True)
 
     recurring_invoice = relationship("RecurringInvoice", back_populates="lines")
     item = relationship("Item")
