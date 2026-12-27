@@ -251,15 +251,13 @@ def fractional_line_sentence(
     )
 
 
-def change_sentence(
-    db: Session, item: Item, delta, on_hand=None, entered=None
-) -> Optional[str]:
+def change_sentence(db: Session, item: Item, delta, on_hand=None) -> Optional[str]:
     """A change to an item's count (an adjustment, an opening quantity):
     refused for a whole-only item unless the change is a whole number, or
     it brings a count that is not whole to one that is (how an item whose
     count has a fraction from before is put right). ``on_hand`` is the
-    count before the change; left out, the item's own. ``entered`` is the
-    figure the person typed when that is not the change (a new count)."""
+    count before the change; left out, the item's own (0 for a count that
+    is being set, so the count set is what must be whole)."""
     if is_whole(delta) or not takes_whole_only(db, item):
         return None
     if on_hand is None:
@@ -267,7 +265,7 @@ def change_sentence(
     after = (_decimal(on_hand) or Decimal("0")) + (_decimal(delta) or Decimal("0"))
     if is_whole(after):
         return None
-    return sentence(item.name, delta if entered is None else entered)
+    return sentence(item.name, delta)
 
 
 def refuse_fractional_movement(

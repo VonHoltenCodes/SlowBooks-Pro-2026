@@ -125,13 +125,11 @@ def _problems(db: Session, lines: list) -> tuple[list[str], list]:
             continue
         # a whole-only item's count changes by a whole number, or to one
         # (#1885)
-        fraction = whole_quantities.change_sentence(
-            db,
-            item,
-            delta,
-            on_hand,
-            entered=ln.new_quantity if ln.new_quantity is not None else delta,
-        )
+        if ln.new_quantity is not None:
+            # a count that is set is set to a whole number
+            fraction = whole_quantities.change_sentence(db, item, ln.new_quantity, 0)
+        else:
+            fraction = whole_quantities.change_sentence(db, item, delta, on_hand)
         if fraction:
             problems.append(f"Line {n}: {fraction}")
             continue
