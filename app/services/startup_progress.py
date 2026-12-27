@@ -1,8 +1,8 @@
 """Progress of the one-time jobs the server runs at start (#693).
 
 The lifespan in app/main.py catches an older company file up before the
-server answers /health: the stored balances (#490), the cash-basis lines of
-its payments (#483). On a big file that takes minutes, and the desktop
+server answers /health: the stored balances (#490), a closed period's
+cash-basis lines (#1843). On a big file that takes minutes, and the desktop
 launcher used to give up after two and stop the server halfway. Each job
 now writes what it is doing to a small JSON file in the data folder, next
 to launcher.log, and the launcher keeps waiting for as long as that file
@@ -36,7 +36,7 @@ def progress_path() -> Path | None:
 
 
 def describe(state: dict | None) -> str:
-    """The line a person reads: 'Catching up cash-basis lines, 1,200 of
+    """The line a person reads: 'Checking account balances, 1,200 of
     8,580'."""
     if not state or not state.get("label"):
         return ""

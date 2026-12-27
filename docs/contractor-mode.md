@@ -736,8 +736,8 @@ Bill Payment Expense. A release draws on the commitment's bills held before
 it in proportion to what each still holds, so partial releases that add up
 to all that was held recognize each bill's held part once. Once every bill
 and release is paid, cash-basis cost, P&L by Job and Job Profitability equal
-the accrual figures. Editing a held bill's lines rewrites the cash lines of
-its release's payments too. Accrual reports are unchanged: the whole bill on
+the accrual figures. Editing a held bill's lines changes what its release's
+payments recognize too, except in a closed period. Accrual reports are unchanged: the whole bill on
 its date, the held part on Retainage Payable.
 
 **What committed and billed mean now.** *Committed* cost is the **remaining**

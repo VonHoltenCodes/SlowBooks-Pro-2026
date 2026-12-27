@@ -77,50 +77,15 @@ def _rebuild_balances(db) -> None:
         print(f"Recomputed {len(fixed)} stored account balance(s) from the ledger")
 
 
-def _backfill_cash_basis(db) -> None:
-    """#483: a file from before ledger lines carried a basis gets its accrual
-    tags and the cash-basis lines of its payments once."""
-    from app.services import startup_progress
-    from app.services.cash_basis import backfill as cash_basis_backfill
+def _file_closed_periods(db) -> None:
+    """#1843: the payments in a closed period keep the cash-basis lines they
+    had. One that has none on file yet (a file from before the cash basis, a
+    closing date set by another program) gets them here, once."""
+    from app.services.cash_filing import bring_up_to_date
 
-    done = cash_basis_backfill(db, on_progress=startup_progress.report)
-    if done["tagged"] or done["payments"] or done["bill_payments"]:
-        print(
-            "Cash basis: tagged %d accrual line(s), wrote cash lines for "
-            "%d payment(s) and %d bill payment(s)"
-            % (done["tagged"], done["payments"], done["bill_payments"])
-        )
-    if done["failed"]:
-        # each failure is logged by payment id; it is retried next start
-        _server_log.warning(
-            "Cash basis: %d payment(s) could not be given cash lines "
-            "and were skipped; see the log above for each",
-            done["failed"],
-        )
-
-
-def _rewrite_retainage(db) -> None:
-    """#778: once per company file, the cash lines of payments on a document
-    holding or releasing retainage are rewritten to the 2.31.11 rule; those
-    on or before the closing date are kept."""
-    from app.services import startup_progress
-    from app.services.cash_basis import (
-        retainage_pass_sentence as cash_basis_retainage_sentence,
-        rewrite_retainage_cash_lines,
-    )
-
-    redone = rewrite_retainage_cash_lines(db, on_progress=startup_progress.report)
-    if not redone["already_done"] and (
-        redone["payments"] or redone["bill_payments"] or redone["kept_closed"]
-    ):
-        print(cash_basis_retainage_sentence(redone))
-    if redone["failed"]:
-        _server_log.warning(
-            "Cash basis and retainage: the payments on %d document(s) "
-            "could not be rewritten and were skipped; see the log above "
-            "for each. They are tried again at the next start",
-            redone["failed"],
-        )
+    filed = bring_up_to_date(db)
+    if filed:
+        print("Cash basis: filed the closed period's lines of %d entries" % filed)
 
 
 def _count_misplaced_purchase_lines(db) -> None:
@@ -150,16 +115,14 @@ def _reverse_accruals(db) -> None:
         logger.info("%s", reversed_now)
 
 
-# in this order: the balances before anything reads them, the retainage
-# rewrite after the lines it rewrites are there
+# in this order: the balances before anything reads them
 PASSES = (
     ("payment terms list", _seed_payment_terms),
     ("saved sign-in details", _encrypt_plaintext_secrets),
     ("retired settings", _remove_retired_settings),
     ("invoices counted as paid twice", _repair_double_counted),
     ("account balances", _rebuild_balances),
-    ("cash-basis lines", _backfill_cash_basis),
-    ("cash-basis lines on retainage", _rewrite_retainage),
+    ("cash basis of closed periods", _file_closed_periods),
     ("purchase lines on control accounts", _count_misplaced_purchase_lines),
     ("accrued job costs due", _reverse_accruals),
 )

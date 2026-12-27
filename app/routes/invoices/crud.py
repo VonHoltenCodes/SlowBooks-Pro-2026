@@ -926,13 +926,6 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
                 txn_date=invoice.date,
             )
 
-        # The payments on this invoice recognized its income as it stood when
-        # they arrived; rewrite that from the lines as they now stand (#483).
-        if not adopting and invoice.transaction_id is not None:
-            from app.services import cash_basis
-
-            cash_basis.recompute_invoice_cash_lines(db, invoice)
-
         # A late fee has its own A/R posting that the repost above leaves
         # standing; the invoice owes it still, so the A/R Aging ties to 1100.
         from app.services.open_balances import standing_late_fee
@@ -952,7 +945,6 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
             balance_on_income=True,
         )
         invoice.transaction_id = txn.id if txn is not None else None
-        qbo_documents.post_adopted_cash_lines(db, invoice)
 
     # One payment-derived decision for total edits and status-only requests,
     # from the figures the database gave. Unpaid invoices retain the

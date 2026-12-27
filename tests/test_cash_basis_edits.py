@@ -1,10 +1,11 @@
 """Reports on a cash basis, step 3 (#483, docs/design/cash-basis.md): editing
-a paid invoice or bill rewrites its payments' cash lines, and a journal entry
+a paid invoice or bill changes what its payments recognized, and a journal entry
 chooses the basis it counts on."""
 
 from decimal import Decimal
 from pathlib import Path
 
+import pytest
 from sqlalchemy import text
 
 from app.models.payments import Payment
@@ -13,6 +14,7 @@ from app.models.transactions import (
     BASIS_CASH,
     LEDGER_BASIS_OPTION,
     READ_ALL,
+    READ_CASH,
     TransactionLine,
 )
 from tests.test_cash_basis import (
@@ -31,6 +33,8 @@ from tests.test_cash_basis import (
     _pl,
     _vendor,
 )
+
+pytestmark = pytest.mark.usefixtures("cash_reading_agrees")
 
 ROOT = Path(__file__).resolve().parents[1]
 D = Decimal
@@ -58,7 +62,7 @@ def _cash_lines(db_session, txn_id):
         ln
         for ln in db_session.query(TransactionLine)
         .filter(TransactionLine.transaction_id == txn_id)
-        .execution_options(**{LEDGER_BASIS_OPTION: READ_ALL})
+        .execution_options(**{LEDGER_BASIS_OPTION: READ_CASH})
         .all()
         if ln.basis == BASIS_CASH
     ]
@@ -253,59 +257,26 @@ def test_an_adopted_qbo_invoice_recognizes_its_income_on_payments_that_have_othe
 
 
 # ---------------------------------------------------------------------------
-# lines named by their document, and the older ones that are not
+# lines named by their document
 # ---------------------------------------------------------------------------
 
 
-def test_cash_lines_name_their_document_and_the_backfill_stays_idempotent(
-    client, db_session, seed_accounts, seed_customer
-):
-    from app.services import cash_basis
-
-    cust = seed_customer.id
-    inv = _invoice(client, cust, "2026-03-01", [{"rate": 100}])
-    pay = _payment(client, cust, "2026-03-02", 100, [(inv["id"], 100)])
-    txn_id = db_session.get(Payment, pay["id"]).transaction_id
-    named = [ln for ln in _cash_lines(db_session, txn_id) if ln.recognizes_invoice_id]
-    assert [ln.recognizes_invoice_id for ln in named] == [inv["id"]]
-
-    # a file whose payments carry unnamed cash lines: backfill writes nothing
-    # more, and an edit still finds the lines of a payment that paid one
-    # document in full
-    db_session.execute(
-        text("UPDATE transaction_lines SET recognizes_invoice_id = NULL")
-    )
-    db_session.commit()
-    assert cash_basis.backfill(db_session)["payments"] == 0
-    _edit_lines(client, inv["id"], [{"rate": 100, "description": "edited"}])
-    cash = _pl(client, "2026-03-01", "2026-03-31", "cash")
-    assert _amount(cash, "4000") == D("100.00")
-    assert len(_cash_lines(db_session, txn_id)) == 2  # not doubled
-    _assert_cash_invariant(client, "2026-03-01", "2026-03-31")
-
-
-def test_unnamed_cash_lines_of_a_payment_on_two_documents_are_left_alone(
+def test_cash_lines_name_their_document(
     client, db_session, seed_accounts, seed_customer
 ):
     cust = seed_customer.id
     one = _invoice(client, cust, "2026-03-01", [{"rate": 100}])
     two = _invoice(client, cust, "2026-03-01", [{"rate": 50}])
     pay = _payment(client, cust, "2026-03-02", 150, [(one["id"], 100), (two["id"], 50)])
-    db_session.execute(
-        text("UPDATE transaction_lines SET recognizes_invoice_id = NULL")
-    )
-    db_session.commit()
-    txn_id = db_session.get(Payment, pay["id"]).transaction_id
-    before = sorted(
-        (ln.account_id, ln.credit, ln.debit) for ln in _cash_lines(db_session, txn_id)
-    )
-
-    _edit_lines(client, one["id"], [{"rate": 120}])
-
-    after = sorted(
-        (ln.account_id, ln.credit, ln.debit) for ln in _cash_lines(db_session, txn_id)
-    )
-    assert after == before
+    _edit_lines(client, one["id"], [{"rate": 120, "description": "edited"}])
+    named = {
+        ln.recognizes_invoice_id: D(str(ln.credit))
+        for ln in _cash_lines(
+            db_session, db_session.get(Payment, pay["id"]).transaction_id
+        )
+        if ln.recognizes_invoice_id
+    }
+    assert named == {one["id"]: D("100.00"), two["id"]: D("50.00")}
     _assert_cash_invariant(client, "2026-03-01", "2026-03-31")
 
 

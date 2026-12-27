@@ -41,11 +41,11 @@ BOOKS = (
 )
 
 
-def _views(engine) -> set[str]:
+def _views(engine, whole=None) -> set[str]:
     """The sbp_ views there are; with them always comes every trigger."""
     with engine.connect() as conn:
         found = set(db_definitions._installed(conn))
-    every = set(db_definitions._statements(engine.dialect.name))
+    every = set(whole or db_definitions._statements(engine.dialect.name))
     assert found in (set(), every)
     return {name for kind, name in found if kind == "view"}
 
@@ -92,9 +92,16 @@ def _walk(url):
         with engine.begin() as conn:
             for sql in BOOKS:
                 conn.execute(sa.text(sql.format(t=yes, f=no)))
-            # as a build that knows them would have left the file
-            db_definitions.install(conn)
-        assert _views(engine) == every
+            # as a build that knows them would have left the file; the cash
+            # basis came with a column of its own, after them
+            early = {
+                key: sql
+                for key, sql in db_definitions._statements(engine.dialect.name).items()
+                if not key[1].startswith("sbp_cash_")
+            }
+            for sql in early.values():
+                conn.execute(sa.text(sql))
+        assert _views(engine, early) == {n for kind, n in early if kind == "view"}
         command.upgrade(_cfg(url), REBUILDS_INVOICES)
         assert _views(engine) == set()
         command.upgrade(_cfg(url), "head")

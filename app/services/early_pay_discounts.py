@@ -368,7 +368,6 @@ def post_vendor_discount(
         VendorCreditLine,
         VendorCreditStatus,
     )
-    from app.services import cash_basis
     from app.services.accounting import create_journal_entry, get_ap_account_id
     from app.services.numbering import next_vendor_credit_number
     from app.services.bill_holds import refuse_if_held
@@ -446,11 +445,7 @@ def post_vendor_discount(
                 "description": memo,
                 "class_id": cls_id,
             },
-        ]
-        # read on the cash basis too: it settles that part of the bill (#664)
-        + cash_basis.discount_cash_lines(
-            db, ap_id, bill, amount, account.id, memo, invoice=False
-        ),
+        ],
         source_type="vendor_credit",
         source_id=vc.id,
         class_id=bill.class_id,

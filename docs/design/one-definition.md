@@ -14,8 +14,8 @@ the database, and everything that shows it reads that.
 
 ## The definitions
 
-They are views, in `app/db_definitions.py`. All of them read the accrual
-ledger, leave voided documents out and are in home currency unless the column
+They are views, in `app/db_definitions.py`. These read the accrual
+ledger (the cash basis has its own, below), leave voided documents out and are in home currency unless the column
 says otherwise. Each has one row per record, keyed by its id.
 
 | View | Key | What it says |
@@ -32,8 +32,8 @@ says otherwise. Each has one row per record, keyed by its id.
 | `sbp_item_on_hand` | `item_id` | The sum of the item's movements |
 
 The SQL is written once and works on SQLite and PostgreSQL; only the rounding
-of a converted amount and a few casts differ. There are no window functions
-and no common table expressions, so any SQLite 3 the app opens can read them.
+of a converted amount and a few casts differ. These have no window functions
+and no common table expressions; the cash basis needs both.
 Each figure is a subquery by id: reading one row reads that record's rows and
 no others, given the indexes migration `b1843d0c5a71` adds.
 
@@ -183,9 +183,92 @@ anywhere. A trigger's name proves nothing about what it does.
 - PostgreSQL compares by a comment, which a dump carries too, so after a
   restore they are made again whatever it says.
 
-## What comes next
+## Stage three: the cash basis (built)
 
-**Stage three: the cash basis.** The cash-basis lines are written into each
-payment's entry when it is saved. They become a reading of the documents and
-what was applied to them. Entries a person made for the cash basis only stay
-as they are: their line is the only record.
+Accrual and cash are two readings of the same entries. A payment used to
+write, into its own entry, what it recognized on the cash basis; an edit of
+the invoice wrote it again, a void copied it, an import and every start caught
+up what had none. All of that is gone. `sbp_cash_ledger` works the cash basis
+out from the documents and what settled them, and no cash line is written for
+a document any more, except as a closed period's record (below).
+
+### The views
+
+| View | What it says |
+|---|---|
+| `sbp_cash_settlement` | What settled each invoice and bill, entry by entry: payments, returned payments (negative), early-payment discounts |
+| `sbp_cash_unapplied` | Money received or paid on no document yet |
+| `sbp_cash_release` | Whose held retainage each release gives back |
+| `sbp_cash_own_line`, `sbp_cash_document_line` | What a document has to recognize, line by line |
+| `sbp_cash_recognized` | What each settlement recognized, line by line |
+| `sbp_cash_ledger` | The reading: the columns of `transaction_lines` |
+
+By any day the cash basis has recognized, of a document, its lines prorated to
+all that has settled it by then, in whole cents, the odd cent on the largest
+share. A settlement recognizes that less what stood before it, in the order
+(date, entry). So the shares of a document always add up to what was applied,
+and a document settled in full reads the same on both bases to the cent.
+
+`sbp_cash_ledger` is that, plus every line that counts on both bases, plus the
+cash lines of entries a person made for the cash basis only. The two kinds of
+cash line are told apart by the entry: `CASH_DERIVED_SOURCES` are the entries
+of payments, refunds, returns and discounts and their voids. A cash line in
+one of those came from an older version. A cash line in any other entry was
+typed, is the only record of itself, and is read as it stands.
+
+It needs window functions, recursive and materialized common table expressions
+and JSON: **SQLite 3.38** (February 2022) or later, or PostgreSQL 12.
+
+### Reading it
+
+A report asks for a basis with `cash_basis.reading(basis)`, as before. For
+`cash`, `app/cash_reading.py` puts the reading in the place of
+`transaction_lines` in the statement, whoever wrote the statement; that is the
+only place that does.
+
+Working out a book of 45,000 invoices takes two to four seconds, and a report
+asks more than once. So the first question of a transaction keeps the answer in
+a temporary table of its connection, and the rest read that. Any write, commit
+or rollback lets go of it. It is a copy for as long as one report takes, not a
+second set of figures: nothing has to be kept in step with it. If that is too
+slow for the largest books, the next step is a table kept by stage two's
+triggers, document by document.
+
+### A closed period stays as it was filed
+
+On and before the closing date, an entry reads the cash lines on file for it,
+exactly as they are (`app/services/cash_filing.py`).
+`transactions.cash_lines_filed` marks such an entry with the closing date it
+was filed under. Every entry not marked is worked out.
+
+- **An upgraded file** with a closing date: the migration marks the entries in
+  the closed period that have cash lines. Those lines are what its reports
+  showed.
+- **The closing date is set or moved later:** the days it newly covers are
+  filed once, as they read at that moment. Days already filed are not touched.
+- **It is moved earlier or cleared:** the days it opens are worked out again.
+  Their lines stay on file, unread. Closing them again files them as they read
+  then; lines that replaces go to the audit log.
+- **A payment after the close on an invoice from before it** is worked out. It
+  takes the running total less what the filed entries recognized of that
+  invoice, so an invoice changed since the close is brought right by its next
+  settlement, on an open day.
+- **An entry posted into a closed period** under the password or the warning is
+  filed as it is posted. A void of a filed entry takes that entry's lines back
+  as they stand.
+
+Three things about this cannot be exact. A prepayment filed as Unapplied Cash
+Payment Income and applied after the close stays there in the closed year, and
+the invoice's income is not recognized: applying posts no entry, so there is no
+open day to put it on. Filed lines that name no document (some
+early 2.30 files) are not counted in the running total, so the next settlement may round
+a cent differently. And an invoice changed after the close with nothing left
+to settle has no later entry to bring it right, so its filed income stands.
+
+### What is left on file
+
+Cash lines older versions wrote are not deleted. Outside a closed period
+nothing reads them. Books Check names the entries they say something else for,
+as information, for someone comparing with an older report. A later release can
+delete exactly these: lines with `basis = 'cash'` whose entry's source type is
+in `CASH_DERIVED_SOURCES` and whose `cash_lines_filed` is empty.

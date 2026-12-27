@@ -241,24 +241,6 @@ def test_an_edit_of_a_paid_invoice_rewrites_its_thirds_to_the_cent(
     _each_entry_balances_on_every_basis(db_session)
 
 
-def test_the_start_up_backfill_settles_a_paid_invoice_to_the_cent(
-    client, db_session, seed_accounts, seed_customer
-):
-    from tests.test_cash_basis import _strip_cash_lines
-
-    cust = seed_customer.id
-    inv = _thirds_invoice(client, cust)
-    _pay_in_thirds(client, cust, inv)
-    _strip_cash_lines(db_session)
-    done = cash_basis.backfill(db_session)
-    assert done["payments"] == 3 and done["failed"] == 0
-
-    assert _net(db_session, client, "4000", "cash") == D("33.33")
-    assert _net(db_session, client, "2200", "cash") == D("2.42")
-    _both_bases_agree(db_session, client, "4000", "2200", "1100")
-    _each_entry_balances_on_every_basis(db_session)
-
-
 def test_a_voided_third_no_longer_counts_and_its_replacement_settles_the_rest(
     client, db_session, seed_accounts, seed_customer
 ):

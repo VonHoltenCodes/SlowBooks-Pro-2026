@@ -51,7 +51,6 @@ from app.services.payments.clearing import (
     is_fee_line,
 )
 from app.services import (
-    cash_basis,
     customer_refunds,
     processing_fees,
     request_keys,
@@ -530,7 +529,7 @@ def create_payment(
         unallocated = Decimal(str(data.amount)) - Decimal(str(alloc_total))
         ar_home = sum(ar_home_credits, Decimal("0")) + to_home(unallocated, pay_rate)
         # The payment's class (#686) goes on its own lines, not the
-        # header: the cash-basis lines below keep the invoices' classes.
+        # header: the cash basis keeps the invoices' classes.
         journal_lines = [
             {
                 "account_id": deposit_id,
@@ -570,16 +569,6 @@ def create_payment(
                     "class_id": payment.class_id,
                 }
             )
-        # The cash-basis reading of this payment (#483): the invoices'
-        # income, tax and cost lines prorated by what was applied, the
-        # remainder as unapplied cash income, balanced on A/R.
-        journal_lines += cash_basis.customer_payment_cash_lines(
-            db,
-            ar_id,
-            list(zip(allocated_invoices, ar_home_credits)),
-            to_home(unallocated, pay_rate),
-            f"Payment from {customer.name}",
-        )
         txn = create_journal_entry(
             db,
             data.date,
@@ -659,7 +648,6 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
     pay_rate = Decimal(str(payment.exchange_rate or 1))
     fx_home = Decimal("0")  # A/R still to relieve (+) or over-relieved (−)
     latest = payment.date
-    applied_now: list[tuple] = []  # (invoice, home amount) for the cash basis
     with _all_or_nothing(len(data.allocations), "Nothing was applied."):
         for alloc_data in data.allocations:
             invoice = (
@@ -714,9 +702,6 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
             fx_home += to_home(
                 amount, Decimal(str(invoice.exchange_rate or 1))
             ) - to_home(amount, pay_rate)
-            applied_now.append(
-                (invoice, to_home(amount, Decimal(str(invoice.exchange_rate or 1))))
-            )
             latest = max(latest, invoice.date)
             db.add(
                 PaymentAllocation(
@@ -760,11 +745,6 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
             source_id=payment.id,
             reference=payment.reference or payment.check_number or "",
         )
-
-    # The cash basis (#483): the remainder was Unapplied Cash Payment
-    # Income on the payment's date; now that it pays these invoices, move
-    # it to their income. Cash lines only — the accrual reading sees nothing.
-    _reclass_unapplied(db, payment, applied_now)
 
     db.commit()
     db.refresh(payment)
@@ -937,28 +917,6 @@ def _paid_out_warning(db, lines, provider) -> str | None:
         "reversed. Check the payout, and record the refund or dispute taken "
         "from the next one."
     )
-
-
-def _reclass_unapplied(db: Session, payment: Payment, applied) -> None:
-    """Move the applied part of the remainder from Unapplied Cash Payment
-    Income to the invoices' income, as cash lines appended to the payment's
-    own entry (#483): the cash was in hand on the payment's date, the
-    period's cash-basis net income does not change, only the account, and
-    the void reverses the entry whole."""
-    if not applied or not payment.transaction_id:
-        return
-    txn = db.get(Transaction, payment.transaction_id)
-    if txn is None:
-        return
-    customer = db.query(Customer).filter(Customer.id == payment.customer_id).first()
-    cname = customer.name if customer else "customer"
-    ar_id = get_ar_account_id(db)
-    lines = []
-    for invoice, home in applied:
-        lines += cash_basis.apply_reclass_lines(
-            db, ar_id, invoice, home, f"Payment from {cname} applied"
-        )
-    cash_basis.append_cash_lines(db, txn, lines)
 
 
 @router.post("/{payment_id}/refund", response_model=PaymentResponse, status_code=201)

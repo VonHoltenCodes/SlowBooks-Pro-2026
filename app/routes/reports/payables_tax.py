@@ -255,6 +255,7 @@ def _sales_tax_cash(db: Session, start_date, end_date):
         if inv is not None and inv.status != InvoiceStatus.VOID
     }
     settlements = _settlements_of(db, list(invoices))
+    filed = _filed_tax(db)
     rows = []
     for inv in invoices.values():
         fx = Decimal(str(inv.exchange_rate or 1))
@@ -280,29 +281,26 @@ def _sales_tax_cash(db: Session, start_date, end_date):
         # ones before it took (#804), as its cash lines do, so a fully
         # settled invoice reads its whole tax here and on 2200. The ones
         # before the dates count toward the running total, unlisted. A
-        # returned payment gives back exactly what it took, and the running
-        # total goes on without it, as the next payment's cash lines do.
+        # returned payment takes the running total back down (#1843). One in
+        # a closed period took the tax that was filed.
         fulls = (subtotal_full, taxable_full, tax_full)
         prior = Decimal("0")
         taken = [Decimal("0")] * 3
-        took: dict = {}
         for moved, applied in settlements[inv.id]:
             applied = to_home(applied, fx)
             if applied == 0:
                 continue
-            if isinstance(moved, ReturnedCheck):
-                shares = [-share for share in took[moved.payment_id]]
-                prior -= applied
-            else:
-                prior += applied
-                shares = [
-                    cash_basis.running_share(full, Decimal("0"), prior, due) - so_far
-                    for full, so_far in zip(fulls, taken)
-                ]
-                if isinstance(moved, Payment):
-                    # one payment can settle an invoice in two parts
-                    before = took.get(moved.id, [Decimal("0")] * 3)
-                    took[moved.id] = [a + b for a, b in zip(before, shares)]
+            returned = isinstance(moved, ReturnedCheck)
+            prior += -applied if returned else applied
+            shares = [
+                cash_basis.running_share(full, Decimal("0"), prior, due) - so_far
+                for full, so_far in zip(fulls, taken)
+            ]
+            entry_id = moved.id if returned else moved.transaction_id
+            if (entry_id, inv.id) in filed:
+                # in two parts when one payment settled it twice
+                shares[2] = filed.pop((entry_id, inv.id))
+                filed[(entry_id, inv.id)] = Decimal("0")
             taken = [a + b for a, b in zip(taken, shares)]
             if (type(moved).__name__, moved.id) in in_dates:
                 rows.append(("invoice", moved, inv, *shares))
@@ -349,6 +347,44 @@ def _sales_tax_cash(db: Session, start_date, end_date):
     }
 
 
+def _filed_tax(db: Session) -> dict[tuple[int, int], Decimal]:
+    """{(entry, invoice id): the tax}: what a closed period's settlements took
+    of each invoice's sales tax, as filed (cash_filing.py). An edit of the
+    invoice since then does not move it."""
+    from sqlalchemy import case
+
+    from app.models.transactions import BASIS_CASH, Transaction, TransactionLine
+    from app.services.control_accounts import find
+
+    tax_id = find(db, "2200")
+    if tax_id is None:
+        return {}
+    rows = (
+        db.query(
+            TransactionLine.transaction_id,
+            TransactionLine.recognizes_invoice_id,
+            sqlfunc.sum(
+                case(
+                    (
+                        TransactionLine.account_id == tax_id,
+                        TransactionLine.credit - TransactionLine.debit,
+                    ),
+                    else_=0,
+                )
+            ),
+        )
+        .join(Transaction, TransactionLine.transaction_id == Transaction.id)
+        .filter(
+            Transaction.cash_lines_filed.isnot(None),
+            TransactionLine.basis == BASIS_CASH,
+            TransactionLine.recognizes_invoice_id.isnot(None),
+        )
+        .group_by(TransactionLine.transaction_id, TransactionLine.recognizes_invoice_id)
+        .execution_options(**cash_basis.reading("cash"))
+    )
+    return {(entry, invoice): _q(tax) for entry, invoice, tax in rows}
+
+
 def _document_number(kind: str, doc) -> str:
     return str(doc.invoice_number if kind == "invoice" else doc.memo_number)
 
@@ -386,8 +422,8 @@ def _refunded_memo_rows(db: Session, start_date, end_date) -> list[tuple]:
         taxable_full = taxable_subtotal(cm.lines) if tax_full > 0 else _q(0)
         full = (_q(cm.subtotal or 0), taxable_full, tax_full)
         prior = Decimal("0")
-        # in the order they were entered, as their cash lines were written
-        for refund in sorted(by_memo[cm.id], key=lambda r: r.id):
+        # in the order the cash basis settles them in
+        for refund in sorted(by_memo[cm.id], key=lambda r: (r.date, r.id)):
             shares = [
                 -cash_basis.running_share(f, prior, refund.amount, total) for f in full
             ]

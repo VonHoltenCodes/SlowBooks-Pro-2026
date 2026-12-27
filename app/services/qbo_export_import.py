@@ -4207,10 +4207,6 @@ def run_import(db: Session, bundle: dict) -> dict:
         except Exception:
             db.rollback()
             raise
-        # the payments it created get their cash-basis lines now (#483)
-        from app.services.cash_basis import backfill_after_import
-
-        backfill_after_import(db)
     else:
         customers = vendors = employees = 0
     result["imported_customers"] = customers
