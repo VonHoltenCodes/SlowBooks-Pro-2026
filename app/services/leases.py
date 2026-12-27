@@ -275,7 +275,7 @@ def lease_out(db: Session, lease: Lease, on: date, balance=None) -> dict:
         "balance": _money(balance) if balance is not None else None,
         "rent_item_id": lease.rent_item_id,
         "recoveries_item_id": lease.recoveries_item_id,
-        "recurring_invoice_id": lease.recurring_invoice_id,
+        "recurring_invoice_id": rec.id if rec else None,
         "billing_active": bool(rec and rec.is_active),
         "billing_next_due": rec.next_due if rec else None,
         "notes": lease.notes,
@@ -555,8 +555,6 @@ def set_up_billing(
             is_active=True,
         )
         db.add(rec)
-        db.flush()
-        lease.recurring_invoice_id = rec.id
         lease.recurring_invoice = rec
     else:
         rec.end_date = lease.end_date
@@ -612,16 +610,73 @@ def _set_lines(rec: RecurringInvoice, lease: Lease, on: date) -> None:
 
 
 def lease_for_schedule(db: Session, rec: RecurringInvoice) -> Optional[Lease]:
-    return db.query(Lease).filter(Lease.recurring_invoice_id == rec.id).first()
+    """The lease `rec` bills, or None for an ordinary schedule. A schedule
+    that names a lease it cannot be billing (the lease is gone, or is another
+    tenant's) is NotItsLease: billing it on would charge one tenant another's
+    rent."""
+    if rec.lease_id is None:
+        return None
+    lease = db.get(Lease, rec.lease_id)
+    if lease is None or lease.customer_id != rec.customer_id:
+        who = rec.customer.name if rec.customer else f"schedule {rec.id}"
+        raise NotItsLease(
+            f"The schedule for {who} was not run: it was set up from a lease "
+            "that is no longer this customer's. Set up billing on the "
+            "tenant's own lease, and delete or pause this schedule."
+        )
+    return lease
 
 
-def price_installment(db: Session, rec: RecurringInvoice, on: date) -> bool:
+class NotItsLease(Exception):
+    """A schedule and the lease it names do not belong together."""
+
+
+def made_invoices(db: Session, rec: RecurringInvoice) -> int:
+    from app.models.invoices import Invoice
+
+    return db.query(Invoice).filter(Invoice.recurring_invoice_id == rec.id).count()
+
+
+def refuse_another_tenant(db: Session, lease: Lease, customer_id: int) -> None:
+    """A lease that has billed its tenant is theirs: its bills would become
+    another tenant's history."""
+    rec = lease.recurring_invoice
+    if customer_id == lease.customer_id or rec is None:
+        return
+    if made_invoices(db, rec):
+        raise HTTPException(
+            status_code=409,
+            detail="This lease has already billed its tenant, so it can't be "
+            "given to another. Enter this tenant's move-out date, and a new "
+            "lease for the next one.",
+        )
+
+
+def refuse_schedule_edit(rec: RecurringInvoice, changes: dict) -> None:
+    """Editing a lease's schedule as a recurring invoice: how often it bills
+    and when it stops are the lease's."""
+    if rec.lease_id is None:
+        return
+    for key, words in (
+        ("frequency", "is billed every month"),
+        ("end_date", "is billed until the lease's move-out date"),
+    ):
+        if key in changes and changes[key] != getattr(rec, key):
+            raise HTTPException(
+                status_code=409,
+                detail=f"This recurring invoice bills a lease, which {words}. "
+                "Change the lease instead, under Leases.",
+            )
+
+
+def price_installment(
+    db: Session, rec: RecurringInvoice, lease: Lease, on: date
+) -> bool:
     """Before the recurring run makes an installment of a lease's schedule:
     put the rent in effect on `on` on its rent line, so a rent step bills
     from its date. True when the rate changed (the caller commits it); a
-    schedule that bills no lease, or bills the right rent, is left as it is."""
-    lease = lease_for_schedule(db, rec)
-    if lease is None or lease.rent_item_id is None:
+    schedule that bills the right rent is left as it is."""
+    if lease.rent_item_id is None:
         return False
     rent = rent_on(lease, max(on, lease.start_date))
     for ln in rec.lines:

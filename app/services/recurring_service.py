@@ -436,9 +436,20 @@ def generate_due_invoices(
         # date: a rent step takes effect on its own (app/services/leases.py).
         # The new rate is committed on its own, before the claim, which has
         # to open its SAVEPOINT with nothing waiting to be flushed.
-        from app.services.leases import price_installment
+        from app.services import leases
 
-        if price_installment(db, rec, expected):
+        try:
+            lease = leases.lease_for_schedule(db, rec)
+        except leases.NotItsLease as e:
+            skipped.append(
+                {
+                    "recurring_id": rec.id,
+                    "customer_name": rec.customer.name if rec.customer else None,
+                    "message": str(e),
+                }
+            )
+            continue
+        if lease is not None and leases.price_installment(db, rec, lease, expected):
             try:
                 db.commit()
             except OperationalError as e:

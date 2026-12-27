@@ -18,6 +18,7 @@
 # ============================================================================
 
 from sqlalchemy import (
+    Boolean,
     Column,
     Date,
     DateTime,
@@ -28,6 +29,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    true,
 )
 from sqlalchemy.orm import relationship
 
@@ -66,14 +68,12 @@ class Lease(Base):
     # The items the monthly bill uses: rent, and recoveries
     rent_item_id = Column(Integer, ForeignKey("items.id"), nullable=True)
     recoveries_item_id = Column(Integer, ForeignKey("items.id"), nullable=True)
-    # The recurring invoice that bills it, once set up. Deleting that
-    # schedule unties it; the lease stays.
-    recurring_invoice_id = Column(
-        Integer,
-        ForeignKey("recurring_invoices.id", ondelete="SET NULL"),
-        nullable=True,
-        unique=True,
-    )
+    # A month the tenant is in for only part of is billed by the day, unless
+    # the lease says a whole month is owed
+    prorate = Column(Boolean, nullable=False, default=True, server_default=true())
+    # The last day the lease's bills have covered, so no day is billed twice
+    # (NULL: billing not set up)
+    billed_through = Column(Date, nullable=True)
     # The day the tenant left: the lease is off the rent roll from then on
     move_out_date = Column(Date, nullable=True)
     notes = Column(Text, nullable=True)
@@ -86,7 +86,12 @@ class Lease(Base):
     customer = relationship("Customer")
     rent_item = relationship("Item", foreign_keys=[rent_item_id])
     recoveries_item = relationship("Item", foreign_keys=[recoveries_item_id])
-    recurring_invoice = relationship("RecurringInvoice")
+    # The recurring invoice that bills it, once set up. The schedule names
+    # the lease (recurring_invoices.lease_id), so deleting it leaves nothing
+    # here to point at whatever SQLite next gives its id to.
+    recurring_invoice = relationship(
+        "RecurringInvoice", back_populates="lease", uselist=False
+    )
     steps = relationship(
         "LeaseRentStep",
         back_populates="lease",

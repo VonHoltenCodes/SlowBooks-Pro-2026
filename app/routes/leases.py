@@ -219,6 +219,8 @@ def update_lease(lease_id: int, data: LeaseUpdate, db: Session = Depends(get_db)
     for field in ("customer_id", "start_date", "monthly_rent", "lease_type"):
         if field in sent and sent[field] is None:
             raise HTTPException(status_code=422, detail=f"{field} can't be cleared.")
+    if "customer_id" in sent:
+        svc.refuse_another_tenant(db, le, sent["customer_id"])
     for field, value in sent.items():
         if field in ("monthly_recoveries", "security_deposit") and value is None:
             value = 0
@@ -245,6 +247,13 @@ def delete_lease(lease_id: int, db: Session = Depends(get_db)):
     rec = le.recurring_invoice
     if rec is not None and rec.is_active:
         raise HTTPException(status_code=409, detail=STILL_BILLED)
+    if rec is not None and not svc.made_invoices(db, rec):
+        db.delete(rec)  # it bills nothing but this lease
+    elif rec is not None:
+        # paused, and kept with the invoices it made: an ordinary schedule now
+        rec.lease_id = None
+        for line in rec.lines:
+            line.lease_role = None
     db.delete(le)
     db.commit()
 

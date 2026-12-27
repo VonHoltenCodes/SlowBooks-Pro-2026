@@ -302,8 +302,10 @@ def _property_management_note(db: Session) -> Optional[str]:
         return None
     billed = (
         db.query(RecurringInvoice)
-        .join(Lease, Lease.recurring_invoice_id == RecurringInvoice.id)
-        .filter(RecurringInvoice.is_active.is_(True))
+        .filter(
+            RecurringInvoice.lease_id.isnot(None),
+            RecurringInvoice.is_active.is_(True),
+        )
         .count()
     )
     bills = ""

@@ -392,7 +392,7 @@ def test_a_schedule_with_no_lease_runs_as_before(
         )
     )
     db_session.commit()
-    assert svc.price_installment(db_session, rec, date(2026, 1, 1)) is False
+    assert svc.lease_for_schedule(db_session, rec) is None
     ids = generate_due_invoices(db_session, as_of=date(2026, 1, 1))
     assert db_session.get(Invoice, ids[0]).total == Decimal("250.00")
 

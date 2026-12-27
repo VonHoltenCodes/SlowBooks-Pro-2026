@@ -20,6 +20,7 @@ from app.schemas.recurring import (
     RecurringResponse,
     RecurringUpdate,
 )
+from app.services import leases
 from app.services.accounting import compute_line_totals
 from app.services.jobs_service import (
     refuse_other_customers_jobs,
@@ -181,6 +182,7 @@ def update_recurring(rec_id: int, data: RecurringUpdate, db: Session = Depends(g
         RecurringInvoice,
         empty_tax_rate_is_zero(data.model_dump(exclude_unset=True, exclude={"lines"})),
     )
+    leases.refuse_schedule_edit(rec, changes)
     # A changed job must be the schedule's customer's (NEW-36); a job sent
     # unchanged, or left alone, is not judged (the lines carry none).
     refuse_other_customers_jobs_on_edit(db, rec, changes, None, _schedule_noun(db))
