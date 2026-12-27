@@ -106,6 +106,9 @@ chosen for you. Choosing is an administrator's, like the rest of the setup.
   statements too, when its bank's feed has them.
 - each image the bank keeps of a check you wrote or a deposit you made.
 
+How far back the statements and the images go is set on your LedgerSync
+account, not here.
+
 Each file is brought once and kept in your company file, so a backup carries
 it. It is not asked for again while that copy is kept. LedgerSync takes one
 request a second, so a first sync with many files goes on for a while. The card
@@ -177,6 +180,11 @@ reached, SlowBooks Pro still forgets the token and says it may still be active a
 LedgerSync, where you can remove it. To continue later, connect with a new setup
 token and choose the same bank accounts; nothing already imported comes in twice,
 and a file already kept is not brought again.
+
+**Before you cancel LedgerSync, sync once more.** The statements and check
+images already brought in are in your company file and stay there. LedgerSync
+removes a cancelled account's files, so one that was not brought in before then
+cannot be brought in afterwards.
 
 ## Credentials and connectivity
 
