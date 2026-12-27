@@ -123,6 +123,8 @@ Release candidate 2 (`v2.34.0-rc.2`) is a pre-release for trying the next versio
 
 **An API token's "Last used" on a PostgreSQL server outside UTC.** Where the database server's time zone is not UTC, a token's last-used time was stored in the server's local time and read back as UTC, so it showed hours off and was written again on every request the token made, not once every few minutes. It is stored the same way everywhere now. Company files, and servers in UTC, which is how the Docker setup runs, were not affected.
 
+**Windows: the PDF libraries come from MSYS2's UCRT64 set.** The Windows app takes Pango and the libraries under it from MSYS2, which removed Pango from its older MINGW64 set on 2026-12-27, so the build could no longer be made. They now come from the UCRT64 set, built on the same C runtime as the Python the app runs on. GLib stays at 2.90.2. Nothing changes in how a PDF is made or printed.
+
 ### Unreleased
 
 ### v2.33.6 — An expense entered for a 1099 vendor counts on the 1099
