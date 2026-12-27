@@ -4999,7 +4999,10 @@ const AttachmentPreview = {
             if (this.active !== current) return;
             const view = document.createElement(pdf ? 'iframe' : 'img');
             view.title = link.textContent;
-            if (!pdf) view.alt = link.textContent;
+            // No key pressed inside a PDF viewer reaches the app, Escape
+            // included, so Tab passes it by; New tab gives it the keyboard.
+            if (pdf) view.tabIndex = -1;
+            else view.alt = link.textContent;
             view.onerror = () => { status.textContent = 'Preview unavailable. Try downloading the file.'; };
             view.src = current.url;
             status.replaceChildren(view);
@@ -5029,6 +5032,15 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
             AttachmentPreview.close();
         }
     }, true);
+    // A PDF viewer that takes the focus as it loads would leave Escape dead:
+    // focus goes back to Close, unless the pointer put it there.
+    window.addEventListener('blur', () => setTimeout(() => {
+        const panel = AttachmentPreview.active?.panel;
+        const frame = document.activeElement;
+        if (panel && frame?.tagName === 'IFRAME' && panel.contains(frame) && !frame.matches(':hover')) {
+            panel.querySelector('button').focus({ preventScroll: true });
+        }
+    }, 0));
     window.addEventListener('hashchange', () => AttachmentPreview.close(false));
 }
 

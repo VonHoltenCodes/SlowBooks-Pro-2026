@@ -307,3 +307,32 @@ def test_a_pdf_frame_the_browser_refuses_says_so(browser, company, books):
         assert panel.get_by_text("Download", exact=True).is_visible()
     finally:
         page.close()
+
+
+def test_a_pdf_viewer_never_keeps_the_keyboard(browser, company, books):
+    page, handled = _open(browser, company)
+    try:
+        _attach(company, "bill", books["bill"], "Invoice.pdf")
+        _open_bill(page, handled, books["bill"])
+        page.evaluate(
+            "Object.defineProperty(navigator, 'pdfViewerEnabled', {value: true})"
+        )
+        panel = page.locator(".file-preview")
+        page.get_by_text("Invoice.pdf", exact=True).click()
+        frame = panel.locator("[role=status] iframe")
+        frame.wait_for(timeout=4000)
+        # no key pressed in a PDF viewer reaches the app: Tab passes it by,
+        # and a viewer that takes the focus by itself gives it back
+        stops = page.evaluate(
+            "() => _tabStops(document.getElementById('modal'), null).map(el => el.tagName)"
+        )
+        assert "IFRAME" not in stops and "BUTTON" in stops
+        page.mouse.move(2, 2)
+        frame.evaluate("el => el.focus()")
+        page.wait_for_function(
+            "() => document.activeElement === document.querySelector('.file-preview button')"
+        )
+        page.keyboard.press("Escape")
+        assert panel.count() == 0
+    finally:
+        page.close()
