@@ -707,6 +707,20 @@ def stub_taxable_wages(stub) -> dict:
     }
 
 
+def box_1_wages(stubs, opening_quarters=()) -> Decimal:
+    """Wages, tips and other compensation: W-2 box 1, and Form 941 line 2,
+    which the form's instructions define as the amounts "that would also be
+    included in box 1 of your employees' Forms W-2". One function for both,
+    so a year's four 941s add up to the W-3.
+
+    The stubs' income-tax wages (stub_taxable_wages), and an opening
+    balance's quarters (#433) at their gross less pre-tax deductions."""
+    total = sum((stub_taxable_wages(s)["federal"] for s in stubs), Decimal("0"))
+    for row in opening_quarters:
+        total += Decimal(str(row.gross or 0)) - Decimal(str(row.pretax_deductions or 0))
+    return total
+
+
 def _capped_wages(gross: Decimal, ytd_gross: Decimal, wage_base: Decimal) -> Decimal:
     """Portion of `gross` that is still below an annual wage-base cap."""
     if ytd_gross >= wage_base:

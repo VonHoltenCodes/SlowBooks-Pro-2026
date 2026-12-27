@@ -19,6 +19,7 @@ from app.services.payroll_service import (
     MEDICARE_ADDITIONAL_THRESHOLD,
     SS_WAGE_BASE,
     _capped_wages,
+    box_1_wages,
     ss_wage_base,
     stub_taxable_wages,
 )
@@ -166,7 +167,13 @@ def _additional_medicare_wages(fica_wages: Decimal, ytd_gross: Decimal) -> Decim
     return annual - MEDICARE_ADDITIONAL_THRESHOLD
 
 
-def compute_941(db, year: int, quarter: int, legacy: bool = False) -> dict:
+def compute_941(
+    db,
+    year: int,
+    quarter: int,
+    legacy: bool = False,
+    pretax_on_line_2: bool = False,
+) -> dict:
     """Aggregate quarterly Form 941 totals.
 
     Returns wage, withholding and tax-liability totals for the quarter along
@@ -196,7 +203,11 @@ def compute_941(db, year: int, quarter: int, legacy: bool = False) -> dict:
     base for every year), without line 1's own figures or line 16's: Form history's Check
     uses it to tell a 941 generated then from books that changed
     (document_check).
+
+    `pretax_on_line_2` leaves the employees' pre-tax deductions on line 2, as
+    earlier releases did (`legacy` always does): Check uses it too.
     """
+    pretax_on_line_2 = pretax_on_line_2 or legacy
     start, end = _quarter_bounds(year, quarter)
     wage_base = SS_WAGE_BASE if legacy else ss_wage_base(year)
 
@@ -253,7 +264,7 @@ def compute_941(db, year: int, quarter: int, legacy: bool = False) -> dict:
             if gross > 0:
                 employee_ids.add(emp_id)
                 opening_ids.add(emp_id)
-            total_wages += gross
+            total_wages += gross if pretax_on_line_2 else box_1_wages((), (row,))
             federal_withheld += Decimal(str(row.federal_tax or 0))
             ss_employee += Decimal(str(row.ss_tax or 0))
             ss_employer += Decimal(str(row.employer_ss_tax or 0))
@@ -273,13 +284,13 @@ def compute_941(db, year: int, quarter: int, legacy: bool = False) -> dict:
         if s.pay_run.pay_date < start:
             continue
         stub_count += 1
-        added = wages_added(s, "federal")
         if s.employee_id is not None and _wages_paid(s) > 0:
             employee_ids.add(s.employee_id)
-        # line 2 is what federal income tax applies to; pre-tax deductions
-        # have never come off it here, an exempt earnings line does (#1690),
-        # and wages not paid in cash are on it (#1729)
-        total_wages += gross + added - not_subject(s, "federal")
+        # line 2 is what the W-2s have in box 1
+        if pretax_on_line_2:
+            total_wages += gross + wages_added(s, "federal") - not_subject(s, "federal")
+        else:
+            total_wages += box_1_wages((s,))
         federal_withheld += Decimal(str(s.federal_tax or 0))
         ss_employee += Decimal(str(s.ss_tax or 0))
         ss_employer += Decimal(str(s.employer_ss_tax or 0))
@@ -307,7 +318,7 @@ def compute_941(db, year: int, quarter: int, legacy: bool = False) -> dict:
         # Everyone paid in the quarter; line 1 is line_1_employees, below
         "num_employees": len(employee_ids),
         "num_stubs": stub_count,
-        # Line 2 — wages, tips and other compensation
+        # Line 2 — wages, tips and other compensation, as W-2 box 1 has them
         "total_wages": _q(total_wages),
         # Line 3 — federal income tax withheld
         "federal_income_tax_withheld": _q(federal_withheld),

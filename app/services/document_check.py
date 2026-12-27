@@ -199,18 +199,41 @@ def _line_1_since(figures: dict) -> str:
     )
 
 
-def _generated_without(doc_type: str, form: str, figures: dict) -> list:
+def _line_2_since(then: dict, now: dict) -> str:
+    """What a 941 says now that line 2 leaves out the employees' pre-tax
+    deductions, as W-2 box 1 does."""
+    return (
+        "SlowBooks Pro figures line 2 differently now: the wages in box 1 of the "
+        f"W-2s, which is ${now['total_wages']:,.2f}. It was generated with "
+        "employees' pre-tax deductions, such as 401(k) deferrals, still in line "
+        f"2, which is ${then['total_wages']:,.2f}. If it was filed, check whether "
+        "a corrected form is needed."
+    )
+
+
+def _generated_without(doc_type: str, form: str, figures: dict, before: dict) -> list:
     """Today's figures as earlier releases had them, newest first: each with
-    what the form has gained since left out, and the sentence that says so."""
+    what the form has gained since left out, and the sentence that says so.
+    `before` is the form with its lines figured as the releases before it
+    figured them; the same as `figures` when these books show no difference."""
     if doc_type == "941":
-        no_months = without_months(figures)
+        out = []
+        since = ""
+        if before != figures:
+            since = _line_2_since(before, figures)
+            out.append((before, since))
+        no_months = without_months(before)
         months = (
             "The form now also lists the tax by month (line 16), which it was "
             "generated without. No tax on the form changes."
         )
-        return [
-            (no_months, months),
-            (without_line_1(no_months), f"{_line_1_since(figures)} {months}".strip()),
+        line_1 = _line_1_since(figures)
+        return out + [
+            (no_months, f"{since} {months}".strip()),
+            (
+                without_line_1(no_months),
+                " ".join(said for said in (since, line_1, months) if said),
+            ),
         ]
     no_box12 = without_box12(figures)
     if no_box12 is None:
@@ -272,7 +295,15 @@ def recheck(db: Session, audit: DocumentAudit) -> dict:
     # runs behind it did not move, and the sentence says what is new.
     # A 941 generated before it had the tax by month (#1753), or before line
     # 1 had its own count (#1752), matches the same way, with them left out.
-    earlier = [] if matches else _generated_without(audit.doc_type, form, figures)
+    # So does one generated before line 2 followed box 1 of the W-2.
+    earlier = []
+    if not matches:
+        before = figures
+        if audit.doc_type == "941":
+            before = compute_941(
+                db, parsed["year"], parsed["quarter"], pretax_on_line_2=True
+            )
+        earlier = _generated_without(audit.doc_type, form, figures, before)
     since = ""  # what the form has now that it was generated without
     for then, sentence in earlier:
         if form_content_hash(company, then) == audit.content_hash:
@@ -348,7 +379,7 @@ def recheck(db: Session, audit: DocumentAudit) -> dict:
     else:
         letters = (
             ", or a benefit code's W-2 box 12 code,"
-            if earlier and audit.doc_type != "941"
+            if earlier and audit.doc_type in ("w2", "w3")
             else ""
         )
         out["message"] = (

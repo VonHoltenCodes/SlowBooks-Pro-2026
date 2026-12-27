@@ -463,6 +463,11 @@ Who reads it, each on purpose:
 - **941**: the quarter's own opening figures (the old system filed its
   finished quarters); earlier quarters fill the wage base and the Additional
   Medicare threshold.
+  Line 2 (`total_wages`) is box 1 of the W-2s, by the same function
+  (`payroll_service.box_1_wages`): pre-tax 401(k), 403(b) and SIMPLE
+  deferrals, Section 125 and HSA amounts are left out, and an opening's
+  quarter counts its gross less its pre-tax deductions, so the year's four
+  quarters add up to W-3 box 1. A 401(k) deferral stays in lines 5a and 5c.
   Line 1 (`line_1_employees`) counts employees with wages for a pay period
   that includes the 12th of the quarter's last month. An opening has no pay
   periods, so its employees are not on line 1 unless a pay run puts them
@@ -497,6 +502,8 @@ Who reads it, each on purpose:
   without it (`without_line_1`), and the sentence gives both counts when
   they differ; one generated before the tax by month (#1753) is compared
   without that (`without_months`), and the sentence says the lines are new.
+  One generated with pre-tax deductions still on line 2 is compared that way
+  (`pretax_on_line_2`), and the sentence gives both figures.
 - Not counted: benefit remittances, the pay-run list, NACHA and the payroll
   journal.
 
