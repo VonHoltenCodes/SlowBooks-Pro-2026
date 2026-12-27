@@ -21,6 +21,25 @@ const LEASE_STATUSES = [
     ['ended', 'Moved out'],
 ];
 
+// A step on each anniversary of `start` through `end`, each `pct` percent on
+// the one before, to the cent. A lease begun on February 29 steps on the
+// 28th in the years without one: a date input reads "2027-02-29" as empty,
+// and that year's increase was lost.
+function leaseAnnualSteps(start, end, rent, pct) {
+    const [y, m, d] = start.split('-').map(Number);
+    const steps = [];
+    let cents = Math.round(rent * 100);
+    const grow = 1000000 + Math.round(pct * 10000);
+    for (let year = y + 1; ; year++) {
+        const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+        const day = m === 2 && d === 29 && !leap ? 28 : d;
+        const date = `${year}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        if (date > end) return steps;
+        cents = Math.round(cents * grow / 1000000);
+        steps.push({ date, rent: (cents / 100).toFixed(2) });
+    }
+}
+
 const LeasesPage = {
     async render() {
         const leases = await API.get('/leases');
@@ -219,16 +238,8 @@ const LeasesPage = {
         }
         const pct = parseFloat(await askText('Increase each year, in percent', '3'));
         if (!(pct > 0)) return;
-        const rows = [];
-        let current = rent;
-        const [y, m, d] = start.split('-').map(Number);
-        for (let year = y + 1; ; year++) {
-            const iso = `${year}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-            if (iso > end) break;
-            current = Math.round(current * (1 + pct / 100) * 100) / 100;
-            rows.push(LeasesPage._stepRow(iso, current.toFixed(2)));
-        }
-        $('#lease-steps tbody').innerHTML = rows.join('');
+        $('#lease-steps tbody').innerHTML = leaseAnnualSteps(start, end, rent, pct)
+            .map(s => LeasesPage._stepRow(s.date, s.rent)).join('');
         LeasesPage.preview();
     },
 

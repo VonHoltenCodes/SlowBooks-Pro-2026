@@ -3,8 +3,13 @@ never one tenant another's rent, and never silently nothing."""
 
 # ruff: noqa: F811 (building is a fixture, imported)
 
+import shutil
+import subprocess
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
+
+import pytest
 
 
 from app.models.invoices import Invoice
@@ -19,6 +24,7 @@ from tests.test_leases_rent_roll import (  # noqa: F401
 )
 
 D = date
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def _ok(r, status=200):
@@ -744,3 +750,35 @@ def test_a_lease_with_no_square_feet_is_left_out_of_the_rent_per_foot(client, bu
     # 12,000.00 a year over 1,000 square feet; it said 72.00
     assert roll["totals"]["annual_rent_per_sf"] == "12.00"
     assert roll["totals"]["annual_rent"] == "72000.00"
+
+
+# -- the form's yearly steps ------------------------------------------------
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_annual_steps_skip_no_year():
+    probe = ROOT / "tests" / "js" / "lease_annual_steps_1631.test.cjs"
+    out = subprocess.run(
+        ["node", "--test", str(probe)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert out.returncode == 0, out.stdout + out.stderr
+
+
+def test_a_february_29_lease_bills_each_years_step(client, building, db_session):
+    _billed(
+        client,
+        building,
+        first_due="2029-01-01",
+        start_date="2028-02-29",
+        end_date="2030-02-28",
+        steps=[{"effective_date": "2029-02-28", "monthly_rent": "1100.00"}],
+    )
+    assert _amounts(_run(db_session, D(2029, 3, 1)))[1:] == [
+        ("2029-02-01", "1003.57"),  # 27 days at 1,000.00 and one at 1,100.00
+        ("2029-03-01", "1100.00"),
+    ]
