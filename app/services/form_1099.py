@@ -47,6 +47,16 @@ def nec_threshold(year: int) -> Decimal:
     return NEC_THRESHOLD_2026 if year >= 2026 else NEC_THRESHOLD
 
 
+def nec_box(year: int) -> str:
+    """The box nonemployee compensation is reported in: Box 1 through 2025,
+    Box 1a from 2026. The December 2026 revision of Form 1099-NEC, first
+    used for 2026, splits Box 1 into 1a (nonemployee compensation), 1b
+    (cash tips), 1c (the tipped occupation code) and 1d (overtime), and
+    Form 1096 totals boxes 1a and 3. Tips and overtime are not tracked
+    for a vendor, so 1b to 1d are left for the filer."""
+    return "1a" if year >= 2026 else "1"
+
+
 # IRS 1099-MISC boxes, by box code: title and reporting thresholds for
 # payments made in 2025 and from 2026.
 MISC_BOXES: dict[str, dict] = {
@@ -430,7 +440,11 @@ def generate_1099_nec_pdf(db: Session, year: int, vendor_id: int, payer: dict) -
 
     template = _jinja_env.get_template("form_1099nec.html")
     html_str = template.render(
-        rec=record, payer=payer, year=year, threshold=nec_threshold(year)
+        rec=record,
+        payer=payer,
+        year=year,
+        threshold=nec_threshold(year),
+        nec_box=nec_box(year),
     )
     return render_pdf(html_str)
 
