@@ -19,7 +19,12 @@ The general property we're enforcing: void + posted == zero, and the
 ledger stays balanced no matter how many void cycles happen.
 """
 
+import pytest
+
 from decimal import Decimal
+
+# every figure stored is its definition at the end of each test (#1843)
+pytestmark = pytest.mark.usefixtures("figures_agree")
 
 
 def _ledger_balanced(db_session) -> tuple[Decimal, Decimal]:

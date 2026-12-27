@@ -17,6 +17,9 @@ from tests.test_pay_applications import (
     _two_line_job,
 )
 
+# every figure stored is its definition at the end of each test (#1843)
+pytestmark = pytest.mark.usefixtures("figures_agree")
+
 
 def _release_only_invoice(client, customer_id):
     """Bill 30,000 with 10% held, then release the 3,000 with no new work."""

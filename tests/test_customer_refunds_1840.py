@@ -32,6 +32,9 @@ from app.services.contact_balances import customer_balances
 from tests.test_accountant_role import ROLE_ACCOUNTANT, _login_as, _mk_user
 from tests.test_cash_basis import _invoice
 
+# every figure stored is its definition at the end of each test (#1843)
+pytestmark = pytest.mark.usefixtures("figures_agree")
+
 D = Decimal
 YEAR = "start_date=2026-01-01&end_date=2026-12-31"
 

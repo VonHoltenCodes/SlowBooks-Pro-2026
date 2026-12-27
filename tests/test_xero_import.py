@@ -5,8 +5,13 @@ import io
 
 from decimal import Decimal
 
+import pytest
+
 from app.models.accounts import Account, AccountType
 from app.models.transactions import Transaction, TransactionLine
+
+# every figure stored is its definition at the end of each test (#1843)
+pytestmark = pytest.mark.usefixtures("figures_agree")
 
 COA_CSV = (
     "Code,Name,Type,Description\n"

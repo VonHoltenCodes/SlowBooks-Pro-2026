@@ -138,12 +138,15 @@ def accounts(db: Session) -> list[Difference]:
 
 
 def items(db: Session) -> list[Difference]:
+    """Items whose stock is tracked: on another the quantity is only a note a
+    person typed, and nothing moves it."""
     return _differences(
         db,
         Item,
         defs.item_on_hand,
         "item_id",
         (("quantity_on_hand", "quantity"),),
+        where=(Item.track_inventory.is_(True),),
         order=(Item.name, Item.id),
     )
 

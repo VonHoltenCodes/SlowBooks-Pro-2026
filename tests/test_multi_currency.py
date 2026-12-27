@@ -9,6 +9,9 @@ from app.models.accounts import Account
 from app.models.transactions import Transaction, TransactionLine
 from app.services.currency import convert_lines
 
+# every figure stored is its definition at the end of each test (#1843)
+pytestmark = pytest.mark.usefixtures("figures_agree")
+
 # ── convert_lines ────────────────────────────────────────────────────────
 
 

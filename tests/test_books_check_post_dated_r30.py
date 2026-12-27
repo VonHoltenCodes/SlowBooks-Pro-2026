@@ -33,6 +33,8 @@ import pytest
 
 from app.models.contacts import Customer, Vendor
 from app.models.transactions import Transaction, TransactionLine
+from app.services.accounting import rebuild_stored_balances
+from app.services.cash_basis import default_basis_for
 from app.services.books_check import books_check
 from app.services.undeposited_funds import waiting_balance, waiting_items
 
@@ -407,9 +409,11 @@ def _seeded(db, lines, source_type, when):
                 account_id=account_id,
                 debit=Decimal(debit),
                 credit=Decimal(credit),
+                basis=default_basis_for(source_type),
             )
         )
     db.commit()
+    rebuild_stored_balances(db)  # as a posting keeps them (#1843)
     return txn
 
 
@@ -878,6 +882,13 @@ def answer_for(co, name, company):
 def test_the_whole_answer_is_what_it_was_before_this_change(co, name, company):
     answer = answer_for(co, name, company)
     before = json.loads(BASE_ANSWERS.read_text())[f"{name} / {company}"]
+    # the rows that came later (#1843) read what is stored, whatever its day:
+    # none of these books has a stored figure that is off
+    known = {r["key"] for r in before["rows"]}
+    later = [r for r in answer["rows"] if r["key"] not in known]
+    assert [r["key"] for r in later if r["status"] != "pass"] == []
+    answer["rows"] = [r for r in answer["rows"] if r["key"] in known]
+    answer["checked"] -= len(later)
     assert answer == before
     apart = {r["key"] for r in answer["rows"] if r["status"] == "difference"}
     assert apart == set(AS_BEFORE[name][1])

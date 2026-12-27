@@ -405,7 +405,7 @@
     "more_documents": 0,
     "name": "A/R Aging = Accounts Receivable",
     "ok": false,
-    "sentence": "The A/R Aging total is $134.40 and 1100 Accounts Receivable is $214.40, $80.00 apart. Look at the documents below: an invoice whose balance due drifted from what was paid and credited on it, or an entry posted straight to the account (a journal entry, a job cost entry) that names no customer, which no customer's balance carries. The Journal checks further down name a voided document still posting and a posted invoice with no journal entry.",
+    "sentence": "The A/R Aging total is $134.40 and 1100 Accounts Receivable is $214.40, $80.00 apart. Look at the documents below: an entry posted straight to the account (a journal entry, a job cost entry) that names no customer, which no customer's balance carries. The Journal checks further down name a voided document still posting and a posted invoice with no journal entry.",
     "status": "difference",
     "subledger": 134.4,
     "subledger_label": "A/R Aging total"
@@ -428,7 +428,7 @@
     "more_documents": 0,
     "name": "Customer balances = Accounts Receivable",
     "ok": false,
-    "sentence": "The customers' balances add up to $134.40 and 1100 Accounts Receivable is $214.40, $80.00 apart. Look at the documents below: a customer whose balance is not their A/R Aging row, an invoice whose balance due drifted, or an entry posted straight to the account.",
+    "sentence": "The customers' balances add up to $134.40 and 1100 Accounts Receivable is $214.40, $80.00 apart. Look at the documents below: a customer whose balance is not their A/R Aging row, or an entry posted straight to the account.",
     "status": "difference",
     "subledger": 134.4,
     "subledger_label": "Customer balances"
@@ -451,7 +451,7 @@
     "more_documents": 0,
     "name": "A/P Aging = Accounts Payable",
     "ok": false,
-    "sentence": "The A/P Aging total is $64.50 and 2000 Accounts Payable is $109.50, $45.00 apart. Look at the documents below: a bill whose balance due drifted from what was paid and credited on it, or an entry posted straight to the account (a journal entry, a job cost entry) that names no vendor, which no vendor's balance carries. The Journal checks further down name a voided document still posting and a posted bill with no journal entry.",
+    "sentence": "The A/P Aging total is $64.50 and 2000 Accounts Payable is $109.50, $45.00 apart. Look at the documents below: an entry posted straight to the account (a journal entry, a job cost entry) that names no vendor, which no vendor's balance carries. The Journal checks further down name a voided document still posting and a posted bill with no journal entry.",
     "status": "difference",
     "subledger": 64.5,
     "subledger_label": "A/P Aging total"
@@ -474,7 +474,7 @@
     "more_documents": 0,
     "name": "Vendor balances = Accounts Payable",
     "ok": false,
-    "sentence": "The vendors' balances add up to $64.50 and 2000 Accounts Payable is $109.50, $45.00 apart. Look at the documents below: a vendor whose balance is not their A/P Aging row, a bill whose balance due drifted, or an entry posted straight to the account.",
+    "sentence": "The vendors' balances add up to $64.50 and 2000 Accounts Payable is $109.50, $45.00 apart. Look at the documents below: a vendor whose balance is not their A/P Aging row, or an entry posted straight to the account.",
     "status": "difference",
     "subledger": 64.5,
     "subledger_label": "Vendor balances"
@@ -650,7 +650,7 @@
     "more_documents": 0,
     "name": "Pledge Aging = Accounts Receivable",
     "ok": false,
-    "sentence": "The Pledge Aging total is $134.40 and 1100 Accounts Receivable is $214.40, $80.00 apart. Look at the documents below: a pledge whose balance due drifted from what was paid and credited on it, or an entry posted straight to the account (a journal entry, a grant cost entry) that names no donor, which no donor's balance carries. The Journal checks further down name a voided document still posting and a posted pledge with no journal entry.",
+    "sentence": "The Pledge Aging total is $134.40 and 1100 Accounts Receivable is $214.40, $80.00 apart. Look at the documents below: an entry posted straight to the account (a journal entry, a grant cost entry) that names no donor, which no donor's balance carries. The Journal checks further down name a voided document still posting and a posted pledge with no journal entry.",
     "status": "difference",
     "subledger": 134.4,
     "subledger_label": "Pledge Aging total"
@@ -673,7 +673,7 @@
     "more_documents": 0,
     "name": "Donor balances = Accounts Receivable",
     "ok": false,
-    "sentence": "The donors' balances add up to $134.40 and 1100 Accounts Receivable is $214.40, $80.00 apart. Look at the documents below: a donor whose balance is not their Pledge Aging row, a pledge whose balance due drifted, or an entry posted straight to the account.",
+    "sentence": "The donors' balances add up to $134.40 and 1100 Accounts Receivable is $214.40, $80.00 apart. Look at the documents below: a donor whose balance is not their Pledge Aging row, or an entry posted straight to the account.",
     "status": "difference",
     "subledger": 134.4,
     "subledger_label": "Donor balances"
@@ -696,7 +696,7 @@
     "more_documents": 0,
     "name": "A/P Aging = Accounts Payable",
     "ok": false,
-    "sentence": "The A/P Aging total is $64.50 and 2000 Accounts Payable is $109.50, $45.00 apart. Look at the documents below: a bill whose balance due drifted from what was paid and credited on it, or an entry posted straight to the account (a journal entry, a grant cost entry) that names no vendor, which no vendor's balance carries. The Journal checks further down name a voided document still posting and a posted bill with no journal entry.",
+    "sentence": "The A/P Aging total is $64.50 and 2000 Accounts Payable is $109.50, $45.00 apart. Look at the documents below: an entry posted straight to the account (a journal entry, a grant cost entry) that names no vendor, which no vendor's balance carries. The Journal checks further down name a voided document still posting and a posted bill with no journal entry.",
     "status": "difference",
     "subledger": 64.5,
     "subledger_label": "A/P Aging total"
@@ -719,7 +719,7 @@
     "more_documents": 0,
     "name": "Vendor balances = Accounts Payable",
     "ok": false,
-    "sentence": "The vendors' balances add up to $64.50 and 2000 Accounts Payable is $109.50, $45.00 apart. Look at the documents below: a vendor whose balance is not their A/P Aging row, a bill whose balance due drifted, or an entry posted straight to the account.",
+    "sentence": "The vendors' balances add up to $64.50 and 2000 Accounts Payable is $109.50, $45.00 apart. Look at the documents below: a vendor whose balance is not their A/P Aging row, or an entry posted straight to the account.",
     "status": "difference",
     "subledger": 64.5,
     "subledger_label": "Vendor balances"

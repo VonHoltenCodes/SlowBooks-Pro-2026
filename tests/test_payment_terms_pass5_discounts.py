@@ -32,6 +32,9 @@ from tests.test_payment_terms_664 import (
     _vendor,
 )
 
+# every figure stored is its definition at the end of each test (#1843)
+pytestmark = pytest.mark.usefixtures("figures_agree")
+
 
 @pytest.fixture
 def discounted(client, db_session, seed_accounts, seed_customer):

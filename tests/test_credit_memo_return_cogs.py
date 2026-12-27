@@ -12,6 +12,8 @@ return as the P&L does."""
 
 from decimal import Decimal
 
+import pytest
+
 from app.models.items import InventoryMovement, Item, ItemType, MovementType
 from app.models.transactions import Transaction
 from app.services.accounting import _q
@@ -29,6 +31,9 @@ from tests.test_item_cogs_account import (
     _set_qty,
     _sub_cogs,
 )
+
+# every figure stored is its definition at the end of each test (#1843)
+pytestmark = pytest.mark.usefixtures("figures_agree")
 
 PERIOD = "start_date=2026-01-01&end_date=2026-12-31"
 

@@ -11,6 +11,7 @@ import pytest
 from app.models.collections import CustomerStatement
 from app.models.contacts import Customer
 from app.models.invoices import Invoice, InvoiceStatus
+from app.models.payments import Payment, PaymentAllocation
 from app.services import collections as svc
 from app.services.settings_service import set_setting
 
@@ -43,6 +44,24 @@ def mail(monkeypatch, db_session):
     set_setting(db_session, "smtp_host", "smtp.test")
     db_session.commit()
     return calls
+
+
+def _paid(db, number, customer, when):
+    """A $10 invoice and the payment that paid it, both on `when`."""
+    invoice = Invoice(
+        invoice_number=number,
+        customer_id=customer.id,
+        status=InvoiceStatus.PAID,
+        date=when,
+        due_date=when,
+        total=Decimal(10),
+        amount_paid=Decimal(10),
+        balance_due=Decimal(0),
+    )
+    payment = Payment(customer_id=customer.id, date=when, amount=Decimal(10))
+    payment.allocations.append(PaymentAllocation(invoice=invoice, amount=Decimal(10)))
+    db.add_all([invoice, payment])
+    db.commit()
 
 
 def _cust(db, name, email="x@example.com", balance=100, monthly=True, **kw):
@@ -106,17 +125,7 @@ def test_candidates_need_the_flag_and_a_balance_or_activity(client, db_session):
     gone = _cust(db_session, "Inactive", balance=50)
     gone.is_active = False
     for who, days in ((busy, 10), (old, 90)):
-        db_session.add(
-            Invoice(
-                invoice_number=f"S-{who.id}",
-                customer_id=who.id,
-                status=InvoiceStatus.PAID,
-                date=_today() - timedelta(days=days),
-                total=10,
-                balance_due=0,
-            )
-        )
-    db_session.commit()
+        _paid(db_session, f"S-{who.id}", who, _today() - timedelta(days=days))
     got = _due(client)
     assert sorted(got) == ["Flagged owes", "Flagged zero busy"]
     row = got["Flagged owes"]
@@ -218,18 +227,7 @@ def test_a_property_whose_tenants_owe_is_on_the_list(client, db_session):
     )
     db_session.add(t2)
     db_session.commit()
-    db_session.add(
-        Invoice(
-            invoice_number="RENT-2",
-            customer_id=t2.id,
-            status=InvoiceStatus.PAID,
-            date=_today() - timedelta(days=3),
-            due_date=_today(),
-            total=Decimal(10),
-            balance_due=Decimal(0),
-        )
-    )
-    db_session.commit()
+    _paid(db_session, "RENT-2", t2, _today() - timedelta(days=3))
     assert _due(client)["Elm St"]["balance"] == 0
 
 

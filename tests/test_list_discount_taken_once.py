@@ -8,6 +8,8 @@ discount_taken is what the document's own GET says, and the offer on the
 rows that have not taken theirs is unchanged.
 """
 
+import pytest
+
 from tests.test_no_nplus1_in_list_endpoints import _count_selects
 from tests.test_payment_terms_pass5_terms import (
     TWO_TEN,
@@ -18,6 +20,9 @@ from tests.test_payment_terms_pass5_terms import (
     _term,
     _vendor,
 )
+
+# every figure stored is its definition at the end of each test (#1843)
+pytestmark = pytest.mark.usefixtures("figures_agree")
 
 
 def _touching(stmts, table):

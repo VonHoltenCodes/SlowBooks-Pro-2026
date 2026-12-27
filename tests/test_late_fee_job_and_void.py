@@ -12,9 +12,13 @@ customer balance, A/R (1100) and the job's A/R all return to zero.
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
 from sqlalchemy import func
 
 from app.models.transactions import Transaction, TransactionLine
+
+# every figure stored is its definition at the end of each test (#1843)
+pytestmark = pytest.mark.usefixtures("figures_agree")
 
 
 def _ar_net(db_session, ar_id, job_id=None):

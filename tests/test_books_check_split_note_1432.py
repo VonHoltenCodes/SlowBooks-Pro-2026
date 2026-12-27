@@ -28,6 +28,7 @@ from app.models.invoices import Invoice
 from app.models.settings import Settings
 from app.models.transactions import BASIS_CASH, Transaction, TransactionLine
 from app.services import dashboard_widgets, system_accounts
+from app.services.cash_basis import default_basis_for
 from app.services.books_check import books_check
 from app.services.system_accounts import (
     EVIDENCE,
@@ -73,7 +74,7 @@ def _entry(db, source_type, lines, cash=False):
                 account_id=account_id,
                 debit=Decimal(debit),
                 credit=Decimal(credit),
-                basis=BASIS_CASH if cash else "both",
+                basis=BASIS_CASH if cash else default_basis_for(source_type),
             )
         )
     db.commit()

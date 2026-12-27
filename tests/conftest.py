@@ -670,6 +670,17 @@ def figures_agree(db_session):
 
 
 @pytest.fixture
+def imported_figures_agree(figures_agree, db_session):
+    """`figures_agree` for a file that calls an importer's own steps: the
+    import ends by giving its payments their cash-basis lines, so that is
+    done here first."""
+    yield
+    from app.services.cash_basis import backfill_after_import
+
+    backfill_after_import(db_session)
+
+
+@pytest.fixture
 def legacy_admin_token(db_session):
     """make(label) → the secret of an admin-role API token, written to the
     database the way one made before 2.29.0 is. None are made now (#434),

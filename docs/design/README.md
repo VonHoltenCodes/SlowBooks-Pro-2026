@@ -14,6 +14,7 @@ exists.
 | [canada.md](canada.md) | PARKED — scoped, sized, deliberately not started (2026-09-03) |
 | [account-detail-types.md](account-detail-types.md) | BUILT for 2.27.0 (both PRs; "as built" sections record the departures) — QuickBooks' fifteen detail types on the chart, current vs long-term on the Balance Sheet (#390, 2026-10-22) |
 | [cash-basis.md](cash-basis.md) | DESIGN + step 1 built on its branch — a basis on every ledger line, cash recognition written at payment, P&L and Balance Sheet switch (#483, 2026-10-26) |
+| [one-definition.md](one-definition.md) | STAGE ONE BUILT for 2.34.0 — each derived figure defined once, as a database view; triggers and a derived cash basis are the stages after it (#1843, 2026-12-26) |
 
 A parked design is not a backlog item. If one of these gets built it will be
 because someone asked for it, not because it was written down.

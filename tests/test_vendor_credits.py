@@ -17,6 +17,9 @@ from app.models.accounts import Account
 from app.models.items import InventoryMovement, MovementType
 from app.models.transactions import Transaction, TransactionLine
 
+# every figure stored is its definition at the end of each test (#1843)
+pytestmark = pytest.mark.usefixtures("figures_agree")
+
 
 @pytest.fixture
 def vendor(client):

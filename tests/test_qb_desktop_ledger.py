@@ -22,9 +22,14 @@ import io
 from decimal import Decimal
 from pathlib import Path
 
+import pytest
+
 from app.models.accounts import Account, AccountType
 from app.models.transactions import Transaction, TransactionLine
 from app.services.qb_ledger_import import SOURCE_TYPE
+
+# every figure stored is its definition at the end of each test (#1843)
+pytestmark = pytest.mark.usefixtures("figures_agree")
 
 FIXTURE = (
     Path(__file__).resolve().parent
