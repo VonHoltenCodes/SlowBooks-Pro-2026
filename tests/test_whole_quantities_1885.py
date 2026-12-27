@@ -812,4 +812,11 @@ def test_the_settings_page_asks_both_and_says_what_off_covers():
 def test_the_item_form_has_the_box_for_every_item_type():
     js = _source("js/items.js")
     assert 'name="allows_fractional_quantity"' in js
-    assert "allows_fractional_quantity: form.allows_fractional_quantity" in js
+    assert (
+        "if (form.allows_fractional_quantity) data.allows_fractional_quantity = "
+        "form.allows_fractional_quantity.checked;" in js
+    )
+    # shown only while the company allows fractions, and offered whatever
+    # the item's type: it sits outside the product-only groups
+    assert "${ItemsPage.companyAllowsFractions() ? `<div" in js
+    assert "An inventory adjustment can make it one." in js
