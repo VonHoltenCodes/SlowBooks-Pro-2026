@@ -757,6 +757,9 @@ def statement_activity(
     # the payments the bank had returned by then (#1841): each keeps its line,
     # and the return is one of its own that takes it back
     returns = source.returns([p.id for p in payments])
+    # the journal lines each is applied to (#1288): the entries are lines of
+    # their own here and the payment is listed whole, so only its words differ
+    on_ledger = source.on_ledger([p.id for p in payments])
 
     def numbers(docs):
         return ", ".join(f"#{d.invoice_number}" for d in docs if d is not None)
@@ -941,6 +944,10 @@ def statement_activity(
         paid = numbers(a.invoice for a in here)
         if paid:
             parts.append(f"applied to {paid}")
+        settles = on_ledger.get(p.id, []) if own else []
+        for a in settles:
+            entry = f"journal entry {a.reference}" if a.reference else "a journal entry"
+            parts.append(f"${a.amount:,.2f} applied to {entry}")
         given_back = payment_refunds.get(p.id, [])
         add_refunds(
             "payment",
@@ -952,13 +959,14 @@ def statement_activity(
         if back:
             parts.append(f"${back:,.2f} refunded")
             left -= back
+        left -= sum((a.amount for a in settles), Decimal(0))
         if p.id in returns:
             left = Decimal(0)  # no credit of theirs any more
         if left > 0:
             left_text = f"{code} {left:,.2f}" if code else f"${left:,.2f}"
             parts.append(
                 words.text(f"{left_text} not applied to an invoice yet")
-                if paid or back
+                if paid or back or settles
                 else words.text("not applied to an invoice yet")
             )
         events.append(

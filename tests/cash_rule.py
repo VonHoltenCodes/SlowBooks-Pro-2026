@@ -405,6 +405,7 @@ def expected(db) -> dict[tuple, Decimal]:
     with a closed period is expected as it is on file."""
     from app.services import control_accounts, customer_refunds, returned_checks
     from app.services.currency import to_home
+    from app.services.voids import voided_transaction_ids
 
     ar = control_accounts.find(db, "1100")
     ap = control_accounts.find(db, "2000")
@@ -465,6 +466,19 @@ def expected(db) -> dict[tuple, Decimal]:
                         (returned[p.id].id, -amount)
                     )
             left = _q(p.amount) - sum((_q(a.amount) for a in p.allocations), ZERO)
+            # money on a journal line (#1288) whose entry counts on its own
+            left -= sum(
+                (
+                    _q(a.amount)
+                    for a in p.ledger_applications
+                    if a.transaction_id not in voided_transaction_ids(db, entries)
+                    and any(
+                        ln.basis == "both" and ln.account_id not in (ar, ap)
+                        for ln in entries[a.transaction_id].lines
+                    )
+                ),
+                ZERO,
+            )
             if left > 0:
                 rate = p.exchange_rate or Decimal("1")
                 unapplied.append((p, _q(to_home(left, rate)), is_invoice))

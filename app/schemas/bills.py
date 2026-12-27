@@ -26,6 +26,7 @@ from app.schemas.common import (
     quantity_text,
 )
 from app.schemas.invoices import DiscountTaken, RateOut
+from app.schemas.payments import LedgerApplicationCreate, LedgerApplicationResponse
 from app.schemas.attachments import PendingAttachmentIds
 
 
@@ -363,6 +364,10 @@ class BillPaymentCreate(StrictModel):
     # Pay a Sub whose COI has expired anyway (#553); recorded on the payment.
     coi_override: bool = False
     allocations: list[BillPaymentAllocationCreate] = []
+    # The journal lines on Accounts Payable it is applied to (#1288), beside
+    # the bills. When a payment is replaced, leaving this out keeps the ones
+    # it has; an empty list drops them.
+    ledger_applications: Optional[list[LedgerApplicationCreate]] = None
     # Where the allocations' discounts post (#664): required when one takes
     # a discount, refused when none does.
     discount_account_id: Optional[StrictId] = None
@@ -426,6 +431,8 @@ class BillPaymentResponse(BaseModel):
     # Which bills this payment paid, and how much of each — the bill's view
     # lists its payments from here so one can be voided on screen.
     allocations: list[BillPaymentAllocationResponse] = []
+    # The journal lines it is applied to (#1288); empty when none.
+    ledger_applications: list[LedgerApplicationResponse] = []
     # The early-payment discounts taken with it (#664); empty when none.
     discounts: list["BillPaymentDiscountResponse"] = []
     # A discount taken against the terms (#665): who, on what, and why.

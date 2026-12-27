@@ -38,7 +38,7 @@ SlowBooks-Pro-2026/
 │   ├── main.py               # FastAPI app + the routers, role policy, startup checks
 │   ├── config.py             # Environment-based settings (CORS, origins)
 │   ├── database.py           # SQLAlchemy engine + session + table auto-creation
-│   ├── models/               # 71 model modules (164 tables)
+│   ├── models/               # 71 model modules (169 tables)
 │   │   ├── accounts.py       # Chart of Accounts (self-referencing)
 │   │   ├── contacts.py       # Customers + Vendors
 │   │   ├── items.py          # Products, services, materials, labor

@@ -71,6 +71,14 @@ const PaymentsPage = {
             }
             allocHtml += `</tbody></table></div>`;
         }
+        // the journal lines it settles (#1288), each opening its entry
+        if ((p.ledger_applications || []).length) {
+            allocHtml += `<h4 style="margin:12px 0 8px;">Applied to Journal Entries</h4>
+                <div class="table-container"><table><thead><tr>
+                <th scope="col">Date</th><th scope="col">Journal Entry</th><th scope="col">Description</th><th scope="col" class="amount">Amount</th></tr></thead><tbody>
+                ${p.ledger_applications.map(a => `<tr><td>${formatDate(a.date)}</td><td><a href="#/journal/${Number(a.transaction_id)}" data-row-open style="color:var(--text-link); text-decoration:none;">${escapeHtml(a.reference || `#${Number(a.transaction_id)}`)}</a></td><td>${escapeHtml(a.description || '')}</td><td class="amount">${formatCurrency(a.amount)}</td></tr>`).join('')}
+                </tbody></table></div>`;
+        }
         // the early-payment discounts the customer took with it (#664)
         if ((p.discounts || []).length) {
             allocHtml += `<h4 style="margin:12px 0 8px;">Discounts taken</h4>
@@ -104,7 +112,7 @@ const PaymentsPage = {
             </div>
             ${allocHtml}
             ${unapplied > 0 ? `<div style="margin:12px 0; padding:8px 10px; border-radius:4px; background:#fff4d6; color:#7a5500;">
-                ${formatCurrency(unapplied)} of this payment is not applied to any ${Terms.text('invoice')} yet; it is a credit for this ${Terms.text('customer')}.
+                ${formatCurrency(unapplied)} of this payment is not applied to any ${Terms.text('invoice')}${(p.ledger_applications || []).length ? ' or journal entry' : ''} yet; it is a credit for this ${Terms.text('customer')}.
                 <button class="btn btn-sm btn-primary" style="margin-left:8px;" onclick="PaymentsPage.showApplyCredit('payment', ${p.id}, ${p.customer_id})">Apply to ${T('Invoices')}</button>
                 <button class="btn btn-sm btn-secondary" data-write onclick="CustomerRefunds.show('payment', ${p.id})">Refund</button>
             </div>` : ''}
@@ -255,6 +263,9 @@ const PaymentsPage = {
         // (null): the form leaves that question to the server's answer.
         const homeCur = String((typeof App !== 'undefined' && App.settings && App.settings.home_currency) || 'USD').toUpperCase();
         const foreignPay = !!p.currency && String(p.currency).toUpperCase() !== homeCur;
+        // what it has on journal entries (#1288) stays there on Save
+        const onLedger = (p.ledger_applications || []).reduce((sum, a) => sum + PaymentsPage._cents(a.amount), 0);
+        PaymentsPage._onLedger = onLedger ? { customer: String(p.customer_id), cents: onLedger } : null;
         PaymentsPage._giveBackDeposit = {
             id: String(p.deposit_to_account_id || ''),
             unapplied: PaymentsPage._cents(p.unapplied),
@@ -292,12 +303,22 @@ const PaymentsPage = {
         if (parseFloat(p.processing_fee) > 0) {
             form.insertAdjacentHTML('afterbegin', `<p id="payment-fee-note" style="font-size:12px; margin:0 0 8px;">${formatCurrency(p.processing_fee)} of this payment is a processing fee, and stays one when you save. To change the fee, void the payment and receive it again from its bank line.</p>`);
         }
+        if (onLedger) {
+            form.insertAdjacentHTML('afterbegin', `<p id="payment-ledger-note" style="font-size:12px; margin:0 0 8px;">${formatCurrency(onLedger / 100)} of this payment is applied to journal entries, and stays applied when you save. To take it off, void the payment and receive it again.</p>`);
+        }
         // an edit is one payment: no Save & New (#1006)
         form.querySelector('[data-save-new]')?.remove();
         Replace.mark(form, 'payment', id);
     },
     _giveBack: null,
     _giveBackDeposit: null,
+    // An edited payment's part on journal entries (#1288): the server keeps
+    // it on the new payment while the customer is the same.
+    _onLedger: null,
+    _ledgerCents() {
+        const kept = PaymentsPage._onLedger;
+        return kept && String($('#payment-form [name="customer_id"]')?.value) === kept.customer ? kept.cents : 0;
+    },
     // Customer deposit and retainer accounts on the open form (#1237)
     _retainerIds: new Set(),
 
@@ -310,6 +331,7 @@ const PaymentsPage = {
         PaymentsPage._requestKey = null; // a new form, a new key (#292)
         PaymentsPage._giveBack = null;
         PaymentsPage._giveBackDeposit = null;
+        PaymentsPage._onLedger = null;
         const [customers, accounts] = await Promise.all([
             API.get('/customers?active_only=true&tree=1'),
             API.get('/accounts'),
@@ -574,7 +596,7 @@ const PaymentsPage = {
     _autoApply() {
         const host = $('#payment-invoices');
         const inputs = host ? [...host.querySelectorAll('.alloc-amount')] : [];
-        let left = PaymentsPage._cents($('[name="amount"]')?.value);
+        let left = PaymentsPage._cents($('[name="amount"]')?.value) - PaymentsPage._ledgerCents();
         for (const input of inputs) {
             // what is left to pay once the discount on it is taken (#664):
             // the one the person typed, else the one the terms suggest
@@ -674,7 +696,7 @@ const PaymentsPage = {
 
     _remainingCents() {
         const total = PaymentsPage._cents($('[name="amount"]')?.value);
-        let allocated = 0;
+        let allocated = PaymentsPage._ledgerCents();
         // Scope to the invoice table so we never pick up a stray .alloc-amount
         // from another view that happens to be in the DOM.
         const host = $('#payment-invoices');

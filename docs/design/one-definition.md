@@ -26,7 +26,9 @@ says otherwise. Each has one row per record, keyed by its id.
 | `sbp_vendor_credit_remaining` | `vendor_credit_id` | Total, applied, `balance_remaining` |
 | `sbp_payment_remaining` | `payment_id` | Amount, applied, refunded, `unapplied` and `home_unapplied` |
 | `sbp_bill_payment_remaining` | `bill_payment_id` | The same for a bill payment |
-| `sbp_customer_balance` | `customer_id` | Open invoices, less credits left, less unapplied payments, plus journal lines on Accounts Receivable naming the customer: `balance` |
+| `sbp_receivable_line` | `transaction_line_id` | A standing journal line on Accounts Receivable that names a customer: `amount`, what standing payments applied to it (#1288), `remaining` |
+| `sbp_payable_line` | `transaction_line_id` | The same on Accounts Payable, for a vendor |
+| `sbp_customer_balance` | `customer_id` | Open invoices, less credits left, less unapplied payments, plus what remains of the journal lines on Accounts Receivable naming the customer: `balance` |
 | `sbp_vendor_balance` | `vendor_id` | The same on Accounts Payable |
 | `sbp_account_balance` | `account_id` | Debits, credits and `balance`, on the account's normal side |
 | `sbp_item_on_hand` | `item_id` | The sum of the item's movements |
@@ -197,7 +199,7 @@ a document any more, except as a closed period's record (below).
 | View | What it says |
 |---|---|
 | `sbp_cash_settlement` | What settled each invoice and bill, entry by entry: payments, returned payments (negative), early-payment discounts |
-| `sbp_cash_unapplied` | Money received or paid on no document yet |
+| `sbp_cash_unapplied` | Money received or paid on no document yet. Money applied to a journal line (#1288) is not here when its entry posts an account besides Accounts Receivable and Payable on both bases: the entry counts on its own date. When it does not (a balance moved between names, an opening balance on the accrual basis only) the money is still here |
 | `sbp_cash_release` | Whose held retainage each release gives back |
 | `sbp_cash_own_line`, `sbp_cash_document_line` | What a document has to recognize, line by line |
 | `sbp_cash_recognized` | What each settlement recognized, line by line |

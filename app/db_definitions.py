@@ -126,6 +126,24 @@ bill_payment_remaining = _view(
     _money("unapplied"),
     _money("home_unapplied"),
 )
+receivable_line = _view(
+    "sbp_receivable_line",
+    Column("transaction_line_id", Integer, primary_key=True),
+    Column("transaction_id", Integer),
+    Column("customer_id", Integer),
+    _money("amount"),
+    _money("applied"),
+    _money("remaining"),
+)
+payable_line = _view(
+    "sbp_payable_line",
+    Column("transaction_line_id", Integer, primary_key=True),
+    Column("transaction_id", Integer),
+    Column("vendor_id", Integer),
+    _money("amount"),
+    _money("applied"),
+    _money("remaining"),
+)
 customer_balance = _view(
     "sbp_customer_balance",
     Column("customer_id", Integer, primary_key=True),
@@ -310,26 +328,38 @@ def _voided_entries() -> str:
     return " UNION ALL ".join(parts)
 
 
-def _journal(number: str, documents, amount: str, party: str) -> str:
-    """The lines on a control account naming the contact that are not the
-    posting of one of its documents, nor voided (control_journal_lines)."""
+def _control_line(side: dict, number: str, documents, amount: str, party: str) -> str:
+    """Each line on a control account that names a contact, is not the posting
+    of one of its documents and is not voided (control_journal_lines), signed
+    as the account grows, with what payments that stand settled of it (#1288).
+    A payment the bank returned settles nothing."""
     from app.services.control_accounts import expected_type
 
+    s = side
     not_documents = " AND ".join(
         f"COALESCE(t.source_type, '') NOT LIKE '{d.replace('_', '!_')}%' ESCAPE '!'"
         for d in documents
     )
-    return _sum(
-        amount,
-        "transaction_lines l JOIN transactions t ON t.id = l.transaction_id "
+    live = _NOT_VOIDED.format("p")
+    if s["returns"]:
+        live = f"{live} AND NOT {_returned('p.id')}"
+    settled = _sum(
+        "la.amount",
+        f"{s['ledger']} la JOIN {s['payments']} p ON p.id = la.{s['payment_id']} "
+        f"WHERE la.transaction_line_id = l.id AND {live}",
+    )
+    return (
+        f"SELECT l.id AS transaction_line_id, l.transaction_id, {party} AS {s['party']}, "
+        f"{amount} AS amount, {settled} AS applied, {amount} - {settled} AS remaining "
+        "FROM transaction_lines l JOIN transactions t ON t.id = l.transaction_id "
         # "+ 0" keeps the contact's own index in use: read by the account,
         # each contact would go through every line on Accounts Receivable
         "JOIN accounts a ON a.id = l.account_id + 0 "
-        f"WHERE {party} AND a.account_number = '{number}' "
+        f"WHERE {party} IS NOT NULL AND a.account_number = '{number}' "
         f"AND a.account_type = '{expected_type(number).upper()}' "
         f"AND l.basis <> 'cash' AND {not_documents} "
         "AND COALESCE(t.source_type, '') NOT LIKE '%!_void' ESCAPE '!' "
-        f"AND t.id NOT IN ({_voided_entries()})",
+        f"AND t.id NOT IN ({_voided_entries()})"
     )
 
 
@@ -396,6 +426,8 @@ _INVOICES = {
     "id": "invoice_id",
     "party": "customer_id",
     "allocations": "payment_allocations",
+    "ledger": "payment_ledger_applications",
+    "ledger_line": "sbp_receivable_line",
     "payments": "payments",
     "payment_id": "payment_id",
     "applications": "credit_applications",
@@ -410,6 +442,8 @@ _BILLS = {
     "id": "bill_id",
     "party": "vendor_id",
     "allocations": "bill_payment_allocations",
+    "ledger": "bill_payment_ledger_applications",
+    "ledger_line": "sbp_payable_line",
     "payments": "bill_payments",
     "payment_id": "bill_payment_id",
     "applications": "vendor_credit_applications",
@@ -447,9 +481,20 @@ def _credit(side: dict, refunds: str) -> str:
     )
 
 
+def _on_ledger(side: dict, only: str = "") -> str:
+    """What of a payment is applied to journal lines that stand (#1288)."""
+    s = side
+    return _sum(
+        "la.amount",
+        f"{s['ledger']} la JOIN {s['ledger_line']} jl "
+        "ON jl.transaction_line_id = la.transaction_line_id "
+        f"WHERE la.{s['payment_id']} = p.id{only}",
+    )
+
+
 def _payment(dialect: str, side: dict, refunds: str) -> str:
     """What is left of a payment: its amount, less what was applied to
-    documents that stand, less what was paid back. Nothing is left of a void
+    documents and journal lines that stand, less what was paid back. Nothing is left of a void
     one, or of one the bank returned. One applied for more than it came to
     (an import can) has nothing left; it is not owed back."""
     s = side
@@ -477,23 +522,23 @@ def _payment(dialect: str, side: dict, refunds: str) -> str:
         "AS home_unapplied "
         f"FROM (SELECT p.id, p.{s['party']}, p.exchange_rate, "
         f"COALESCE(p.amount, 0) AS amount, {refunded_inner}"
-        f"{applied} AS amount_applied, CASE WHEN {live} THEN 1 ELSE 0 END AS live "
+        f"{applied} + {_on_ledger(s)} AS amount_applied, "
+        f"CASE WHEN {live} THEN 1 ELSE 0 END AS live "
         f"FROM {s['payments']} p) x"
     )
 
 
-def _contact(table: str, party: str, documents: str, parts: dict, journal: str) -> str:
+def _contact(table: str, party: str, documents: str, parts: dict) -> str:
     inner = ", ".join(
         f"{_sum(f'v.{column}', f'{view} v WHERE v.{party} = c.id')} AS {name}"
         for name, (view, column) in parts.items()
     )
-    names = [*parts, "journal_lines"]
     return (
         f"SELECT x.id AS {party}, "
-        + ", ".join(f"ROUND(x.{n}, 2) AS {n}" for n in names)
+        + ", ".join(f"ROUND(x.{n}, 2) AS {n}" for n in parts)
         + f", ROUND(x.{documents} - x.open_credits - x.unapplied_payments "
         "+ x.journal_lines, 2) AS balance "
-        f"FROM (SELECT c.id, {inner}, {journal} AS journal_lines FROM {table} c) x"
+        f"FROM (SELECT c.id, {inner} FROM {table} c) x"
     )
 
 
@@ -510,6 +555,21 @@ def definitions(dialect: str) -> dict[str, str]:
             _INVOICES, _refunded("credit_memo_refund", "d.id")
         ),
         "sbp_vendor_credit_remaining": _credit(_BILLS, ""),
+        "sbp_receivable_line": _control_line(
+            _INVOICES,
+            RECEIVABLE,
+            AR_DOCUMENTS,
+            "(l.debit - l.credit)",
+            "l.customer_id",  # the line's own customer (#606)
+        ),
+        "sbp_payable_line": _control_line(
+            _BILLS,
+            PAYABLE,
+            AP_DOCUMENTS,
+            "(l.credit - l.debit)",
+            # the entry's vendor (#491): a ledger line names none of its own
+            "t.vendor_id",
+        ),
         "sbp_payment_remaining": _payment(
             dialect, _INVOICES, _refunded("payment_refund", "p.id")
         ),
@@ -522,11 +582,8 @@ def definitions(dialect: str) -> dict[str, str]:
                 "open_invoices": ("sbp_invoice_settlement", "home_balance_due"),
                 "open_credits": ("sbp_credit_memo_remaining", "balance_remaining"),
                 "unapplied_payments": ("sbp_payment_remaining", "home_unapplied"),
+                "journal_lines": ("sbp_receivable_line", "remaining"),
             },
-            # the line's own customer (#606)
-            _journal(
-                RECEIVABLE, AR_DOCUMENTS, "l.debit - l.credit", "l.customer_id = c.id"
-            ),
         ),
         "sbp_vendor_balance": _contact(
             "vendors",
@@ -536,9 +593,8 @@ def definitions(dialect: str) -> dict[str, str]:
                 "open_bills": ("sbp_bill_settlement", "home_balance_due"),
                 "open_credits": ("sbp_vendor_credit_remaining", "balance_remaining"),
                 "unapplied_payments": ("sbp_bill_payment_remaining", "home_unapplied"),
+                "journal_lines": ("sbp_payable_line", "remaining"),
             },
-            # the entry's vendor (#491): a ledger line names none of its own
-            _journal(PAYABLE, AP_DOCUMENTS, "l.credit - l.debit", "t.vendor_id = c.id"),
         ),
         "sbp_account_balance": (
             "SELECT x.id AS account_id, ROUND(x.debits, 2) AS debits, "
@@ -772,7 +828,20 @@ def _cash_settlements(dialect: str) -> str:
 def _cash_unapplied(dialect: str) -> str:
     """The part of a payment on no document, at the payment's own rate: what
     is still so today, so money applied later counts as applied on the day it
-    came in. A return takes it back whole and a refund the part paid back."""
+    came in. A return takes it back whole and a refund the part paid back.
+
+    Money applied to a journal line (#1288) is not unapplied: the entry counts
+    on the cash basis on its own date, so the payment has nothing of it to
+    recognize. An entry that counts nothing itself on the cash basis (one that
+    only moves a balance between customers or vendors, or an opening balance
+    on the accrual basis only) leaves the money on no document here."""
+
+    counted = (
+        " AND EXISTS (SELECT 1 FROM transaction_lines ol "
+        "WHERE ol.transaction_id = jl.transaction_id AND ol.basis = 'both' "
+        f"AND ol.account_id NOT IN (COALESCE({_account('1100')}, 0), "
+        f"COALESCE({_account('2000')}, 0)))"
+    )
 
     def left(s: dict) -> str:
         applied = _sum(
@@ -780,7 +849,9 @@ def _cash_unapplied(dialect: str) -> str:
             f"{s['allocations']} pa JOIN {s['table']} i ON i.id = pa.{s['id']} "
             f"WHERE pa.{s['payment_id']} = p.id",
         )
-        amount = f"ROUND(COALESCE(p.amount, 0) - {applied}, 2)"
+        amount = (
+            f"ROUND(COALESCE(p.amount, 0) - {applied} - {_on_ledger(s, counted)}, 2)"
+        )
         return _cents(dialect, _home(dialect, amount, "p.exchange_rate"))
 
     live = f"p.transaction_id IS NOT NULL AND {_NOT_VOIDED.format('p')}"
@@ -1327,7 +1398,14 @@ def _tables() -> set[str]:
         *(
             side[key]
             for side in (_INVOICES, _BILLS)
-            for key in ("table", "allocations", "payments", "applications", "credits")
+            for key in (
+                "table",
+                "allocations",
+                "ledger",
+                "payments",
+                "applications",
+                "credits",
+            )
         ),
     }
 

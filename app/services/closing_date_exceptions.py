@@ -45,6 +45,8 @@ _RECORD_WORDS = {
     "bill_payments": "bill payment",
     "payments": "payment",
     "payment_allocations": "payment allocation",
+    "payment_ledger_applications": "payment applied to a journal line",
+    "bill_payment_ledger_applications": "bill payment applied to a journal line",
     "credit_memos": "credit memo",
     "vendor_credits": "vendor credit",
     "deposits": "deposit",
