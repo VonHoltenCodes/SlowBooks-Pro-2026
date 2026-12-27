@@ -316,7 +316,10 @@ def build_registry(client) -> Registry:
         ("create_item", "Create an item", tools.create_item,
          "Create an item. Required: name and item_type.", "An item"),
         ("create_invoice", "Create an invoice", tools.create_invoice,
-         "Create an invoice. Required: customer_id, date and lines.",
+         ("Create an invoice, posted to the books as it is saved. Required: "
+          "customer_id, date and lines. status \"draft\" saves it without "
+          "posting; post_operation on /api/invoices/{invoice_id}/post posts "
+          "it."),
          "An invoice"),
         ("create_bill", "Enter a bill", tools.create_bill,
          "Enter a vendor's bill. Required: vendor_id, date and lines.",
