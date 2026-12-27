@@ -44,9 +44,7 @@ def _walk(url):
             # every item there was allows fractions, as it always did, and
             # no count was touched
             rows = conn.execute(
-                sa.text(
-                    f"SELECT id, {COLUMN}, quantity_on_hand FROM items ORDER BY id"
-                )
+                sa.text(f"SELECT id, {COLUMN}, quantity_on_hand FROM items ORDER BY id")
             ).all()
             assert [(r[0], bool(r[1]), float(r[2])) for r in rows] == [
                 (1, True, 2.5),

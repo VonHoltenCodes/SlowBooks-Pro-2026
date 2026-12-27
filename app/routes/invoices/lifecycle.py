@@ -45,6 +45,7 @@ from app.services.draft_invoices import is_draft, refuse_if_draft
 from app.services.sub_customers import invoice_addresses
 from app.services.terminology import document_reference, said, terms_from_db
 from app.services.stored_figures import settled
+from app.services import whole_quantities
 
 
 @router.post("/{invoice_id}/void", response_model=InvoiceResponse)
@@ -354,6 +355,8 @@ def post_draft_invoice(
         ask="Post it anyway?",
     )
     stock_warnings = warn_or_refuse_oversell(db, lines)
+    # the draft's lines were checked when it was saved, and stand (#1885)
+    whole_quantities.quantities_stand(db)
 
     invoice.subtotal = subtotal
     invoice.tax_amount = tax_amount
@@ -989,6 +992,8 @@ def duplicate_invoice(
         # must hit the inventory ledger just like create_invoice does.
         db.flush()
         db.refresh(new_invoice)
+        # the copy carries the original's quantities as saved (#1885)
+        whole_quantities.quantities_stand(db)
         post_sale_for_invoice(db, new_invoice, txn_date=today)
 
     db.commit()

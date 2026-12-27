@@ -179,6 +179,27 @@ def _check_po_line(db: Session, ticket: FieldTicket, po_line_id) -> None:
         )
 
 
+def refuse_fractional_quantities(db: Session, lines, saved=()) -> None:
+    """A ticket line's quantity of a whole-only item is a whole number
+    (#1885): a material line's item, and on a delivery ticket the item of
+    the purchase order line received on. ``saved`` is the ticket's stored
+    lines when this is an edit: a line sent back as it was saved stands."""
+    from app.models.purchase_orders import PurchaseOrderLine
+    from app.services import whole_quantities
+
+    def named(rows):
+        out = []
+        for ln in rows or ():
+            item_id = ln.item_id
+            if not item_id and ln.po_line_id:
+                po_line = db.get(PurchaseOrderLine, ln.po_line_id)
+                item_id = po_line.item_id if po_line is not None else None
+            out.append({"item_id": item_id, "quantity": ln.quantity})
+        return out
+
+    whole_quantities.refuse_fractional_lines(db, named(lines), named(saved))
+
+
 def set_lines(db: Session, ticket: FieldTicket, lines) -> None:
     """Replace a ticket's lines, filling the defaults: the ticket's cost code,
     a cost type from the line type, the cost rate from the employee /
@@ -1352,6 +1373,10 @@ def post_material_slip(
     )
     jc.transaction_id = txn.id
     jc.total = sum((_q(ln.amount) for ln in jc.lines), _ZERO)
+    # the slip's quantities were checked when it was saved, and stand (#1885)
+    from app.services import whole_quantities
+
+    whole_quantities.quantities_stand(db)
     for item, qty, unit_cost in issues:
         mv = _append_at_cost(
             db,

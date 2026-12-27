@@ -20,6 +20,7 @@ from typing import Any, Callable
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.services import whole_quantities
 from app.services.audit import log_event
 
 
@@ -267,9 +268,12 @@ def replace(
     with _one_commit(db):
         with noting_released_links() as released:
             spec.void(db, original_id)
-        resp = spec.create(
-            db, data, allow_duplicate_check_number=allow_duplicate_check_number
-        )
+        # the original's lines stand in its replacement (#1885): only a
+        # quantity that is new or changed must be whole
+        with whole_quantities.standing(db, getattr(original, "lines", None)):
+            resp = spec.create(
+                db, data, allow_duplicate_check_number=allow_duplicate_check_number
+            )
         new_id = spec.new_id(resp)
         original = db.get(model, original_id)
         new = db.get(model, new_id)

@@ -34,6 +34,7 @@ from app.models.transactions import BASIS_BOTH
 from app.schemas.bills import BillLineCreate
 from app.schemas.journal import JournalEntryCreate, JournalLineCreate
 from app.services.accounting import _q, compute_line_totals, taxed_copy_lines
+from app.services import whole_quantities
 from app.services.recurring_service import (
     advance_date,
     frequency_label,
@@ -362,6 +363,8 @@ def _enter_bill(db: Session, mem: MemorizedTransaction, on: date) -> Bill:
     )
     db.add(bill)
     db.flush()
+    # the bill carries the template's quantities as saved (#1885)
+    whole_quantities.quantities_stand(db)
     _post_bill_lines(db, bill, vendor, lines, tax_amount, total, doc_rate, on)
     return bill
 

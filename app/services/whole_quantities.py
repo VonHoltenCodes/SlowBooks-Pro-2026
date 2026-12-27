@@ -26,6 +26,7 @@
 # exactly what went in. Nothing is rounded for anyone.
 # ============================================================================
 
+from contextlib import contextmanager
 from decimal import Decimal, InvalidOperation
 from typing import Any, Iterable, Optional
 
@@ -42,6 +43,8 @@ NEW_ITEMS_SETTING = "new_items_allow_fractional_quantities"
 # Set on a session (db.info) once the quantities a request moves have been
 # through a check here, or are a saved document's own: see quantities_stand.
 _STAND = "whole_quantities_stand"
+# The lines of a saved document a new one is being made from: see standing.
+_SAVED = "whole_quantities_saved_lines"
 
 
 def fractions_allowed(db: Session) -> bool:
@@ -150,6 +153,12 @@ def fractional_lines(
         qty = _decimal(_field(line, quantity))
         if item_id and qty is not None:
             kept[(item_id, qty)] = kept.get((item_id, qty), 0) + 1
+    # the lines of a saved document this one is being made from (standing)
+    for line in db.info.get(_SAVED) or ():
+        item_id = _field(line, "item_id")
+        qty = _decimal(_field(line, "quantity"))
+        if item_id and qty is not None:
+            kept[(item_id, qty)] = kept.get((item_id, qty), 0) + 1
     company = fractions_allowed(db)
     items = {
         row.id: row
@@ -164,6 +173,24 @@ def fractional_lines(
         if takes_whole_only(db, row, company):
             out.append((index, row, qty))
     return out
+
+
+@contextmanager
+def standing(db: Session, saved_lines: Iterable):
+    """While a document is made from a saved one through that document's
+    own create (a memorized bill entered, a credit memo voided and
+    replaced, a billing schedule's invoice), the saved lines stand: a line
+    that carries the item and quantity one of them has is not asked to be
+    whole, exactly as an edit's ``before`` lines are not."""
+    had = db.info.get(_SAVED)
+    db.info[_SAVED] = list(had or ()) + list(saved_lines or ())
+    try:
+        yield
+    finally:
+        if had is None:
+            db.info.pop(_SAVED, None)
+        else:
+            db.info[_SAVED] = had
 
 
 def quantities_stand(db: Session) -> None:
@@ -219,7 +246,9 @@ def fractional_line_sentence(
     if not found:
         quantities_stand(db)
         return None
-    return " ".join(line_sentence(index + 1, row.name, qty) for index, row, qty in found)
+    return " ".join(
+        line_sentence(index + 1, row.name, qty) for index, row, qty in found
+    )
 
 
 def change_sentence(

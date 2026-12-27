@@ -214,6 +214,7 @@ def create_field_ticket(data: FieldTicketCreate, db: Session = Depends(get_db)):
         from app.services.closing_date import check_closing_date
 
         check_closing_date(db, header["date"])
+    svc.refuse_fractional_quantities(db, data.lines)
     t = _create_numbered(db, job, data.kind, status="draft", **header)
     svc.set_lines(db, t, data.lines)
     svc.check_kind_lines(db, t, data.over_receipt)
@@ -243,6 +244,8 @@ def update_field_ticket(
     # A delivery ticket moves received quantity as of its date: both the date
     # it has and the one it is moved to must be open.
     svc.check_delivery_period(db, t, t.date, fields.get("date") or t.date)
+    if data.lines is not None:
+        svc.refuse_fractional_quantities(db, data.lines, t.lines)
     # A delivery ticket's quantities come off the PO lines before the edit and
     # go back on after it, so an edit moves received quantity by the change.
     svc.unapply_received(db, t)

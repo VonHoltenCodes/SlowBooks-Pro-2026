@@ -825,8 +825,11 @@ def _post_installment(
     # and must hit the inventory ledger.
     db.flush()
     db.refresh(invoice)
+    from app.services import whole_quantities
     from app.services.inventory_hooks import post_sale_for_invoice
 
+    # the invoice carries the schedule's quantities as saved (#1885)
+    whole_quantities.quantities_stand(db)
     post_sale_for_invoice(db, invoice, txn_date=on)
 
     # the claim moved the schedule on; past its end date, it stops
