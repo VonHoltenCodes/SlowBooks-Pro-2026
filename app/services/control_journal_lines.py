@@ -111,9 +111,12 @@ def _lines(
         return []
     voided = voided_transaction_ids(db, list(txns))
     out = []
+    from app.services.desktop_settlements import managed_targets
+
+    managed = managed_targets(db, "AR" if debit_normal else "AP", as_of)
     for (tid, party), amount in nets.items():
         amount = _q(amount)
-        if amount == ZERO or tid in voided:
+        if amount == ZERO or tid in voided or (tid, party) in managed:
             continue
         out.append(ControlLine(txns[tid], party, amount))
     out.sort(key=lambda c: (c.date, c.transaction.id, c.party_id or 0))

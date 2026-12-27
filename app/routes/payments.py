@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.services.donor_documents import an_invoice
 from app.services.terminology import said, terms_from_db
+from app.services import desktop_settlements
 from app.database import get_db
 from app.routes._helpers import clamp_pagination
 from app.models.accounts import Account
@@ -136,6 +137,7 @@ def _response(
     resp.refunds = [CreditRefundOut.model_validate(r) for r in refunds]
     resp.refunded = sum((r.amount for r in refunds), Decimal("0"))
     applied = sum((Decimal(str(a.amount)) for a in payment.allocations), Decimal("0"))
+    applied += desktop_settlements.amount(db, "AR", payment.id)
     resp.unapplied = (
         Decimal("0")
         if payment.is_voided or returned is not None
@@ -1089,6 +1091,7 @@ def void_payment_unchecked(
     # A payment the QuickBooks Online import created came in through the
     # ledger import's posting, not one of its own.
     refuse_void_if_deposited(db, payment, qbo_documents.money_in_posting(db, payment))
+    desktop_settlements.prepare_void(db, "AR", payment)
     qbo_documents.void_payment_import_posting(db, payment)
     # A payment the QuickBooks Online import carried onto 1100 with no
     # posting: its amount moves back onto 1100 from QuickBooks' receivable,
@@ -1121,6 +1124,7 @@ def void_payment_unchecked(
                 "description": void_line_memo(ol.description),
                 "class_id": ol.class_id,
                 "job_id": ol.job_id,
+                "customer_id": ol.customer_id,
                 "cost_code_id": ol.cost_code_id,
                 "cost_type": ol.cost_type,
                 "function": ol.function,
