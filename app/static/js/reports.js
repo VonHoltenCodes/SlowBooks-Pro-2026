@@ -1527,12 +1527,16 @@ const ReportsPage = {
         return ReportsPage.getDateRange(period).end;
     },
 
-    customRangeHtml(initialStart, initialEnd) {
+    // A report of one day (a balance sheet, an aging, Books Check) has one
+    // date box, named for what it is. It used to show From and To, and only
+    // To was read (#1882). The From box stays in the page, out of sight and
+    // out of the tab order, for the code that reads both.
+    customRangeHtml(initialStart, initialEnd, oneDay = false) {
         return `
             <div id="report-custom-range" style="display:none; margin:4px 0 12px 0; font-size:11px; align-items:center; gap:8px;">
-                <label for="report-custom-start">From:</label>
-                <input id="report-custom-start" type="date" value="${initialStart}">
-                <label for="report-custom-end">To:</label>
+                <label for="report-custom-start"${oneDay ? ' style="display:none;"' : ''}>From:</label>
+                <input id="report-custom-start" type="date" value="${initialStart}"${oneDay ? ' style="display:none;"' : ''}>
+                <label for="report-custom-end">${oneDay ? 'As of:' : 'To:'}</label>
                 <input id="report-custom-end" type="date" value="${initialEnd}">
             </div>`;
     },
@@ -1666,7 +1670,7 @@ const ReportsPage = {
         const fills = ReportsPage._fills();
         openModal(title, `
             ${toolbarRow}
-            ${showDates ? ReportsPage.customRangeHtml(defaultCustomStart, defaultCustomEnd) : ''}
+            ${showDates ? ReportsPage.customRangeHtml(defaultCustomStart, defaultCustomEnd, useAsOfOnly) : ''}
             <div id="report-content">
                 <div id="report-loading" style="font-size:11px; color:var(--gray-500);">Loading report...</div>
             </div>
@@ -6030,7 +6034,7 @@ ReportsPage.booksCheckBody = function (data) {
         </tr>`).join('');
     const ok = !data.differences;
     return `${ReportsPage._exportButtons('books-check', `as_of=${data.as_of}`)}
-        <p style="margin-bottom:6px; color:var(--gray-500);">As of ${formatDate(data.as_of)} · accrual basis</p>
+        <p style="margin-bottom:6px; color:var(--gray-500);">As of ${formatDate(data.as_of)}: each row compares two figures as they stood at the end of that day. Accrual basis, except the row about the cash basis.</p>
         <p class="books-check-summary" style="margin-bottom:12px; font-weight:600; color:${ok ? 'var(--text-success)' : 'var(--text-warning)'};">${escapeHtml(data.summary)}</p>
         <div class="table-container"><table>
             <thead><tr><th scope="col">Check</th><th scope="col" class="amount">Subledger</th><th scope="col" class="amount">Control account</th><th scope="col" class="amount">Result</th></tr></thead>
