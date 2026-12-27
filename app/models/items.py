@@ -22,6 +22,7 @@ from sqlalchemy import (
     Text,
     ForeignKey,
     func,
+    true,
 )
 from sqlalchemy.orm import relationship
 
@@ -81,6 +82,13 @@ class Item(Base):
     # migration that added the column (d2f7a9c4e6b1), so one rule covers
     # both: services/discount_items.py.
     allows_negative_price = Column(Boolean, default=False, nullable=False)
+    # Whether a line may carry a fraction of this item (#1885). Off, the
+    # item takes whole quantities only; so does every item while the
+    # company's "Allow fractional quantities" setting is off. The rule is
+    # services/whole_quantities.py, takes_whole_only.
+    allows_fractional_quantity = Column(
+        Boolean, default=True, nullable=False, server_default=true()
+    )
 
     # ---- Phase 11: inventory tracking ----
     # Only items with track_inventory=True hit the inventory ledger; the rest

@@ -63,6 +63,10 @@ class ItemCreate(StrictModel):
     # A discount or concession item (#639): a line on it may carry a
     # negative price, taken off its income account.
     allows_negative_price: bool = False
+    # Whether a line may carry a fraction of the item (#1885). Left out,
+    # the company's "New items allow fractional quantities" setting decides
+    # (on by default).
+    allows_fractional_quantity: Optional[bool] = None
     # Phase 11: inventory fields
     track_inventory: bool = False
     quantity_on_hand: Decimal = Decimal("0")
@@ -90,6 +94,7 @@ class ItemUpdate(StrictModel):
     stripe_product_id: StripeProductId = None
     is_active: Optional[bool] = None
     allows_negative_price: Optional[bool] = None
+    allows_fractional_quantity: Optional[bool] = None
     track_inventory: Optional[bool] = None
     reorder_point: Optional[Decimal] = None
     asset_account_id: Optional[int] = None
@@ -122,6 +127,12 @@ class ItemResponse(BaseModel):
     # above, or a QuickBooks Online discount came in on the item. The sales
     # forms read this to let the line's price box go negative.
     is_discount: bool = False
+    # The item's own "Allow fractional quantities" box (#1885).
+    allows_fractional_quantity: bool = True
+    # Whether the item takes whole quantities only: its box is off, or the
+    # company's "Allow fractional quantities" setting is. The forms read
+    # this to hold a line's quantity to a whole number.
+    whole_quantities_only: bool = False
     # For invoices sent through Stripe Invoicing (#1692)
     stripe_tax_code: Optional[str] = None
     stripe_product_id: Optional[str] = None

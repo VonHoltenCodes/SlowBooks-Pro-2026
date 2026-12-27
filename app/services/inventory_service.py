@@ -44,6 +44,7 @@ from app.models.items import (
 from app.models.accounts import Account, AccountType
 from app.models.transactions import TransactionLine
 from app.services.accounting import _q, create_journal_entry, quantize_to
+from app.services import whole_quantities
 from app.services.stored_figures import settled
 
 logger = logging.getLogger(__name__)
@@ -224,6 +225,11 @@ def _append_movement(
 
     Caller is responsible for posting any corresponding journal entries.
     """
+    # the backstop for whole-only items (#1885): a fraction no check let
+    # through is refused here, a void or reversal of an older one is not
+    whole_quantities.refuse_fractional_movement(
+        db, item, quantity, movement_type, reverses_movement_id
+    )
     # Update running balances BEFORE writing the row so balance_* reflects
     # the post-movement state (standard ledger convention). The average is
     # _pool_after's; the residue it reports is _append_at_cost's to post,
