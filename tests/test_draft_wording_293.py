@@ -2,7 +2,7 @@
 
 Creating an invoice posts it to the books at once and takes tracked items
 out of stock; Mark Sent changes the status and posts nothing more. The form
-says what Create does, and that Save as draft keeps an invoice out of the
+says what Create does, and that Save As Draft keeps an invoice out of the
 books; the docs define Draft and Open at the same spot.
 """
 
@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_the_form_says_what_create_does():
     js = (ROOT / "app" / "static" / "js" / "invoices.js").read_text(encoding="utf-8")
     assert "posts it to the books" in js
-    assert "Save as draft keeps it out of the books until you post it" in js
+    assert "Save As Draft keeps it out of the books until you post it" in js
     # only when creating: an edit re-posts what is already on the books
     assert '${id ? \'\' : `<div class="hint" id="inv-create-note">' in js
 

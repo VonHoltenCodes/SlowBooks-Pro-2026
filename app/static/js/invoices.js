@@ -287,7 +287,7 @@ const InvoicesPage = {
     pledgeToggled(pledge, id) {
         const title = $('#modal-title');
         if (title) title.textContent = InvoicesPage.formTitle(id, pledge);
-        const btn = $('#invoice-form .form-actions button[type="submit"]:not([data-save-new]):not([data-save-draft])');
+        const btn = $('#invoice-form .form-actions button[type="submit"]:not([data-save-new])');
         if (btn) btn.textContent = InvoicesPage.saveLabel(id, pledge);
         const noun = InvoicesPage.noun(pledge);
         const said = $('#inv-create-note [data-doc-noun]');
@@ -1098,13 +1098,13 @@ const InvoicesPage = {
                 <div class="form-group" style="margin-top:12px;"><label>Notes</label>
                     <textarea name="notes">${escapeHtml(inv.notes || '')}</textarea></div>
                 ${id ? '' : PendingFiles.stripHtml()}
-                ${id ? '' : `<div class="hint" id="inv-create-note">Creating this <span data-doc-noun>${InvoicesPage.noun(pledgeOn)}</span> posts it to the books now. Items tracked in inventory come out of stock when it is created. Save as draft keeps it out of the books until you post it.</div>`}
+                ${id ? '' : `<div class="hint" id="inv-create-note">Creating this <span data-doc-noun>${InvoicesPage.noun(pledgeOn)}</span> posts it to the books now. Items tracked in inventory come out of stock when it is created. Save As Draft keeps it out of the books until you post it.</div>`}
                 ${id && inv.status === 'draft' ? `<div class="hint" id="inv-draft-edit-note">This is a draft. Saving keeps it out of the books; post it from its own window.</div>` : ''}
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
                     <button type="submit" class="btn btn-primary" data-invoice-logo-action${id ? '' : ' aria-describedby="inv-create-note"'}>Save ${InvoicesPage.saveNoun(pledgeOn)}</button>
                     ${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html(InvoicesPage.noun(pledgeOn))}
-                    ${id ? '' : '<button type="submit" class="btn btn-secondary" data-write data-save-draft title="Save it without posting: nothing in the books changes until you post it">Save as draft</button>'}
+                    ${id ? '' : '<button type="submit" class="btn btn-secondary" data-write data-save-draft title="Save it without posting: nothing in the books changes until you post it">Save As Draft</button>'}
                 </div>
             </form>`, { onClose: () => PendingFiles.discard() });
         if (!id && inv.customer_id) InvoicesPage.customerSelected(inv.customer_id);
@@ -1582,7 +1582,7 @@ const InvoicesPage = {
         const form = e.target;
         // Save & New (#1316): a new invoice only
         const andNew = !id && typeof SaveAndNew !== 'undefined' && SaveAndNew.asked(e);
-        // Save as draft, or an edit of one: nothing posts, so what only the
+        // Save As Draft, or an edit of one: nothing posts, so what only the
         // books ask (a $0.00 total, the credit limit) waits for the posting
         const draft = id ? !!(InvoicesPage._editing && InvoicesPage._editing.draft)
             : !!(e.submitter && e.submitter.hasAttribute && e.submitter.hasAttribute('data-save-draft'));

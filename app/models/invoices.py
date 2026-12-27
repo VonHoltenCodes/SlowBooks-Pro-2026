@@ -34,7 +34,7 @@ from app.models.column_types import DocumentTaxRate
 
 class InvoiceStatus(str, enum.Enum):
     # Not in the books: no posting, nothing owed, no stock moved. Saved with
-    # "Save as draft" and posted when its Post button is pressed.
+    # "Save As Draft" and posted when its Post button is pressed.
     DRAFT = "draft"
     # In the books and not marked sent: what an ordinary save makes.
     OPEN = "open"

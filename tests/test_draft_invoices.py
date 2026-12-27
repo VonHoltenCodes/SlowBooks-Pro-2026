@@ -1,6 +1,6 @@
 """A draft invoice is not in the books until it is posted.
 
-"Save as draft" (``status: "draft"`` on POST /api/invoices) keeps an invoice
+"Save As Draft" (``status: "draft"`` on POST /api/invoices) keeps an invoice
 out of every figure: the ledger, A/R, income, sales tax, stock, job costs,
 customer balances, statements and reports. It can be edited and deleted, and
 not paid, credited, emailed or marked sent. Posting it gives the books an

@@ -1,5 +1,5 @@
 # ============================================================================
-# Draft invoices: saved with "Save as draft", and not in the books until they
+# Draft invoices: saved with "Save As Draft", and not in the books until they
 # are posted. A draft posts nothing, moves no stock and is no part of what is
 # owed, so it is settled by no means either: not paid, not credited, not
 # emailed. The screens never offer one; a request that names one anyway is
