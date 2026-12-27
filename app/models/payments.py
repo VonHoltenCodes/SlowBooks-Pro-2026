@@ -75,10 +75,16 @@ class PaymentAllocation(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     payment_id = Column(
-        Integer, ForeignKey("payments.id", ondelete="CASCADE"), nullable=False
+        Integer,
+        ForeignKey("payments.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
     )
     invoice_id = Column(
-        Integer, ForeignKey("invoices.id", ondelete="RESTRICT"), nullable=False
+        Integer,
+        ForeignKey("invoices.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
     )
     amount = Column(Numeric(15, 2), nullable=False)
     # Applied later from the payment's remainder (POST /payments/{id}/apply),
