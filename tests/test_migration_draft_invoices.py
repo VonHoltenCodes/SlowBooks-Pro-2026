@@ -83,6 +83,22 @@ def _all(engine) -> dict:
         }
 
 
+def _of_then(now: dict, then: dict) -> dict:
+    """What is there now, of the tables and columns there were then: a
+    later migration may add a table or a column, and may not change what
+    was already stored."""
+    out = {}
+    for table, rows in then.items():
+        columns = set(rows[0]) if rows else None
+        out[table] = [
+            {k: v for k, v in row.items() if columns is None or k in columns}
+            for row in now[table]
+        ]
+        if columns is None:
+            assert not now[table], table
+    return out
+
+
 def _opened(before: dict) -> dict:
     rows = [
         {**row, "status": "OPEN" if row["status"] == "DRAFT" else row["status"]}
@@ -132,7 +148,7 @@ def _walk(url):
         command.downgrade(_cfg(url), BELOW)
         assert _all(engine) == before
         command.upgrade(_cfg(url), "head")
-        assert _all(engine) == _opened(before)
+        assert _of_then(_all(engine), before) == _opened(before)
     finally:
         engine.dispose()
 
@@ -171,5 +187,6 @@ def test_an_older_backups_drafts_come_in_as_posted(
     after = _all(engine)
     engine.dispose()
     want = _opened(before)
+    after = _of_then(after, before)
     for table in ("invoices", "transactions", "transaction_lines", "accounts"):
         assert after[table] == want[table], table
