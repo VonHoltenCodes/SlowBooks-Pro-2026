@@ -610,6 +610,11 @@ def _auth_status(request: Request, db: Session) -> dict:
     out["accountants_copy"] = (
         {k: v for k, v in copy.items() if k != "token"} if copy else None
     )
+    # a developer sandbox says so on every page (#1792); absent otherwise
+    from app.seed.sandbox_books import is_sandbox
+
+    if is_sandbox(db):
+        out["sandbox"] = True
     out["desktop"] = _desktop_window(request)
     if served_companies.enabled():
         # Several companies on this server (#358): the sign-in screen asks

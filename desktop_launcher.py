@@ -1264,7 +1264,8 @@ async function refresh() {
   }
   list.innerHTML = info.companies.map(function (c) {
     const last = c.file === info.last_opened ? ' <span class="open">last opened</span>' : '';
-    const sample = c.sample ? ' <span class="open">sample</span>' : '';
+    const sample = c.sample ? ' <span class="open">sample</span>'
+      : c.sandbox ? ' <span class="open">sandbox</span>' : '';
     // a company whose file was deleted by hand (#1054): said so, and taken
     // off the list on request; nothing on disk is touched
     if (c.missing) {

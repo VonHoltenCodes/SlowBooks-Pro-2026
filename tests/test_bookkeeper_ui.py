@@ -463,6 +463,8 @@ COMPANIES_TAKEN = {
     "+ New Company": ("POST", "/api/companies", {"name": "Harbor Light Catering"}),
     # the sample company is a new company file too (#684)
     "Try a sample company": ("POST", "/api/companies/sample", None),
+    # and so is a developer sandbox (#1792)
+    "Make a developer sandbox": ("POST", "/api/companies/sandbox", None),
     # applying an accountant's changes posts to the books (#346): an administrator's
     "Apply accountant's changes…": (
         "POST",

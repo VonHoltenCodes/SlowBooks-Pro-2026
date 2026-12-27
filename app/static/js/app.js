@@ -3936,6 +3936,16 @@ const App = {
                     const main = document.getElementById('page-content');
                     if (main && main.parentElement) main.parentElement.insertBefore(banner, main);
                 }
+                if (a.sandbox && !document.getElementById('sandbox-banner')) {
+                    // a developer sandbox says so on every page (#1792)
+                    const banner = document.createElement('div');
+                    banner.id = 'sandbox-banner';
+                    banner.setAttribute('role', 'status');
+                    banner.style.cssText = 'background:var(--primary-light); border-bottom:1px solid var(--gray-300); padding:6px 16px; font-size:12px;';
+                    banner.textContent = 'Developer sandbox: this company and everything in it is made up.';
+                    const main = document.getElementById('page-content');
+                    if (main && main.parentElement) main.parentElement.insertBefore(banner, main);
+                }
                 if (!a.user || a.user.role === 'admin') App.showAtCloseNotice();
                 if (a.multi_user && a.user && a.user.role !== 'admin') {
                     // HR and payroll are admin functions; the server refuses
