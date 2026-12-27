@@ -20,6 +20,7 @@ from datetime import date as dt_date
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from app.services.terminology import said
 from app.schemas.common import StrictModel
 from sqlalchemy.orm import Session
@@ -134,6 +135,25 @@ def create_checkout(
     return {"checkout_url": checkout.url}
 
 
+def _check_sent_invoice(db: Session, stripe_invoice_id: str) -> dict:
+    """A webhook named an invoice sent through Stripe Invoicing (#1692): ask
+    Stripe about it. One that is not ours is no error, so Stripe does not
+    send the event again."""
+    from app.models.stripe_invoices import StripeInvoice
+    from app.services import stripe_invoicing_sync
+
+    row = db.query(StripeInvoice).filter_by(stripe_invoice_id=stripe_invoice_id).first()
+    if row is None:
+        return {"status": "ignored"}
+    try:
+        stripe_invoicing_sync.check(db, db.get(Invoice, row.invoice_id))
+    except HTTPException:
+        # no key now, or one of the other kind: the event sent again would
+        # change nothing, and the invoice says what is wrong
+        return {"status": "not_checked"}
+    return {"status": "checked"}
+
+
 @router.post("/{provider_name}/webhook")
 async def provider_webhook(
     provider_name: str, request: Request, db: Session = Depends(get_db)
@@ -150,6 +170,8 @@ async def provider_webhook(
 
     if result is None:
         return {"status": "ignored"}
+    if result.status == "stripe_invoice":
+        return await run_in_threadpool(_check_sent_invoice, db, result.external_id)
     if result.status != "paid" or result.amount is None:
         return {"status": "ignored"}
 

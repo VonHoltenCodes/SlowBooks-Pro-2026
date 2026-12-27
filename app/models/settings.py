@@ -273,6 +273,10 @@ DEFAULT_SETTINGS = {
     "stripe_publishable_key": "",
     "stripe_secret_key": "",
     "stripe_webhook_secret": "",
+    # Send an invoice through Stripe Invoicing (#1692): off until a company
+    # turns it on. A restricted key of its own, listed in SECRET_KEYS.
+    "stripe_invoicing_enabled": "false",
+    "stripe_invoicing_key": "",
     # PayPal Online Payments
     "paypal_enabled": "false",
     "paypal_environment": "sandbox",  # sandbox | live

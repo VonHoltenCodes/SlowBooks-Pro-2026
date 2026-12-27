@@ -502,6 +502,8 @@ class InvoiceResponse(BaseModel):
     no_online_payment: bool = Field(False, description=NO_ONLINE_PAYMENT_DESCRIPTION)
     payment_token: Optional[str] = None
     checkout_provider: Optional[str] = None
+    # Stripe's own number for an invoice sent through Stripe Invoicing (#1692)
+    stripe_invoice_number: Optional[str] = None
     lines: list[InvoiceLineResponse] = []
     # From the terms (#664): the early-payment discount the terms offer and
     # the last day to take it, as the document prints it; and a sentence

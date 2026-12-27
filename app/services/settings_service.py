@@ -40,6 +40,7 @@ ENCRYPTED_SETTINGS_KEYS = frozenset(
         "smtp_password",
         "stripe_secret_key",
         "stripe_webhook_secret",
+        "stripe_invoicing_key",
         "paypal_client_secret",
         "square_access_token",
         "square_webhook_signature_key",
@@ -1051,6 +1052,13 @@ def clean_setting_value(key: str, value) -> str:
         if text.lower() not in ("password", "google", "microsoft"):
             raise SettingValueError("Sign-in method is Password, Google or Microsoft.")
         return text.lower()
+    if key == "stripe_invoicing_key":
+        from app.services.payments.stripe_api import key_problem
+
+        problem = key_problem(text)
+        if problem:
+            raise SettingValueError(problem)
+        return text
     if key == "deposit_account_ids":
         return _clean_deposit_account_ids(value, text)
     if key == "customer_deposit_account_ids":

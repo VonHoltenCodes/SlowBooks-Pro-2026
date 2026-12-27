@@ -112,7 +112,7 @@ class StripeProvider(PaymentProvider):
             raise ValueError("Invalid webhook signature") from exc
 
         if event["type"] != "checkout.session.completed":
-            return None
+            return self._sent_invoice(event)
 
         session = _plain(event["data"]["object"])
         amount_cents = session.get("amount_total") or 0
@@ -124,6 +124,22 @@ class StripeProvider(PaymentProvider):
             fee=self._maybe_fee(session, settings),
             raw=dict(session),
         )
+
+    @staticmethod
+    def _sent_invoice(event) -> Optional[PaymentResult]:
+        """An event of an invoice sent through Stripe Invoicing (#1692): which
+        invoice to ask Stripe about, and nothing else of it is used."""
+        kind = event["type"]
+        thing = _plain(event["data"]["object"])
+        if kind.startswith("invoice."):
+            invoice_id = thing.get("id")
+        elif kind.startswith("credit_note."):
+            invoice_id = thing.get("invoice")
+        else:
+            return None
+        if not isinstance(invoice_id, str):
+            return None
+        return PaymentResult(status="stripe_invoice", external_id=invoice_id)
 
     def poll_status(
         self, external_id: str, settings: Mapping[str, str]

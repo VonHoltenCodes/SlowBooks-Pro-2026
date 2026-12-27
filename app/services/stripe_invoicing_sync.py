@@ -1,0 +1,613 @@
+"""What Stripe says of an invoice it sent, read back into the books (#1692).
+
+Asked for by the invoice's id: on the hour while the app runs, on Check Stripe,
+and when a webhook names it. A webhook's own words are never taken for it.
+
+Everything recorded is keyed on Stripe's own id (the invoice payment, the
+refund, the credit note), so reading the same thing twice records it once:
+
+* a payment is a payment like any other, into Stripe clearing with the fee
+  Stripe took;
+* a refund is a credit memo and the refund of it out of Stripe clearing;
+* a credit note is a credit memo with the tax Stripe gave back, applied to
+  what was still owed, and any refund with it as above;
+* void there is void here, and uncollectible there is written off here.
+
+What cannot be recorded without a guess is said in a notice instead.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from typing import Optional
+
+from fastapi import HTTPException
+from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.orm import Session
+
+from app.models.credit_memos import (
+    CreditApplication,
+    CreditMemo,
+    CreditMemoLine,
+    CreditMemoStatus,
+)
+from app.models.invoices import Invoice, InvoiceStatus
+from app.models.payments import Payment
+from app.models.stripe_invoices import (
+    IN_THE_BOOKS,
+    MISMATCH,
+    SENDING,
+    UNKNOWN,
+    VOID,
+    StripeInvoice,
+    StripeInvoiceCredit,
+)
+from app.services import stripe_invoicing as si
+from app.services.accounting import (
+    _q,
+    create_journal_entry,
+    get_ar_account_id,
+    get_default_income_account_id,
+    get_sales_tax_account_id,
+)
+from app.services.closing_date import get_closing_date
+from app.services.payments.clearing import clearing_account_id, fee_account_id
+from app.services.payments.recorder import record_provider_payment
+from app.services.payments.stripe_api import StripeApi, StripeProblem, scrubbed
+from app.services.stored_figures import settled
+
+logger = logging.getLogger(__name__)
+
+ZERO = Decimal("0")
+# A paid invoice can still be refunded; it is asked about this long.
+FOLLOWED = timedelta(days=120)
+# the most invoices one round asks Stripe about
+ROUND = 50
+
+
+def _open_day(db: Session, seconds) -> date:
+    day = si.day_of(seconds) if seconds else date.today()
+    closing = get_closing_date(db)
+    return date.today() if closing is not None and day <= closing else day
+
+
+def check(db: Session, invoice) -> StripeInvoice:
+    """Ask Stripe about one invoice and record what is new. A problem with
+    Stripe ends as a notice, never as an error."""
+    row = si.row_for(db, invoice.id)
+    if row is None or row.state == si.NOT_SENT:
+        raise HTTPException(
+            status_code=409, detail="This invoice was not sent through Stripe."
+        )
+    api = si.connection_for(db, row)
+    if row.state in (SENDING, UNKNOWN, MISMATCH):
+        return _check_unfinished(db, api, row, invoice)
+    notices: list[str] = []
+    try:
+        _check_final(db, api, row, invoice, notices)
+    except StripeProblem as exc:
+        db.rollback()
+        notices.append(f"Stripe could not be asked about everything. {exc.sentence}")
+    except (IntegrityError, OperationalError):
+        # another check recorded the same thing first; the unique ids held
+        db.rollback()
+        notices.append("Another check was saving at the same time. Check again.")
+    row.notices = json.dumps(notices) if notices else None
+    row.checked_at = datetime.now()
+    db.commit()
+    return row
+
+
+def _check_unfinished(db: Session, api, row, invoice) -> StripeInvoice:
+    """See what became of a send whose answer was lost. It never sends."""
+    if row.state == SENDING and row.claimed_at > datetime.now() - si.STALE:
+        return row
+    row = si._claim(db, invoice, api, si.UNFINISHED)
+    try:
+        at_stripe = si.find_at_stripe(api, row)
+        status = at_stripe.get("status") if at_stripe else None
+        if status in ("open", "paid", "uncollectible"):
+            row.stripe_invoice_id = at_stripe["id"]
+            if si.settle_final(db, api, row, invoice, at_stripe):
+                row.problem = (
+                    "The invoice is final at Stripe and recorded here. Press Send "
+                    "through Stripe to have Stripe email it."
+                )
+                db.commit()
+            return row
+        if status == "draft":
+            row.stripe_invoice_id = at_stripe["id"]
+            si._delete_draft(db, api, row)
+    except StripeProblem as exc:
+        si._lost(db, row, exc)
+        return row
+    si.back_to_not_sent(
+        db, row, invoice, "The last try did not reach the customer. Send it again."
+    )
+    return row
+
+
+def _check_final(db: Session, api: StripeApi, row, invoice, notices: list[str]):
+    at_stripe = si.read_invoice(api, row.stripe_invoice_id)
+    si.note_status(row, at_stripe)
+    db.commit()
+    if row.stripe_status == "void":
+        _void_here(db, row, invoice, notices)
+        return
+    if invoice.status == InvoiceStatus.VOID:
+        return
+    charges = _payments(db, api, row, invoice, at_stripe, notices)
+    noted = _credit_notes(db, api, row, invoice, notices)
+    _refunds(db, api, row, invoice, charges, noted, notices)
+    if row.stripe_status == "uncollectible":
+        _write_off(db, row, invoice, notices)
+    _paid_outside(db, row, invoice, at_stripe, notices)
+
+
+# ── payments ─────────────────────────────────────────────────────────────────
+
+
+def _payments(db, api, row, invoice, at_stripe, notices) -> list[tuple[str, str]]:
+    """Record each payment Stripe took, and return what the refunds of the
+    recorded ones are listed by: ("payment_intent" or "charge", id)."""
+    found = []
+    for paid in api.every("/v1/invoice_payments", invoice=row.stripe_invoice_id):
+        by = paid.get("payment") or {}
+        kind = by.get("type")
+        source = by.get(kind) if kind in ("payment_intent", "charge") else None
+        source = source.get("id") if isinstance(source, dict) else source
+        if paid.get("status") == "open" and kind == "payment_intent":
+            if at_stripe.get("status") == "open":
+                _failed_payment(api, source, notices)
+            continue
+        if paid.get("status") != "paid" or not source:
+            continue
+        if db.query(Payment.id).filter(Payment.reference == paid["id"]).first():
+            found.append((kind, source))
+            continue
+        charge = _charge(api, kind, source)
+        entry = (charge or {}).get("balance_transaction")
+        if not isinstance(entry, dict):
+            notices.append(
+                "Stripe took a payment and has not said its fee yet. It is "
+                "recorded at the next check."
+            )
+            continue
+        amount = si.dollars(paid.get("amount_paid"))
+        if (entry.get("currency") or "usd") != "usd":
+            notices.append(
+                f"A payment of ${amount:,.2f} settled in another currency and was "
+                "not recorded."
+            )
+            continue
+        when = (paid.get("status_transitions") or {}).get("paid_at")
+        result = record_provider_payment(
+            db,
+            "stripe",
+            "Stripe",
+            invoice.id,
+            paid["id"],
+            amount,
+            fee=si.dollars(entry.get("fee")),
+            when=si.day_of(when) if when else None,
+            exact=True,
+        )
+        if result in ("over_balance", "invoice_already_settled"):
+            db.rollback()
+            notices.append(
+                f"Stripe took a payment of ${amount:,.2f}, more than the "
+                f"${invoice.balance_due:,.2f} owed here, so it was not recorded. "
+                "If this invoice was written off or credited here, void that "
+                "first, then press Check Stripe."
+            )
+            continue
+        found.append((kind, source))
+        if charge.get("disputed"):
+            notices.append(
+                f"The customer's bank disputes the payment of ${amount:,.2f}. "
+                "Answer it in the Stripe Dashboard; what the dispute takes back "
+                "is not recorded here."
+            )
+    db.refresh(invoice)
+    return found
+
+
+def _charge(api: StripeApi, kind: str, source: str) -> Optional[dict]:
+    if kind == "charge":
+        return api.get(f"/v1/charges/{source}", expand=["balance_transaction"])
+    intent = api.get(
+        f"/v1/payment_intents/{source}",
+        expand=["latest_charge.balance_transaction"],
+    )
+    charge = intent.get("latest_charge")
+    return charge if isinstance(charge, dict) else None
+
+
+def _failed_payment(api: StripeApi, intent_id: str, notices: list[str]) -> None:
+    error = api.get(f"/v1/payment_intents/{intent_id}").get("last_payment_error")
+    if error:
+        said = scrubbed(str(error.get("message") or "")).strip()[:200]
+        notices.append(f"The customer's last try to pay failed. {said}".strip())
+
+
+def _paid_outside(db, row, invoice, at_stripe, notices) -> None:
+    """Paid there with money that did not come through Stripe: a person says
+    where it went, with Receive Payment."""
+    outside = si.dollars(at_stripe.get("amount_paid_off_stripe"))
+    row.paid_outside = outside if outside > 0 else None
+    owed = invoice.balance_due or ZERO
+    if outside > 0 and owed > 0:
+        notices.append(
+            f"${outside:,.2f} of this invoice was marked paid outside Stripe. "
+            "Enter that money here with Receive Payment."
+        )
+
+
+# ── void and uncollectible ───────────────────────────────────────────────────
+
+
+def _void_here(db: Session, row, invoice, notices: list[str]) -> None:
+    from app.routes.invoices.lifecycle import void_invoice_unchecked
+
+    row.state = VOID
+    db.commit()
+    if invoice.status == InvoiceStatus.VOID:
+        return
+    try:
+        void_invoice_unchecked(invoice.id, db)
+    except HTTPException as exc:
+        db.rollback()
+        notices.append(
+            f"The invoice is void at Stripe and could not be voided here. "
+            f"{si._words(exc)}"
+        )
+
+
+def _write_off(db: Session, row, invoice, notices: list[str]) -> None:
+    from app.routes.invoices.lifecycle import _post_write_off
+
+    if row.write_off_memo_id is not None or (invoice.balance_due or ZERO) <= 0:
+        return
+    memo = _post_write_off(
+        db,
+        invoice,
+        date.today(),
+        _q(invoice.balance_due),
+        f"Marked uncollectible at Stripe: invoice {row.stripe_number}",
+    )
+    row.write_off_memo_id = memo.id
+    db.commit()
+
+
+# ── credit notes and refunds ─────────────────────────────────────────────────
+
+
+def _known(db: Session, external_id: str) -> Optional[StripeInvoiceCredit]:
+    return db.query(StripeInvoiceCredit).filter_by(external_id=external_id).first()
+
+
+def _note(
+    db, row, kind: str, external_id: str, amount, memo, entry=None, taxable=None
+) -> None:
+    db.add(
+        StripeInvoiceCredit(
+            stripe_invoice_row_id=row.id,
+            kind=kind,
+            external_id=external_id,
+            amount=amount,
+            taxable=taxable,
+            credit_memo_id=memo.id if memo else None,
+            transaction_id=entry.id if entry else None,
+        )
+    )
+    # its unique id stops a second reader here, before anything is committed
+    db.flush()
+
+
+def _credit_notes(db, api, row, invoice, notices) -> set[str]:
+    """Record each credit note; return the refunds that belong to one."""
+    refunds: set[str] = set()
+    for note in api.every("/v1/credit_notes", invoice=row.stripe_invoice_id):
+        parts = note.get("refunds") or []
+        ids = {_id(p.get("refund")): p for p in parts if p.get("refund")}
+        refunds |= set(ids)
+        known = _known(db, note["id"])
+        total = si.dollars(note.get("total"))
+        if note.get("status") == "void":
+            if known is not None:
+                notices.append(
+                    f"Credit note {note.get('number')} was voided at Stripe. Void "
+                    "its credit memo here."
+                )
+            continue
+        if known is None:
+            if total <= 0:
+                continue
+            day = _open_day(db, note.get("effective_at") or note.get("created"))
+            before = note.get("total_excluding_tax")
+            before = total if before is None else si.dollars(before)
+            memo = _credit_memo(
+                db,
+                invoice,
+                day,
+                before,
+                total - before,
+                f"Stripe credit note {note.get('number')}",
+            )
+            # several jurisdictions tax the same amount: the most any taxed
+            taxed = max(
+                [
+                    si.dollars(t.get("taxable_amount"))
+                    for t in note.get("total_taxes") or []
+                    if int(t.get("amount") or 0)
+                ],
+                default=ZERO,
+            )
+            _note(
+                db,
+                row,
+                "credit_note",
+                note["id"],
+                total,
+                memo,
+                taxable=min(taxed, before),
+            )
+            applied = min(
+                si.dollars(note.get("pre_payment_amount")), invoice.balance_due or ZERO
+            )
+            if applied > 0:
+                db.add(
+                    CreditApplication(
+                        credit_memo_id=memo.id, invoice_id=invoice.id, amount=applied
+                    )
+                )
+                settled(db, memo, invoice)
+            db.commit()
+            known = _known(db, note["id"])
+        for refund_id, part in ids.items():
+            if _known(db, refund_id) is None:
+                refund = api.get(
+                    f"/v1/refunds/{refund_id}", expand=["balance_transaction"]
+                )
+                memo = db.get(CreditMemo, known.credit_memo_id)
+                amount = si.dollars(part.get("amount_refunded"))
+                _refund(db, row, refund, memo, amount, notices)
+    return refunds
+
+
+def _id(value) -> str:
+    return value["id"] if isinstance(value, dict) else str(value)
+
+
+def _refunds(db, api, row, invoice, charges, noted: set[str], notices) -> None:
+    """Refunds made without a credit note."""
+    for by, source in charges:
+        for refund in api.every(
+            "/v1/refunds", **{by: source, "expand": ["data.balance_transaction"]}
+        ):
+            if refund["id"] in noted:
+                continue
+            known = _known(db, refund["id"])
+            if known is not None:
+                if refund.get("status") in ("failed", "canceled"):
+                    notices.append(
+                        f"The refund of ${known.amount:,.2f} failed later at "
+                        "Stripe. Void its refund and its credit memo here."
+                    )
+                continue
+            if refund.get("status") != "succeeded":
+                continue
+            amount = si.dollars(refund.get("amount"))
+            memo = _credit_memo(
+                db,
+                invoice,
+                _open_day(db, refund.get("created")),
+                amount,
+                ZERO,
+                "Refunded at Stripe",
+            )
+            _refund(db, row, refund, memo, amount, notices)
+            if (invoice.tax_amount or ZERO) > 0:
+                notices.append(
+                    f"${amount:,.2f} was refunded at Stripe without a credit "
+                    "note, so Stripe gave none of the sales tax back and none is "
+                    "taken back here. To give tax back, refund with a credit note."
+                )
+
+
+def _refund(db, row, refund: dict, memo, amount: Decimal, notices) -> None:
+    """The money of one refund, out of Stripe clearing."""
+    from app.schemas.customer_refunds import CreditRefundCreate
+    from app.services.customer_refunds import CREDIT_MEMO_REFUND, post_refund
+
+    if refund.get("status") != "succeeded":
+        return
+    day = max(_open_day(db, refund.get("created")), memo.date)
+    clearing = clearing_account_id(db, "stripe")
+    try:
+        entry = post_refund(
+            db,
+            CREDIT_MEMO_REFUND,
+            memo.id,
+            CreditRefundCreate(
+                date=day, amount=amount, account_id=clearing, reference=refund["id"]
+            ),
+            from_clearing=True,
+        )
+    except HTTPException as exc:
+        db.rollback()
+        notices.append(
+            f"A refund of ${amount:,.2f} at Stripe was not recorded. {si._words(exc)}"
+        )
+        return
+    _note(db, row, "refund", refund["id"], amount, memo, entry)
+    moved = refund.get("balance_transaction")
+    fee = si.dollars(moved.get("fee")) if isinstance(moved, dict) else ZERO
+    if fee > 0:
+        words = "Stripe's fee on a refund"
+        create_journal_entry(
+            db,
+            day,
+            words,
+            [
+                {
+                    "account_id": fee_account_id(db, "stripe"),
+                    "debit": fee,
+                    "credit": ZERO,
+                    "description": words,
+                },
+                {
+                    "account_id": clearing,
+                    "debit": ZERO,
+                    "credit": fee,
+                    "description": words,
+                },
+            ],
+            source_type="manual",
+            reference=refund["id"],
+        )
+    db.commit()
+
+
+def _credit_memo(
+    db: Session, invoice, day: date, before: Decimal, tax: Decimal, words: str
+) -> CreditMemo:
+    """A credit memo for `before` plus `tax`, over the invoice's own lines in
+    proportion, so each income account gives back its share. The tax is
+    Stripe's; no stock comes back with it. Flushed, not committed."""
+    from app.services.numbering import next_credit_memo_number
+
+    day = max(day, invoice.date)
+    memo = CreditMemo(
+        memo_number=next_credit_memo_number(db),
+        customer_id=invoice.customer_id,
+        date=day,
+        original_invoice_id=invoice.id,
+        subtotal=before,
+        tax_rate=ZERO,
+        tax_amount=tax,
+        total=before + tax,
+        notes=f"{words} on invoice {invoice.invoice_number}",
+        class_id=invoice.class_id,
+        job_id=invoice.job_id,
+        status=CreditMemoStatus.ISSUED,
+    )
+    db.add(memo)
+    db.flush()
+    lines = [line for line in invoice.lines if (line.amount or 0) > 0]
+    whole = sum((line.amount for line in lines), ZERO)
+    entry_lines = []
+    left = before
+    for number, line in enumerate(lines):
+        last = number == len(lines) - 1
+        share = left if last else min(_q(before * line.amount / whole), left)
+        left -= share
+        if share <= 0:
+            continue
+        db.add(
+            CreditMemoLine(
+                credit_memo_id=memo.id,
+                item_id=line.item_id,
+                description=line.description,
+                quantity=1,
+                rate=share,
+                amount=share,
+                class_id=line.class_id,
+                job_id=line.job_id,
+                cost_code_id=line.cost_code_id,
+                cost_type=line.cost_type,
+                line_order=number,
+            )
+        )
+        income = line.item.income_account_id if line.item else None
+        entry_lines.append(
+            {
+                "account_id": income or get_default_income_account_id(db),
+                "debit": share,
+                "credit": ZERO,
+                "description": line.description or "",
+                "class_id": line.class_id,
+                "job_id": line.job_id,
+                "cost_code_id": line.cost_code_id,
+                "cost_type": line.cost_type,
+            }
+        )
+    if tax > 0:
+        entry_lines.append(
+            {
+                "account_id": get_sales_tax_account_id(db),
+                "debit": tax,
+                "credit": ZERO,
+                "description": "Sales tax credit",
+            }
+        )
+    entry_lines.append(
+        {
+            "account_id": get_ar_account_id(db),
+            "debit": ZERO,
+            "credit": before + tax,
+            "description": f"Credit Memo {memo.memo_number}",
+        }
+    )
+    entry = create_journal_entry(
+        db,
+        day,
+        f"Credit Memo {memo.memo_number} - {invoice.customer.name}",
+        entry_lines,
+        source_type="credit_memo",
+        source_id=memo.id,
+        class_id=memo.class_id,
+        job_id=memo.job_id,
+    )
+    memo.transaction_id = entry.id
+    settled(db, memo)
+    return memo
+
+
+# ── many at once ─────────────────────────────────────────────────────────────
+
+
+def check_all(db: Session, limit: int = ROUND) -> dict:
+    """Ask Stripe about every invoice that can still change, the one asked
+    about longest ago first. Returns {"checked", "problems"}."""
+    since = datetime.now() - FOLLOWED
+    rows = (
+        db.query(StripeInvoice.invoice_id)
+        .filter(
+            or_(
+                StripeInvoice.state.in_((SENDING, UNKNOWN)),
+                StripeInvoice.state.in_(IN_THE_BOOKS)
+                & or_(
+                    StripeInvoice.stripe_status == "open",
+                    StripeInvoice.started_at > since,
+                ),
+            )
+        )
+        .order_by(StripeInvoice.checked_at.is_not(None), StripeInvoice.checked_at)
+        .limit(limit)
+        .all()
+    )
+    done, problems = 0, []
+    for (invoice_id,) in rows:
+        invoice = db.get(Invoice, invoice_id)
+        try:
+            row = check(db, invoice)
+        except HTTPException as exc:
+            db.rollback()
+            problems.append({"invoice_id": invoice_id, "problem": si._words(exc)})
+            continue
+        except Exception:
+            db.rollback()
+            logger.exception("checking invoice %s with Stripe stopped", invoice_id)
+            problems.append(
+                {"invoice_id": invoice_id, "problem": "The check did not finish."}
+            )
+            continue
+        done += 1
+        for notice in json.loads(row.notices) if row.notices else []:
+            problems.append({"invoice_id": invoice_id, "problem": notice})
+    return {"checked": done, "problems": problems}

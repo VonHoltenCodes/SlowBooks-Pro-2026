@@ -402,6 +402,10 @@ def apply_credit(
     # only (the payment-side rule, #189), and those of a sub-customer billed
     # with it (#638), as a payment does.
     refuse_unless_pays_for(db, cm.customer_id, invoice, "credit memo")
+    # Stripe would still ask for the whole of an invoice it sent (#1692)
+    from app.services.stripe_invoicing import refuse_payment
+
+    refuse_payment(db, invoice)
 
     # A credit memo is in the home currency (it has no currency of its
     # own), so it can pay a home-currency invoice only — the payment-side

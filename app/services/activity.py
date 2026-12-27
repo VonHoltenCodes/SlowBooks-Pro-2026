@@ -318,6 +318,8 @@ _QUIET_FIELDS = {
     "payment_token",
     "stripe_checkout_session_id",
     "checkout_external_id",
+    "stripe_customer_id",
+    "stripe_customer_livemode",
     "posted_by",
     "replaced_by_id",
     "replaces_id",

@@ -11,7 +11,9 @@ import httpx
 DEFAULT_TIMEOUT = 20.0
 
 
-def hardened_client(timeout: float = DEFAULT_TIMEOUT) -> httpx.Client:
+def hardened_client(
+    timeout: float = DEFAULT_TIMEOUT, transport: httpx.BaseTransport | None = None
+) -> httpx.Client:
     """httpx.Client with explicit security defaults (mirrors ai_service):
 
     * ``verify=True``            — TLS cert validation on; no downgrade
@@ -19,6 +21,8 @@ def hardened_client(timeout: float = DEFAULT_TIMEOUT) -> httpx.Client:
       into a different host/scheme
     * explicit timeout           — no hang forever on a dead provider
     * minimal User-Agent         — don't leak version strings
+
+    ``transport`` is the network itself, for a test to put a double in.
     """
     return httpx.Client(
         verify=True,
@@ -26,6 +30,7 @@ def hardened_client(timeout: float = DEFAULT_TIMEOUT) -> httpx.Client:
         timeout=timeout,
         headers={"User-Agent": "slowbooks-payments"},
         trust_env=False,
+        transport=transport,
     )
 
 

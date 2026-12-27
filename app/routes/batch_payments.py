@@ -14,6 +14,7 @@ from app.database import get_db
 from app.models.payments import Payment, PaymentAllocation
 from app.models.invoices import Invoice
 from app.models.contacts import Customer
+from app.services.stripe_invoicing import refuse_payment
 from app.services.sub_customers import pays_for
 from app.services.donor_documents import invoice_name
 from app.services.terminology import said, terms_from_db
@@ -143,6 +144,7 @@ def create_batch_payment(data: BatchPaymentCreate, db: Session = Depends(get_db)
                         customer.name,
                     ),
                 )
+            refuse_payment(db, invoice)
             inv_currency = document_currency(invoice, db)
             if inv_currency != home:
                 raise HTTPException(

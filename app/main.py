@@ -117,7 +117,7 @@ from app.routes import opening_balances as opening_balances_routes
 from app.routes import companies, employees, payroll
 
 # Phase 7: Online Payments
-from app.routes import provider_payments, public
+from app.routes import provider_payments, public, stripe_invoicing
 
 # Phase 9: Forum Bug Fixes & Missing Features
 from app.routes import journal, deposits, cc_charges, checks, expenses, transfers
@@ -692,6 +692,10 @@ async def lifespan(app: FastAPI):
     from app.services import scheduler as _scheduler
 
     _auto_enter = _scheduler.start()
+    # Invoices sent through Stripe Invoicing: asked about every hour (#1692)
+    from app.services import stripe_invoicing_schedule as _stripe_schedule
+
+    _stripe_checks = _stripe_schedule.start()
     # Sign in with Google or Microsoft: a weekly refresh keeps the saved
     # sign-in from expiring while email goes unsent
     from app.services import email_oauth_keepalive as _email_keepalive
@@ -709,6 +713,7 @@ async def lifespan(app: FastAPI):
         _claude_line.stop_retry(timeout=1.0)
         _claude_line.stop_owed_retry(timeout=1.0)
         await _scheduler.stop(_auto_enter)
+        await _scheduler.stop(_stripe_checks)
         await _email_keepalive.stop(_email_keepalive_task)
         # #1538: the backup at close, when an administrator turned it on.
         # A server the desktop launcher started has usually been asked for
@@ -1233,6 +1238,7 @@ _ADMIN_WRITE_PREFIXES = (
     "/api/tokens",
     "/api/settings",
     "/api/mercury/connect",
+    "/api/stripe-invoicing/check-connection",
     # which Mercury account feeds which bank account wires the books, as
     # SimpleFIN's mapping is admin-only since 2.26.0 (#384)
     "/api/mercury/map",
@@ -2079,6 +2085,7 @@ app.include_router(payroll.router)
 app.include_router(payroll.opening_employee_router)  # opening YTD (#433)
 # Phase 7: Online Payments
 app.include_router(provider_payments.router)
+app.include_router(stripe_invoicing.router)
 app.include_router(provider_payments.legacy_stripe_router)
 app.include_router(public.router)
 # Print pages at a real address for the desktop's document windows (#823)
