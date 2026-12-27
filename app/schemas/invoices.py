@@ -226,6 +226,16 @@ NO_ONLINE_PAYMENT_DESCRIPTION = (
 )
 
 
+NEW_STATUS_DESCRIPTION = (
+    'Left out (or "open"), the invoice is posted to the books as it is saved, '
+    'as always. "draft" saves it without posting: it takes its number, and '
+    "nothing is owed, no income, tax, stock or job cost moves, and it can be "
+    "edited or deleted until POST /api/invoices/{invoice_id}/post posts it on "
+    "its own date. The other statuses come from what happens to the invoice "
+    "and are not taken here."
+)
+
+
 class InvoiceCreate(StrictModel):
     customer_id: int
     date: dt_date
@@ -251,6 +261,7 @@ class InvoiceCreate(StrictModel):
     # The Ship To's country; left out, the customer's ship country, as a
     # ship street left out is the customer's (2.31.1 gate, round 3).
     ship_to_country: Optional[str] = Field(None, max_length=100)
+    status: Optional[InvoiceStatus] = Field(None, description=NEW_STATUS_DESCRIPTION)
     tax_rate: NewTaxRate = None
     notes: Optional[str] = None
     class_id: Optional[int] = None
@@ -279,6 +290,16 @@ class InvoiceCreate(StrictModel):
     # Files attached on the form before this first save (#881, as #796):
     # the ids POST /api/attachments/pending gave.
     pending_attachments: PendingAttachmentIds = []
+
+    @field_validator("status")
+    @classmethod
+    def _draft_or_open(cls, v):
+        if v not in (None, InvoiceStatus.DRAFT, InvoiceStatus.OPEN):
+            raise ValueError(
+                'a new invoice\'s status is "draft" (saved, not posted) or left '
+                "out (posted)"
+            )
+        return v
 
     @field_validator("lines")
     @classmethod

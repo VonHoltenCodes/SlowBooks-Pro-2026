@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.invoices import Invoice, InvoiceStatus
+from app.services.draft_invoices import refuse_if_draft
 from app.services.payments import get_provider, provider_settings
 from app.services.payments.recorder import record_provider_payment
 from app.services.rate_limit import limiter
@@ -95,6 +96,7 @@ def create_checkout(
     )
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
+    refuse_if_draft(db, invoice)
     if invoice.status in (InvoiceStatus.PAID, InvoiceStatus.VOID):
         from app.services.donor_documents import invoice_name
         from app.services.terminology import said, terms_from_db
@@ -233,7 +235,8 @@ NO_PAYMENT_LINK = (
 def _linkable_invoice(db: Session, invoice_id: int) -> Invoice:
     """The invoice a payment link may be read or made for. One kept off
     online payment (#1295) is refused with the same 404 as an id that is
-    not in the books, so the answer says nothing of whether it exists."""
+    not in the books, so the answer says nothing of whether it exists. A
+    draft has no link until it is posted (409)."""
     invoice = (
         db.query(Invoice)
         .filter(Invoice.id == invoice_id, Invoice.no_online_payment.is_(False))
@@ -241,6 +244,7 @@ def _linkable_invoice(db: Session, invoice_id: int) -> Invoice:
     )
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
+    refuse_if_draft(db, invoice, "be paid online")
     return invoice
 
 

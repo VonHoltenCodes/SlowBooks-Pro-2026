@@ -229,7 +229,7 @@ def confirm_credit_limit(
     (billed_balance, the A/R Aging row), and the 409 names the parent. A
     customer billed on its own is its own payer, as before. ``ask`` ends
     the question for the action at hand ("Duplicate it anyway?")."""
-    from app.models.invoices import Invoice
+    from app.models.invoices import INVOICE_NOT_POSTED, Invoice
     from app.services.contact_balances import home_amount
     from app.services.sub_customers import billed_balance, payer_for
 
@@ -242,7 +242,7 @@ def confirm_credit_limit(
     open_balance = billed_balance(db, payer.id)
     if exclude_invoice_id is not None:
         current = db.get(Invoice, exclude_invoice_id)
-        if current is not None and current.status != InvoiceStatus.VOID:
+        if current is not None and current.status not in INVOICE_NOT_POSTED:
             open_balance -= home_amount(current.balance_due, current.exchange_rate)
     after = _q(open_balance + Decimal(str(owed or 0)))
     if after <= limit:
@@ -264,14 +264,14 @@ def confirm_credit_limit(
 
 
 def opening_status(total) -> InvoiceStatus:
-    """What a new invoice starts as: a draft, unless it is for nothing —
+    """What a posted invoice starts as: open, unless it is for nothing —
     then nothing is owed and it starts paid, as QuickBooks marks a $0.00
-    invoice. A $0.00 draft or sent invoice would otherwise count as overdue
+    invoice. A $0.00 open or sent invoice would otherwise count as overdue
     on the dashboard once its due date passed, the harm the zero-total
     refusal was added for."""
     if Decimal(str(total or 0)) == 0:
         return InvoiceStatus.PAID
-    return InvoiceStatus.DRAFT
+    return InvoiceStatus.OPEN
 
 
 def _day(d: date) -> str:
@@ -618,6 +618,42 @@ def invoice_customer_name(invoice):
     the name the list and get answer."""
     customer = getattr(invoice, "customer", None)
     return customer.full_name if customer is not None else None
+
+
+def enter_in_books(db: Session, invoice, lines, customer_name) -> None:
+    """Put a flushed invoice in the books: its entry, and for each line with
+    a stock item the quantity out of stock and its cost. What an ordinary
+    save does as the invoice is made, and what posting a draft does later,
+    on the invoice's own date either way."""
+    from app.services.donor_documents import document_label
+    from app.services.inventory_service import record_sale
+    from app.services.terminology import terms_from_db
+
+    txn = _post_invoice_journal(db, invoice, lines, customer_name)
+    # A $0.00 invoice posts no journal, so it keeps transaction_id NULL.
+    if txn is not None:
+        invoice.transaction_id = txn.id
+
+    # ---- Phase 11: inventory/COGS posting ----
+    # For each line with an inventory-tracked item, decrement qty and post
+    # a DR COGS / CR Inventory journal at the current weighted-avg cost.
+    # Services/labor/non-inventory items skip this entirely.
+    face = document_label(invoice, terms_from_db(db))
+    for line in lines:
+        if not line.item_id:
+            continue
+        item = db.query(Item).filter(Item.id == line.item_id).first()
+        if item and item.track_inventory:
+            record_sale(
+                db,
+                item,
+                quantity=Decimal(str(line.quantity)),
+                source_type="invoice",
+                source_id=invoice.id,
+                memo=document_reference(face, invoice.invoice_number),
+                txn_date=invoice.date,
+            )
+    db.flush()
 
 
 def _post_invoice_journal(

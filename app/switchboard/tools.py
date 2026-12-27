@@ -1194,7 +1194,10 @@ def create_item(client: ApiClient, data: dict, asked_user: bool = False):
 
 
 def create_invoice(client: ApiClient, data: dict, asked_user: bool = False):
-    """Create an invoice. Required: customer_id, date, lines. api_schema("/api/invoices") has the rest."""
+    """Create an invoice, posted to the books as it is saved. Required: customer_id,
+    date, lines. status "draft" saves it without posting, for the user to look at
+    first; POST /api/invoices/{invoice_id}/post posts it. api_schema("/api/invoices")
+    has the rest."""
     return _create(client, "/api/invoices", data, asked_user, "create_invoice")
 
 

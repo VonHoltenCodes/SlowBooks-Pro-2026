@@ -1337,7 +1337,9 @@ def check_sales_tax(db: Session, as_of: date, t) -> Check:
             d
             for d in (
                 first,
-                db.query(func.min(Invoice.date)).scalar(),
+                db.query(func.min(Invoice.date))
+                .filter(Invoice.status != InvoiceStatus.DRAFT)
+                .scalar(),
                 db.query(func.min(CreditMemo.date)).scalar(),
             )
             if d is not None

@@ -2551,6 +2551,13 @@ def _audit_events(
                                 head = ("status", f"Marked lost by {who}")
                                 if lost:
                                     reasons[id(head)] = lost
+                            elif (
+                                dt.table == "invoices"
+                                and after == "open"
+                                and _status_words(old.get("status")) == "draft"
+                            ):
+                                # Post Invoice: the draft went in the books
+                                head = ("status", f"Posted by {who}")
                             else:
                                 head = (
                                     "status",

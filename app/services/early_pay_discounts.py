@@ -249,13 +249,13 @@ def can_take_discount(
     the money was not applied later from a remainder, the payment is not
     void, and the document is neither void nor foreign-currency."""
     from app.models.bills import BillStatus
-    from app.models.invoices import InvoiceStatus
+    from app.models.invoices import INVOICE_NOT_POSTED
     from app.services.currency import document_currency, home_currency
 
     if doc is None or from_remainder or payment is None or payment.is_voided:
         return False
     status = getattr(doc, "status", None)
-    if (noun == "invoice" and status == InvoiceStatus.VOID) or (
+    if (noun == "invoice" and status in INVOICE_NOT_POSTED) or (
         noun == "bill" and status == BillStatus.VOID
     ):
         return False

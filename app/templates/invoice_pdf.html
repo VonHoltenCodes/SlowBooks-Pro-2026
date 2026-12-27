@@ -11,7 +11,7 @@
 {% include '_print_text.html' %}
     @page { size: {{ 'A4' if paper_size == 'a4' else 'letter' }}; margin: 0.6in 0.75in; }
     /* every page after the first names its document and page, in the top margin (#1035) */
-    @page { @top-center { content: {{ (('Donation receipt' if kind == 'DonationReceipt' else 'Pledge' if kind == 'Pledge' else 'Sales receipt' if kind == 'SalesReceipt' else 'Invoice') ~ ' ' ~ (inv.invoice_number or ''))|css_string }} " \00B7  Page " counter(page) " of " counter(pages); font-size: 7pt; color: #999; overflow-wrap: anywhere; } }
+    @page { @top-center { content: {{ (('Donation receipt' if kind == 'DonationReceipt' else 'Pledge' if kind == 'Pledge' else 'Sales receipt' if kind == 'SalesReceipt' else 'Invoice') ~ ' ' ~ (inv.invoice_number or '') ~ (' (DRAFT)' if inv.status == 'draft' else ''))|css_string }} " \00B7  Page " counter(page) " of " counter(pages); font-size: 7pt; color: #999; overflow-wrap: anywhere; } }
     @page :first { @top-center { content: none; } }
     body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 10pt; color: #1a1a2e; line-height: 1.4; }
     .header { display: flex; justify-content: space-between; margin-bottom: 14px; }
@@ -109,7 +109,7 @@
             </div>
         </div>
         <div class="invoice-title">
-            <h1>{% if kind == 'DonationReceipt' %}DONATION RECEIPT{% elif kind == 'Pledge' %}PLEDGE{% elif kind == 'SalesReceipt' %}SALES RECEIPT{% else %}INVOICE{% endif %}{% if inv.status == 'void' %} <span class="void">VOID</span>{% endif %}</h1>
+            <h1>{% if kind == 'DonationReceipt' %}DONATION RECEIPT{% elif kind == 'Pledge' %}PLEDGE{% elif kind == 'SalesReceipt' %}SALES RECEIPT{% else %}INVOICE{% endif %}{% if inv.status == 'void' %} <span class="void">VOID</span>{% elif inv.status == 'draft' %} <span class="void">DRAFT</span>{% endif %}</h1>
             <div class="invoice-number">#{{ inv.invoice_number }}</div>
             <table class="meta-table">
                 <tr><th scope="row">{% if kind == 'DonationReceipt' %}Date of contribution:{% elif kind == 'Pledge' %}Pledge date:{% else %}Date:{% endif %}</th><td>{{ inv.date | fdate }}</td></tr>

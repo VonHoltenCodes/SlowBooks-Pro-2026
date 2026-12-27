@@ -21,13 +21,12 @@ from sqlalchemy.orm import Session
 from app.models.accounts import Account, AccountType
 from app.models.bills import Bill, BillStatus
 from app.models.contacts import Customer
-from app.models.invoices import Invoice, InvoiceStatus
+from app.models.invoices import INVOICE_OPEN, Invoice, InvoiceStatus
 from app.models.payments import Payment
 from app.models.purchase_orders import POStatus, PurchaseOrder
 from app.models.transactions import Transaction, TransactionLine
 from app.services.accounting import _q
 
-OPEN_INVOICE = (InvoiceStatus.DRAFT, InvoiceStatus.SENT, InvoiceStatus.PARTIAL)
 OPEN_BILL = (BillStatus.UNPAID, BillStatus.PARTIAL)
 
 
@@ -41,7 +40,7 @@ def _owing():
     upgraded company it sat in the Overdue Invoices list at $0.00 and in
     the overdue count (2.18.0 gate, skytech N7). What makes an invoice
     overdue is a balance, not its status."""
-    return (Invoice.status.in_(OPEN_INVOICE), Invoice.balance_due > 0)
+    return (Invoice.status.in_(INVOICE_OPEN), Invoice.balance_due > 0)
 
 
 def _bills_owing():
@@ -409,7 +408,13 @@ def recent_invoices(db: Session) -> dict:
     from app.services.terminology import terms_from_db
 
     t = terms_from_db(db)
-    rows = db.query(Invoice).order_by(Invoice.created_at.desc()).limit(5).all()
+    rows = (
+        db.query(Invoice)
+        .filter(Invoice.status != InvoiceStatus.DRAFT)
+        .order_by(Invoice.created_at.desc())
+        .limit(5)
+        .all()
+    )
     return {
         "items": [
             {

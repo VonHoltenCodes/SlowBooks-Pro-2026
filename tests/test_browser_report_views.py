@@ -1262,7 +1262,7 @@ def test_the_apps_own_moves_keep_the_address_and_bring_the_page_back(
             company.get(f"/api/invoices?customer_id={cid}").json(),
             key=lambda i: i["id"],
         )
-        assert newest["status"] == "draft"
+        assert newest["status"] == "open"
         # an invoice by its address, marked sent: the invoice again, sent
         _visit(page, handled, f"#/invoices/{newest['id']}")
         page.wait_for_function(f"({TITLE})().includes('Invoice')")

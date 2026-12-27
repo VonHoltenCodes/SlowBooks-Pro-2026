@@ -37,7 +37,7 @@ from app.models.bills import (
     BillStatus,
 )
 from app.models.credit_memos import CreditApplication, CreditMemo, CreditMemoStatus
-from app.models.invoices import Invoice, InvoiceStatus
+from app.models.invoices import INVOICE_NOT_POSTED, Invoice, InvoiceStatus
 from app.models.payments import Payment, PaymentAllocation
 from app.models.transactions import Transaction, TransactionLine
 from app.models.vendor_credits import (
@@ -193,7 +193,7 @@ def open_invoices_home_as_of(
     voided_later = _void_after(db, "invoice_void", Invoice, as_of)
 
     live = and_(
-        Invoice.status != InvoiceStatus.VOID,
+        Invoice.status.notin_(INVOICE_NOT_POSTED),
         or_(
             defs.invoice_settlement.c.balance_due != 0,
             defs.invoice_settlement.c.home_balance_due != 0,
@@ -349,7 +349,7 @@ def unapplied_credit_memos_as_of(
             CreditApplication.credit_memo_id, func.sum(CreditApplication.amount)
         )
         .join(Invoice, CreditApplication.invoice_id == Invoice.id)
-        .filter(Invoice.date > as_of, Invoice.status != InvoiceStatus.VOID)
+        .filter(Invoice.date > as_of, Invoice.status.notin_(INVOICE_NOT_POSTED))
         .group_by(CreditApplication.credit_memo_id)
         .all()
     }
@@ -390,7 +390,7 @@ def unapplied_payments_as_of(
         .filter(
             Invoice.date <= as_of,
             or_(
-                Invoice.status != InvoiceStatus.VOID,
+                Invoice.status.notin_(INVOICE_NOT_POSTED),
                 PaymentAllocation.payment_id.notin_(returned_ids()),
             ),
         )

@@ -798,7 +798,7 @@ def test_reconciled_invoice_rejects_posting_and_date_edits_but_allows_notes(
     [
         ("60", "paid", "partial", "40"),
         ("100", "partial", "paid", "0"),
-        ("0", "paid", "draft", "100"),
+        ("0", "paid", "open", "100"),
     ],
 )
 def test_status_only_edit_respects_payment_state(

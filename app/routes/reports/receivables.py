@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.database import get_db
 from app.services.accounting import _q
 from app.services.fiscal_year import fiscal_year_start
-from app.models.invoices import Invoice, InvoiceStatus
+from app.models.invoices import INVOICE_NOT_POSTED, Invoice, InvoiceStatus
 from app.models.payments import Payment
 from app.models.contacts import Customer
 from app.services.contacts import send_addresses
@@ -364,7 +364,7 @@ def income_by_customer_report(db: Session, start_date, end_date, basis=None) -> 
         db.query(Invoice)
         .options(joinedload(Invoice.customer))
         .filter(Invoice.date >= start_date, Invoice.date <= end_date)
-        .filter(Invoice.status != InvoiceStatus.VOID)
+        .filter(Invoice.status.notin_(INVOICE_NOT_POSTED))
         .all()
     )
     other = non_income_by_invoice(db, [inv.id for inv in invoices])

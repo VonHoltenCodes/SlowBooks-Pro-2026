@@ -381,7 +381,7 @@ def _mixed_invoices(db):
     ids = {}
     for n, (status, paid) in enumerate(
         [
-            (InvoiceStatus.DRAFT, 0),
+            (InvoiceStatus.OPEN, 0),
             (InvoiceStatus.SENT, 0),
             (InvoiceStatus.PAID, 100),
             (InvoiceStatus.VOID, 0),
@@ -423,7 +423,7 @@ def test_invoices_row_buttons_line_up_and_say_why_one_is_unavailable(
             for rid, buttons in rows.items()
         }
         assert off == {
-            ids["draft"]: {},
+            ids["open"]: {},
             ids["sent"]: {"Mark Sent": "This invoice is already sent"},
             ids["paid"]: {
                 "Mark Sent": "This invoice is already sent",

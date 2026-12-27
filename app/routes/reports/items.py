@@ -56,7 +56,7 @@ from app.models.bills import Bill, BillStatus
 from app.models.classes import TxnClass
 from app.models.contacts import Customer, Vendor
 from app.models.credit_memos import CreditMemo, CreditMemoStatus
-from app.models.invoices import Invoice, InvoiceStatus
+from app.models.invoices import INVOICE_NOT_POSTED, Invoice
 from app.models.items import InventoryMovement, Item
 from app.models.jobs import Job
 from app.models.vendor_credits import (
@@ -308,7 +308,7 @@ def _sales_by_item(
         db.query(Invoice)
         .options(joinedload(Invoice.lines))
         .filter(Invoice.date >= start_date, Invoice.date <= end_date)
-        .filter(Invoice.status != InvoiceStatus.VOID)
+        .filter(Invoice.status.notin_(INVOICE_NOT_POSTED))
     )
     if customer_id is not None:
         invoices = invoices.filter(Invoice.customer_id == customer_id)
@@ -647,7 +647,7 @@ def _sales_lines(
         db.query(Invoice)
         .options(joinedload(Invoice.lines), joinedload(Invoice.customer))
         .filter(Invoice.date >= start_date, Invoice.date <= end_date)
-        .filter(Invoice.status != InvoiceStatus.VOID)
+        .filter(Invoice.status.notin_(INVOICE_NOT_POSTED))
     )
     if customer_id is not None:
         invoices = invoices.filter(Invoice.customer_id == customer_id)

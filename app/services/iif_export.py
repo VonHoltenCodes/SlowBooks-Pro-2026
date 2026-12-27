@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.models.accounts import Account
 from app.models.contacts import Customer, Vendor
 from app.models.items import Item
-from app.models.invoices import Invoice, InvoiceLine, InvoiceStatus
+from app.models.invoices import INVOICE_NOT_POSTED, Invoice, InvoiceLine
 from app.models.payments import Payment, PaymentAllocation
 from app.models.estimates import Estimate, EstimateLine, EstimateStatus
 from app.services.addresses import city_line
@@ -544,7 +544,7 @@ def export_invoices(db: Session, date_from: date = None, date_to: date = None) -
             joinedload(Invoice.customer),
             joinedload(Invoice.lines).joinedload(InvoiceLine.item),
         )
-        .filter(Invoice.status != InvoiceStatus.VOID)
+        .filter(Invoice.status.notin_(INVOICE_NOT_POSTED))
         .filter(Invoice.is_sales_receipt.is_(False))
     )
 
@@ -1167,7 +1167,8 @@ def export_sales_receipts(
             joinedload(Invoice.lines).joinedload(InvoiceLine.item),
         )
         .filter(
-            Invoice.status != InvoiceStatus.VOID, Invoice.is_sales_receipt.is_(True)
+            Invoice.status.notin_(INVOICE_NOT_POSTED),
+            Invoice.is_sales_receipt.is_(True),
         )
     )
     if date_from:

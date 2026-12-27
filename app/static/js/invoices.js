@@ -262,13 +262,15 @@ const InvoicesPage = {
     // Why a row's Mark Sent or Write Off is unavailable ('' when it is
     // not): the row keeps the button, grayed, with this as its reason (#1647)
     markSentOff(inv) {
-        if (inv.status === 'draft') return '';
+        if (inv.status === 'open') return '';
         const w = InvoicesPage.viewWord(inv);
+        if (inv.status === 'draft') return `A draft ${w} is not in the books. Post it before marking it sent`;
         return inv.status === 'void' ? `A void ${w} cannot be marked sent` : `This ${w} is already sent`;
     },
     writeOffOff(inv) {
         const w = InvoicesPage.viewWord(inv);
         if (inv.status === 'void') return `A void ${w} has nothing to write off`;
+        if (inv.status === 'draft') return `A draft ${w} is not in the books, so there is nothing to write off`;
         return parseFloat(inv.balance_due) > 0 ? '' : `Nothing is open on this ${w}`;
     },
     // viewNoun as an onclick argument, so a dialog or toast opened from the
@@ -276,15 +278,16 @@ const InvoicesPage = {
     nounArg(inv) {
         return escapeHtml(JSON.stringify(InvoicesPage.viewNoun(inv)));
     },
-    savedToast(updated, form) {
-        if (!Terms.isNonprofit()) return Terms.text(updated ? 'Invoice updated' : 'Invoice created');
+    savedToast(updated, form, draft = false) {
         const pledge = !!(form && form.is_pledge && form.is_pledge.checked);
+        if (draft) return `${Terms.isNonprofit() ? InvoicesPage.docLabel({ is_pledge: pledge }) : T('Invoice')} saved as a draft. It is not in the books until you post it.`;
+        if (!Terms.isNonprofit()) return Terms.text(updated ? 'Invoice updated' : 'Invoice created');
         return `${InvoicesPage.docLabel({ is_pledge: pledge })} ${updated ? 'updated' : 'created'}`; // literal face
     },
     pledgeToggled(pledge, id) {
         const title = $('#modal-title');
         if (title) title.textContent = InvoicesPage.formTitle(id, pledge);
-        const btn = $('#invoice-form .form-actions button[type="submit"]:not([data-save-new])');
+        const btn = $('#invoice-form .form-actions button[type="submit"]:not([data-save-new]):not([data-save-draft])');
         if (btn) btn.textContent = InvoicesPage.saveLabel(id, pledge);
         const noun = InvoicesPage.noun(pledge);
         const said = $('#inv-create-note [data-doc-noun]');
@@ -305,7 +308,7 @@ const InvoicesPage = {
                 + (invoices.length ? ` <button class="btn btn-secondary" data-invoice-print-all onclick="InvoicesPage.printAll()" title="Print every ${T('invoice')} the list holds, as filtered and sorted, each on its own page">Print all</button>` : ''),
             filter: {
                 id: 'inv-status-filter',
-                options: [['draft', 'Draft'], ['sent', 'Sent'], ['partial', 'Partial'], ['paid', 'Paid'], ['void', 'Void']],
+                options: [['draft', 'Draft'], ['open', 'Open'], ['sent', 'Sent'], ['partial', 'Partial'], ['paid', 'Paid'], ['void', 'Void']],
             },
             empty: Terms.text(`<p>No invoices yet.</p>
                 <button class="btn btn-primary" onclick="InvoicesPage.showForm()" style="margin-top:10px;">+ Create your first invoice</button>`),
@@ -428,6 +431,9 @@ const InvoicesPage = {
             API.get(`/invoices/${id}`),
             API.get('/settings'),
         ]);
+        // not in the books: posted or deleted from here, and nothing else a
+        // posted invoice can do
+        const draft = inv.status === 'draft';
         const money = (v) => SalesLines.money(v, inv.currency);
         // the item the line holds, as the server names it: an item made
         // inactive since is still named (NEW-318)
@@ -488,17 +494,20 @@ const InvoicesPage = {
             ${InvoicesPage.linkedPOsPanelHtml(inv)}
             ${InvoicesPage.attachmentsPanelHtml('invoice', inv.id)}
             ${typeof activityPanelHtml === 'undefined' ? '' : activityPanelHtml('invoice', inv.id)}
+            ${draft ? `<p class="hint" id="inv-draft-note" style="margin-top:12px;">This ${InvoicesPage.viewWord(inv)} is a draft. It is not in the books: nothing is owed on it, and it can't be emailed, paid or credited until you post it. It posts on its own date, ${formatDate(inv.date)}.</p>` : ''}
             <div class="form-actions">
                 <button class="btn btn-secondary" data-invoice-logo-action onclick="window.open('/api/invoices/${inv.id}/pdf','_blank')">Save PDF</button>
                 <button class="btn btn-secondary" data-invoice-logo-action onclick="window.open('/api/invoices/${inv.id}/print-preview','_blank')">Print</button>
                 <button class="btn btn-secondary" onclick="InvoicesPage.duplicate(${inv.id})">Duplicate</button>
                 ${InvoicesPage.canRecur(inv) ? `<button class="btn btn-secondary" data-write onclick="InvoicesPage.makeRecurring(${inv.id})">New ${T('Recurring Invoices').replace(/s$/, '')}</button>` : ''}
-                <button class="btn btn-secondary" data-invoice-logo-action onclick="InvoicesPage.emailInvoice(${inv.id})">Email ${InvoicesPage.viewNoun(inv)}</button>
-                ${inv.no_online_payment || !featureOn('online_payments') ? '' : `<button class="btn btn-secondary" onclick="InvoicesPage.copyPaymentLink(${inv.id})">Copy Payment Link</button>`}
-                ${inv.checkout_provider && inv.status !== 'paid' && inv.status !== 'void' ? `<button class="btn btn-secondary" onclick="InvoicesPage.checkPaymentStatus(${inv.id}, '${inv.checkout_provider}')">Check Payment Status</button>` : ''}
-                ${inv.status === 'draft' ? `<button class="btn btn-primary" onclick="InvoicesPage.markSent(${inv.id}, ${InvoicesPage.nounArg(inv)})">Mark Sent</button>` : ''}
-                ${inv.status !== 'void' && parseFloat(inv.balance_due) > 0 ? `<button class="btn btn-secondary" onclick="InvoicesPage.showWriteOff(${inv.id}, ${parseFloat(inv.balance_due)}, ${InvoicesPage.nounArg(inv)})">Write Off</button>` : ''}
-                ${inv.status !== 'void' ? `<button data-destructive class="btn btn-danger" onclick="InvoicesPage.void(${inv.id}, ${InvoicesPage.nounArg(inv)})">Void ${InvoicesPage.viewNoun(inv)}</button>` : ''}
+                ${draft ? `<button class="btn btn-primary" data-write onclick="InvoicesPage.postDraft(${inv.id}, ${InvoicesPage.nounArg(inv)})">Post ${InvoicesPage.viewNoun(inv)}</button>
+                <button data-destructive data-write class="btn btn-danger" onclick="InvoicesPage.deleteDraft(${inv.id}, ${escapeHtml(JSON.stringify(String(inv.invoice_number)))}, ${InvoicesPage.nounArg(inv)})">Delete Draft</button>`
+                : `<button class="btn btn-secondary" data-invoice-logo-action onclick="InvoicesPage.emailInvoice(${inv.id})">Email ${InvoicesPage.viewNoun(inv)}</button>`}
+                ${draft || inv.no_online_payment || !featureOn('online_payments') ? '' : `<button class="btn btn-secondary" onclick="InvoicesPage.copyPaymentLink(${inv.id})">Copy Payment Link</button>`}
+                ${!draft && inv.checkout_provider && inv.status !== 'paid' && inv.status !== 'void' ? `<button class="btn btn-secondary" onclick="InvoicesPage.checkPaymentStatus(${inv.id}, '${inv.checkout_provider}')">Check Payment Status</button>` : ''}
+                ${inv.status === 'open' ? `<button class="btn btn-primary" onclick="InvoicesPage.markSent(${inv.id}, ${InvoicesPage.nounArg(inv)})">Mark Sent</button>` : ''}
+                ${!draft && inv.status !== 'void' && parseFloat(inv.balance_due) > 0 ? `<button class="btn btn-secondary" onclick="InvoicesPage.showWriteOff(${inv.id}, ${parseFloat(inv.balance_due)}, ${InvoicesPage.nounArg(inv)})">Write Off</button>` : ''}
+                ${!draft && inv.status !== 'void' ? `<button data-destructive class="btn btn-danger" onclick="InvoicesPage.void(${inv.id}, ${InvoicesPage.nounArg(inv)})">Void ${InvoicesPage.viewNoun(inv)}</button>` : ''}
                 <button class="btn btn-secondary" onclick="closeModal()">Close</button>
             </div>`);
         // the document's own address, so Back returns to the list and the Open group lists it (NEW-164)
@@ -555,7 +564,7 @@ const InvoicesPage = {
 
     async loadCreditNote(inv) {
         const el = $('#inv-credit-note');
-        if (!el || inv.status === 'void' || !((parseFloat(inv.balance_due) || 0) > 0)) return;
+        if (!el || inv.status === 'void' || inv.status === 'draft' || !((parseFloat(inv.balance_due) || 0) > 0)) return;
         let credits;
         try { credits = await API.get(`/customers/${inv.customer_id}/credits`); } catch (e) { return; }
         const usable = InvoicesPage._usableCredits(inv, credits);
@@ -745,6 +754,29 @@ const InvoicesPage = {
             await API.post(`/invoices/${id}/send`);
             toast(`${noun} marked as sent`);
             App.refresh();
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    // Post a draft: the server asks what an ordinary save asks (a $0.00
+    // total, the credit limit), and each question is put as it is there.
+    async postDraft(id, noun = T('Invoice')) {
+        try {
+            const inv = await SalesLines.sendAllowingZero(flags =>
+                API.post(`/invoices/${id}/post`, Object.keys(flags).length ? flags : undefined));
+            if (!inv) return;
+            toastPosted(`${noun} #${inv.invoice_number} posted`);
+            for (const w of inv.warnings || []) toast(w, 'warning');
+            App.refresh();
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async deleteDraft(id, number, noun = T('Invoice')) {
+        if (!(await askConfirm(`Delete draft ${noun.toLowerCase()} ${number}? It was never in the books, so nothing else changes. Its number is not used again.`, { danger: true }))) return;
+        try {
+            await API.del(`/invoices/${id}`);
+            toast(`Draft ${noun.toLowerCase()} ${number} deleted`);
+            closeModal();
+            App.navigate('#/invoices');
         } catch (err) { toast(err.message, 'error'); }
     },
 
@@ -982,7 +1014,7 @@ const InvoicesPage = {
         InvoicesPage._keptTax = id && !(parseFloat(inv.tax_rate) > 0) && parseFloat(inv.tax_amount) > 0
             ? parseFloat(inv.tax_amount) : null;
         // what the invoice owed before this edit, for the credit-limit check
-        InvoicesPage._editing = id ? { total: parseFloat(inv.total) || 0, paid: parseFloat(inv.amount_paid) || 0 } : null;
+        InvoicesPage._editing = id ? { total: parseFloat(inv.total) || 0, paid: parseFloat(inv.amount_paid) || 0, draft: inv.status === 'draft' } : null;
         const classGroup = await classFormGroupHtml(inv.class_id);
         const jobGroup = await jobFormGroupHtml(inv.job_id, 'inv-customer-select');
         if (InvoicesPage.lineClasses()) await Nonprofit.loadFunds();
@@ -1066,11 +1098,13 @@ const InvoicesPage = {
                 <div class="form-group" style="margin-top:12px;"><label>Notes</label>
                     <textarea name="notes">${escapeHtml(inv.notes || '')}</textarea></div>
                 ${id ? '' : PendingFiles.stripHtml()}
-                ${id ? '' : `<div class="hint" id="inv-create-note">Creating this <span data-doc-noun>${InvoicesPage.noun(pledgeOn)}</span> posts it to the books now; Draft means not yet marked sent. Items tracked in inventory come out of stock when it is created.</div>`}
+                ${id ? '' : `<div class="hint" id="inv-create-note">Creating this <span data-doc-noun>${InvoicesPage.noun(pledgeOn)}</span> posts it to the books now. Items tracked in inventory come out of stock when it is created. Save as draft keeps it out of the books until you post it.</div>`}
+                ${id && inv.status === 'draft' ? `<div class="hint" id="inv-draft-edit-note">This is a draft. Saving keeps it out of the books; post it from its own window.</div>` : ''}
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
                     <button type="submit" class="btn btn-primary" data-invoice-logo-action${id ? '' : ' aria-describedby="inv-create-note"'}>Save ${InvoicesPage.saveNoun(pledgeOn)}</button>
                     ${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html(InvoicesPage.noun(pledgeOn))}
+                    ${id ? '' : '<button type="submit" class="btn btn-secondary" data-write data-save-draft title="Save it without posting: nothing in the books changes until you post it">Save as draft</button>'}
                 </div>
             </form>`, { onClose: () => PendingFiles.discard() });
         if (!id && inv.customer_id) InvoicesPage.customerSelected(inv.customer_id);
@@ -1548,6 +1582,10 @@ const InvoicesPage = {
         const form = e.target;
         // Save & New (#1316): a new invoice only
         const andNew = !id && typeof SaveAndNew !== 'undefined' && SaveAndNew.asked(e);
+        // Save as draft, or an edit of one: nothing posts, so what only the
+        // books ask (a $0.00 total, the credit limit) waits for the posting
+        const draft = id ? !!(InvoicesPage._editing && InvoicesPage._editing.draft)
+            : !!(e.submitter && e.submitter.hasAttribute && e.submitter.hasAttribute('data-save-draft'));
         if (id && InvoicesPage._payAppInvoice) {
             try {
                 // Notes and No online payment only: nothing reposts, so no
@@ -1602,10 +1640,11 @@ const InvoicesPage = {
             notes: form.notes.value || null,
             lines,
         };
+        if (draft && !id) data.status = 'draft';
 
         // no lines, or lines that add up to $0.00: asked first (ZeroTotal)
         // a nonprofit's question names the document by its pledge box
-        const zero = Terms.isNonprofit()
+        const zero = draft ? {} : Terms.isNonprofit()
             ? await ZeroTotal.ask(InvoicesPage.docLabel({ is_pledge: InvoicesPage.formPledge(form) }), InvoicesPage.recalc().total, true)
             : await ZeroTotal.ask(T('Invoice'), InvoicesPage.recalc().total);
         if (!zero) return;
@@ -1614,7 +1653,8 @@ const InvoicesPage = {
         // Past the customer's credit limit? Say so, and let the user decide.
         const total = InvoicesPage.recalc().total;
         const before = InvoicesPage._editing;
-        if (!before || total > before.total) {
+        InvoicesPage._overLimitOk = false;
+        if (!draft && (!before || total > before.total)) {
             const customer = InvoicesPage._customers.find(c => c.id == data.customer_id);
             const owed = (total - (before ? before.paid : 0)) * (data.exchange_rate || 1);
             if (!(await InvoicesPage.creditLimitOk(customer, owed, id, InvoicesPage.noun(InvoicesPage.formPledge(form))))) return;
@@ -1629,7 +1669,8 @@ const InvoicesPage = {
             }, { ...zero, ...(InvoicesPage._overLimitOk ? { allow_over_credit_limit: true } : {}) });
             if (!saved) return; // $0.00 and the user said no: the form stays open
             if (!id) PendingFiles.saved();
-            toastPosted(InvoicesPage.savedToast(!!id, form));
+            if (draft) toast(InvoicesPage.savedToast(!!id, form, true));
+            else toastPosted(InvoicesPage.savedToast(!!id, form));
             // a stock item sold past what is on hand (#642): posted, and said
             for (const w of (saved && saved.warnings) || []) toast(w, 'warning');
             // the next invoice starts on this one's date (#1316)

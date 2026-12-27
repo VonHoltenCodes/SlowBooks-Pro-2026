@@ -13,7 +13,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from app.models.invoices import Invoice, InvoiceStatus
+from app.models.invoices import INVOICE_NOT_POSTED, Invoice, InvoiceStatus
 from app.models.payments import Payment, PaymentAllocation
 from app.services.accounting import (
     create_journal_entry,
@@ -67,7 +67,9 @@ def record_provider_payment(
     if existing:
         return "already_processed"
 
-    if invoice.status in (InvoiceStatus.PAID, InvoiceStatus.VOID):
+    # a draft has no pay link, so no checkout is made for one; one opened on
+    # an invoice before it could be a draft settles nothing here
+    if invoice.status in (InvoiceStatus.PAID, *INVOICE_NOT_POSTED):
         return "invoice_already_settled"
 
     # Cap at balance due

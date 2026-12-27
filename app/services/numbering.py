@@ -87,6 +87,26 @@ def _highest_in_series(numbers, prefix: str) -> tuple[int | None, int]:
     return highest, pad
 
 
+def _deleted_draft_numbers(db: Session) -> list[str]:
+    """The numbers of the draft invoices that were deleted, from the audit
+    log: each was a document once, so no other invoice is given it. A draft
+    had no entry, which tells one from an invoice an older version called a
+    draft."""
+    from app.models.audit import AuditLog
+
+    rows = db.query(AuditLog.old_values).filter(
+        AuditLog.table_name == "invoices", AuditLog.action == "DELETE"
+    )
+    return [
+        old["invoice_number"]
+        for (old,) in rows
+        if old
+        and old.get("status") == "draft"
+        and old.get("transaction_id") is None
+        and old.get("invoice_number")
+    ]
+
+
 def next_invoice_number(db: Session) -> str:
     """Settings -> Invoice prefix + Next invoice #.
 
@@ -117,6 +137,8 @@ def next_invoice_number(db: Session) -> str:
     chosen = seed is not None and raw != DEFAULT_SETTINGS["invoice_next_number"]
 
     numbers = [n for (n,) in db.query(Invoice.invoice_number)]
+    gone = _deleted_draft_numbers(db)
+    numbers += gone
     top, pad = _highest_in_series(numbers, prefix)
     if top is None and prefix and not chosen:
         top, pad = _highest_in_series(numbers, "")
@@ -129,7 +151,10 @@ def next_invoice_number(db: Session) -> str:
 
     while True:
         candidate = f"{prefix}{str(n).zfill(pad)}"
-        if db.query(Invoice.id).filter(Invoice.invoice_number == candidate).first():
+        if (
+            candidate in gone
+            or db.query(Invoice.id).filter(Invoice.invoice_number == candidate).first()
+        ):
             n += 1
             continue
         set_setting(db, "invoice_next_number", str(n + 1))
