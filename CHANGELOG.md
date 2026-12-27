@@ -7,7 +7,9 @@ on what the software does, not on what sprint shipped what.
 
 ### v2.34.0 — A bank feed from LedgerSync, Form 941's tax by month, a Cash Flow statement that sets apart what moved no cash, and lists that keep their buttons in view
 
-<!-- This section is the 2.34.0 release candidates' own: a change merged into release-candidate goes here until 2.34.0 ships. "### Unreleased" below holds main's fixes for the next 2.33.x, word for word as main has them, so merges from main land there without conflicts. -->
+<!-- This section is the 2.34.0 release candidates' own: a change merged into release-candidate goes here until 2.34.0 ships. "**Balances stay right whatever writes to your books (#1843, @jeremyrnelson).** The balance due and amount paid on each invoice and bill, what is left of a credit, each account's balance and the quantity on hand of each item are now kept by the company file itself. When a payment, a credit, a journal line or a stock movement is added, changed or removed, the figures that depend on it follow at once, even when an import, a script or another program made the change, and an invoice or bill turns paid, partly paid or open with them. Nothing in your existing books is changed: a balance an older version left wrong is still named by Books Check, and comes right the next time a payment or credit on it changes. A backup made by this version restores into it as before, and so does one made by 2.29.0 or later. Restoring or opening a backup always uses this version's own rules for these figures, never any the file brings with it.
+
+### Unreleased" below holds main's fixes for the next 2.33.x, word for word as main has them, so merges from main land there without conflicts. -->
 
 Release candidate 1 (`v2.34.0-rc.1`) is a pre-release for trying the next version, not for keeping books on: the update check does not offer it, so try it on a copy of your company file or on the sample company. It carries everything in 2.33.5. It changes nothing in how a company file is stored, so a file it has opened still opens in 2.33.5; a later candidate may change that.
 

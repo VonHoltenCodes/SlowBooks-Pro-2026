@@ -72,20 +72,118 @@ A balance counts every document whatever its date. The agings and a statement
 count those dated by their day. When something is dated ahead, the customer's
 and the vendor's page say both.
 
+## Stage two: the database keeps the stored figures
+
+`amount_paid`, `balance_due`, what is applied and left of a credit,
+`accounts.balance` and an item's quantity on hand stay as columns, for the
+lists that filter and sort on them. No Python works them out. Triggers
+(`app/db_triggers.py`) do, in the statement that changed a row they depend
+on, whoever wrote it.
+
+Each trigger is described once and written out for SQLite and for
+PostgreSQL. There are two kinds.
+
+**Set from the view.** A document's figures are set from its row of the view.
+
+| When this changes | these are set |
+|---|---|
+| an invoice's or a bill's total, retainage, void or draft state, or a stored figure itself | that document |
+| a credit memo's or a vendor credit's total, void state or stored figure | that credit |
+| `payment_allocations`, `bill_payment_allocations` | the document paid (both, when one is moved) |
+| `credit_applications`, `vendor_credit_applications` | the document and the credit |
+| a payment's or a bill payment's `is_voided` | every document it paid |
+| a credit voided or brought back; a document voided or brought back | what it was applied to; what was applied to it |
+| the entry of a returned check, of a refund, or of either's void | the invoices it paid; the credit memo |
+| the money line of a refund's entry | the credit memo |
+| an account added, or its type changed | that account's balance |
+
+Only a row that differs is written, so a trigger that fires on its own write
+finds nothing to do and stops.
+
+**Moved by the row.** A ledger line moves its account's balance, and a
+movement its item's quantity, by what the row adds. Their views add up every
+line of the account, so setting them from the view on each line would make an
+import's cost grow with the square of its length. Books Check holds both to
+their views, and `rebuild_stored_balances` sets the accounts to theirs at
+every start. PostgreSQL does this once per statement, with the accounts
+locked in the order of their ids, so two postings cannot wait for each other.
+A cash-basis line moves nothing.
+
+Two figures differ from their view on purpose: a draft bill owes nothing, and
+its stored balance says what it will come to; a void credit's applied amount
+is 0.
+
+### Status
+
+Paid and partial are what the money says, so the trigger that moves the
+figures moves the status with them: nothing left is `PAID` (a credit
+`APPLIED`), something paid is `PARTIAL`, and a document that was one of those
+and has nothing paid on it is `SENT` (a bill `UNPAID`, a credit `ISSUED`).
+`VOID` is never changed, a draft bill stays a draft, and a new row keeps the
+status it was given. Python still decides draft, sent and void, the status a
+document opens with, and the status an edit ends on, which it reads off the
+figures.
+
+### In Python
+
+Change the rows, then ask:
+
+```python
+db.add(PaymentAllocation(...))
+settled(db, invoice)        # stored_figures: flush, and read the figures back
+if invoice.balance_due < 0: ...
+```
+
+`settled` also writes what moved to the audit log, since no flush carries it.
+A new document reads its figures back as it is inserted
+(`db_triggers.read_back`), so none is passed when one is made. `posted(db,
+account_ids)` is the same for accounts, and `create_journal_entry` calls it.
+`align(db, Model)` brings a whole table to its definition in one statement,
+for books written without the triggers.
+
+**What stayed in Python:** an item's average cost, and the running quantity
+and average on each movement. They depend on the order of the movements, not
+on their sum.
+
+### Installing them
+
+The installer above puts them in after the views and takes them out first, by
+the same comparison. A migration that rebuilds a table loses its triggers
+with it; they are back with the views when the schema is at its newest.
+
+To add a table to a view a stored figure comes from, add a rule for it:
+`test_every_table_a_definition_reads_has_its_triggers` names it until then.
+
+### Books an older version wrote
+
+Nothing rewrites their documents. A figure that is off stays until something
+it depends on is touched, and Books Check names it. Accounts are brought to
+their definition at every start, as before.
+
+A build from before the triggers must not write to books that have them: it
+would add each line to an account the database has added it to already. The
+schema's revision stops it, as it stops any newer company file. Two builds
+that share a revision and differ in this must not share books.
+
+### Restoring and opening a file
+
+A trigger in a file runs when the app writes to it, and a backup can come from
+anywhere. A trigger's name proves nothing about what it does.
+
+- `backup_files.inspect` refuses a file with a trigger that is not named as
+  ours are, or with a table or an index that is.
+- A restore compares the file's `sbp_` views and triggers with this build's,
+  text for text. Any difference and they are all taken out of a staged copy,
+  so they never reach the company's file. This build's go in before anything
+  else is written; a restore that cannot put them in puts the books back.
+- Opening a backup as a new company, and every open by the desktop app, runs
+  `migrations/env.py`, which takes them out first and puts this build's in.
+- A server's start and each company it serves compare and replace them before
+  the first start-up job.
+- PostgreSQL compares by a comment, which a dump carries too, so after a
+  restore they are made again whatever it says.
+
 ## What comes next
-
-**Stage two: triggers.** `balance_due`, `amount_paid`, `status`, what is left
-of a credit, `accounts.balance` and an item's quantity stay as columns, for
-the lists that filter and sort on them, and triggers on the rows they depend
-on set them from the views. The places in Python that write them today go
-away. To be settled there:
-
-- the restore check (`backup_files.inspect`) refuses a file holding a trigger
-  and has to accept these, by name and by text;
-- a migration that rebuilds a table drops its triggers, so they are installed
-  and set aside where the views are;
-- an item's average cost is a running figure that depends on the order of its
-  movements, not a sum.
 
 **Stage three: the cash basis.** The cash-basis lines are written into each
 payment's entry when it is saved. They become a reading of the documents and

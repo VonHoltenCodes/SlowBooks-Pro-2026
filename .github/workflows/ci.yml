@@ -908,7 +908,10 @@ jobs:
           # native stack is absent
           # 634 with the PostgreSQL step of
           # test_db_definitions_migrate_1843.py (#1843)
-          MAX_SKIPS: "634"
+          # 642 with the PostgreSQL side of
+          # test_stored_figure_triggers_1843.py (6) and
+          # test_restore_triggers_1843.py (2) (#1843)
+          MAX_SKIPS: "642"
         run: |
           total=0
           for f in shards/*/skips.txt; do
