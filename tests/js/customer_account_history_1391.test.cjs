@@ -55,9 +55,11 @@ test('every row, in order, with its balance and its document address', () => {
     assert.doesNotMatch(html, /These documents come to/);
 });
 
-test('a balance that does not agree with the page is said', () => {
-    const html = page()._historyHtml(7, { rows, ending_balance: 0, open_balance: 12.5 });
-    assert.match(html, /These documents come to \$0\.00 and the balance above is \$12\.50/);
+// The list and the balance above it are one figure now, read from one
+// definition (#1843), so there is no second total to set beside the first.
+test('the list sets no second total beside the balance', () => {
+    const html = page()._historyHtml(7, { rows, ending_balance: 0, open_balance: 0 });
+    assert.doesNotMatch(html, /These documents come to/);
 });
 
 test('nothing to list, or no answer, draws nothing', () => {
