@@ -32,6 +32,8 @@ acting_source: contextvars.ContextVar[str | None] = contextvars.ContextVar(
 )
 
 IMPORT_SOURCE_PREFIX = "import:"
+# what an update to the app itself changed in the books: "update:<version>"
+UPDATE_SOURCE_PREFIX = "update:"
 
 # The import routes, by path prefix, and the import's name as a person says it
 _IMPORT_PATHS = (

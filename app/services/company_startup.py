@@ -54,6 +54,18 @@ def _remove_retired_settings(db) -> None:
         print("Removed the settings of a retired integration")
 
 
+def _bring_to_definition(db) -> None:
+    """#1843: what an older version left stored out of step is set to its
+    definition, once per set of books; the list is on Books Check."""
+    from app.services import startup_progress
+    from app.services.realign import bring_to_definition
+
+    startup_progress.report("Checking the stored balances against the payments")
+    moved = bring_to_definition(db)
+    if moved:
+        print(f"Corrected stored figures an older version left on {moved} record(s)")
+
+
 def _repair_double_counted(db) -> None:
     """#317: invoices the retired QuickBooks Online import counted as paid
     twice get their paid amount, balance and status back."""
@@ -115,11 +127,15 @@ def _reverse_accruals(db) -> None:
         logger.info("%s", reversed_now)
 
 
-# in this order: the balances before anything reads them
+REALIGN = "stored figures of an older version"
+
+# in this order: the balances before anything reads them, and first the pass
+# that keeps a list of what it changed
 PASSES = (
     ("payment terms list", _seed_payment_terms),
     ("saved sign-in details", _encrypt_plaintext_secrets),
     ("retired settings", _remove_retired_settings),
+    (REALIGN, _bring_to_definition),
     ("invoices counted as paid twice", _repair_double_counted),
     ("account balances", _rebuild_balances),
     ("cash basis of closed periods", _file_closed_periods),

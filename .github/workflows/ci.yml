@@ -918,7 +918,9 @@ jobs:
           # 647 with the PostgreSQL step of
           # test_migration_cost_categories_1206.py (#1206)
           # 648 with the PostgreSQL step of test_migration_draft_invoices.py
-          MAX_SKIPS: "648"
+          # 655 with test_realign_at_upgrade_1843.py: its PostgreSQL side (6)
+          # and the test that ends by making the Books Check PDF (1) (#1843)
+          MAX_SKIPS: "655"
         run: |
           total=0
           for f in shards/*/skips.txt; do

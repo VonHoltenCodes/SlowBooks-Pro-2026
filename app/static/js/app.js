@@ -3973,7 +3973,7 @@ const App = {
                     const main = document.getElementById('page-content');
                     if (main && main.parentElement) main.parentElement.insertBefore(banner, main);
                 }
-                if (!a.user || a.user.role === 'admin') App.showAtCloseNotice();
+                if (!a.user || a.user.role === 'admin') { App.showAtCloseNotice(); App.showUpdateNotice(); }
                 if (a.multi_user && a.user && a.user.role !== 'admin') {
                     // HR and payroll are admin functions; the server refuses
                     // them for other roles, so do not offer the pages.
@@ -4131,6 +4131,42 @@ const App = {
                 toast(err.message, 'error');
             }
         });
+    },
+
+    // Stored figures the update from an older version corrected (#1843): an
+    // administrator is told once, with the way to the list. Opening the list
+    // or Dismiss puts it away; the list stays on Books Check.
+    async showUpdateNotice() {
+        if (document.getElementById('books-update-banner')) return;
+        let u;
+        try {
+            u = await API.get('/reports/books-check/update');
+        } catch (e) { return; }
+        const main = document.getElementById('page-content');
+        if (!u || !u.notice || !main || !main.parentElement) return;
+        const one = u.changed === 1;
+        const unpaid = u.paid_with_nothing_behind;
+        const banner = document.createElement('div');
+        banner.id = 'books-update-banner';
+        banner.setAttribute('role', 'status');
+        banner.style.cssText = 'background:var(--primary-light); border-bottom:1px solid var(--gray-300); padding:6px 16px; font-size:12px; display:flex; gap:12px; align-items:center;';
+        banner.innerHTML = `<span>The update to ${escapeHtml(u.version)} corrected the stored figures of ${u.changed.toLocaleString('en-US')} ${one ? 'record' : 'records'} an older version had left out of step${unpaid ? `, ${unpaid.toLocaleString('en-US')} of them stored as paid with no payment on record` : ''}. Nothing in the ledger changed.
+            <a href="#/reports/books-check-update" id="books-update-open">See what changed</a>. Books Check keeps the list.</span>
+            <button type="button" class="btn btn-sm btn-secondary" id="books-update-dismiss">Dismiss</button>`;
+        main.parentElement.insertBefore(banner, main);
+        const btn = document.getElementById('books-update-dismiss');
+        const read = async () => {
+            btn.disabled = true;
+            try {
+                await API.post('/reports/books-check/update/seen');
+                banner.remove();
+            } catch (err) {
+                btn.disabled = false;
+                toast(err.message, 'error');
+            }
+        };
+        btn.addEventListener('click', read);
+        document.getElementById('books-update-open').addEventListener('click', read);
     },
 };
 

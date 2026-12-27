@@ -346,18 +346,71 @@ def _is_not(dialect: str) -> str:
     return "IS DISTINCT FROM" if dialect == "postgresql" else "IS NOT"
 
 
-def settle(dialect: str, table: str, ids: str = "", follow: bool = True) -> str:
+# An item's count is kept by a running rule, so it has no entry in KEPT. The
+# quantity of an item whose stock is not tracked is a note a person typed.
+_COUNTED = Kept(
+    "items",
+    "sbp_item_on_hand",
+    "item_id",
+    {
+        "quantity_on_hand": "CASE WHEN {d}.track_inventory THEN {v}.quantity "
+        "ELSE {d}.quantity_on_hand END"
+    },
+)
+# every table with stored figures, in the order `whole` brings them in line
+WHOLE = (*KEPT, _COUNTED.table)
+
+
+def _defined(table: str, follow: bool, whole: bool) -> tuple:
+    """(the table's Kept, what each of its columns should be). `whole` is for
+    books written without the triggers: a status that does not fit the money
+    is off too, though the amounts agree. A draft stays one until something
+    is paid or applied on it."""
+    kept = _COUNTED if table == _COUNTED.table else KEPT[table]
+    sets = {c: x.format(v="v", d=table) for c, x in kept.figures.items()}
+    if follow and kept.status:
+        status = kept.status.format(v="v", d=table)
+        if whole:
+            settled = next(iter(sets.values()))
+            status = (
+                f"CASE WHEN {table}.status = 'DRAFT' AND {settled} = 0 "
+                f"THEN {table}.status ELSE {status} END"
+            )
+        sets["status"] = status
+    return kept, sets
+
+
+def _differs(dialect: str, table: str, kept: Kept, sets: dict, whole: bool) -> str:
+    return " OR ".join(
+        f"({x}) {_is_not(dialect)} {table}.{c}"
+        for c, x in sets.items()
+        if whole or c in kept.figures
+    )
+
+
+def unsettled(dialect: str, table: str) -> tuple[tuple, str]:
+    """(columns, SELECT) for the rows `settle(..., whole=True)` would write:
+    the id, each column as it is stored, then each as it should be."""
+    kept, sets = _defined(table, follow=True, whole=True)
+    return tuple(sets), (
+        f"SELECT {table}.id, "
+        + ", ".join(f"{table}.{c}" for c in sets)
+        + ", "
+        + ", ".join(f"{x} AS new_{c}" for c, x in sets.items())
+        + f" FROM {table} JOIN {kept.view} v ON v.{kept.key} = {table}.id "
+        f"WHERE {_differs(dialect, table, kept, sets, True)} ORDER BY {table}.id"
+    )
+
+
+def settle(
+    dialect: str, table: str, ids: str = "", follow: bool = True, whole: bool = False
+) -> str:
     """The UPDATE that sets the figures stored on `table` from its view, for
     the ids `ids` selects or for every row. Rows that agree are not written,
     so a trigger that fires on its own write finds nothing to do. `follow`:
-    the status goes where the money went."""
-    kept = KEPT[table]
-    sets = {c: x.format(v="v", d=table) for c, x in kept.figures.items()}
-    differs = " OR ".join(
-        f"({x}) {_is_not(dialect)} {table}.{c}" for c, x in sets.items()
-    )
-    if follow and kept.status:
-        sets["status"] = kept.status.format(v="v", d=table)
+    the status goes where the money went. `whole`: see _defined."""
+    kept, sets = _defined(table, follow, whole)
+    differs = _differs(dialect, table, kept, sets, whole)
     # as the models' onupdate says it: the row changed now
     sets["updated_at"] = "CURRENT_TIMESTAMP"
     some = f"{table}.id IN ({ids})" if ids else ""
