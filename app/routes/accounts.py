@@ -32,6 +32,7 @@ from app.services.account_tree import (
 from app.models.transactions import (
     LEDGER_BASIS_OPTION,
     READ_ALL,
+    READ_CASH,
     TransactionLine,
 )
 from app.schemas.accounts import (
@@ -529,12 +530,14 @@ def _seeded_unused(db: Session) -> tuple[list[dict], list[dict]]:
         pid
         for (pid,) in db.query(Account.parent_id).filter(Account.parent_id.isnot(None))
     }
-    # Every basis: a cash-only account (4950, 6990) has postings too.
+    # Every basis: a cash-only account (4950, 6990) is in use too, though its
+    # lines are worked out and not on file (#1843).
     posted = {
         aid
+        for basis in (READ_ALL, READ_CASH)
         for (aid,) in db.query(TransactionLine.account_id)
         .distinct()
-        .execution_options(**{LEDGER_BASIS_OPTION: READ_ALL})
+        .execution_options(**{LEDGER_BASIS_OPTION: basis})
     }
     nonprofit = control_accounts.also_name_ok(db)
     for a in seeded:
@@ -919,12 +922,20 @@ def delete_account(account_id: int, db: Session = Depends(get_db)):
     # refusal arrived as a raw foreign-key violation (HTTP 500) instead of a
     # business rule the caller can act on.
     # Counted on every basis: an account with only cash-basis lines (4950, 6990)
-    # is still in use, and deleting it would orphan them (#483 review).
-    posted = (
-        db.query(TransactionLine)
-        .filter(TransactionLine.account_id == account_id)
-        .execution_options(**{LEDGER_BASIS_OPTION: READ_ALL})
-        .count()
+    # is still in use, and deleting it would orphan them (#483 review). Those
+    # are worked out and not on file (#1843), so the cash basis is asked too.
+    posted = next(
+        filter(
+            None,
+            (
+                db.query(TransactionLine)
+                .filter(TransactionLine.account_id == account_id)
+                .execution_options(**{LEDGER_BASIS_OPTION: basis})
+                .count()
+                for basis in (READ_ALL, READ_CASH)
+            ),
+        ),
+        0,
     )
     if posted:
         raise HTTPException(

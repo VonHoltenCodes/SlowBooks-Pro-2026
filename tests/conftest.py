@@ -640,11 +640,11 @@ def db_session(TestSession):
 
 
 @pytest.fixture
-def figures_agree(db_session):
+def figures_agree(cash_reading_agrees, db_session):
     """At the end of the test, every figure stored on a row is the one its
     definition gives (app/db_definitions.py, #1843), every customer's
     statement ends on their balance, every vendor's balance is their aging's,
-    and the cash-basis lines fit the payments. For scenarios whose rows the
+    and every entry holds on the cash basis. For scenarios whose rows the
     app itself wrote; asked for by a file with `pytestmark`."""
     yield
     from datetime import date
@@ -670,14 +670,36 @@ def figures_agree(db_session):
 
 
 @pytest.fixture
-def imported_figures_agree(figures_agree, db_session):
-    """`figures_agree` for a file that calls an importer's own steps: the
-    import ends by giving its payments their cash-basis lines, so that is
-    done here first."""
+def cash_reading_agrees(db_session):
+    """At the end of the test, the cash basis the database works out
+    (sbp_cash_ledger, #1843) is the one the same rule gives worked out in
+    Python (cash_rule.py): entry by entry and so date by date, on each
+    account, class, job, cost code, cost type and function, to the cent. And
+    every entry balances on it."""
     yield
-    from app.services.cash_basis import backfill_after_import
+    from tests import cash_rule
+    from sqlalchemy import text
 
-    backfill_after_import(db_session)
+    db_session.flush()
+    db_session.expire_all()
+    wanted, got = cash_rule.expected(db_session), cash_rule.defined(db_session)
+    off = [
+        f"entry {key[0]} {dict(zip(cash_rule.DIMENSIONS, key[1:]))}: "
+        f"expected {wanted.get(key, 0)}, defined {got.get(key, 0)}"
+        for key in sorted({*wanted, *got}, key=str)
+        if wanted.get(key, 0) != got.get(key, 0)
+    ]
+    off += [
+        f"entry {entry} is out of balance on the cash basis by {net}"
+        for entry, net in db_session.execute(
+            text(
+                "SELECT transaction_id, ROUND(SUM(debit - credit), 2) "
+                "FROM sbp_cash_ledger GROUP BY transaction_id "
+                "HAVING ABS(SUM(debit - credit)) > 0.004"
+            )
+        )
+    ]
+    assert not off, "\n".join(off)
 
 
 @pytest.fixture

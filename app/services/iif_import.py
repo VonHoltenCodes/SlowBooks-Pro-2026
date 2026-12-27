@@ -2948,8 +2948,4 @@ def _import_all(
         )
 
     db.commit()
-    # the payments it created get their cash-basis lines now (#483)
-    from app.services.cash_basis import backfill_after_import
-
-    backfill_after_import(db)
     return result

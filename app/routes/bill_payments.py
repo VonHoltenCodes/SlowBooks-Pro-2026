@@ -28,7 +28,6 @@ from app.services.accounting import (
     get_checking_account_id,
     void_line_memo,
 )
-from app.services import cash_basis
 from app.services.check_numbers import refuse_duplicate
 from app.services.closing_date import check_closing_date
 from app.services.dimensions import require_dimensions
@@ -440,7 +439,7 @@ def create_bill_payment(
         unallocated = Decimal(str(data.amount)) - Decimal(str(alloc_total))
         ap_home = sum(ap_home_debits, Decimal("0")) + to_home(unallocated, pay_rate)
         # The payment's class (#686) goes on its own lines, not the
-        # header: the cash-basis lines below keep the bills' classes.
+        # header: the cash basis keeps the bills' classes.
         journal_lines = [
             {
                 "account_id": ap_id,
@@ -471,16 +470,6 @@ def create_bill_payment(
                     "class_id": payment.class_id,
                 }
             )
-        # The cash-basis reading of this payment (#483): the bills' expense,
-        # cost and inventory lines prorated by what was applied, the
-        # remainder as unapplied cash expense, balanced on A/P.
-        journal_lines += cash_basis.bill_payment_cash_lines(
-            db,
-            ap_id,
-            applied_bills,
-            to_home(unallocated, pay_rate),
-            f"Bill payment to {vendor.name}",
-        )
         txn = create_journal_entry(
             db,
             data.date,

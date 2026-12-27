@@ -63,8 +63,14 @@ def _rows(db):
 def _entry(db, source_type, lines, cash=False):
     """An entry written as the posting code writes it: `lines` are
     (account id, debit, credit); `cash` makes them cash-basis lines that
-    recognize no document (a payment's unapplied remainder)."""
-    txn = Transaction(date=ON, description="posted", source_type=source_type)
+    recognize no document (a payment's unapplied remainder), as a closed
+    period keeps them on file (#1843)."""
+    txn = Transaction(
+        date=ON,
+        description="posted",
+        source_type=source_type,
+        cash_lines_filed=ON if cash else None,
+    )
     db.add(txn)
     db.flush()
     for account_id, debit, credit in lines:
@@ -538,7 +544,7 @@ def test_the_books_check_pdf_writes_nothing_on_a_split_company(
     )
 
 
-def test_the_detection_is_four_queries_whatever_the_chart(
+def test_the_detection_is_five_queries_whatever_the_chart(
     db_session, db_engine, seed_accounts
 ):
     from sqlalchemy import event
@@ -564,7 +570,7 @@ def test_the_detection_is_four_queries_whatever_the_chart(
     finally:
         event.remove(db_engine, "before_cursor_execute", note)
     assert len(splits) == 1
-    assert len(seen) == 4, seen
+    assert len(seen) == 5, seen
 
 
 # ── the rest of Books Check ───────────────────────────────────────────────

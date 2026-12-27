@@ -39,7 +39,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from functools import lru_cache
 
-from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.accounts import Account, AccountType
@@ -500,47 +500,44 @@ def _role_accounts(db: Session) -> tuple[dict[str, Account], dict[str, int]]:
 
 def _evidence_by_account(db: Session, as_of) -> dict[int, list[tuple]]:
     """{account id: [(source type, cash and unlinked, debits, credits)]}
-    for every line an EVIDENCE source type wrote to `as_of`: one grouped
-    query over the whole ledger, both bases."""
+    for every line an EVIDENCE source type wrote to `as_of`, and for money on
+    no document yet, which only the cash reading shows: a grouped query of
+    each."""
     from app.models.transactions import (
         BASIS_CASH,
         LEDGER_BASIS_OPTION,
-        READ_ALL,
+        READ_ACCRUAL,
+        READ_CASH,
         Transaction,
         TransactionLine,
     )
 
     sources = sorted({s for ev in EVIDENCE.values() for s in ev.sources})
-    unlinked = case(
-        (
-            and_(
-                TransactionLine.basis == BASIS_CASH,
-                TransactionLine.recognizes_invoice_id.is_(None),
-                TransactionLine.recognizes_bill_id.is_(None),
-            ),
-            1,
-        ),
-        else_=0,
-    )
-    rows = (
-        db.query(
-            TransactionLine.account_id,
-            Transaction.source_type,
-            unlinked,
-            func.coalesce(func.sum(TransactionLine.debit), 0),
-            func.coalesce(func.sum(TransactionLine.credit), 0),
-        )
-        .join(Transaction, TransactionLine.transaction_id == Transaction.id)
-        .filter(Transaction.source_type.in_(sources), Transaction.date <= as_of)
-        .group_by(TransactionLine.account_id, Transaction.source_type, unlinked)
-        .execution_options(**{LEDGER_BASIS_OPTION: READ_ALL})
-        .all()
+    unlinked = (
+        TransactionLine.basis == BASIS_CASH,
+        TransactionLine.recognizes_invoice_id.is_(None),
+        TransactionLine.recognizes_bill_id.is_(None),
     )
     out: dict[int, list[tuple]] = {}
-    for account_id, source, cash_unlinked, debits, credits in rows:
-        out.setdefault(account_id, []).append(
-            (source, bool(cash_unlinked), Decimal(str(debits)), Decimal(str(credits)))
+    for reading, only in ((READ_ACCRUAL, ()), (READ_CASH, unlinked)):
+        rows = (
+            db.query(
+                TransactionLine.account_id,
+                Transaction.source_type,
+                func.coalesce(func.sum(TransactionLine.debit), 0),
+                func.coalesce(func.sum(TransactionLine.credit), 0),
+            )
+            .join(Transaction, TransactionLine.transaction_id == Transaction.id)
+            .filter(
+                Transaction.source_type.in_(sources), Transaction.date <= as_of, *only
+            )
+            .group_by(TransactionLine.account_id, Transaction.source_type)
+            .execution_options(**{LEDGER_BASIS_OPTION: reading})
         )
+        for account_id, source, debits, credits in rows:
+            out.setdefault(account_id, []).append(
+                (source, bool(only), Decimal(str(debits)), Decimal(str(credits)))
+            )
     return out
 
 
@@ -579,7 +576,7 @@ def findings(db: Session, as_of) -> tuple[list[Split], list[WrongType]]:
     one carrying the role's own postings) and the role accounts of a type
     the role cannot be (a person's own same-named account of another type
     the app posts to), as of `as_of`. Reads only: records, adopts and makes
-    nothing; four queries whatever the size of the books."""
+    nothing; five queries whatever the size of the books."""
     specs = roles()
     accounts, recorded = _role_accounts(db)
     taken = {a.id for a in accounts.values()} | set(recorded.values())

@@ -12,7 +12,7 @@ from pathlib import Path
 from app.models.bills import BillPayment
 from app.models.credit_memos import CreditMemo
 from app.models.payments import Payment
-from app.models.transactions import BASIS_CASH, Transaction
+from app.models.transactions import BASIS_CASH, Transaction, TransactionLine
 from app.models.vendor_credits import VendorCredit
 from tests.test_payment_terms_664 import (
     TWO_TEN,
@@ -83,8 +83,21 @@ def _accrual(txn):
 
 
 def _cash(txn):
-    """The entry's cash-basis lines (#483), which the session hides."""
-    return [ln for ln in _every(txn) if ln.basis == BASIS_CASH]
+    """What the entry recognizes on the cash basis (#483, #1843)."""
+    from sqlalchemy.orm import object_session
+
+    from app.services.cash_basis import reading
+
+    return (
+        object_session(txn)
+        .query(TransactionLine)
+        .filter(
+            TransactionLine.transaction_id == txn.id,
+            TransactionLine.basis == BASIS_CASH,
+        )
+        .execution_options(**reading("cash"))
+        .all()
+    )
 
 
 # ── customer payments ───────────────────────────────────────────────────

@@ -20,6 +20,7 @@ from app.models.transactions import (
     BASIS_CASH,
     LEDGER_BASIS_OPTION,
     READ_ALL,
+    READ_CASH,
     TransactionLine,
 )
 
@@ -58,11 +59,11 @@ def _discount_account(db_session):
     return account
 
 
-def _lines(db_session, transaction_id):
+def _lines(db_session, transaction_id, reading=READ_ALL):
     return (
         db_session.query(TransactionLine)
         .filter(TransactionLine.transaction_id == transaction_id)
-        .execution_options(**{LEDGER_BASIS_OPTION: READ_ALL})
+        .execution_options(**{LEDGER_BASIS_OPTION: reading})
         .all()
     )
 
@@ -180,7 +181,7 @@ def test_a_marked_item_takes_a_negative_line_on_a_sales_receipt(
     # the cash basis: the discount keeps its sign, a debit to its account.
     cash = [
         ln
-        for ln in _lines(db_session, payment.transaction_id)
+        for ln in _lines(db_session, payment.transaction_id, READ_CASH)
         if ln.basis == BASIS_CASH and ln.recognizes_invoice_id == invoice.id
     ]
     recognized = {

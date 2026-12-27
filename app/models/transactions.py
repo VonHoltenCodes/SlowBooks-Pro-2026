@@ -25,6 +25,7 @@ from sqlalchemy import event
 from sqlalchemy import false as sa_false
 from sqlalchemy.orm import Session, relationship, with_loader_criteria
 
+from app import cash_reading
 from app.database import Base
 
 # The three values of transaction_lines.basis.
@@ -45,7 +46,7 @@ READ_ALL = "all"
 class Transaction(Base):
     __tablename__ = "transactions"
     # Documents' entries are found by their source (a payment's invoices,
-    # the cash-basis backfill, a void): without this each lookup scans.
+    # the cash basis, a void): without this each lookup scans.
     __table_args__ = (Index("ix_transactions_source", "source_type", "source_id"),)
 
     id = Column(Integer, primary_key=True, index=True)
@@ -106,6 +107,12 @@ class Transaction(Base):
     # and what lets an accountant void only what it posted. Documents'
     # postings leave it empty; the audit log names their author.
     posted_by = Column(String(100), nullable=True)
+
+    # The entry's cash-basis lines are filed (#1843): its period is closed, so
+    # the cash reading shows the lines on file instead of working them out
+    # (app/services/cash_filing.py). The closing date they were filed under;
+    # NULL = worked out.
+    cash_lines_filed = Column(Date, nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
@@ -181,9 +188,10 @@ class TransactionLine(Base):
     )
     # Which basis the line counts on (#483, docs/design/cash-basis.md):
     # "both" (the default: the figure is the same either way), "accrual"
-    # (an invoice, bill, credit memo... and their voids) or "cash" (the
-    # income / expense recognition a payment writes). The accrual view is
-    # both + accrual, the cash view both + cash; see LEDGER_BASIS_OPTION.
+    # (an invoice, bill, credit memo... and their voids) or "cash" (a journal
+    # entry made for the cash basis only, and what a closed period was filed
+    # with). The accrual reading is both + accrual. The cash reading is
+    # worked out (sbp_cash_ledger, #1843); see LEDGER_BASIS_OPTION.
     basis = Column(
         String(10), nullable=False, default=BASIS_BOTH, server_default=BASIS_BOTH
     )
@@ -210,22 +218,26 @@ def read_basis_of(options: dict) -> str:
 def _ledger_reads_one_basis(state) -> None:
     """Every ORM select that touches a ledger line reads one basis (#483).
 
-    Without an execution option the reading is accrual — both + accrual —
-    so each of the hundred-odd query sites that sum TransactionLine keeps
-    the figures it had before cash lines existed. A report that wants the
-    cash basis passes ``execution_options(ledger_basis="cash")``; a path
-    that needs every line (a void reversing a payment's entry) passes
-    "all". The criteria rides into joins, column sums, subqueries and
-    relationship loads alike (with_loader_criteria), which a filter at
-    each site could not promise."""
+    Without an execution option the reading is accrual, both + accrual, so
+    each of the hundred-odd query sites that sum TransactionLine keeps the
+    figures it had before cash lines existed. The criteria rides into joins,
+    column sums, subqueries and relationship loads alike
+    (with_loader_criteria), which a filter at each site could not promise.
+
+    A report that wants the cash basis passes
+    ``execution_options(ledger_basis="cash")`` and reads the ledger worked
+    out on that basis instead of the table (app/cash_reading.py, #1843). A
+    path that needs every line on file (a void copying an entry) passes
+    "all"."""
     if not state.is_select:
         return
-    reading = read_basis_of(state.execution_options)
-    if reading == READ_ALL:
+    if read_basis_of(state.execution_options) != READ_ACCRUAL:
         return
-    hidden = BASIS_CASH if reading == READ_ACCRUAL else BASIS_ACCRUAL
     state.statement = state.statement.options(
         with_loader_criteria(
-            TransactionLine, lambda cls: cls.basis != hidden, include_aliases=True
+            TransactionLine, lambda cls: cls.basis != BASIS_CASH, include_aliases=True
         )
     )
+
+
+cash_reading.register(LEDGER_BASIS_OPTION, READ_CASH)

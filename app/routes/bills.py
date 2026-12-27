@@ -1177,12 +1177,6 @@ def update_bill(
         db.refresh(bill)
         job_cost_billing.carry_bill_edit(db, bill, billed_cost_plan)
 
-        # Its payments recognized the expense as the lines stood; rewrite that
-        # from the lines as they now stand (#483).
-        from app.services import cash_basis
-
-        cash_basis.recompute_bill_cash_lines(db, bill)
-
         touched_pos = set()
         for link, billed in retally.items():
             poline = db.get(PurchaseOrderLine, link)

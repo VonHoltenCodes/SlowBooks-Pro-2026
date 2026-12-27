@@ -49,7 +49,7 @@ def test_a_job_that_fails_is_named_and_the_rest_run(monkeypatch, caplog, db_engi
 
 def test_a_failure_does_not_stop_the_app(monkeypatch, caplog, lifespan_client):
     import app.services.accounting as accounting
-    import app.services.cash_basis as cash_basis
+    import app.services.cash_filing as cash_filing
 
     ran = []
 
@@ -57,9 +57,9 @@ def test_a_failure_does_not_stop_the_app(monkeypatch, caplog, lifespan_client):
         raise RuntimeError("no")
 
     monkeypatch.setattr(accounting, "rebuild_stored_balances", broken)
-    real = cash_basis.backfill
+    real = cash_filing.bring_up_to_date
     monkeypatch.setattr(
-        cash_basis, "backfill", lambda db, **kw: ran.append(1) or real(db, **kw)
+        cash_filing, "bring_up_to_date", lambda db: ran.append(1) or real(db)
     )
     with caplog.at_level(logging.ERROR, logger="uvicorn.error"):
         with lifespan_client as c:

@@ -23,9 +23,8 @@
 # balance.
 #
 # Accrual basis: the agings, the deposits and the payable figures are
-# accrual figures. One row asks whether the cash-basis lines fit the
-# payments; how a payment's share is split among an invoice's own accounts
-# is not asked (cash_basis.line_problems says why).
+# accrual figures. One row is about the cash basis, which the database
+# works out from the documents (cash_ledger.py).
 #
 # THE RULE FOR A DOCUMENT DATED AFTER THE AS-OF DAY: every row reads both of
 # its figures to the as-of day, so such a document is in neither. The list
@@ -1562,41 +1561,33 @@ def _split_balances(db: Session, splits, as_of: date) -> dict[int, Decimal]:
     on the basis its role is posted on (the unapplied accounts hold cash
     lines only): one grouped query for every split."""
     from app.models.transactions import (
-        BASIS_ACCRUAL,
-        BASIS_CASH,
         LEDGER_BASIS_OPTION,
-        READ_ALL,
+        READ_ACCRUAL,
+        READ_CASH,
     )
     from app.services import system_accounts
 
     ids = {s.older.id for s in splits}
     if not ids:
         return {}
-    rows = (
-        db.query(
-            TransactionLine.account_id,
-            TransactionLine.basis,
-            func.coalesce(func.sum(TransactionLine.debit), 0),
-            func.coalesce(func.sum(TransactionLine.credit), 0),
+    balances = {}
+    for reading in (READ_ACCRUAL, READ_CASH):
+        rows = (
+            db.query(
+                TransactionLine.account_id,
+                func.coalesce(func.sum(TransactionLine.debit), 0),
+                func.coalesce(func.sum(TransactionLine.credit), 0),
+            )
+            .join(Transaction, TransactionLine.transaction_id == Transaction.id)
+            .filter(TransactionLine.account_id.in_(ids), Transaction.date <= as_of)
+            .group_by(TransactionLine.account_id)
+            .execution_options(**{LEDGER_BASIS_OPTION: reading})
         )
-        .join(Transaction, TransactionLine.transaction_id == Transaction.id)
-        .filter(TransactionLine.account_id.in_(ids), Transaction.date <= as_of)
-        .group_by(TransactionLine.account_id, TransactionLine.basis)
-        .execution_options(**{LEDGER_BASIS_OPTION: READ_ALL})
-        .all()
-    )
+        balances[reading] = {i: _d(dr) - _d(cr) for i, dr, cr in rows}
     out: dict[int, Decimal] = {}
     for s in splits:
         cash = system_accounts.EVIDENCE[s.role].cash_unlinked
-        left_out = BASIS_ACCRUAL if cash else BASIS_CASH
-        net = sum(
-            (
-                _d(dr) - _d(cr)
-                for acct_id, basis, dr, cr in rows
-                if acct_id == s.older.id and basis != left_out
-            ),
-            ZERO,
-        )
+        net = balances[READ_CASH if cash else READ_ACCRUAL].get(s.older.id, ZERO)
         out[s.older.id] = _q(net if s.older.account_type in _DEBIT_NORMAL else -net)
     return out
 
@@ -2373,29 +2364,79 @@ def check_vendor_aging_rows(db: Session, as_of: date, today: date, t) -> Check:
 
 
 def check_cash_basis(db: Session, as_of: date, t) -> Check:
-    """The cash-basis lines on file fit the payments: each payment has its
-    lines, they recognize of each invoice and bill what the payment paid of
-    it, the document they name is there, and nothing a payment recognizes is
-    counted by the document's own entry too."""
-    from app.services.cash_basis import line_problems
+    """The cash basis is worked out from the documents (#1843), so there is
+    nothing stored to be wrong. The row says that every entry balances on it
+    and stands on an account of the chart; how many entries a closed period
+    keeps as it was filed; and which entries read differently from the
+    cash-basis lines an older version wrote, which nothing uses any more: not
+    a problem, and named for someone holding an older report."""
+    from app.services import cash_ledger
 
-    docs = []
-    for p in line_problems(db, as_of):
-        if p.transaction is not None:
-            docs.append(_txn_doc(p.transaction, p.amount, p.why))
-        else:
-            docs.append(_doc(p.kind, p.document_id, p.number, p.amount, p.why))
-    return _integrity(
-        "cash_basis_lines",
-        "The cash-basis lines fit the payments",
-        docs,
-        sum((abs(_d(d["amount"])) for d in docs), ZERO),
-        "Every payment has its cash-basis lines, for what it paid of each "
-        "invoice and bill, and nothing is counted twice on the cash basis.",
-        "{n} read wrongly on the cash basis, {total} in all. The accrual "
-        "reports are not affected; the cash-basis Profit & Loss, Balance Sheet "
-        "and Sales Tax report are.",
-        t,
+    key, name = "cash_basis_lines", "The cash basis, worked out from the payments"
+    broken = [
+        _txn_doc(
+            txn,
+            amount,
+            "is out of balance on the cash basis, or needs an account the chart "
+            "does not have",
+        )
+        for txn, amount in cash_ledger.does_not_hold(db, as_of)
+    ]
+    if broken:
+        return _integrity(
+            key,
+            name,
+            broken,
+            sum((abs(_d(d["amount"])) for d in broken), ZERO),
+            "",
+            "{n} not whole on the cash basis, {total} in all. The accrual reports "
+            "are not affected; the cash-basis Profit & Loss, Balance Sheet and "
+            "Sales Tax report are. Check that Accounts Receivable (1100) and "
+            "Accounts Payable (2000) are in the Chart of Accounts.",
+            t,
+        )
+    said = [
+        "What each payment recognizes on the cash basis is worked out from the "
+        "invoices and bills it paid, and every entry balances."
+    ]
+    held = cash_ledger.held_as_filed(db, as_of)
+    if held:
+        entries = "entry keeps" if held == 1 else "entries keep"
+        said.append(
+            f"{held:,} {entries} the cash-basis lines filed when the period was "
+            "closed; later changes do not move them."
+        )
+    differ = cash_ledger.older_lines_differ(db, as_of)
+    docs = [
+        _txn_doc(
+            d.transaction,
+            d.amount,
+            "reads differently from the cash-basis lines an older version wrote",
+        )
+        for d in differ
+    ]
+    if docs:
+        total = sum((d.amount for d in differ), ZERO)
+        one = len(docs) == 1
+        said.append(
+            f"{len(docs):,} {'entry reads' if one else 'entries read'} differently "
+            f"from the cash-basis lines an older version wrote, {_money(total)} in "
+            "all. Those lines are no longer used and there is nothing to fix; the "
+            "list is for comparing with an older report."
+        )
+    shown, more = _cap(docs)
+    return Check(
+        key,
+        name,
+        "",
+        "",
+        None,
+        None,
+        ZERO,
+        True,
+        _words(t, " ".join(said)),
+        [_doc_words(t, d) for d in shown],
+        more,
     )
 
 
