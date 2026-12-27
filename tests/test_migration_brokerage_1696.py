@@ -11,7 +11,7 @@ import pytest
 
 from tests.test_tax_rate_not_null_1366 import postgres_url  # noqa: F401
 
-PREV = "b83e5d2c1729"
+PREV = "1805a7e5c003"
 REVISION = "a6d3f08b1696"
 ROOT = Path(__file__).resolve().parent.parent
 TABLES = {

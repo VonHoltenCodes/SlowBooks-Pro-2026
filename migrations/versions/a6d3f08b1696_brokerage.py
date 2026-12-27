@@ -14,7 +14,7 @@ made only when missing (books built by create_all upgrade as a no-op).
 Downgrade drops them.
 
 Revision ID: a6d3f08b1696
-Revises: b83e5d2c1729
+Revises: 1805a7e5c003
 Create Date: 2026-12-22
 """
 
@@ -24,7 +24,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision: str = "a6d3f08b1696"
-down_revision: Union[str, None] = "b83e5d2c1729"
+down_revision: Union[str, None] = "1805a7e5c003"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
