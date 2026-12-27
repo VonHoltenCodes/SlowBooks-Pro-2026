@@ -18,6 +18,10 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
 LINKS = "#sidebar a[data-page^='brokerage-']"
 
 
+# OK on the app's own question (askConfirm): never the browser's dialog
+OK = "[role='alertdialog'] button:text-is('OK')"
+
+
 def test_another_company_sees_none_of_it(browser, client, seed_accounts):
     page, _handled = _open_at(browser, client, "#/brokerage/deals")
     try:
@@ -60,7 +64,6 @@ def test_a_deal_is_entered_closed_and_reopened(browser, client, seed_accounts):
     page, _handled = _open_at(browser, client, "#/brokerage/plans")
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.on("dialog", lambda d: d.accept())
     try:
         page.wait_for_selector("text=No commission plans yet")
         assert all(a.is_visible() for a in page.locator(LINKS).all())
@@ -131,6 +134,8 @@ def test_a_deal_is_entered_closed_and_reopened(browser, client, seed_accounts):
         assert (deal["status"], deal["closed_date"]) == ("closed", "2026-06-15")
 
         page.get_by_role("button", name="Reopen", exact=True).click()
+        # the app's own question, over the page
+        page.locator(OK).click()
         page.wait_for_selector("text=Nothing is posted yet")
         assert _ok(client.get(f"{API}/deals"))[0]["status"] == "pending"
 

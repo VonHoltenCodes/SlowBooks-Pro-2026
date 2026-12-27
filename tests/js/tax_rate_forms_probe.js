@@ -72,6 +72,12 @@ const ctx = {
 vm.createContext(ctx);
 // the shared class pickers (#1648), as utils.js has them
 vm.runInContext(require('./class_pick_source.cjs')(), ctx);
+// the find box a full picker shows (#1848), as utils.js has it
+{
+  const utils = fs.readFileSync('app/static/js/utils.js', 'utf8');
+  const start = utils.indexOf('const FindOlder = {');
+  vm.runInContext(utils.slice(start, utils.indexOf('function filterRows', start)) + '\nthis.FindOlder = FindOlder;', ctx);
+}
 // the tortoise helper the forms' teaching text sits behind (#977)
 vm.runInContext(fs.readFileSync('app/static/js/hint.js', 'utf8'), ctx);
 const pages = {

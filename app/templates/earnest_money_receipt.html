@@ -58,7 +58,7 @@
         {% if entry.reference %}<tr><th>Check or reference</th><td>{{ entry.reference }}</td></tr>{% endif %}
         <tr><th>Property</th><td>{% for line in property_lines %}{{ line }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td></tr>
         <tr><th>Held in</th><td>{{ entry.account.name }}</td></tr>
-        {% if entry.memo %}<tr><th>Memo</th><td>{{ entry.memo }}</td></tr>{% endif %}
+        {% if entry.memo %}<tr><th>Memo</th><td>{{ entry.memo | desc }}</td></tr>{% endif %}
     </table>
     <p>This money is held in trust for the deal named above.</p>
     <table class="sign" style="table-layout:fixed;width:100%;border-collapse:collapse">
