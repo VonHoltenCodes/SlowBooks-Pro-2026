@@ -90,6 +90,9 @@ class Item(Base):
         Integer, ForeignKey("accounts.id"), nullable=True
     )  # defaults to Inventory (1300)
 
+    # the cost category a line on this item starts in (#1206)
+    cost_category_id = Column(Integer, ForeignKey("cost_categories.id"), nullable=True)
+
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

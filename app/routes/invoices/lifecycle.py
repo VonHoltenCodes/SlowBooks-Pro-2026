@@ -697,6 +697,7 @@ def duplicate_invoice(
     cost code, so the copy was missing from job costing (found integrating
     the 2.17.3 exploratory fixes)."""
     from app.services.accounting import compute_line_totals, taxed_copy_lines
+    from app.services.cost_categories import copied_fields
     from app.services.inventory_hooks import post_sale_for_invoice
 
     words = terms_from_db(db)
@@ -799,6 +800,7 @@ def duplicate_invoice(
             cost_type=oline.cost_type,
             is_taxable=cline.is_taxable,
             line_order=oline.line_order,
+            **copied_fields(db, oline),
         )
         db.add(line)
         new_lines.append(line)

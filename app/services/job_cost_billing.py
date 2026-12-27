@@ -267,13 +267,30 @@ def cost_rows(
     )
     accounts: dict[int, Optional[Account]] = {}
 
-    def account_name(account_id) -> str:
+    def account_of(account_id) -> Optional[Account]:
         if account_id is None:
-            return ""
+            return None
         if account_id not in accounts:
             accounts[account_id] = db.get(Account, account_id)
-        acct = accounts[account_id]
+        return accounts[account_id]
+
+    def account_name(account_id) -> str:
+        acct = account_of(account_id)
         return acct.name if acct is not None else ""
+
+    # the cost category a cost starts in (#1206), its item's or its account's
+    from app.services.cost_categories import active_categories, cost_default
+
+    categories = active_categories(db)
+
+    def category_of(account_id, item_id=None) -> Optional[int]:
+        if not categories:
+            return None
+        return cost_default(
+            categories,
+            db.get(Item, item_id) if item_id is not None else None,
+            account_of(account_id),
+        )
 
     for ln, bill in bill_rows:
         if bill.id not in bill_costs:
@@ -291,7 +308,9 @@ def cost_rows(
                 "vendor_name": bill.vendor.name if bill.vendor else "",
                 "number": bill.bill_number or "",
                 "label": _bill_label(bill, ln),
+                "account_id": ln.account_id,
                 "account_name": account_name(ln.account_id),
+                "cost_category_id": category_of(ln.account_id, ln.item_id),
                 "description": ln.description or "",
                 "job_id": job.id,
                 "job_name": job.name,
@@ -344,7 +363,9 @@ def cost_rows(
                 "vendor_name": payee,
                 "number": txn.reference or "",
                 "label": _paid_label(txn, payee),
+                "account_id": ln.account_id,
                 "account_name": account_name(ln.account_id),
+                "cost_category_id": category_of(ln.account_id),
                 "description": ln.description or "",
                 "job_id": job.id,
                 "job_name": job.name,
@@ -418,11 +439,48 @@ def unbilled_report(
     return {
         "as_of": as_of,
         "jobs": groups,
+        "categories": _by_category(db, rows),
         "count": len(rows),
         "total_amount": _q(sum((g["amount"] for g in groups), ZERO)),
         "total_billed": _q(sum((g["billed"] for g in groups), ZERO)),
         "total_unbilled": _q(sum((g["unbilled"] for g in groups), ZERO)),
     }
+
+
+def _by_category(db: Session, rows: list[dict]) -> list[dict]:
+    """The costs by the cost category each starts in (#1206): those in none
+    first, then each category in its order, with how many costs and what is
+    left to bill. [] when no category is in use."""
+    from app.services.cost_categories import active_categories
+
+    categories = active_categories(db)
+    if not categories:
+        return []
+    out = []
+    for category in (None, *categories.values()):
+        category_id = category.id if category is not None else None
+        mine = [r for r in rows if r["cost_category_id"] == category_id]
+        if not mine:
+            continue
+        out.append(
+            {
+                "cost_category_id": category_id,
+                "name": category.name if category is not None else None,
+                "count": len(mine),
+                "costs": [
+                    {
+                        "bill_line_id": r["bill_line_id"],
+                        "transaction_line_id": r["transaction_line_id"],
+                    }
+                    for r in mine
+                ],
+                **{
+                    key: _q(sum((r[key] for r in mine), ZERO))
+                    for key in ("amount", "billed", "unbilled")
+                },
+            }
+        )
+    return out
 
 
 def unbilled_by_job(
@@ -708,6 +766,8 @@ def write_links(db: Session, invoice: Invoice, lines, rows: list[InvoiceLine]) -
                 )
             )
     db.flush()
+    for row in rows:
+        db.expire(row, ["billed_costs"])  # read again, now they are written
 
 
 def release_invoice(db: Session, invoice: Invoice) -> int:
@@ -798,6 +858,32 @@ def _bill_links(db: Session, bill: Bill) -> dict[int, list[InvoiceLineCost]]:
     for link in db.query(InvoiceLineCost).filter(InvoiceLineCost.bill_line_id.in_(ids)):
         out[link.bill_line_id].append(link)
     return out
+
+
+def _posted_back(db: Session, links: list[InvoiceLineCost], account_id) -> bool:
+    """Whether an invoice line of these links credits the account the cost
+    was entered to (a cost category that posts costs back, #1206)."""
+    if account_id is None:
+        return False
+    ids = {link.invoice_line_id for link in links}
+    return (
+        db.query(InvoiceLine.id)
+        .filter(InvoiceLine.id.in_(ids), InvoiceLine.post_account_id == account_id)
+        .first()
+        is not None
+    )
+
+
+def line_posted_back(db: Session, line: TransactionLine, bill_line=None) -> bool:
+    """Whether the cost on a ledger line is billed on an invoice that posted
+    it back to the line's account: moving it alone would leave the account
+    it left with a credit and no cost."""
+    q = db.query(InvoiceLineCost)
+    if bill_line is not None:
+        links = q.filter(InvoiceLineCost.bill_line_id == bill_line.id).all()
+    else:
+        links = q.filter(InvoiceLineCost.transaction_line_id == line.id).all()
+    return bool(links) and _posted_back(db, links, line.account_id)
 
 
 def bill_void_blocker(db: Session, bill: Bill):
@@ -950,6 +1036,10 @@ def plan_bill_edit(
         plan.append(
             {
                 "position": position[old.id],
+                "account_id": old.account_id,
+                "posted_back": _posted_back(db, mine, old.account_id),
+                "line": n,
+                "where": where,
                 "links": [
                     {
                         "invoice_id": link.invoice_id,
@@ -984,6 +1074,18 @@ def carry_bill_edit(db: Session, bill: Bill, plan: list[dict]) -> None:
     by_order = {(ln.line_order or 0): ln for ln in bill.lines}
     for entry in plan:
         line = by_order[entry["position"]]
+        if entry["posted_back"] and line.account_id != entry["account_id"]:
+            db.rollback()  # nothing of the edit is kept
+            _refuse(
+                409,
+                said(
+                    "Line {} of this bill is billed to the customer on {}, "
+                    "which posted it back to its account, so it stays on that "
+                    "account. Take it off that invoice first.",
+                    entry["line"],
+                    entry["where"],
+                ),
+            )
         for link in entry["links"]:
             db.add(InvoiceLineCost(bill_line_id=line.id, **link))
     db.flush()

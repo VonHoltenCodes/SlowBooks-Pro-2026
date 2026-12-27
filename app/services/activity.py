@@ -327,6 +327,11 @@ _QUIET_FIELDS = {
     "last_emailed_to",
     "reversal_transaction_id",
     # who is billed follows the customer, and the flag follows the amount:
+    # a line's cost category is named by its id; what was kept with it (its
+    # heading, its place, the accounts it posts to) follows (#1206)
+    "cost_category_name",
+    "cost_category_order",
+    "post_account_id",
     # set by the save, never typed
     "bill_to_customer_id",
     "bill_to_name",
@@ -404,6 +409,11 @@ _FIELD_WORDS = {
     "job_id": "Job",
     "class_id": "Class",
     "cost_code_id": "Cost code",
+    "cost_category_id": "Cost category",
+    "is_category_markup": "Category markup",
+    "markup_account_id": "Markup account",
+    "markup_own_line": "Markup on its own line",
+    "markup_pct": "Markup %",
     "is_taxable": "Taxable",
     "tax_exempt": "Tax exempt",
     "method": "Method",
@@ -481,6 +491,7 @@ _NAMED_TABLES = {
     "class_id": ("classes", ("name",)),
     "item_id": ("items", ("name",)),
     "cost_code_id": ("cost_codes", ("code", "name")),
+    "cost_category_id": ("cost_categories", ("name",)),
     "payment_term_id": ("payment_terms", ("name",)),
     "invoice_id": ("invoices", ("invoice_number",)),
     "debit_account_id": ("accounts", ("account_number", "name")),
@@ -503,6 +514,7 @@ _ROW_WORDS = {
     "classes": "Class",
     "items": "item",
     "cost_codes": "cost code",
+    "cost_categories": "cost category",
     "payment_terms": "payment term",
     "invoices": "Invoice",
     "trade_packages": "trade package",

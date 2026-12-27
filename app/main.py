@@ -95,6 +95,7 @@ from app.routes import classes as classes_routes
 from app.routes import jobs as jobs_routes
 from app.routes import preferences as preferences_routes
 from app.routes import cost_codes as cost_codes_routes
+from app.routes import cost_categories as cost_categories_routes
 from app.routes import job_costing as job_costing_routes
 from app.routes import nonprofit as nonprofit_routes
 from app.routes import construction as construction_routes
@@ -1259,6 +1260,9 @@ _ADMIN_WRITE_PREFIXES = (
     "/api/invoice-messages",
     # The terms list is company setup too (#664): kept under Settings.
     "/api/payment-terms",
+    # Cost categories (#1206): kept under Settings, and they decide which
+    # accounts an invoice posts to.
+    "/api/cost-categories",
     # Connect to AI assistant (#1087): linking to the relay makes a token, so it is
     # an administrator's like the tokens themselves; the status is a read.
     "/api/switchboard",
@@ -2002,6 +2006,7 @@ app.include_router(jobs_routes.router)
 app.include_router(preferences_routes.router)
 app.include_router(cost_codes_routes.router)
 app.include_router(job_costing_routes.cost_types_router)
+app.include_router(cost_categories_routes.router)
 app.include_router(job_costing_routes.equipment_router)
 app.include_router(job_costing_routes.job_costs_router)
 app.include_router(nonprofit_routes.router)

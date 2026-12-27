@@ -588,9 +588,12 @@ def export_invoices(db: Session, date_from: date = None, date_to: date = None) -
         )
 
         # SPL lines — credit income accounts for each line item
-        for il, (_dr, credit) in zip(splits, home[1:]):
+        for il, account_id, whole, (_dr, credit) in _posted(splits, home[1:]):
             acct_name = ""
-            if il.item and il.item.income_account_id:
+            if account_id:
+                # where its cost category posts it (#1206)
+                acct_name = _resolve_account_name(db, account_id)
+            elif il.item and il.item.income_account_id:
                 acct_name = _resolve_account_name(db, il.item.income_account_id)
             if not acct_name:
                 acct_name = "Service Income"  # fallback
@@ -609,7 +612,7 @@ def export_invoices(db: Session, date_from: date = None, date_to: date = None) -
                     _iif_text(il.description),
                     _class_name(db, getattr(il, "class_id", None)) or cls,
                 ]
-                + _item_fields(il, _rate(inv), credit)
+                + (_item_fields(il, _rate(inv), credit) if whole else [""] * 4)
             )
 
         # SPL line for tax if applicable
@@ -637,6 +640,21 @@ def export_invoices(db: Session, date_from: date = None, date_to: date = None) -
         lines += _iif_line(["ENDTRNS"])
 
     return lines
+
+
+def _posted(splits, home):
+    """Each split line with where it posts: (line, account id or None for
+    its item's, whether it is the line whole, its amounts in home currency).
+    A cost category's line whose markup posts to another account than its
+    cost (#1206) is two; it is in the home currency always, as a job cost
+    is billed in no other."""
+    from app.services.cost_categories import line_parts
+
+    for il, (debit, credit) in zip(splits, home):
+        parts = line_parts(il, Decimal(str(credit)))
+        for account_id, amount in parts:
+            whole = len(parts) == 1
+            yield il, account_id, whole, (debit, credit if whole else amount)
 
 
 def _sale_amounts(inv):
@@ -1211,9 +1229,11 @@ def export_sales_receipts(
             inv.notes or "",
             cls,
         )
-        for il, (_dr, credit) in zip(splits, home[1:]):
+        for il, account_id, whole, (_dr, credit) in _posted(splits, home[1:]):
             acct = ""
-            if il.item and il.item.income_account_id:
+            if account_id:
+                acct = _resolve_account_name(db, account_id)
+            elif il.item and il.item.income_account_id:
                 acct = _resolve_account_name(db, il.item.income_account_id)
             lines += _row(
                 "SPL",
@@ -1227,7 +1247,7 @@ def export_sales_receipts(
                 "",
                 il.description or "",
                 _class_name(db, getattr(il, "class_id", None)) or cls,
-                extra=_item_fields(il, _rate(inv), credit),
+                extra=(_item_fields(il, _rate(inv), credit) if whole else [""] * 4),
             )
         if tax > 0:
             lines += _row(

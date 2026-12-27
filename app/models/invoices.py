@@ -331,6 +331,23 @@ class InvoiceLine(Base):
     # is taxed.
     is_taxable = Column(Boolean, nullable=False, default=True)
     line_order = Column(Integer, default=0)
+    # The cost category the line prints under (#1206), with its name and
+    # place as they were when the line was saved: an invoice already sent
+    # reads the same after the category is renamed. NULL: no category.
+    cost_category_id = Column(
+        Integer, ForeignKey("cost_categories.id"), nullable=True, index=True
+    )
+    cost_category_name = Column(String(100), nullable=True)
+    cost_category_order = Column(Integer, nullable=True)
+    # the line is the category's markup, not a charge of its own
+    is_category_markup = Column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    # Where the line posts when its category says so, settled when the line
+    # is saved: the billed cost, and the markup on it. NULL: the item's
+    # account, as any line. services/cost_categories.py reads them.
+    post_account_id = Column(Integer, ForeignKey("accounts.id"), nullable=True)
+    markup_account_id = Column(Integer, ForeignKey("accounts.id"), nullable=True)
 
     invoice = relationship("Invoice", back_populates="lines")
     item = relationship("Item")

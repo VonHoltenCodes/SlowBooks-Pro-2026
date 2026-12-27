@@ -1264,8 +1264,10 @@ def convert_to_invoice(
     db.add(invoice)
     db.flush()
 
+    from app.services.cost_categories import item_fields
+
     new_lines = []
-    for eline, cline in zip(kept, copied):
+    for eline, cline, in_category in zip(kept, copied, item_fields(db, kept)):
         iline = InvoiceLine(
             invoice_id=invoice.id,
             item_id=eline.item_id,
@@ -1281,6 +1283,7 @@ def convert_to_invoice(
             unit_cost=eline.unit_cost,
             is_taxable=cline.is_taxable,
             line_order=eline.line_order,
+            **in_category,
         )
         db.add(iline)
         new_lines.append(iline)
