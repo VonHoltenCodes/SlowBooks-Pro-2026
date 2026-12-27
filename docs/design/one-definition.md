@@ -271,6 +271,8 @@ to settle has no later entry to bring it right, so its filed income stands.
 
 Cash lines older versions wrote are not deleted. Outside a closed period
 nothing reads them. Books Check names the entries they say something else for,
-as information, for someone comparing with an older report. A later release can
-delete exactly these: lines with `basis = 'cash'` whose entry's source type is
-in `CASH_DERIVED_SOURCES` and whose `cash_lines_filed` is empty.
+as information, for someone comparing with an older report. They are kept for
+good (the owner's decision, 2026-12-27): they are the only record of what an
+older version reported, they cost a little space, and deleting them cannot be
+undone. They are the lines with `basis = 'cash'` whose entry's source type is in
+`CASH_DERIVED_SOURCES` and whose `cash_lines_filed` is empty.

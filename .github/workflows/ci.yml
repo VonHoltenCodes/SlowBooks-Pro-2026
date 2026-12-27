@@ -912,9 +912,10 @@ jobs:
           # test_stored_figure_triggers_1843.py (6) and
           # test_restore_triggers_1843.py (2) (#1843)
           # 643 with the PostgreSQL step of test_cash_reading_1843.py (#1843)
-          # 645 with the PostgreSQL steps of
+          # 644 with the PostgreSQL step of test_utc_naive_columns.py
+          # 646 with the PostgreSQL steps of
           # test_ledger_applications_1288.py (2) (#1288)
-          MAX_SKIPS: "645"
+          MAX_SKIPS: "646"
         run: |
           total=0
           for f in shards/*/skips.txt; do
