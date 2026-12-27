@@ -60,15 +60,18 @@ def sales_tax_report(
     if basis == "cash":
         return _sales_tax_cash(db, start_date, end_date)
 
-    # Eager loads avoid an N+1 on .customer / .lines in the loops below.
-    from sqlalchemy.orm import joinedload, selectinload
+    # Eager load avoids an N+1 on .customer in the loops below. Lines are
+    # not loaded with the documents: only a document that charges tax needs
+    # them (for its taxable base), so they are fetched for those alone below.
+    from sqlalchemy.orm import joinedload
 
-    from app.models.credit_memos import CreditMemo, CreditMemoStatus
+    from app.models.credit_memos import CreditMemo, CreditMemoLine, CreditMemoStatus
+    from app.models.invoices import InvoiceLine
     from app.services.currency import to_home
 
     invoices = (
         db.query(Invoice)
-        .options(joinedload(Invoice.customer), selectinload(Invoice.lines))
+        .options(joinedload(Invoice.customer))
         .filter(Invoice.date >= start_date, Invoice.date <= end_date)
         .filter(Invoice.status != InvoiceStatus.VOID)
         .all()
@@ -77,13 +80,36 @@ def sales_tax_report(
     # carries no tax, so it is not a sale reversed.
     memos = (
         db.query(CreditMemo)
-        .options(joinedload(CreditMemo.customer), selectinload(CreditMemo.lines))
+        .options(joinedload(CreditMemo.customer))
         .filter(CreditMemo.date >= start_date, CreditMemo.date <= end_date)
         .filter(CreditMemo.status != CreditMemoStatus.VOID)
         .filter(CreditMemo.is_write_off.isnot(True))
         # nor is an early-payment discount (#664)
         .filter(CreditMemo.discount_payment_id.is_(None))
         .all()
+    )
+
+    def _lines_of(model, fk, ids):
+        out: dict[int, list] = {}
+        ids = list(ids)
+        for i in range(0, len(ids), 5000):
+            for ln in db.query(model).filter(fk.in_(ids[i : i + 5000])):
+                out.setdefault(getattr(ln, fk.key), []).append(ln)
+        return out
+
+    inv_lines = _lines_of(
+        InvoiceLine,
+        InvoiceLine.invoice_id,
+        (
+            inv.id
+            for inv in invoices
+            if to_home(inv.tax_amount or 0, Decimal(str(inv.exchange_rate or 1))) > 0
+        ),
+    )
+    memo_lines = _lines_of(
+        CreditMemoLine,
+        CreditMemoLine.credit_memo_id,
+        (cm.id for cm in memos if _q(cm.tax_amount or 0) > 0),
     )
 
     rows = []
@@ -94,12 +120,16 @@ def sales_tax_report(
         tax = to_home(inv.tax_amount or 0, fx)
         # Only the taxable lines form the base (a labor line on a
         # customer-owned device sits beside a taxed part).
-        taxable = to_home(taxable_subtotal(inv.lines), fx) if tax > 0 else _q(0)
+        taxable = (
+            to_home(taxable_subtotal(inv_lines.get(inv.id, [])), fx)
+            if tax > 0
+            else _q(0)
+        )
         subtotal = to_home(inv.subtotal or 0, fx)
         rows.append(("invoice", inv, inv.invoice_number, subtotal, taxable, tax))
     for cm in memos:
         tax = _q(cm.tax_amount or 0)
-        taxable = taxable_subtotal(cm.lines) if tax > 0 else _q(0)
+        taxable = taxable_subtotal(memo_lines.get(cm.id, [])) if tax > 0 else _q(0)
         subtotal = _q(cm.subtotal or 0)
         rows.append(("credit_memo", cm, cm.memo_number, -subtotal, -taxable, -tax))
     rows.sort(key=lambda r: (r[1].date, r[0] != "invoice", str(r[2])))
