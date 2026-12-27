@@ -902,7 +902,11 @@ jobs:
           # 631 with Leases (#1631): the browser module
           # test_browser_leases_1631.py and the PostgreSQL step of
           # test_migration_lease_billing_ties_1631.py
-          MAX_SKIPS: "631"
+          # 633 with 633 with one PDF test each in
+          # test_customer_refunds_1840.py and
+          # test_returned_checks_1841.py, which skip where WeasyPrint's
+          # native stack is absent
+          MAX_SKIPS: "633"
         run: |
           total=0
           for f in shards/*/skips.txt; do
