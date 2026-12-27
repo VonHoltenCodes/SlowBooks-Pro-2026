@@ -180,6 +180,10 @@ def set_setting(db: Session, key: str, value: str) -> None:
     else:
         row = Settings(key=key, value=value)
         db.add(row)
+    if key == "closing_date":
+        from app.services.cash_filing import closing_date_moved
+
+        closing_date_moved(db)
 
 
 def upgrade_plaintext_secrets(db: Session) -> int:

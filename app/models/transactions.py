@@ -32,6 +32,9 @@ BASIS_BOTH = "both"
 BASIS_ACCRUAL = "accrual"
 BASIS_CASH = "cash"
 BASES = (BASIS_BOTH, BASIS_ACCRUAL, BASIS_CASH)
+# A cash line a closed period's filing replaced (cash_filing.py): kept, read
+# by no report. Nothing can be posted with it.
+BASIS_UNREAD = "unread"
 
 # Session execution option naming the reading a query wants: "accrual"
 # (the default when the option is absent), "cash", or "all" (every line,
@@ -106,6 +109,12 @@ class Transaction(Base):
     # and what lets an accountant void only what it posted. Documents'
     # postings leave it empty; the audit log names their author.
     posted_by = Column(String(100), nullable=True)
+
+    # The entry's cash-basis lines are filed (#1843): its period is closed, so
+    # the cash reading shows the lines on file instead of working them out
+    # (app/services/cash_filing.py). The closing date they were filed under;
+    # NULL = worked out.
+    cash_lines_filed = Column(Date, nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 

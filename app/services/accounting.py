@@ -513,6 +513,9 @@ def create_journal_entry(
             )
 
     apply_balance_deltas(db, balance_deltas)
+    from app.services.cash_filing import note_posting
+
+    note_posting(db, txn)
     return txn
 
 

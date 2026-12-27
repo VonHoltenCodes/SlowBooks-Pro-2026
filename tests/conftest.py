@@ -670,6 +670,27 @@ def figures_agree(db_session):
 
 
 @pytest.fixture
+def cash_reading_agrees(db_session):
+    """At the end of the test, the cash-basis lines the app wrote are the ones
+    the cash reading's definition works out (sbp_cash_ledger, #1843): entry by
+    entry and so date by date, on each account, job, class, cost code, cost
+    type and function, to the cent."""
+    yield
+    from app.services import cash_ledger
+
+    db_session.flush()
+    db_session.expire_all()
+    off = [
+        f"{d.transaction.source_type} entry {d.transaction.id} {d.transaction.date} "
+        f"{dict(zip(('account_id', *cash_ledger.DIMENSIONS), key))}: "
+        f"on file {stored}, defined {defined}"
+        for d in cash_ledger.differences(db_session)
+        for key, (stored, defined) in d.figures.items()
+    ]
+    assert not off, "\n".join(off)
+
+
+@pytest.fixture
 def imported_figures_agree(figures_agree, db_session):
     """`figures_agree` for a file that calls an importer's own steps: the
     import ends by giving its payments their cash-basis lines, so that is
