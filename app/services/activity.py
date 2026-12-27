@@ -424,6 +424,7 @@ _FIELD_WORDS = {
     "is_1099_vendor": "1099 vendor",
     "is_1099_eligible": "1099 eligible",
     "vendor_1099_type": "1099 type",
+    "vendor_1099_misc_box": "1099-MISC box",
     "w9_on_file": "W-9 on file",
     "coi_carrier": "Insurance carrier",
     "coi_policy_number": "Insurance policy number",

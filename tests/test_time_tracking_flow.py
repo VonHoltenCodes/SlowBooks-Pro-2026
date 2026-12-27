@@ -128,9 +128,9 @@ def test_the_list_reads_the_fields_the_api_returns():
 def test_every_action_returns_to_the_time_entries_page():
     js = _js("time_entries.js")
     assert "'#/time-entries'" not in js
-    # approve, reject, save and post to a job; the employee filter is the
+    # approve, reject, save, weekly review and post to a job; the employee filter is the
     # shared list's own since #1647 and redraws in place
-    assert js.count("App.navigate('#/hr/time-entries')") == 4
+    assert js.count("App.navigate('#/hr/time-entries')") == 5
     assert "filterByEmployee" not in js and "key: 'employee_id'" in js
     assert "'/hr/time-entries'" in _js("app.js")
 

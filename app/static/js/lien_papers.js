@@ -183,7 +183,7 @@ const LienPapers = {
         const kind = cur.waiver_type || preset.waiver_type || 'unconditional_progress';
         const kindOpts = Object.entries(LienPapers.WAIVER_KINDS).map(([k, v]) => `<option value="${k}" ${k === kind ? 'selected' : ''}>${v}</option>`).join('');
         const fileRows = files.map(a => `<div style="display:flex; flex-wrap:wrap; align-items:center; gap:0 8px; padding:2px 0;">
-                ${a.missing ? `<span>${escapeHtml(a.filename)}</span>` : `<a href="/api/attachments/download/${a.id}" target="_blank">${escapeHtml(a.filename)}</a>`}
+                ${AttachmentPreview.link(a)}
                 ${a.file_size == null ? '' : `<span style="color:var(--text-muted);">(${formatFileSize(a.file_size)})</span>`}
                 <button type="button" data-destructive data-write aria-label="Delete attachment" class="btn btn-sm btn-danger" onclick="LienPapers.deletePaper(${a.id}, ${Number(id)}, 'incoming_lien_waiver')" style="padding:0 4px; font-size:10px;">X</button>
                 ${storedFileNote(a)}
@@ -352,7 +352,7 @@ const LienPapers = {
         const kindOpts = Object.entries(LienPapers.NOTICE_KINDS).map(([k, v]) => `<option value="${k}" ${k === kind ? 'selected' : ''}>${v}</option>`).join('');
         const job = cur.job_id || jobId;
         const fileRows = files.map(a => `<div style="display:flex; flex-wrap:wrap; align-items:center; gap:0 8px; padding:2px 0;">
-                ${a.missing ? `<span>${escapeHtml(a.filename)}</span>` : `<a href="/api/attachments/download/${a.id}" target="_blank">${escapeHtml(a.filename)}</a>`}
+                ${AttachmentPreview.link(a)}
                 <button type="button" data-destructive data-write aria-label="Delete attachment" class="btn btn-sm btn-danger" onclick="LienPapers.deletePaper(${a.id}, ${Number(id)}, 'lien_notice')" style="padding:0 4px; font-size:10px;">X</button>
             </div>`).join('');
         openModal(id ? 'Lien notice received' : 'Record a lien notice received', `

@@ -5,6 +5,7 @@ from app.schemas.common import StrictModel
 
 
 class TimeEntryCreate(StrictModel):
+    billable: bool = False
     employee_id: int
     date: dt_date
     hours_regular: float = 0
@@ -13,6 +14,8 @@ class TimeEntryCreate(StrictModel):
     project_id: Optional[int] = None
     job_id: Optional[int] = None
     cost_code_id: Optional[int] = None
+    customer_id: Optional[int] = None
+    work_type_id: Optional[int] = None
     notes: Optional[str] = None
     # Union payroll (#1654): the classification the hours were worked in
     # (blank = the employee's own; with Union Payroll on, a new entry for
@@ -30,6 +33,7 @@ class TimeEntryCreate(StrictModel):
 
 
 class TimeEntryUpdate(StrictModel):
+    billable: Optional[bool] = None
     date: Optional[dt_date] = None
     hours_regular: Optional[float] = None
     hours_overtime: Optional[float] = None
@@ -37,6 +41,8 @@ class TimeEntryUpdate(StrictModel):
     project_id: Optional[int] = None
     job_id: Optional[int] = None
     cost_code_id: Optional[int] = None
+    customer_id: Optional[int] = None
+    work_type_id: Optional[int] = None
     notes: Optional[str] = None
     union_classification_id: Optional[int] = None
     union_second_wage: Optional[bool] = None
@@ -50,6 +56,11 @@ class TimeEntryUpdate(StrictModel):
 
 
 class TimeEntryResponse(BaseModel):
+    billable: bool = False
+    portal_entered: bool = False
+    return_reason: Optional[str] = None
+    customer_name: Optional[str] = None
+    work_type_name: Optional[str] = None
     id: int
     employee_id: int
     employee_name: Optional[str] = None
@@ -60,6 +71,8 @@ class TimeEntryResponse(BaseModel):
     project_id: Optional[int] = None
     job_id: Optional[int] = None
     cost_code_id: Optional[int] = None
+    customer_id: Optional[int] = None
+    work_type_id: Optional[int] = None
     job_name: Optional[str] = None
     cost_code_label: Optional[str] = None
     job_cost_id: Optional[int] = None

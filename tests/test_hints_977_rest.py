@@ -229,7 +229,7 @@ TORTOISES = {
     # two of them only on a code taxable to the employee (#1729)
     "benefits.js": (6, 0),
     "deductions.js": (1, 0),
-    "tax_forms.js": (2, 0),
+    "tax_forms.js": (3, 0),
     "time_entries.js": (1, 0),
     "reseller_permits.js": (2, 0),
     "in_kind.js": (1, 0),

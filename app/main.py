@@ -1175,7 +1175,7 @@ def _build_csp(desktop: bool) -> str:
         "img-src 'self' data: blob:; "
         "font-src 'self' data:; "
         "connect-src 'self' https://api.stripe.com; "
-        "frame-src https://js.stripe.com https://hooks.stripe.com; "
+        "frame-src blob: https://js.stripe.com https://hooks.stripe.com; "
         "frame-ancestors 'none'; "
         "form-action 'self'; "
         "base-uri 'self'; "
@@ -1398,6 +1398,8 @@ _ADMIN_WRITE_PREFIXES = (
 # paperwork are the payroll clerk's, not the read-only reviewer's
 # (docs/server-edition.md; GHSA-pwj7-6qq3-h4fj). Every method.
 _ADMIN_ONLY_PREFIXES = (
+    "/api/time-entries/weekly",
+    "/api/time-entries/hours-report",
     "/api/payroll",
     "/api/tax-forms",
     "/api/document-audits",  # the forms' history and hash checks (#263)

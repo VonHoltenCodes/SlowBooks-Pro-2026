@@ -376,7 +376,7 @@ const VendorsPage = {
         let v = { name:'', company:'', email:'', phone:'', fax:'', website:'',
             address1:'', address2:'', city:'', state:'', zip:'', country:'US',
             terms:'Net 30', tax_id:'', account_number:'', default_expense_account_id:'',
-            is_1099_vendor:false, vendor_1099_type:'', w9_on_file:false,
+            is_1099_vendor:false, vendor_1099_type:'', vendor_1099_misc_box:'', w9_on_file:false,
             vendor_type:'', license_number:'', coi_carrier:'', coi_policy_number:'', coi_expires:'',
             notes:'' };
         if (id) v = await API.get(`/vendors/${id}`);
@@ -446,12 +446,27 @@ const VendorsPage = {
                             <option value="true" ${v.is_1099_vendor ? 'selected' : ''}>Yes</option>
                         </select></div>
                     <div class="form-group"><label>1099 Type</label>
-                        <select name="vendor_1099_type" ${v.is_1099_vendor ? '' : 'disabled'} title="Set 1099 Vendor to Yes to choose a type">
+                        <select name="vendor_1099_type" ${v.is_1099_vendor ? '' : 'disabled'} onchange="VendorsPage.toggle1099MiscBox(this)" title="Set 1099 Vendor to Yes to choose a type">
                             <option value="" ${!v.vendor_1099_type ? 'selected' : ''}>-- None --</option>
                             <option value="NEC" ${v.vendor_1099_type==='NEC' ? 'selected' : ''}>NEC (Non-Employee Comp)</option>
                             <option value="MISC" ${v.vendor_1099_type==='MISC' ? 'selected' : ''}>MISC</option>
                             <option value="INT" ${v.vendor_1099_type==='INT' ? 'selected' : ''}>INT (Interest)</option>
                             <option value="DIV" ${v.vendor_1099_type==='DIV' ? 'selected' : ''}>DIV (Dividends)</option>
+                        </select></div>
+                    <div class="form-group" id="vendor-1099-misc-box-group" style="${v.is_1099_vendor && String(v.vendor_1099_type || '').toUpperCase() === 'MISC' ? '' : 'display:none'}"><label>1099-MISC Box</label>
+                        <select name="vendor_1099_misc_box" ${v.is_1099_vendor && String(v.vendor_1099_type || '').toUpperCase() === 'MISC' ? '' : 'disabled'} title="Set 1099 Type to MISC to choose a box; blank defaults to Box 1 (Rents)">
+                            <option value="" ${!v.vendor_1099_misc_box ? 'selected' : ''}>1 — Rents (default)</option>
+                            <option value="1" ${v.vendor_1099_misc_box === '1' ? 'selected' : ''}>1 — Rents</option>
+                            <option value="2" ${v.vendor_1099_misc_box === '2' ? 'selected' : ''}>2 — Royalties</option>
+                            <option value="3" ${v.vendor_1099_misc_box === '3' ? 'selected' : ''}>3 — ${T('Other Income')}</option>
+                            <option value="5" ${v.vendor_1099_misc_box === '5' ? 'selected' : ''}>5 — Fishing Boat Proceeds</option>
+                            <option value="6" ${v.vendor_1099_misc_box === '6' ? 'selected' : ''}>6 — Medical and Health Care Payments</option>
+                            <option value="8" ${v.vendor_1099_misc_box === '8' ? 'selected' : ''}>8 — Substitute Payments in Lieu of Dividends or Interest</option>
+                            <option value="9" ${v.vendor_1099_misc_box === '9' ? 'selected' : ''}>9 — Crop Insurance Proceeds</option>
+                            <option value="10" ${v.vendor_1099_misc_box === '10' ? 'selected' : ''}>10 — Gross Proceeds Paid to an Attorney</option>
+                            <option value="11" ${v.vendor_1099_misc_box === '11' ? 'selected' : ''}>11 — Fish Purchased for Resale</option>
+                            <option value="12" ${v.vendor_1099_misc_box === '12' ? 'selected' : ''}>12 — Section 409A Deferrals</option>
+                            <option value="15" ${v.vendor_1099_misc_box === '15' ? 'selected' : ''}>15 — Nonqualified Deferred Compensation</option>
                         </select></div>
                     <div class="form-group"><label>W-9 on file</label>
                         <select name="w9_on_file" title="The 1099-NEC prints this; the 1099 Summary names a reportable vendor without one">
@@ -495,6 +510,24 @@ const VendorsPage = {
         const on = select.value === 'true';
         type.disabled = !on;
         if (!on) type.value = '';
+        VendorsPage.toggle1099MiscBox(select);
+    },
+
+    // The MISC box describes a 1099-MISC vendor only: it shows and enables
+    // when 1099 Vendor is Yes and the type is MISC, and hides and disables
+    // otherwise, so a hidden select does not submit a stale box.
+    toggle1099MiscBox(select) {
+        const form = select && select.form;
+        if (!form) return;
+        const is1099 = form.elements.namedItem('is_1099_vendor');
+        const type = form.elements.namedItem('vendor_1099_type');
+        const box = form.elements.namedItem('vendor_1099_misc_box');
+        if (!box) return;
+        const show = !!is1099 && is1099.value === 'true' && !!type &&
+            String(type.value || '').toUpperCase() === 'MISC';
+        box.disabled = !show;
+        const wrapper = box.closest ? box.closest('.form-group') : null;
+        if (wrapper) wrapper.style.display = show ? '' : 'none';
     },
 
     // The license and COI fields describe a subcontractor only: they show
@@ -521,6 +554,7 @@ const VendorsPage = {
                 if (el) el.value = '';
             });
         }
+        VendorsPage.toggle1099MiscBox(select);
     },
 
     async save(e, id, force) {
@@ -534,6 +568,7 @@ const VendorsPage = {
         data.bank_feed_rule = data.bank_feed_rule === 'true' && !!data.default_expense_account_id;
         data.is_1099_vendor = data.is_1099_vendor === 'true';
         data.vendor_1099_type = data.vendor_1099_type || null;
+        if (data.vendor_1099_misc_box !== undefined) data.vendor_1099_misc_box = data.vendor_1099_misc_box || null;
         if ('w9_on_file' in data) data.w9_on_file = data.w9_on_file === 'true';
         if ('is_active' in data) data.is_active = data.is_active === 'true';
         // Sub fields: a blank select or date is cleared, not "" (#431).
