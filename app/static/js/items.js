@@ -51,7 +51,9 @@ const ItemsPage = {
         const box = form.allows_fractional_quantity;
         const wholeOnly = !ItemsPage.companyAllowsFractions() || (box ? !box.checked : false);
         for (const name of ['quantity_on_hand', 'reorder_point']) {
-            if (form[name]) form[name].step = wholeOnly ? '1' : 'any';
+            // a figure saved with a fraction keeps a box that takes it, so
+            // the form can be saved with the figure as it is
+            if (form[name]) form[name].step = wholeOnly && ItemsPage.isWhole(form[name].defaultValue) ? '1' : 'any';
         }
         const note = form.querySelector('#item-fraction-on-hand');
         if (note) {

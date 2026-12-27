@@ -297,6 +297,7 @@ def test_the_item_form_and_settings_ask_about_fractions(browser, company, books)
             box: box ? box.checked : null,
             label: box ? box.closest('label').textContent.trim().split('\\n')[0].trim() : null,
             step: f.quantity_on_hand.getAttribute('step'),
+            valid: f.checkValidity(),
             note: note && !note.hidden ? note.textContent : null,
         };
     }"""
@@ -358,10 +359,13 @@ def test_the_item_form_and_settings_ask_about_fractions(browser, company, books)
         "The quantity on hand, 2.5, is not a whole number. An inventory "
         "adjustment can make it one."
     )
+    # the count saved with a fraction keeps a box that takes it, so the form
+    # saves with the count as it is
     assert with_fraction == {
         "box": False,
         "label": new_item["label"],
-        "step": "1",
+        "step": "any",
+        "valid": True,
         "note": note,
     }
     assert ticked_again["note"] is None and ticked_again["step"] == "any"
@@ -369,4 +373,4 @@ def test_the_item_form_and_settings_ask_about_fractions(browser, company, books)
     assert "services and hours billed" in hint
     assert off is False and on_again is True
     assert company_off["box"] is None and company_off["note"] == note
-    assert company_off["step"] == "1"
+    assert company_off["step"] == "any" and company_off["valid"] is True
