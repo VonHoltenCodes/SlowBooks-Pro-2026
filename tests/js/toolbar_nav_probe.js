@@ -67,7 +67,7 @@ const ctx = {
   toast: () => {},
   closeModal: () => {},
   T: (s) => s,
-  Terms: { init() {}, text: (s) => s, isNonprofit: () => false, isConstruction: () => false },
+  Terms: { init() {}, text: (s) => s, isNonprofit: () => false, isConstruction: () => false, isRealEstate: () => false },
   // leaving Quick Entry discards its held files (#881)
   PendingFiles: { discard() {} },
   API: { get: async () => ({ company_name: 'Harbor Light Bakery Two', company_type: 'business' }) },

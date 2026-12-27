@@ -39,6 +39,7 @@ test('+ New Company asks for the company type, Business to start with', () => {
     const select = html.match(/<select id="new-company-type" name="company_type">([\s\S]*?)<\/select>/)[1];
     assert.deepEqual(options(select), [
         ['business', 'Business', true], ['nonprofit', 'Nonprofit', false], ['construction', 'Construction', false],
+        ['real_estate', 'Real Estate', false],
     ]);
 });
 

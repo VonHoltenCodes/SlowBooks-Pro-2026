@@ -294,3 +294,21 @@ from app.models.local_tax import (  # noqa: E402,F401
     LocalTaxRate,
     PayStubLocalTax,
 )
+from app.models.brokerage import (  # noqa: E402,F401
+    AgentCharge,
+    AgentChargeTaken,
+    BrokerageAgent,
+    BrokerageDeal,
+    BrokerageTeam,
+    CommissionPlan,
+    CommissionPlanFee,
+    CommissionPlanTier,
+    DealAgent,
+    DealBill,
+    DealReferral,
+    EarnestHeld,
+    TrustAccount,
+    TrustEntry,
+    TrustOwnEntry,
+    TrustStatement,
+)

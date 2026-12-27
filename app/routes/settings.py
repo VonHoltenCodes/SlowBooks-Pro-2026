@@ -169,6 +169,7 @@ COMPANY_TYPE_WORDS = {
     "business": "business",
     "nonprofit": "nonprofit",
     "construction": "construction",
+    "real_estate": "real estate",
 }
 COMPANY_TYPE_RESTART_NOTE = (
     "The company is now a {kind} company. An open SlowBooks Pro window keeps "
