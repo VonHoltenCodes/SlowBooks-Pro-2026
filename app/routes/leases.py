@@ -246,6 +246,8 @@ def update_lease(lease_id: int, data: LeaseUpdate, db: Session = Depends(get_db)
         if le.unit != unit_before:
             svc.rename_unit(le, unit_before)
     said = svc.billed_notes(le, billed_before)
+    if not said:
+        said = svc.start_notes(le, start_before)
     if (le.end_date, le.move_out_date) != term_before:
         said += svc.term_notes(le, billing_before)
     db.commit()

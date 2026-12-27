@@ -779,8 +779,6 @@ def set_up_billing(
         rec = RecurringInvoice(
             customer_id=lease.customer_id,
             frequency="monthly",
-            start_date=first_due.replace(day=1),
-            next_due=first_due,
             terms=terms,
             payment_term_id=picked_term_id(db, terms, None),
             tax_rate=0,
@@ -789,8 +787,7 @@ def set_up_billing(
         )
         db.add(rec)
         lease.recurring_invoice = rec
-        before = first_due.replace(day=1) - timedelta(days=1)
-        lease.billed_through = before if before >= lease.start_date else None
+        _start_billing(lease, rec, first_due)
     sync_billing(lease)
     return rec
 
@@ -803,23 +800,53 @@ def sync_billing(lease: Lease, start_before: Optional[date] = None) -> None:
     recurring run had made it inactive, and it stayed so. A changed start
     (`start_before`, what it was) takes the next bill with it: never a bill
     dated before the lease starts, and a first bill not yet made that was
-    dated the old start is dated the new one."""
+    dated the old start follows it, though not back over months already past:
+    those would all be billed at once (start_notes says so)."""
     rec = lease.recurring_invoice
     if rec is None:
         return
     ended = billing_state(lease) == "ended"
     first = not rec.invoices_created
-    if rec.next_due < lease.start_date or (first and rec.next_due == start_before):
+    moved = start_before is not None and start_before != lease.start_date
+    if first and moved and rec.next_due == start_before:
+        later = lease.start_date > start_before
+        _start_billing(
+            lease,
+            rec,
+            lease.start_date if later else _usual_first_bill(lease, date.today()),
+        )
+    elif rec.next_due < lease.start_date:
         rec.next_due = lease.start_date
-        if first:
-            # every bill after the first is dated the first of its month
-            rec.start_date = lease.start_date.replace(day=1)
-            lease.billed_through = None
     rec.customer_id = lease.customer_id
     rec.end_date = last_day_owed(lease)
     if ended and billing_state(lease) != "ended":
         rec.is_active = True
     _set_lines(rec, lease, rec.next_due)
+
+
+def _start_billing(lease: Lease, rec: RecurringInvoice, first_due: date) -> None:
+    """Bill from `first_due`: it covers the month it is in, every bill after
+    it is dated the first, and the months before it count as billed."""
+    rec.next_due = first_due
+    rec.start_date = first_due.replace(day=1)
+    before = rec.start_date - timedelta(days=1)
+    lease.billed_through = before if before >= lease.start_date else None
+
+
+def start_notes(lease: Lease, start_before: date) -> list[str]:
+    """After the start is moved back: the months before the next bill that
+    nothing here will bill."""
+    rec = lease.recurring_invoice
+    if rec is None or lease.start_date >= start_before:
+        return []
+    first = start_before if rec.invoices_created else rec.next_due.replace(day=1)
+    if first <= lease.start_date:
+        return []
+    return [
+        f"{_day(lease.start_date)} through {_day(first - timedelta(days=1))} is "
+        "not billed by the monthly bill. Enter an invoice for those days if the "
+        "tenant owes them."
+    ]
 
 
 def _billing_note(unit: Optional[str]) -> str:

@@ -90,7 +90,8 @@ const LeasesPage = {
     _status(l) {
         if (l.status !== 'holdover') return escapeHtml(l.status_label);
         return `<span class="badge badge-partial">${escapeHtml(l.status_label)}</span>
-            <div class="lease-hint">Term ended ${formatDate(l.end_date)}; billed month to month until a move-out date is entered.</div>`;
+            <div class="lease-hint">Term ended ${formatDate(l.end_date)}; ${l.billing_active
+                ? 'billed month to month until a move-out date is entered.' : 'not being billed.'}</div>`;
     },
 
     // This lease's own invoices, for a tenant with more than one lease.
@@ -162,8 +163,8 @@ const LeasesPage = {
                             <button type="button" class="btn btn-sm btn-secondary" onclick="LeasesPage.fillAnnualSteps()">Annual increase…</button>
                         </div></div>
                     <div class="form-group full-width">
-                        <label><input type="checkbox" name="prorate" ${l.prorate === false ? '' : 'checked'}> Bill part-months by the day</label>
-                        ${hint('A first or last month the tenant is in for only part of is billed for those days over the days in that month, and so is a rent step inside a month. Unticked, every month the lease touches is billed whole.', 'Part-months')}
+                        <div><label style="display:inline"><input type="checkbox" name="prorate" ${l.prorate === false ? '' : 'checked'}> Bill part-months by the day</label>
+                        ${hint('A first or last month the tenant is in for only part of is billed for those days over the days in that month, and so is a rent step inside a month. Unticked, every month the lease touches is billed whole.', 'Part-months')}</div>
                         <div id="lease-preview" class="lease-hint" aria-live="polite"></div></div>
                     <div class="form-group full-width"><label>Notes</label>
                         <textarea name="notes" rows="2">${v(l.notes)}</textarea></div>

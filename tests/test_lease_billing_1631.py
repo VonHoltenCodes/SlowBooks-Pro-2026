@@ -404,6 +404,13 @@ def test_a_changed_start_moves_a_first_bill_not_yet_made(client, building, db_se
     # later, then earlier: the first bill is the start's each time
     assert _put(client, le, start_date="2027-04-01")["billing_next_due"] == "2027-04-01"
     assert _put(client, le, start_date="2027-03-01")["billing_next_due"] == "2027-03-01"
+    # back over years already past: they are named, not all billed at once
+    old = _put(client, le, start_date="2020-01-01")
+    assert old["billing_next_due"] >= date.today().replace(day=1).isoformat()
+    assert old["billing_notes"][0].startswith("January 1, 2020 through")
+    assert old["unbilled"] is None
+    le = _billed(client, building, tenant="Corner Auto", start_date="2027-03-01")
+    _put(client, old, move_out_date="2020-01-31")
     assert [i.date for i in _run(db_session, D(2027, 4, 1))] == [
         D(2027, 3, 1),
         D(2027, 4, 1),
