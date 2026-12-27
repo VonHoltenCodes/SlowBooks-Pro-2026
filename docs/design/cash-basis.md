@@ -1,13 +1,22 @@
 # Reports on a cash basis — design (#483)
 
+**Since 2.34.0 (#1843) nothing here is written.** The rules below, what a
+payment recognizes of what, are the rules still, and the database works them
+out when a report asks: see "Stage three" in
+[one-definition.md](one-definition.md). Where this text says a payment writes
+cash lines, or an edit or a start-up pass rewrites them, read that the reading
+has them. The sections on the backfill and on rewriting after an edit describe
+code that is gone and are kept short for the record. The one place cash lines
+are still written is the record of a closed period.
+
 Status: DESIGN + steps 1, 2a, 2b and 4 built (#483, 2026-10-26 / 28): the
 reports take a basis, edits of a paid document rewrite its payments' cash
 lines, the journal form chooses a basis, the Sales Tax Liability report
 reads on a basis, retainage on bills is handled, and payroll stays on both
 (see "Step 4" below). The
-architecture — a basis on every ledger line, written when the document
-posts, never recomputed when a report is read — was decided by Keith on
-2026-10-26. Steps 1 and 2a (below) are built; "Decisions" at the end records
+architecture of the time, a basis on every ledger line, written when the
+document posts, was decided by Keith on 2026-10-26; the lines keep their
+basis, and #1843 replaced the writing. Steps 1 and 2a (below) are built; "Decisions" at the end records
 what the builds settled that this text had not, and "Rollout in PRs" what
 is left. Issue #483, from Trent: every statement is accrual only, nothing in
 `app/` knows a basis, and the CPAs who file most small-business returns
@@ -81,7 +90,7 @@ one of:
 |---|---|---|
 | `both` | the figure is the same under either basis | the default: every cash expense, deposit, transfer, payroll run, journal entry, opening balance… and the bank and A/R or A/P sides of a payment |
 | `accrual` | counts only on the accrual basis | every line of an invoice, bill, credit memo, vendor credit, late fee and their voids and edit adjustments (`ACCRUAL_SOURCE_TYPES` in `app/services/cash_basis.py`) |
-| `cash` | counts only on the cash basis | the recognition lines a customer payment or bill payment writes (below) |
+| `cash` | counts only on the cash basis | a journal entry made for the cash basis only; a closed period's record; before 2.34.0, the recognition lines of every payment (below) |
 
 **Two readings of one ledger.** The accrual view is `both + accrual`; the
 cash view is `both + cash`. Each view must balance on its own, so the
@@ -98,8 +107,8 @@ the invoice; in the cash view the invoice is invisible, A/R nets to zero
 on the payment, and income lands on the payment's date. Bank is `both`,
 so bank balances are identical under either basis.
 
-**The cash recognition lines** are written into the payment's own journal
-entry, dated the payment:
+**The cash recognition lines** belong to the payment's own journal entry,
+dated the payment (worked out since #1843):
 
 - For each allocation to an invoice, the invoice's recognition lines —
   every line of its entry except A/R: income per item, the discount
@@ -123,9 +132,8 @@ entry, dated the payment:
   (cash). Both accounts are created on demand (`ensure_account`, as 3900
   and 6999 are).
 - When that remainder is later applied (`POST /api/payments/{id}/apply`),
-  cash lines appended to the payment's own entry move it: Dr Unapplied
-  Cash Payment Income / Cr the invoice's recognition lines, prorated as
-  above. So they sit on the payment's date: the cash was in hand that
+  the payment's entry recognizes the invoice's lines in its place,
+  prorated as above. So they sit on the payment's date: the cash was in hand that
   day, the period's cash-basis net income does not change (unapplied
   cash income was income already), only the account it sits in, and
   applying still posts no new transaction. Voiding the payment reverses
@@ -136,7 +144,8 @@ entry, dated the payment:
 `app/models/transactions.py`): every ORM select that touches `TransactionLine` — a column
 sum, a join, a subquery, a relationship load — carries
 `basis != 'cash'` unless the query asks for `ledger_basis="cash"`
-(`basis != 'accrual'`) or `"all"`. So every reader that exists today,
+(the reading `sbp_cash_ledger`, through
+`app/cash_reading.py`) or `"all"`. So every reader that exists today,
 and every one written without thinking about it, keeps the accrual
 figures it had: the General Ledger, the registers, the agings, the
 dashboard, the IIF export, `rebuild_stored_balances`. Step 1's two
@@ -166,40 +175,11 @@ without the index it scanned the table once per payment (18 s for 2,000
 payments and 189 s for 8,000 in review). It is its own revision so a file
 already at the first one gets it.
 
-**The backfill** is `cash_basis.backfill(db)`, run at every start beside
-`rebuild_stored_balances` (not inside the migration — a migration must
-not import the models, which describe a later schema; the detail-type
-migration keeps its own copies for the same reason, and the start-up
-pass is what repairs a file a build between the two wrote). It is
-idempotent and cheap when there is nothing to do:
-
-1. Every line of an entry whose `source_type` is an accrual one and
-   whose basis is still `both` → `accrual`. (A reversal entry is matched
-   by its own source type, `invoice_void`, `bill_void`…)
-2. Every customer payment and bill payment that is not void, has an
-   entry, and has no `cash` line yet, in date order: its allocations are
-   prorated and written as above, on the payment's date; the remainder
-   as unapplied. An allocation made later through `/apply` cannot be
-   told from one made on the day, so all of them land on the payment's
-   date. A payment's entry gets its cash lines exactly once.
-3. Nothing is written for a voided payment (its entry and its reversal
-   both carry no cash lines, and net to zero in either view).
-
-It commits every 200 payments (`BACKFILL_BATCH`), so a big book never
-holds one long write transaction. Each payment is written inside its own
-savepoint: one that fails is logged by id (`Cash-basis backfill skipped
-payment 42`), rolled back alone and counted in the result's `failed`; the
-rest are written, and the failed one is tried again at the next start.
-Start-up prints the counts and, when `failed` is not zero, a warning with
-the number.
-
-After it, the invariant below holds for the file; the test suite proves
-it on a seeded one. The importers that create payments (IIF, the QuickBooks report
-imports, the QuickBooks Online export) run the same pass at the end of
-the import (`backfill_after_import`), so their payments have cash lines
-at once, not after a restart; a failure there is logged and never fails
-the import. Any other path is caught at the next start, so a payment
-entry is never left with a reading only one basis can give.
+**The backfill** wrote the cash lines of payments that had none, at every
+start and after an import or a restore, from 2.30 to 2.33. It is gone (#1843):
+a payment that has none on file reads the same as any other. What is left of
+start-up is `cash_filing.bring_up_to_date`: the marks fit the closing date and
+the unapplied-cash accounts are there.
 
 ### The invariant
 
@@ -224,7 +204,7 @@ change in cash to the cent).
 ## The hard cases, and step 1's rule for each
 
 **Partial payments.** Prorated by amount over the document's recognition
-lines by a running total (#804; `settle` in `app/services/cash_basis.py`).
+lines by a running total (#804; `sbp_cash_recognized`).
 A settlement — a payment's allocation, an early-payment discount, an
 unapplied remainder applied later — prorates the lines to the running
 total, what the document's standing settlements before it recognized plus
@@ -239,16 +219,9 @@ cent; a part paid never recognizes more tax than its rounded share of what
 has been paid. Example: 33.33 of income and 2.42 of tax paid in thirds
 (11.92, 11.92, 11.91) recognize tax 0.81, 0.80, 0.81 — rounded on its own,
 each third took 0.81, and the cash basis read 33.32 / 2.43 against
-33.33 / 2.42. "Before" is every standing settlement when a payment posts
-now, and those entered earlier (date, then entry) when the lines are
-rewritten; a voided payment or discount is not standing, though its lines
-stay in its entry beside their reversal. A payment posting, the backfill,
-an apply-later reclass, a discount and the recompute after an edit all go
-through `_recognition`, so they share the rule; the recompute rewrites a
-document's payments and discounts together, in the order they were
-entered, each after those before it. Lines written before the link existed
-name nothing and are not counted, so the next settlement after them rounds
-as it did before.
+33.33 / 2.42. "Before" is every standing settlement entered earlier (date, then entry). A
+voided payment or discount is not standing. A returned payment (#1841) is a
+settlement of its own, negative, on the day the bank took it back.
 
 **Credits applied, discounts, write-offs.** A credit memo is an accrual
 entry (Dr income / Cr A/R); applying it to an invoice posts nothing, and
@@ -265,27 +238,10 @@ when applied — on the payment's date too (decision 6). The vendor side
 mirrors it with Unapplied Cash Bill Payment Expense; a vendor prepayment
 has no apply-later route yet, so it stays there until step 2.
 
-**Voiding or editing a paid document.** The cash lines belong to the
-payment's entry, so voiding the payment reverses them (the void reads
-every line, `all_lines`, and `reversing_lines` carries each line's
-basis), and the invoice or bill can then be voided as an accrual entry.
-A paid or partly paid invoice or bill whose lines are edited has its
-payments' cash lines rewritten (step 2b): each cash line names the invoice
-or bill it recognizes (`recognizes_invoice_id` / `recognizes_bill_id` on
-`transaction_lines`), so after the entry is reposted every non-void
-payment's lines for that document are removed from the payment's entry and
-written again from the document's new lines, prorated by the same applied
-amount (from the allocation rows), on the payment's date. The unapplied
-remainder's lines (4950 / 6990) are not touched, and the control A/R or A/P
-cash line stays (it is rebalanced if the amounts differ). A payment on or
-before the closing date keeps the lines it has, and the server log says so;
-to change those, void the payment, edit, receive it again. Lines written
-before the link existed name nothing: an edit rewrites them only when the
-payment paid that one document in full (every cash line but the control's is
-then the document's); a payment on several documents with unnamed lines is
-left alone and logged, since its lines cannot be told apart. A payment that
-has no cash lines for the document yet gets them (an invoice the QuickBooks
-Online ledger import posted, adopted by the edit).
+**Voiding or editing a paid document.** A voided payment recognizes nothing,
+and neither does its reversal. A paid invoice or bill whose lines are edited
+reads as it now stands on the day it was paid, at once: there is nothing to
+rewrite. A payment on or before the closing date keeps what was filed.
 
 **Sales tax payable.** Prorated with the invoice's lines, so on the cash
 basis 2200 carries the tax *collected* and not yet remitted, and the
@@ -331,20 +287,19 @@ expense and 2050 reads zero on the cash Balance Sheet (the accrual view shows
 it as a liability). A release is a bill of its own (`release-retainage` on
 the commitment, #555: Dr 2050 / Cr A/P, accrual), paid through Pay Bills.
 Its payment's cash lines recognize the held part of the commitment's bills:
-`recognition_pool` gives a release bill the bills held before it, each
+`sbp_cash_document_line` gives a release bill the bills held before it, each
 prorated to its share of the release, and the payment prorates that pool by
 `applied / release total`, Cr A/P as any bill payment. Each release takes
 from the bills held before it in proportion to what each still holds
-(`_release_shares`), worked from the documents alone, so a payment posted
-today and the backfill of an older book write the same lines, and releases
+(`sbp_cash_release`), worked from the documents alone, so releases
 that add up to all that was held recognize each bill's held part once. An
-edit of a held bill rewrites its releases' payments too. A plain check or
+edit of a held bill reaches its releases' payments too. A plain check or
 journal entry against 2050 still has nothing to recognize (*Known limits*).
 
 *Invoices (pay applications, #555).* The invoice's A/R debit splits between
 1100 and 1150 Retainage Receivable, and the same rule applies mirrored, with
 one difference: an owner's retainage is held on the work, before tax, so a
-payment collects the tax whole. `recognition_pool` gives a pay application's
+payment collects the tax whole. `sbp_cash_document_line` gives a pay application's
 invoice its sales tax (its liability lines) whole and its income lines less
 the retainage held, 1150 left out, so the pool totals the amount due and a
 payment prorates it by `applied / amount due` (the Sales Tax report's cash
@@ -416,8 +371,6 @@ was named before.
 - void after payment: cash income gone, both views balanced.
 - prepayment: Unapplied Cash Payment Income, then applied, moved.
 - prior-year compare on the cash basis.
-- the backfill on a file written without the column (lines tagged,
-  cash lines written once; a second run writes nothing).
 - `basis` omitted or `accrual`: the flat report byte-equal to the
   response without the parameter; `report_basis=cash` flips the default.
 - the migration: one head, the column, the default, downgrade.
@@ -472,7 +425,8 @@ the journal form's basis choice (see the step 3 PR).
 3. **Tagging by source type** inside `create_journal_entry`, so every
    importer and document path tags alike; a line may still say its own
    basis (the cash pair does).
-4. **The backfill runs at start**, idempotent, not inside the migration.
+4. **The backfill ran at start**, idempotent, not inside the migration (gone
+   since #1843).
 5. **4950 / 6990** for the two unapplied-cash accounts, created on demand.
 6. **Apply-later reclass lives in the payment's entry**, on the payment's
    date, not in an entry of its own: `test_apply_payment_credit` holds
@@ -529,15 +483,12 @@ the journal form's basis choice (see the step 3 PR).
 
 - **Proration drifts when a late fee is added between partial payments.**
   Each payment prorates over the document's recognition lines as they
-  stand that day; an edit now rewrites every payment's lines, but a late
+  stand that day; an edit reaches every payment, but a late
   fee posted on the invoice is not an edit and shifts the split for the
   later payment only. The totals stay exact, and since #804 the running
   total trues it up: the next payment takes the lines as they now stand
   less what the earlier payments recognized, so the fee lands on it and
   the invoice still ends equal on both bases.
-- **A payment that produces no cash lines, such as a $0 payment, is
-  looked at again on every boot.** The backfill finds payments by "has no
-  cash line", and nothing marks one that legitimately has none.
 - **An invoice the QuickBooks Online ledger import posted counts once, on
   the posting's date, until it is edited.** Its `qbo_ledger` lines are
   `both`, so its income is already in the cash view; a payment on it writes

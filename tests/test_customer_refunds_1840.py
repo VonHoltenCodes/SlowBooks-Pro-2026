@@ -24,10 +24,12 @@ from app.models.transactions import (
     BASIS_BOTH,
     BASIS_CASH,
     Transaction,
+    TransactionLine,
 )
 from app.schemas.customer_refunds import CreditRefundCreate
 from app.services import customer_refunds as cr
 from app.services.accounting import all_lines
+from app.services.cash_basis import reading
 from app.services.contact_balances import customer_balances
 from tests.test_accountant_role import ROLE_ACCOUNTANT, _login_as, _mk_user
 from tests.test_cash_basis import _invoice
@@ -81,9 +83,18 @@ def _void(client, doc, refund_id):
 
 
 def _lines(db, txn_id):
-    """{basis: [(account number, debit, credit)]} of an entry"""
+    """{basis: [(account number, debit, credit)]} of an entry: what it posted
+    and what it reads on the cash basis"""
+    recognized = (
+        db.query(TransactionLine)
+        .filter(
+            TransactionLine.transaction_id == txn_id,
+            TransactionLine.basis == BASIS_CASH,
+        )
+        .execution_options(**reading("cash"))
+    )
     out = {}
-    for ln in all_lines(db, txn_id):
+    for ln in [*all_lines(db, txn_id), *recognized]:
         number = db.get(Account, ln.account_id).account_number
         out.setdefault(ln.basis, []).append((number, D(ln.debit), D(ln.credit)))
     return {basis: sorted(rows) for basis, rows in out.items()}

@@ -17,7 +17,8 @@ from sqlalchemy import Date, bindparam, text
 from sqlalchemy.orm import Session
 
 from app import db_definitions as defs
-from app.models.transactions import Transaction
+from app.models.transactions import READ_CASH, Transaction
+from app.services.cash_basis import reading
 
 CENT = Decimal("0.01")
 _KEY = ("account_id", *defs.CASH_DIMENSIONS)
@@ -50,33 +51,37 @@ def older_lines_differ(db: Session, as_of: date) -> list[EntryDifference]:
     """The entries with cash-basis lines from an older version that the
     reading, which does not use them, shows differently. Not a voided one: it
     and its reversal come to nothing either way."""
-    defs.before_reading(db)
-    keys = ", ".join(_KEY)
-    sources = defs._quoted(defs.CASH_DERIVED_SOURCES)
-    rows = db.execute(
-        text(
-            "WITH older AS (SELECT t.id FROM transactions t WHERE t.date <= :as_of "
-            f"AND t.cash_lines_filed IS NULL AND t.source_type IN ({sources}) "
-            "AND EXISTS (SELECT 1 FROM transaction_lines l "
-            "WHERE l.transaction_id = t.id AND l.basis = 'cash')) "
-            f"SELECT transaction_id, {keys}, SUM(older) AS older, SUM(now) AS now "
-            f"FROM (SELECT transaction_id, {keys}, credit - debit AS older, 0 AS now "
-            "FROM transaction_lines WHERE basis = 'cash' "
-            "AND transaction_id IN (SELECT id FROM older) UNION ALL "
-            f"SELECT transaction_id, {keys}, 0, credit - debit FROM sbp_cash_ledger "
-            f"WHERE id > {defs.LINE_ID_BASE} "
-            "AND transaction_id IN (SELECT id FROM older)) x "
-            f"GROUP BY transaction_id, {keys} "
-            "HAVING ROUND(SUM(older) - SUM(now), 2) <> 0"
-        ).bindparams(bindparam("as_of", as_of, Date))
-    ).all()
-    if not rows:
+    keys = ", ".join(f"l.{k}" for k in _KEY)
+    sums = (
+        f"SELECT l.transaction_id, {keys}, SUM(l.credit - l.debit) "
+        "FROM transaction_lines l JOIN transactions t ON t.id = l.transaction_id "
+        "WHERE t.date <= :as_of AND t.cash_lines_filed IS NULL "
+        f"AND t.source_type IN ({defs._quoted(defs.CASH_DERIVED_SOURCES)}) "
+        f"AND l.basis = 'cash' GROUP BY l.transaction_id, {keys}"
+    )
+    query = text(sums).bindparams(bindparam("as_of", as_of, Date))
+    older: dict[int, dict] = defaultdict(dict)
+    for entry, *key, net in db.execute(query):
+        older[entry][tuple(key)] = _d(net)
+    if not older:
+        return []
+    now: dict[int, dict] = defaultdict(dict)
+    for entry, *key, net in db.execute(query, execution_options=reading(READ_CASH)):
+        if entry in older:
+            now[entry][tuple(key)] = _d(net)
+    figures: dict[int, dict] = {}
+    for entry, then in older.items():
+        both = {
+            k: (then.get(k, _d(0)), now[entry].get(k, _d(0)))
+            for k in {*then, *now[entry]}
+        }
+        apart = {k: v for k, v in both.items() if v[0] != v[1]}
+        if apart:
+            figures[entry] = apart
+    if not figures:
         return []
     from app.services.voids import voided_transaction_ids
 
-    figures: dict[int, dict] = defaultdict(dict)
-    for entry, *key, older, now in rows:
-        figures[entry][tuple(key)] = (_d(older), _d(now))
     voided = set()
     ids = sorted(figures)
     for i in range(0, len(ids), 500):
@@ -102,15 +107,15 @@ def does_not_hold(db: Session, as_of: date) -> list[tuple[Transaction, Decimal]]
     """[(entry, how much)] the reading shows out of balance, or with money on
     no account: Accounts Receivable, Accounts Payable or an unapplied-cash
     account is missing from the chart."""
-    defs.before_reading(db)
     rows = db.execute(
         text(
             "SELECT transaction_id, SUM(CASE WHEN account_id IS NULL "
             "THEN debit + credit ELSE 0 END), SUM(debit) - SUM(credit) "
-            f"FROM sbp_cash_ledger WHERE id > {defs.LINE_ID_BASE} "
+            f"FROM transaction_lines WHERE id > {defs.LINE_ID_BASE} "
             "GROUP BY transaction_id HAVING ROUND(SUM(debit) - SUM(credit), 2) <> 0 "
             "OR SUM(CASE WHEN account_id IS NULL THEN 1 ELSE 0 END) > 0"
-        )
+        ),
+        execution_options=reading(READ_CASH),
     ).all()
     out = [
         (db.get(Transaction, entry), max(abs(_d(nowhere)), abs(_d(net))))

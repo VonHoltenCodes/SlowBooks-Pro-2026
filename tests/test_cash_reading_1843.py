@@ -165,6 +165,7 @@ def test_a_change_is_read_at_once_in_the_same_transaction(
     assert _on_cash(db_session, seed_accounts, "4000") == 100
     assert "cash_reading" in db_session.connection().info
     assert _on_cash(db_session, seed_accounts, "4000") == 100
+    db_session.commit()  # a savepoint of its own for what is undone below
     db_session.execute(
         sa.text("UPDATE payment_allocations SET amount = 60 WHERE payment_id = :p"),
         {"p": pay["id"]},
