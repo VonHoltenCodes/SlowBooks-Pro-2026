@@ -18,6 +18,7 @@ from app.models.contacts import Customer
 from app.models.invoices import Invoice, InvoiceLine, InvoiceStatus
 from app.services import pdf_service
 from app.services.settings_service import get_all_settings
+from tests.older_books import paid as paid_on
 
 
 @pytest.fixture
@@ -38,12 +39,12 @@ def _invoice(db_session, customer, paid="0", **over):
         status=InvoiceStatus.SENT,
         subtotal=total,
         total=total,
-        amount_paid=Decimal(paid),
-        balance_due=total - Decimal(paid),
         lines=[InvoiceLine(description="Work", quantity=1, rate=total, amount=total)],
         **over,
     )
     db_session.add(inv)
+    if Decimal(paid):
+        paid_on(db_session, inv, Decimal(paid))
     db_session.commit()
     return inv
 

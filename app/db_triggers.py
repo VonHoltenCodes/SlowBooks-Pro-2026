@@ -496,10 +496,13 @@ def _sqlite() -> dict:
 
 
 def _function(name: str, arguments: str, returns: str, body: str) -> str:
-    # jit: see db_definitions.before_reading
+    # jit: see db_definitions.before_reading. enable_seqscan: every read is of
+    # one record by its id, and a session keeps the plan it made first; made
+    # on the empty tables of new books, that plan would read whole tables
+    # for each row of an import
     return (
         f"CREATE FUNCTION {name}({arguments}) RETURNS {returns} "
-        f"LANGUAGE plpgsql SET jit = off AS $sbp$ {body} $sbp$"
+        f"LANGUAGE plpgsql SET jit = off SET enable_seqscan = off AS $sbp$ {body} $sbp$"
     )
 
 
