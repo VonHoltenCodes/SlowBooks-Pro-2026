@@ -164,6 +164,20 @@ class InvoiceLineCreate(StrictModel):
     billed_costs: Optional[list[BilledCostIn]] = Field(
         None, description=BILLED_COSTS_DESCRIPTION
     )
+    cost_category_id: Optional[int] = Field(
+        None,
+        description="The cost category the line is in (GET "
+        "/api/cost-categories, #1206). It prints under the category's "
+        "heading, and a cost it bills posts as the category says. null is "
+        "none. Left out, a line sent back on an edit keeps its category, "
+        "and a new line takes the one its costs or its item start in.",
+    )
+    is_category_markup: Optional[bool] = Field(
+        None,
+        description="true when the line is the category's markup on a line "
+        "of its own: it prints after the category's subtotal and posts to "
+        "the category's markup account. It bills no cost itself.",
+    )
 
     _cost_type = field_validator("cost_type")(clean_line_cost_type)
 
@@ -203,6 +217,13 @@ class InvoiceLineResponse(BaseModel):
     cost_type: Optional[str] = None
     is_taxable: bool = True
     line_order: int
+    cost_category_id: Optional[int] = None
+    cost_category_name: Optional[str] = Field(
+        None,
+        description="The heading the line prints under: its cost category's "
+        "name when the line was saved (#1206).",
+    )
+    is_category_markup: bool = False
     billed_costs: list[BilledCostOut] = Field(
         default_factory=list,
         description="Bill job costs (#1206): the job costs this line bills, "

@@ -17,7 +17,7 @@ from tests.test_migration_brokerage_1696 import _cfg, _url
 from tests.test_restore_triggers_1843 import STAMP, _restore, books  # noqa: F401
 from tests.test_tax_rate_not_null_1366 import postgres_url  # noqa: F401
 
-BELOW = "c1843e7a4b20"
+BELOW = "c1206c8d4e21"
 REVISION = "d2340a6c51f7"
 STATUSES = ("DRAFT", "SENT", "PARTIAL", "PAID", "VOID", "DRAFT")
 

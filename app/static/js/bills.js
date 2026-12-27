@@ -159,7 +159,15 @@ const BillsPage = {
                 <td class="actions"><button class="btn btn-sm btn-secondary" onclick="BillsPage.view(${a.bill_id})">View Bill</button> ${rowAction('Take discount', `BillsPage.showTakeDiscount(${p.id}, ${a.bill_id})`, { attrs: 'type="button" data-write', off: BillsPage.takeDiscountOff(p, a) })}</td>
             </tr>`;
         }).join('');
-        const applied = allocations.reduce((sum, a) => sum + Number(a.amount), 0);
+        // the journal lines it settles (#1288), each opening its entry
+        const entries = p.ledger_applications || [];
+        const entryRows = entries.map(a => `<tr>
+                <td>${formatDate(a.date)}</td>
+                <td><a href="#/journal/${Number(a.transaction_id)}" style="color:var(--text-link); text-decoration:none;">${escapeHtml(a.reference || `#${Number(a.transaction_id)}`)}</a></td>
+                <td>${escapeHtml(a.description || '')}</td>
+                <td class="amount">${formatCurrency(a.amount)}</td>
+            </tr>`).join('');
+        const applied = [...allocations, ...entries].reduce((sum, a) => sum + Number(a.amount), 0);
         const ahead = Math.round((Number(p.amount) - applied) * 100) / 100;
         const how = [p.method ? p.method.replace('_', ' ') : '', p.check_number ? `#${p.check_number}` : ''].filter(Boolean).join(' ');
         const firstBill = allocations.length ? allocations[0].bill_id : null;
@@ -177,6 +185,9 @@ const BillsPage = {
             ${rows ? `<div class="table-container"><table>
                 <thead><tr><th scope="col">Bill #</th><th scope="col">Date</th><th scope="col" class="amount">Applied</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${rows}</tbody></table></div>` : ''}
+            ${entryRows ? `<h4 style="margin:12px 0 8px;">Applied to Journal Entries</h4><div class="table-container"><table>
+                <thead><tr><th scope="col">Date</th><th scope="col">Journal Entry</th><th scope="col">Description</th><th scope="col" class="amount">Applied</th></tr></thead>
+                <tbody>${entryRows}</tbody></table></div>` : ''}
             ${(p.discounts || []).length ? `<p style="font-size:12px; margin:8px 0;"><strong>Discounts taken:</strong> ${p.discounts.map(d =>
                 `${formatCurrency(d.amount)} on bill ${escapeHtml(d.bill_number || String(d.bill_id))} (vendor credit ${escapeHtml(d.credit_number)}${d.override ? ', against the terms' : ''})`).join('; ')}</p>` : ''}
             ${p.discount_override_note ? `<div class="terms-note" style="margin:8px 0; padding:6px 10px; border-radius:4px; background:#fff4d6; color:#7a5500;">${escapeHtml(p.discount_override_note)}</div>` : ''}
@@ -1179,12 +1190,21 @@ const BillsPage = {
             if (disc && !disc.disabled) disc.value = Number(d.amount).toFixed(2);
         }
         BillsPage.payDiscountChanged();
+        // what it has on journal entries (#1288) stays there on Save, on top
+        // of the bills ticked
+        const onLedger = (p.ledger_applications || []).reduce((sum, a) => sum + Math.round(Number(a.amount) * 100), 0);
+        if (onLedger) {
+            BillsPage._onLedger = { vendor: Number(p.vendor_id), cents: onLedger };
+            form.insertAdjacentHTML('afterbegin', `<p id="bill-payment-ledger-note" style="font-size:12px; margin:0 0 8px;">${formatCurrency(onLedger / 100)} of this payment is applied to journal entries, and stays applied when you save: the payment is the bills you tick plus that amount. To take it off, void the payment and pay the bills again.</p>`);
+        }
         Replace.mark(form, 'bill_payment', id);
     },
     _giveBack: null,
+    _onLedger: null,
 
     async showPayForm(vendorId = null) {
         BillsPage._payKey = null; // a new form, a new key (#292)
+        BillsPage._onLedger = null;
         // a company that lets SlowBooks Pro hold bills from the paperwork
         // (#1569): the holds due now are placed before the list is read.
         // Pay Bills opens even when this fails: the payment itself places
@@ -1382,6 +1402,9 @@ const BillsPage = {
             if (!discountAccountId) { toast('Pick the account the discount posts to.', 'error'); return; }
             PaymentTerms.rememberDiscountAccount('purchases', discountAccountId);
         }
+        // an edited payment's part on journal entries is paid with the bills
+        const kept = BillsPage._onLedger;
+        if (kept && byVendor.has(kept.vendor)) byVendor.get(kept.vendor).total += kept.cents / 100;
         const checkNumber = form.check_number.value || null;
         if (checkNumber && byVendor.size > 1) {
             toast('One check number cannot pay several vendors. Pay one vendor at a time, or leave Check # blank.', 'error');

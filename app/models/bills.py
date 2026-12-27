@@ -25,6 +25,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import relationship
 
 from app.database import Base
+from app.models.payments import SettlesLine
 from app.models.column_types import DocumentTaxRate
 
 
@@ -241,6 +242,12 @@ class BillPayment(Base):
         back_populates="bill_payment",
         cascade="all, delete-orphan",
     )
+    ledger_applications = relationship(
+        "BillPaymentLedgerApplication",
+        back_populates="bill_payment",
+        cascade="all, delete-orphan",
+        order_by="BillPaymentLedgerApplication.id",
+    )
 
 
 class BillPaymentAllocation(Base):
@@ -263,6 +270,34 @@ class BillPaymentAllocation(Base):
 
     bill_payment = relationship("BillPayment", back_populates="allocations")
     bill = relationship("Bill", backref="payment_allocations")
+
+
+class BillPaymentLedgerApplication(SettlesLine, Base):
+    """The part of a bill payment that settles a journal line (#1288): a line
+    on Accounts Payable, not a bill's or another document's posting, in an
+    entry that names the payment's vendor. Read as an allocation is: it counts
+    while the payment stands. In home currency."""
+
+    __tablename__ = "bill_payment_ledger_applications"
+
+    id = Column(Integer, primary_key=True, index=True)
+    bill_payment_id = Column(
+        Integer,
+        ForeignKey("bill_payments.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    transaction_line_id = Column(
+        Integer,
+        ForeignKey("transaction_lines.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    amount = Column(Numeric(15, 2), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    bill_payment = relationship("BillPayment", back_populates="ledger_applications")
+    line = relationship("TransactionLine")
 
 
 class BillHoldRelease(Base):

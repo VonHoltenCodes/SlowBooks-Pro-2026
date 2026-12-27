@@ -18,7 +18,7 @@ as posted, so it is refused while an unposted draft is on file: that build
 would count it as owed. Post or delete the drafts first.
 
 Revision ID: d2340a6c51f7
-Revises: c1843e7a4b20
+Revises: c1206c8d4e21
 Create Date: 2026-12-27
 """
 
@@ -28,7 +28,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision: str = "d2340a6c51f7"
-down_revision: Union[str, None] = "c1843e7a4b20"
+down_revision: Union[str, None] = "c1206c8d4e21"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

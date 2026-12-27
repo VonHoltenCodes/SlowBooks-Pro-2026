@@ -560,6 +560,8 @@ def _build_invoice_journal_lines(
     `lines_iter` yields objects with .quantity, .rate, and .item_id.
     `face` is the document's own name (donor_documents.document_label).
     """
+    from app.services.cost_categories import line_parts
+
     journal_lines = []
     journal_lines.append(
         {
@@ -582,22 +584,26 @@ def _build_invoice_journal_lines(
             item = db.query(Item).filter(Item.id == ld.item_id).first()
             if item and item.income_account_id:
                 income_id = item.income_account_id
-        journal_lines.append(
-            {
-                "account_id": income_id,
-                # A discount line (negative) is taken off its account, the
-                # discount account of the item it is on: a debit.
-                "debit": -line_amount if line_amount < 0 else Decimal("0"),
-                "credit": line_amount if line_amount > 0 else Decimal("0"),
-                "description": (getattr(ld, "description", "") or ""),
-                "class_id": getattr(ld, "class_id", None),
-                "job_id": getattr(ld, "job_id", None),
-                "cost_code_id": getattr(ld, "cost_code_id", None),
-                # the revenue's own cost type (#1055); blank takes the
-                # code's in create_journal_entry. The account is the item's.
-                "cost_type": getattr(ld, "cost_type", None),
-            }
-        )
+        # one part, but for a cost category's line whose markup posts to
+        # another account than the cost it is on (#1206)
+        for account_id, part in line_parts(ld, line_amount):
+            journal_lines.append(
+                {
+                    "account_id": account_id or income_id,
+                    # A discount line (negative) is taken off its account,
+                    # the discount account of the item it is on: a debit.
+                    "debit": -part if part < 0 else Decimal("0"),
+                    "credit": part if part > 0 else Decimal("0"),
+                    "description": (getattr(ld, "description", "") or ""),
+                    "class_id": getattr(ld, "class_id", None),
+                    "job_id": getattr(ld, "job_id", None),
+                    "cost_code_id": getattr(ld, "cost_code_id", None),
+                    # the revenue's own cost type (#1055); blank takes the
+                    # code's in create_journal_entry. The account is the
+                    # item's.
+                    "cost_type": getattr(ld, "cost_type", None),
+                }
+            )
     if tax_amount and tax_amount > 0 and tax_account_id:
         journal_lines.append(
             {
@@ -620,16 +626,24 @@ def invoice_customer_name(invoice):
     return customer.full_name if customer is not None else None
 
 
-def enter_in_books(db: Session, invoice, lines, customer_name) -> None:
+def enter_in_books(
+    db: Session, invoice, lines, customer_name, *, journal_lines=None
+) -> None:
     """Put a flushed invoice in the books: its entry, and for each line with
     a stock item the quantity out of stock and its cost. What an ordinary
     save does as the invoice is made, and what posting a draft does later,
-    on the invoice's own date either way."""
+    on the invoice's own date either way.
+
+    `journal_lines` are the lines the entry is made from when they are not
+    `lines`: an invoice with a line in a cost category (#1206) posts from its
+    saved rows, which carry the accounts their categories post to."""
     from app.services.donor_documents import document_label
     from app.services.inventory_service import record_sale
     from app.services.terminology import terms_from_db
 
-    txn = _post_invoice_journal(db, invoice, lines, customer_name)
+    txn = _post_invoice_journal(
+        db, invoice, lines if journal_lines is None else journal_lines, customer_name
+    )
     # A $0.00 invoice posts no journal, so it keeps transaction_id NULL.
     if txn is not None:
         invoice.transaction_id = txn.id

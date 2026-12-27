@@ -336,6 +336,59 @@ def unapplied_cash_payments(db: Session, start_date, end_date) -> list[tuple]:
     return [(p, amount) for p, amount in out.values() if amount != 0]
 
 
+def unapplied_through(db: Session, after, through) -> dict[str, Decimal]:
+    """{"received", "paid"}: what the cash basis counts on the two unapplied
+    accounts for the dates after `after` (None: from the start) through
+    `through`. `received` is money from customers not applied to an invoice
+    by then (Unapplied Cash Payment Income), `paid` is money to vendors not
+    applied to a bill (Unapplied Cash Bill Payment Expense); what was applied
+    or refunded inside those dates is netted out.
+
+    For the closing-date warning (#1843): a period is filed as the cash
+    basis reads it on the day it is closed, so this is the amount that will
+    stay on those accounts for that period. Reads only; an account the chart
+    has never needed counts as nothing.
+    """
+    from sqlalchemy import func
+
+    from app.services import system_accounts
+
+    def net(role: str, recognizes, sign: int) -> Decimal:
+        account = system_accounts.find(db, role)
+        if account is None:
+            return Decimal("0")
+        query = (
+            db.query(
+                func.coalesce(func.sum(TransactionLine.credit), 0),
+                func.coalesce(func.sum(TransactionLine.debit), 0),
+            )
+            .join(Transaction, TransactionLine.transaction_id == Transaction.id)
+            .filter(
+                TransactionLine.basis == BASIS_CASH,
+                TransactionLine.account_id == account.id,
+                recognizes.is_(None),
+                Transaction.date <= through,
+            )
+        )
+        if after is not None:
+            query = query.filter(Transaction.date > after)
+        credit, debit = query.execution_options(**reading(READ_CASH)).one()
+        return sign * (Decimal(str(credit or 0)) - Decimal(str(debit or 0)))
+
+    return {
+        "received": net(
+            system_accounts.UNAPPLIED_INCOME_ROLE,
+            TransactionLine.recognizes_invoice_id,
+            1,
+        ),
+        "paid": net(
+            system_accounts.UNAPPLIED_EXPENSE_ROLE,
+            TransactionLine.recognizes_bill_id,
+            -1,
+        ),
+    }
+
+
 def unapplied_income_id(db: Session) -> int:
     """4950, made on first need and remembered by id (#1432)."""
     from app.services import system_accounts

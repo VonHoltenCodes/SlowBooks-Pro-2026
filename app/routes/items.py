@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import and_ as sqla_and_, or_ as sqla_or_
 from sqlalchemy.orm import Session
 
+from app.services import cost_categories
 from app.services.terminology import said
 from app.database import get_db
 from app.models.accounts import Account
@@ -460,6 +461,7 @@ def create_item(data: ItemCreate, db: Session = Depends(get_db)):
     _refuse_duplicate_code(db, data.code)
     fields = data.model_dump()
     _refuse_item_accounts(db, fields)
+    cost_categories.check_choice(db, fields.get("cost_category_id"))
     if fields.get("is_taxable") is None:
         fields["is_taxable"] = new_lines_taxable(db)
     # as_of dates the opening entry only; it is not an Item column.
@@ -505,6 +507,9 @@ def update_item(item_id: int, data: ItemUpdate, db: Session = Depends(get_db)):
     if update_data.get("code"):
         _refuse_duplicate_code(db, update_data["code"], item.id)
     _refuse_item_accounts(db, update_data, item)
+    cost_categories.check_choice(
+        db, update_data.get("cost_category_id"), item.cost_category_id
+    )
     tracking_begins = update_data.get("track_inventory") is True and not (
         item.track_inventory
     )

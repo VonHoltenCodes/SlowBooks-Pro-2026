@@ -221,8 +221,16 @@ def _build_rows(db: Session, *, active: str) -> list[dict]:
     # sales, and a credit memo's such line off its credit.
     from app.models.credit_memos import CreditMemoLine
     from app.models.invoices import InvoiceLine
-    from app.services.sales_income import non_income_item_ids
+    from app.services.sales_income import (
+        directed_non_income_by_customer,
+        non_income_item_ids,
+        undirected,
+    )
 
+    # nor is a cost billed back to its own expense account (#1206)
+    for cid, amount in directed_non_income_by_customer(db).items():
+        if cid in invoice_figures:
+            invoice_figures[cid]["sales"] -= amount
     bad = non_income_item_ids(db)
     if bad:
         deposits = _for_customers(
@@ -232,7 +240,7 @@ def _build_rows(db: Session, *, active: str) -> list[dict]:
             .join(InvoiceLine, InvoiceLine.invoice_id == Invoice.id)
             .join(Customer, Invoice.customer_id == Customer.id)
             .filter(Invoice.status.notin_(INVOICE_NOT_POSTED))
-            .filter(InvoiceLine.item_id.in_(bad)),
+            .filter(InvoiceLine.item_id.in_(bad), undirected()),
             active,
         ).group_by(Invoice.customer_id, Invoice.exchange_rate)
         for cid, rate, amount in deposits.all():

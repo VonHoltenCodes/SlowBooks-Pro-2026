@@ -184,7 +184,18 @@
         {% endif %}
     </div>
 
-    <table class="line-items">
+    {#cc#}{% if cost_sections %}<style>{# in the body: Print all keeps one head for the run #}
+    /* Cost categories (#1206): a heading over each category's lines, never
+       left at the foot of a page without the first of them, and its figures
+       under them, together. */
+    table.line-items > tbody.cc-keep { break-inside: avoid; page-break-inside: avoid; }
+    table.line-items > tbody.cc > tr:nth-child(even) { background: none; }
+    table.line-items > tbody.cc > tr.alt { background: #f7f9fb; }
+    table.line-items > tbody > tr.cc-name > td { padding-top: 12px; font-weight: 700; color: #003366; border-bottom: 1px solid #003366; }
+    table.line-items > tbody > tr.cc-figure > td { background: none; color: #4a4a6a; }
+    table.line-items > tbody > tr.cc-total > td { background: none; font-weight: 700; }
+    </style>
+    {% endif %}{#/cc#}<table class="line-items">
         <thead><tr><th>Description</th><th class="r" style="width:60px;">Qty</th><th class="r" style="width:80px;">Rate</th><th class="r" style="width:80px;">Amount</th></tr></thead>
         <tbody>
         {% set rl = retainage_lines or [] %}
@@ -194,7 +205,7 @@
            headings over them. #}
         {%- set long_last = (rl or inv.lines) and (((rl or inv.lines)|last).description or '')|length > 600 and last_line_cut != 'kept' %}
         {%- set long_notes = (inv.notes or '')|length > 1000 %}
-        {% for line in inv.lines %}
+        {#cc#}{% if cost_sections %}{% include "_invoice_cost_categories.html" %}{% else %}{#/cc#}{% for line in inv.lines %}
             {% if loop.last and not rl and not long_last %}</tbody><tbody class="doc-tail">{% endif %}
             {#- a long last line: its end opens the group (W-187) #}
             {%- set cut = loop.last and not rl and long_last %}
@@ -224,7 +235,7 @@
             </tr>
             {% if cut %}</tbody><tbody class="doc-tail"><tr class="{% if even %}alt {% endif %}row-end"><td>{{ d_end | desc }}</td><td colspan="3"></td></tr>{% endif %}
         {% endfor %}
-        {% if not inv.lines and not rl %}</tbody><tbody class="doc-tail">{% endif %}
+        {% if not inv.lines and not rl %}</tbody><tbody class="doc-tail">{% endif %}{#cc#}{% endif %}{#/cc#}
         <tr class="doc-end"><td colspan="4">
 
     {% set lineless = (retainage_lines or []) | length > 0 %}
