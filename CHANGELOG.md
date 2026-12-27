@@ -11,7 +11,7 @@ on what the software does, not on what sprint shipped what.
 
 Release candidate 1 (`v2.34.0-rc.1`) is a pre-release for trying the next version, not for keeping books on: the update check does not offer it, so try it on a copy of your company file or on the sample company. It carries everything in 2.33.5. It changes nothing in how a company file is stored, so a file it has opened still opens in 2.33.5; a later candidate may change that.
 
-**Form 1099-MISC and Form 1096 (1099-MISC), with a box chosen per vendor.** A vendor marked as a 1099 vendor of type MISC now has a **1099-MISC Box** on the vendor form (Box 1, Rents, by default), and Tax Forms generates the 1099-MISC for that vendor and the 1096 transmittal for the year. The 1099 Summary names the box on each MISC row, and a vendor is reportable only at or over the IRS threshold for that box.
+**Form 1099-MISC and Form 1096 (1099-MISC), with a box chosen per vendor (#1833, @joshidell).** A vendor marked as a 1099 vendor of type MISC now has a **1099-MISC Box** on the vendor form (Box 1, Rents, by default), and Tax Forms generates the 1099-MISC for that vendor and the 1096 transmittal for the year. The 1099 Summary names the box on each MISC row, and a vendor is reportable only at or over the IRS threshold for that box.
 
 **Preview a bill’s attachments (#1565).** Open a PDF or image beside its record. Adjust the width or open the file in a new tab. Escape returns to the filename. Other file types still download. In the desktop app an image opens beside the record, and a PDF opens in its own window, as before.
 
