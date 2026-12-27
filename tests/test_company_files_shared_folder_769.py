@@ -339,6 +339,20 @@ def _run_the_downgrade(url: str) -> None:
     engine = sa.create_engine(url)
     try:
         with engine.begin() as conn:
+            # The books are at head, and later migrations hung tables of
+            # their own on stored_files (a bank feed's statements and check
+            # images). Their downgrades take those away before this one is
+            # reached, so they go first here too; PostgreSQL will not drop
+            # a table another still points at.
+            inspector = sa.inspect(conn)
+            for table in inspector.get_table_names():
+                if table in ("attachments", "stored_files"):
+                    continue
+                if any(
+                    key["referred_table"] == "stored_files"
+                    for key in inspector.get_foreign_keys(table)
+                ):
+                    conn.execute(sa.text(f'DROP TABLE "{table}"'))
             with Operations.context(MigrationContext.configure(conn)):
                 _migration().downgrade()
     finally:
