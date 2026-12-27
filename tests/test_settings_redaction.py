@@ -13,6 +13,7 @@ credential with the literal "********".
 """
 
 from app.routes.settings import SECRET_KEYS, SECRET_PLACEHOLDER
+from tests.stripe_double import make_key
 
 
 def _set_settings(client, **kwargs):
@@ -28,6 +29,8 @@ def test_get_redacts_each_secret_key(client, db_session):
     writable = {
         k: f"real-{k}-value" for k in SECRET_KEYS if k not in _OAUTH_MANAGED_KEYS
     }
+    # the one secret whose shape is checked as it is saved (#1692)
+    writable["stripe_invoicing_key"] = make_key()
     _set_settings(client, **writable)
     for key in sorted(set(SECRET_KEYS) & _OAUTH_MANAGED_KEYS):
         set_setting(db_session, key, f"real-{key}-value")

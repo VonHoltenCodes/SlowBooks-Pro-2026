@@ -121,7 +121,9 @@ def test_the_accountants_copy_is_made_without_it(tmp_path, key):
     assert NAME not in kept and "company_name" in kept
 
 
-def test_no_read_in_the_api_answers_with_it(client, stripe, key, invoice):  # noqa: F811
+def test_no_read_in_the_api_answers_with_it(
+    client, stripe, key, invoice, monkeypatch  # noqa: F811
+):
     """Every GET with nothing to fill in, the exports among them, asked by the
     administrator: who sees the most. An assistant's tools are these same
     routes, asked with a token that sees less. A PDF is compressed, so it
