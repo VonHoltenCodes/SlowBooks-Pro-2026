@@ -20,8 +20,8 @@ BOOKS = (
     "INSERT INTO items (id, name, item_type) VALUES (1, 'Rent', 'SERVICE')",
     "INSERT INTO items (id, name, item_type) VALUES (2, 'Recoveries', 'SERVICE')",
     "INSERT INTO recurring_invoices (id, customer_id, frequency, start_date,"
-    " next_due, is_active, tax_rate, invoices_created) VALUES"
-    " (1, 1, 'monthly', '2026-01-15', '2026-02-15', {t}, 0, 1)",
+    " next_due, is_active, tax_rate, invoices_created, end_date) VALUES"
+    " (1, 1, 'monthly', '2026-01-15', '2026-02-15', {t}, 0, 1, '2026-12-31')",
     "INSERT INTO recurring_invoices (id, customer_id, frequency, start_date,"
     " next_due, is_active, tax_rate) VALUES"
     " (2, 2, 'monthly', '2026-01-01', '2026-02-01', {t}, 0)",
@@ -75,6 +75,9 @@ def _walk(url):
             engine, "SELECT id, start_date FROM recurring_invoices ORDER BY id"
         )
         assert [str(d) for _, d in starts] == ["2026-01-01", "2026-01-01"]
+        # the end of the term no longer ends it
+        ends = _rows(engine, "SELECT end_date FROM recurring_invoices WHERE id = 1")
+        assert ends == [(None,)]
         roles = _rows(
             engine, "SELECT id, lease_role FROM recurring_invoice_lines ORDER BY id"
         )

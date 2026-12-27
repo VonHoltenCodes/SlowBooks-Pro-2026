@@ -99,17 +99,22 @@ def _move_the_ties() -> None:
     )
     # one that has billed went a month at a time from its first bill's day:
     # it is billed up to its next one. Bills are for calendar months now, so
-    # its steps hold to the first.
+    # its steps hold to the first; and only a move-out ends them, where the
+    # end of the term had.
     schedules = sa.table(
         "recurring_invoices",
         sa.column("id", sa.Integer),
         sa.column("lease_id", sa.Integer),
         sa.column("start_date", sa.Date),
         sa.column("next_due", sa.Date),
+        sa.column("end_date", sa.Date),
         sa.column("invoices_created", sa.Integer),
     )
     leases = sa.table(
-        "leases", sa.column("id", sa.Integer), sa.column("billed_through", sa.Date)
+        "leases",
+        sa.column("id", sa.Integer),
+        sa.column("move_out_date", sa.Date),
+        sa.column("billed_through", sa.Date),
     )
     bind = op.get_bind()
     for r in bind.execute(
@@ -118,7 +123,12 @@ def _move_the_ties() -> None:
         bind.execute(
             schedules.update()
             .where(schedules.c.id == r.id)
-            .values(start_date=r.start_date.replace(day=1))
+            .values(
+                start_date=r.start_date.replace(day=1),
+                end_date=sa.select(leases.c.move_out_date)
+                .where(leases.c.id == r.lease_id)
+                .scalar_subquery(),
+            )
         )
         if r.invoices_created:
             bind.execute(
