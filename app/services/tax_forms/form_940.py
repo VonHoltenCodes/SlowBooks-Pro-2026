@@ -73,7 +73,37 @@ def _year_stubs(db, year: int) -> list[PayStub]:
     )
 
 
-def compute_940(db, year: int, legacy: bool = False) -> dict:
+def _employer_paid(stub) -> Decimal:
+    """What the employer paid into the employee's benefits on the stub: a
+    401(k) match, a health premium, an HSA amount, a union fund. Line 3 has
+    these payments although FUTA does not tax them. One taxable to the
+    employee is left out here: it is in non_cash_total."""
+    return sum(
+        (
+            Decimal(str(b.employer_amount or 0))
+            for b in stub.benefits
+            if not b.employer_taxable
+        ),
+        Decimal("0"),
+    )
+
+
+def _opening_employer_paid(opening) -> Decimal:
+    """The same from an opening balance (#433). One taxable to the employee
+    is left out: it is in the opening's gross, which box 1 is figured from."""
+    return sum(
+        (
+            Decimal(str(b.employer_amount or 0))
+            for b in opening.benefits
+            if not b.benefit_code.employer_taxable
+        ),
+        Decimal("0"),
+    )
+
+
+def compute_940(
+    db, year: int, legacy: bool = False, employer_paid: bool = True
+) -> dict:
     """Aggregate annual Form 940 (FUTA) totals.
 
     FUTA taxable wages are computed per employee, capped at the $7,000 wage
@@ -82,9 +112,15 @@ def compute_940(db, year: int, legacy: bool = False) -> dict:
     exempt payments, line 4) and the earnings FUTA does not apply to
     (#1690), never a 401(k).
 
+    What the employer pays into benefits is a payment on line 3 and exempt
+    on line 4, so it moves no other line.
+
     `legacy` measures each stub's gross instead, as SlowBooks did before
-    2.29.0: Form history's Check uses it (document_check).
+    2.29.0, and `employer_paid=False` leaves the employer's benefit payments
+    out, as earlier releases did (`legacy` always does): Form history's
+    Check uses them (document_check).
     """
+    employer_paid = employer_paid and not legacy
     stubs = _year_stubs(db, year)
 
     total_payments = Decimal("0")
@@ -105,6 +141,8 @@ def compute_940(db, year: int, legacy: bool = False) -> dict:
         gross = amount(o, "gross")
         futa_wages = min(amount(o, "futa_wages"), FUTA_WAGE_BASE)
         total_payments += gross
+        if employer_paid:
+            total_payments += _opening_employer_paid(o)
         futa_tax += amount(o, "futa_tax")
         paid_by_employee[emp_id] = futa_wages
         taxable_by_employee[emp_id] = futa_wages
@@ -119,6 +157,8 @@ def compute_940(db, year: int, legacy: bool = False) -> dict:
             # paid in cash is one (#1729)
             gross += non_cash_total(s)
         total_payments += gross
+        if employer_paid:
+            total_payments += _employer_paid(s)
         futa_tax += Decimal(str(s.futa_tax or 0))
 
         futa_wages = gross if legacy else stub_taxable_wages(s)["futa"]
@@ -136,7 +176,8 @@ def compute_940(db, year: int, legacy: bool = False) -> dict:
         )
 
     total_taxable = sum(taxable_by_employee.values(), Decimal("0"))
-    # Payments exempt from FUTA = total payments above the per-employee cap.
+    # Every payment FUTA does not tax: the exempt kinds and what is above the
+    # per-employee cap.
     exempt_payments = total_payments - total_taxable
 
     out = {
@@ -146,7 +187,8 @@ def compute_940(db, year: int, legacy: bool = False) -> dict:
         "num_stubs": len(stubs),
         # Line 3 — total payments to all employees
         "total_payments": _q(total_payments),
-        # Payments exempt from FUTA (over the $7,000 wage base)
+        # Payments exempt from FUTA, and those over the $7,000 wage base:
+        # the form's lines 4 and 5 together
         "exempt_payments": _q(exempt_payments),
         # Line 7 — total FUTA taxable wages
         "futa_taxable_wages": _q(total_taxable),

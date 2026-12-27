@@ -211,6 +211,17 @@ def _line_2_since(then: dict, now: dict) -> str:
     )
 
 
+def _lines_3_4_since(then: dict, now: dict) -> str:
+    """What a 940 says now that lines 3 and 4 have what the employer paid
+    into employees' benefits."""
+    paid = now["total_payments"] - then["total_payments"]
+    return (
+        "Lines 3 and 4 now also have what the company paid into employees' "
+        f"benefits, such as a 401(k) match: ${paid:,.2f} on each, which the form "
+        "was generated without. The taxable wages and the tax are the same."
+    )
+
+
 def _generated_without(doc_type: str, form: str, figures: dict, before: dict) -> list:
     """Today's figures as earlier releases had them, newest first: each with
     what the form has gained since left out, and the sentence that says so.
@@ -235,6 +246,10 @@ def _generated_without(doc_type: str, form: str, figures: dict, before: dict) ->
                 " ".join(said for said in (since, line_1, months) if said),
             ),
         ]
+    if doc_type == "940":
+        if before == figures:
+            return []
+        return [(before, _lines_3_4_since(before, figures))]
     no_box12 = without_box12(figures)
     if no_box12 is None:
         return []
@@ -295,7 +310,8 @@ def recheck(db: Session, audit: DocumentAudit) -> dict:
     # runs behind it did not move, and the sentence says what is new.
     # A 941 generated before it had the tax by month (#1753), or before line
     # 1 had its own count (#1752), matches the same way, with them left out.
-    # So does one generated before line 2 followed box 1 of the W-2.
+    # So does one generated before line 2 followed box 1 of the W-2, and a
+    # 940 generated before lines 3 and 4 had the employer's benefit payments.
     earlier = []
     if not matches:
         before = figures
@@ -303,6 +319,8 @@ def recheck(db: Session, audit: DocumentAudit) -> dict:
             before = compute_941(
                 db, parsed["year"], parsed["quarter"], pretax_on_line_2=True
             )
+        elif audit.doc_type == "940":
+            before = compute_940(db, parsed["year"], employer_paid=False)
         earlier = _generated_without(audit.doc_type, form, figures, before)
     since = ""  # what the form has now that it was generated without
     for then, sentence in earlier:

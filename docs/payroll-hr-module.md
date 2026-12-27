@@ -211,7 +211,7 @@ the header and a tamper-evident audit hash in the footer. The SPA's
 | `GET, POST /api/payroll/forms/w2/{emp_id}/pdf?year=YYYY` | W-2 PDF + `document_audits` row |
 | `POST /api/payroll/forms/w3/{year}` | W-3 aggregate across all active employees (JSON) |
 | `GET, POST /api/payroll/forms/w3/{year}/pdf` | W-3 PDF |
-| `POST /api/payroll/forms/940/{year}` | Form 940 FUTA — first $7,000 per employee at 0.6% (6.0% less the full state credit). When the company's state is a credit-reduction state for the year (Schedule A: California 1.2% and the U.S. Virgin Islands 4.5% for 2025; for 2026 California 1.5% and the Virgin Islands nothing, having repaid its advances before November 10, 2026, per the Department of Labor's final determination, #809), the form adds line 11 and line 12 for it (2.31.3); every employee's wages are treated as paid in the company's state. Each later year's row is added when the Department of Labor posts its final list in November (JSON); `credit_reduction` (line 11), `credit_reduction_state` and `credit_reduction_rate` are the same as `GET /api/tax-forms/940`'s, and read `0.00`, null and `0` for a state with no reduction that year (#810) |
+| `POST /api/payroll/forms/940/{year}` | Form 940 FUTA — first $7,000 per employee at 0.6% (6.0% less the full state credit). `total_payments` (line 3) is every payment, with what the company paid into employees' benefits (the employer side of every benefit code and union fund); `exempt_payments` is what FUTA does not tax, those amounts and the pay over $7,000 (the form's lines 4 and 5 together). When the company's state is a credit-reduction state for the year (Schedule A: California 1.2% and the U.S. Virgin Islands 4.5% for 2025; for 2026 California 1.5% and the Virgin Islands nothing, having repaid its advances before November 10, 2026, per the Department of Labor's final determination, #809), the form adds line 11 and line 12 for it (2.31.3); every employee's wages are treated as paid in the company's state. Each later year's row is added when the Department of Labor posts its final list in November (JSON); `credit_reduction` (line 11), `credit_reduction_state` and `credit_reduction_rate` are the same as `GET /api/tax-forms/940`'s, and read `0.00`, null and `0` for a state with no reduction that year (#810) |
 | `GET, POST /api/payroll/forms/940/{year}/pdf` | Form 940 PDF |
 | `POST /api/payroll/forms/941/{year}/{quarter}` | Quarterly Form 941 figures: lines 1-3, 5a-5e, 6, 7 and 12 (JSON); a quarter other than 1 to 4 is a 422, "Quarter must be 1, 2, 3 or 4.", as a year outside 1900 to 9999 is (#810; it was a 400), here and on `/api/tax-forms` (941, SUI, liability). Deposits and balance due (lines 11-13), Schedule B and Form 941-X are not produced |
 | `GET /api/tax-forms/941?year=&quarter=` | The same figures under the 941 PDF's own names, and `company`: the employer's `name`, `address`, `city`, `state`, `zip` and `ein`, as the PDF prints them (#1753) |
@@ -481,7 +481,8 @@ Who reads it, each on purpose:
   `prior_system` on each line beside `due` (what is left to deposit), so the
   941 line equals line 12.
 - **940**: payments and FUTA tax for the year; FUTA wages fill the $7,000
-  first.
+  first. The employer amounts of its benefits are on lines 3 and 4, but not
+  one taxable to the employee, which is in the opening's gross.
 - **W-2 / W-3**: every quarter; boxes 3 and 5 from the taxable wages, 16 and
   17 from the state rows. Boxes 15-17 go one line per state (stubs by the
   state they were worked in, the opening's state rows by theirs; no state
@@ -503,7 +504,8 @@ Who reads it, each on purpose:
   they differ; one generated before the tax by month (#1753) is compared
   without that (`without_months`), and the sentence says the lines are new.
   One generated with pre-tax deductions still on line 2 is compared that way
-  (`pretax_on_line_2`), and the sentence gives both figures.
+  (`pretax_on_line_2`), and the sentence gives both figures; so is a 940
+  generated without the employer's benefit payments (`employer_paid=False`).
 - Not counted: benefit remittances, the pay-run list, NACHA and the payroll
   journal.
 
