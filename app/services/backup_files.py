@@ -217,6 +217,10 @@ def key_for(path: Path, recovery_key: str = "") -> tuple[bytes | None, bool]:
     raise BackupFileRefused(NEEDS_KEY_MESSAGE, "needs_key")
 
 
+# the names SlowBooks Pro gives its own views and triggers
+_OWN_NAME = re.compile(r"sbp_[a-z0-9_]+")
+
+
 def inspect(
     path: Path, key: bytes | None = None, *, with_revision: bool = True
 ) -> dict:
@@ -237,10 +241,25 @@ def inspect(
                 pass  # an older SQLite: it has no such setting
             objects = conn.execute("SELECT type, name FROM sqlite_master").fetchall()
             tables = {name for kind, name in objects if kind == "table"}
-            # SlowBooks Pro makes no triggers: a file with one is not its own
-            if any(kind == "trigger" for kind, _ in objects) or not (
-                required <= tables
+            # A trigger runs when the app writes. The only ones SlowBooks Pro
+            # makes are named sbp_ (app/db_triggers.py): a file with any
+            # other is not its own. The name proves nothing about what one
+            # does, so those a file brings are never kept: a restore and an
+            # open both take them out before anything is written and put this
+            # build's in (backup_service._restore_sqlite_backup,
+            # migrations/env.py).
+            if any(
+                kind == "trigger" and not _OWN_NAME.fullmatch(name)
+                for kind, name in objects
             ):
+                raise BackupFileRefused(NOT_A_BACKUP_MESSAGE)
+            # and a table or an index by such a name would be in their way
+            if any(
+                kind in ("table", "index") and name.lower().startswith("sbp_")
+                for kind, name in objects
+            ):
+                raise BackupFileRefused(NOT_A_BACKUP_MESSAGE)
+            if not required <= tables:
                 raise BackupFileRefused(NOT_A_BACKUP_MESSAGE)
             checked = conn.execute("PRAGMA quick_check").fetchone()
             if not checked or checked[0] != "ok":
