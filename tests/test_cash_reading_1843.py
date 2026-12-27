@@ -383,8 +383,8 @@ def test_a_prepayment_in_another_currency_leaves_unapplied_cash_whole(
 def test_a_refund_in_cents_takes_its_income_back(
     client, db_session, seed_accounts, seed_customer
 ):
-    """Three lines of a third each and a refund of one cent: every line's
-    share rounds to nothing, and nothing was written."""
+    """Three lines alike and a refund of one cent: every line's share rounds
+    to nothing, and the cent still has to come from somewhere."""
     memo = _ok(
         client.post(
             "/api/credit-memos",
@@ -400,6 +400,54 @@ def test_a_refund_in_cents_takes_its_income_back(
     )
     _ok(_refund(client, memo, seed_accounts["1000"], "0.01"))
     assert sum(_q1(client).values()) == D("-0.01")
+
+
+def test_a_discount_keeps_its_invoices_class_when_the_invoice_changes(
+    client, db_session, seed_accounts, seed_customer
+):
+    """The lines rewritten after an edit left the discount's class off."""
+    from tests.test_payment_terms_664 import (
+        TWO_TEN,
+        _account_id,
+        _receive_one,
+        _term,
+    )
+
+    _term(client, **TWO_TEN)
+    made = _ok(client.post("/api/classes", json={"name": "North Crew"}))
+    line = {"description": "Svc", "quantity": 1, "rate": 500}
+    inv = _ok(
+        client.post(
+            "/api/invoices",
+            json={
+                "customer_id": seed_customer.id,
+                "date": "2026-10-05",
+                "terms": "2% 10 Net 30",
+                "class_id": made["id"],
+                "lines": [line],
+            },
+        )
+    )
+    account = _account_id(db_session, "4900")
+    _ok(_receive_one(client, seed_customer.id, inv["id"], "490", "10", account))
+
+    def classes():
+        db_session.expire_all()
+        return {
+            ln.class_id
+            for ln in db_session.query(TransactionLine)
+            .join(Transaction, Transaction.id == TransactionLine.transaction_id)
+            .filter(
+                TransactionLine.basis == BASIS_CASH,
+                Transaction.source_type == "credit_memo",
+            )
+            .execution_options(**{LEDGER_BASIS_OPTION: READ_CASH})
+        }
+
+    assert classes() == {made["id"]}
+    lines = [{**line, "description": "changed"}]
+    _ok(client.put(f"/api/invoices/{inv['id']}", json={"lines": lines}))
+    assert classes() == {made["id"]}
 
 
 # ── a closed period ──────────────────────────────────────────────────────

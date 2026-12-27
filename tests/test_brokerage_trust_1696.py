@@ -611,10 +611,14 @@ def test_whatever_posts_is_held_to_it(co, db_session, source):
 
 
 def test_nothing_writes_a_ledger_line_around_that_check():
-    """The one function that makes a transaction, and the cash-basis lines
-    (which name no bank account), are the only makers of ledger lines."""
+    """The one function that makes a transaction, and the record of what a
+    closed period read on the cash basis (which moves no bank account, #1843),
+    are the only makers of ledger lines."""
     root = Path(__file__).resolve().parents[1] / "app"
-    made = re.compile(r"(?<![\w.])Transaction(?:Line)?\((?=\s*(?:\*\*|\w+\s*=))")
+    made = re.compile(
+        r"(?<![\w.])Transaction(?:Line)?\((?=\s*(?:\*\*|\w+\s*=))"
+        r"|\binsert\((?:lines|TransactionLine)\b"
+    )
     makers = {
         p.relative_to(root).as_posix()
         for p in root.rglob("*.py")
@@ -622,7 +626,7 @@ def test_nothing_writes_a_ledger_line_around_that_check():
     }
     # an import's preview reads a description off a line it never saves
     makers.discard("services/migration_common.py")
-    assert makers == {"services/accounting.py", "services/cash_basis.py"}
+    assert makers == {"services/accounting.py", "services/cash_filing.py"}
 
 
 def test_an_entry_from_before_it_was_marked_is_not_rewritten(co, db_session):
