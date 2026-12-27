@@ -406,7 +406,7 @@
       }
     },
     "form_1096_for_1099_nec": {
-      "form_count": 6,
+      "form_count": 7,
       "total_amount": "14350.01"
     },
     "form_1099_misc": {
@@ -479,66 +479,5 @@
       }
     }
   },
-  "differences": [
-    {
-      "figure": "form_941.quarter_1.total_wages",
-      "expected": "62743.50",
-      "slowbooks_pro": "64743.50",
-      "why": "Line 2 takes the amounts that go in box 1 of the W-2s, which leaves 401(k) deferrals out. SlowBooks Pro leaves them in."
-    },
-    {
-      "figure": "form_941.quarter_2.total_wages",
-      "expected": "89874.50",
-      "slowbooks_pro": "92874.50",
-      "why": "Line 2 takes the amounts that go in box 1 of the W-2s, which leaves 401(k) deferrals out. SlowBooks Pro leaves them in."
-    },
-    {
-      "figure": "form_941.quarter_3.total_wages",
-      "expected": "95040.00",
-      "slowbooks_pro": "98540.00",
-      "why": "Line 2 takes the amounts that go in box 1 of the W-2s, which leaves 401(k) deferrals out. SlowBooks Pro leaves them in."
-    },
-    {
-      "figure": "form_941.quarter_4.total_wages",
-      "expected": "123658.88",
-      "slowbooks_pro": "128358.88",
-      "why": "Line 2 takes the amounts that go in box 1 of the W-2s, which leaves 401(k) deferrals out. SlowBooks Pro leaves them in."
-    },
-    {
-      "figure": "form_940.total_payments",
-      "expected": "392616.88",
-      "slowbooks_pro": "384516.88",
-      "why": "Lines 3 and 4 both include the company's 401(k) match. SlowBooks Pro has it on neither. The taxable wages and the tax are the same."
-    },
-    {
-      "figure": "form_940.exempt_payments",
-      "expected": "358717.38",
-      "slowbooks_pro": "350617.38",
-      "why": "Lines 3 and 4 both include the company's 401(k) match. SlowBooks Pro has it on neither. The taxable wages and the tax are the same."
-    },
-    {
-      "figure": "form_1099_nec.Same Number Electric.reportable",
-      "expected": true,
-      "slowbooks_pro": false,
-      "why": "The threshold is a payee's for the year. These two vendors have one tax ID and were paid $2,300.00 together: one 1099-NEC. SlowBooks Pro holds each vendor to the threshold on its own."
-    },
-    {
-      "figure": "form_1099_nec.Same Number Lighting.reportable",
-      "expected": true,
-      "slowbooks_pro": false,
-      "why": "The threshold is a payee's for the year. These two vendors have one tax ID and were paid $2,300.00 together: one 1099-NEC. SlowBooks Pro holds each vendor to the threshold on its own."
-    },
-    {
-      "figure": "form_1096_for_1099_nec.form_count",
-      "expected": 6,
-      "slowbooks_pro": 5,
-      "why": "The threshold is a payee's for the year. These two vendors have one tax ID and were paid $2,300.00 together: one 1099-NEC. SlowBooks Pro holds each vendor to the threshold on its own."
-    },
-    {
-      "figure": "form_1096_for_1099_nec.total_amount",
-      "expected": "14350.01",
-      "slowbooks_pro": "12050.01",
-      "why": "The threshold is a payee's for the year. These two vendors have one tax ID and were paid $2,300.00 together: one 1099-NEC. SlowBooks Pro holds each vendor to the threshold on its own."
-    }
-  ]
+  "differences": []
 }

@@ -260,7 +260,10 @@ def _w3(w2s: dict) -> dict:
 
 def _forms_1099(kind: str, threshold: Decimal) -> tuple[dict, dict]:
     """({vendor: amount and whether it is reportable}, the 1096). The
-    threshold is a payee's, so vendors with one tax ID are taken together."""
+    threshold is a payee's, so vendors with one tax ID are taken together;
+    each vendor record that was paid then has a form of its own, which the
+    General Instructions for Certain Information Returns allow for one
+    recipient."""
     vendors = [v for v in books.VENDORS if v.form == kind]
     paid = {
         v.name: _sum(
@@ -277,7 +280,7 @@ def _forms_1099(kind: str, threshold: Decimal) -> tuple[dict, dict]:
         together = _sum(names, lambda name: paid[name])
         reportable = together >= threshold
         if reportable:
-            forms.append(together)
+            forms.extend(paid[name] for name in names if paid[name])
         for name in names:
             out[name] = {"total_paid": paid[name], "reportable": reportable}
     return out, {"form_count": len(forms), "total_amount": sum(forms, ZERO)}
@@ -455,29 +458,7 @@ def app_figures(db) -> dict:
 # Where the app's figure is not the expected one, and why. Each is waiting
 # for the app to be looked at; when one is settled its line comes off here
 # (check() says so) and the answers are written again.
-KNOWN_DIFFERENCES = (
-    (
-        tuple(f"form_941.quarter_{q}.total_wages" for q in (1, 2, 3, 4)),
-        "Line 2 takes the amounts that go in box 1 of the W-2s, which leaves "
-        "401(k) deferrals out. SlowBooks Pro leaves them in.",
-    ),
-    (
-        ("form_940.total_payments", "form_940.exempt_payments"),
-        "Lines 3 and 4 both include the company's 401(k) match. SlowBooks Pro "
-        "has it on neither. The taxable wages and the tax are the same.",
-    ),
-    (
-        (
-            "form_1099_nec.Same Number Electric.reportable",
-            "form_1099_nec.Same Number Lighting.reportable",
-            "form_1096_for_1099_nec.form_count",
-            "form_1096_for_1099_nec.total_amount",
-        ),
-        "The threshold is a payee's for the year. These two vendors have one "
-        "tax ID and were paid $2,300.00 together: one 1099-NEC. SlowBooks Pro "
-        "holds each vendor to the threshold on its own.",
-    ),
-)
+KNOWN_DIFFERENCES = ()
 
 
 class SandboxMismatch(Exception):

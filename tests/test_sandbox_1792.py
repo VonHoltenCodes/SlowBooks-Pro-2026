@@ -125,30 +125,24 @@ def test_the_answers_in_the_docs_are_what_a_fresh_build_gives(answers):
     ) == sandbox_answers.as_markdown(answers), again
 
 
-def test_the_app_and_the_answers_differ_only_where_it_is_said(answers):
-    """check() has already refused any other difference; these are the ones
-    known, so one that is fixed, or grows, is seen here."""
-    got = {
-        d["figure"]: (str(d["expected"]), str(d["slowbooks_pro"]))
-        for d in answers["differences"]
-    }
-    assert got == {
-        "form_941.quarter_1.total_wages": ("62743.50", "64743.50"),
-        "form_941.quarter_2.total_wages": ("89874.50", "92874.50"),
-        "form_941.quarter_3.total_wages": ("95040.00", "98540.00"),
-        "form_941.quarter_4.total_wages": ("123658.88", "128358.88"),
-        "form_940.total_payments": ("392616.88", "384516.88"),
-        "form_940.exempt_payments": ("358717.38", "350617.38"),
-        "form_1099_nec.Same Number Electric.reportable": ("True", "False"),
-        "form_1099_nec.Same Number Lighting.reportable": ("True", "False"),
-        "form_1096_for_1099_nec.form_count": ("6", "5"),
-        "form_1096_for_1099_nec.total_amount": ("14350.01", "12050.01"),
-    }
+def test_the_app_and_the_answers_differ_nowhere(answers):
+    """check() refuses a difference nobody listed; none is listed (941 line
+    2, 940 lines 3 and 4 and the 1099 threshold for one tax ID were, until
+    the app was corrected), so one that comes back is seen here."""
+    assert sandbox_answers.KNOWN_DIFFERENCES == ()
+    assert answers["differences"] == []
 
 
 def test_a_difference_nobody_knew_of_stops_the_answers(built, monkeypatch):
     folder, made = built
-    monkeypatch.setattr(sandbox_answers, "KNOWN_DIFFERENCES", ())
+    figures = sandbox_answers.app_figures
+
+    def a_dollar_out(db):
+        got = figures(db)
+        got["form_941"]["quarter_1"]["total_wages"] += 1
+        return got
+
+    monkeypatch.setattr(sandbox_answers, "app_figures", a_dollar_out)
     engine = create_engine(f"sqlite:///{folder / 'companies' / made['file']}")
     with Session(engine) as session:
         with pytest.raises(sandbox_answers.SandboxMismatch, match="quarter_1"):

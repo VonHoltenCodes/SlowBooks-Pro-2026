@@ -36,7 +36,9 @@ included**, so make a new token afterward.
 
 Only a sandbox can be reset. The app looks for a mark inside the company's own
 books that nothing but the build writes, and refuses a company without it. It
-also refuses the sandbox while it is the company you have open.
+also refuses the sandbox while it is the company you have open. A sandbox
+whose file has since been encrypted cannot be read for that mark, so it is not
+reset either: remove it and make a new one.
 
 Through the API, `POST /api/companies/sandbox` makes one and
 `POST /api/companies/sandbox/reset` with
@@ -78,9 +80,10 @@ year's profit and loss by class:
 - [expected-answers.md](sandbox/expected-answers.md), the same as tables
 
 The answers are worked out from what was entered and the published 2026 rates,
-not copied from the app, and then compared with the app's own figures. **In a
-few places the two differ.** Those are listed under `differences`, with both
-figures and the reason. The tables hold the expected figure.
+not copied from the app, and then compared with the app's own figures. The build
+stops on a figure that differs, unless the difference is a known one: those are
+listed under `differences`, with both figures and the reason. Today the list is
+empty. The tables hold the expected figure.
 
 ## The cases
 

@@ -4,24 +4,7 @@ Written by `scripts/build_sandbox.py` with `expected-answers.json`; do not edit 
 
 ## Where SlowBooks Pro's own figure differs
 
-The tables below have the expected figure. For these, SlowBooks Pro answers another, and a program that copies it will be off by the same amount.
-
-| Figure | Expected | SlowBooks Pro |
-| --- | ---: | ---: |
-| `form_941.quarter_1.total_wages` | 62,743.50 | 64,743.50 |
-| `form_941.quarter_2.total_wages` | 89,874.50 | 92,874.50 |
-| `form_941.quarter_3.total_wages` | 95,040.00 | 98,540.00 |
-| `form_941.quarter_4.total_wages` | 123,658.88 | 128,358.88 |
-| `form_940.total_payments` | 392,616.88 | 384,516.88 |
-| `form_940.exempt_payments` | 358,717.38 | 350,617.38 |
-| `form_1099_nec.Same Number Electric.reportable` | yes | no |
-| `form_1099_nec.Same Number Lighting.reportable` | yes | no |
-| `form_1096_for_1099_nec.form_count` | 6 | 5 |
-| `form_1096_for_1099_nec.total_amount` | 14,350.01 | 12,050.01 |
-
-- Line 2 takes the amounts that go in box 1 of the W-2s, which leaves 401(k) deferrals out. SlowBooks Pro leaves them in.
-- Lines 3 and 4 both include the company's 401(k) match. SlowBooks Pro has it on neither. The taxable wages and the tax are the same.
-- The threshold is a payee's for the year. These two vendors have one tax ID and were paid $2,300.00 together: one 1099-NEC. SlowBooks Pro holds each vendor to the threshold on its own.
+Nowhere.
 
 ## Cases
 
@@ -151,7 +134,7 @@ The tables below have the expected figure. For these, SlowBooks Pro answers anot
 | Same Number Lighting | 1,100.00 | yes |
 | No Form On File Roofing | 2,600.00 | yes |
 
-Form 1096: 6 forms, 14,350.01 in all.
+Form 1096: 7 forms, 14,350.01 in all.
 
 ## 1099-MISC, box 1
 
