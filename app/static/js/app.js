@@ -2104,7 +2104,7 @@ const App = {
                     number are kept and renamed, never duplicated.
                     <a href="/static/downloads/chart-of-accounts-template.csv" download>Download a template</a>
                     with the columns and a few example rows.`, 'File')}</label>
-                    <input type="file" id="chart-import-file" name="file" accept=".csv,.txt,.journal" required></div>
+                    <input type="file" id="chart-import-file" name="file" accept=".csv,.tsv,.txt,.journal,.xlsx" required></div>
                 <div class="form-group">
                     <label style="display:flex; gap:8px; align-items:flex-start; font-weight:normal;">
                         <input type="checkbox" name="replace" style="margin-top:2px;">
@@ -2524,7 +2524,7 @@ const App = {
                                 <option value="invoices">${T('Invoices')}</option>
                             </select></div>
                         <div class="form-group"><label>CSV File</label>
-                            <input type="file" name="file" accept=".csv" required></div>
+                            <input type="file" name="file" accept=".csv,.tsv,.txt,.xlsx" required></div>
                         <button type="submit" class="btn btn-primary">Import</button>
                     </form>
                     <div id="csv-import-results" style="margin-top:12px;"></div>
@@ -2585,12 +2585,14 @@ const App = {
             const items = spec.notes().map(([column, note]) => `<li><code>${escapeHtml(column)}</code>: ${escapeHtml(note)}</li>`).join('');
             return `Columns, with these headings, in any order: <ul style="margin:4px 0 4px 18px;">${items}</ul>`
                 + `A dry run comes first and shows what would post; nothing posts while any row is refused. `
-                + `<a href="${spec.templateUrl}" download>Download the template</a>.`;
+                + `<a href="${spec.templateUrl}" download>Download the template</a>`
+                + ` (<a href="/api/csv/templates/${entity}.xlsx" download>Excel .xlsx</a>).`;
         }
         const required = entity === 'accounts' ? '' : ' Only Name is required; headings match in any case, and other columns are ignored.';
         const columns = typeof spec.columns === 'function' ? spec.columns() : spec.columns;
         return `Columns read: ${escapeHtml(columns)}.${required} `
-            + `<a href="/static/downloads/${spec.template}" download>Download a template</a>.`;
+            + `<a href="/static/downloads/${spec.template}" download>Download a template</a>`
+            + ` (<a href="/api/csv/templates/${entity}.xlsx" download>Excel .xlsx</a>).`;
     },
 
     // The columns follow the type, inside the Entity Type note (#977): its
