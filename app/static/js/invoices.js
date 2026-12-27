@@ -436,7 +436,7 @@ const InvoicesPage = {
             return l.item_code ? `${l.item_code} — ${l.item_name}` : l.item_name;
         };
         let linesHtml = inv.lines.map(l =>
-            `<tr><td>${escapeHtml(itemLabel(l))}</td><td>${escapeHtml(l.description || '')}</td><td class="amount">${l.quantity}</td>
+            `<tr><td>${escapeHtml(itemLabel(l))}</td><td>${escapeHtml(l.description || '')}${InvoicesPage.categoryBadge(l.cost_category_name)}</td><td class="amount">${l.quantity}</td>
              <td class="amount">${SalesLines.rate(l.rate, inv.currency)}</td><td class="amount">${money(l.amount)}</td></tr>`
         ).join('');
         // A pay application's invoice with no lines (#751, #815): name what it
@@ -946,6 +946,8 @@ const InvoicesPage = {
             // the saved messages (#392); the form works without the list
             API.get('/invoice-messages').catch(() => []),
             PaymentTerms.load(),
+            // the kinds of cost a line can print with (#1206)
+            typeof CostCategories === 'undefined' ? null : CostCategories.load(),
         ]);
         InvoicesPage._messages = messages;
         const defaultMessage = messages.find(m => m.is_default);
@@ -1203,10 +1205,16 @@ const InvoicesPage = {
         const billed = (line.billed_costs || []).length ? line.billed_costs : null;
         const billedAttr = billed ? ` data-billed-costs="${escapeHtml(JSON.stringify(billed))}"` : '';
         const billedBadge = billed ? ` <span class="badge line-job-cost" style="font-size:9px" title="${escapeHtml(Terms.text('This line bills a job cost. Remove the line to bill the cost later.'))}">${escapeHtml(Terms.text('job cost'))}</span>` : '';
-        return `<tr data-line="${idx}" data-job-id="${dim(line.job_id)}" data-class-id="${dim(line.class_id)}" ${costAttrs}${billedAttr}>
+        // the cost category the line prints under, and whether it is that
+        // category's markup
+        const categoryAttrs = line.cost_category_id
+            ? ` data-cost-category-id="${dim(line.cost_category_id)}"${line.is_category_markup ? ' data-category-markup="1"' : ''}` : '';
+        const categoryBadge = line.cost_category_id
+            ? InvoicesPage.categoryBadge(line.cost_category_name || InvoicesPage.categoryName(line.cost_category_id)) : '';
+        return `<tr data-line="${idx}" data-job-id="${dim(line.job_id)}" data-class-id="${dim(line.class_id)}" ${costAttrs}${billedAttr}${categoryAttrs}>
             <td><select class="line-item" onchange="InvoicesPage.itemSelected(${idx})">
                 ${ItemQuickAdd.options(items, line.item_id)}</select></td>
-            <td><input class="line-desc" value="${escapeHtml(line.description || '')}">${billedBadge}</td>
+            <td><input class="line-desc" value="${escapeHtml(line.description || '')}">${billedBadge}${categoryBadge}</td>
             ${InvoicesPage.lineClasses() ? Nonprofit.classCellHtml('line-class', line.class_id) : ''}
             ${InvoicesPage.costCells() ? SalesCost.cellHtml(line) : ''}
             <td><input class="line-qty" type="number" step="0.0001" value="${line.quantity || 1}" oninput="InvoicesPage.recalc()">${SalesLines.onHandHtml(line.item_id, items)}</td>
@@ -1230,6 +1238,40 @@ const InvoicesPage = {
         if (!row || !LineOrder.removeLine(row, () => InvoicesPage.recalc())) InvoicesPage.recalc();
         // a job cost the line billed is waiting again (#1206)
         InvoicesPage.showJobCostCount();
+    },
+
+    // ── Cost categories (#1206) ─────────────────────────────────────────
+    // A line in a category prints under its heading. The row carries it, and
+    // a badge says so; a company with no category in use sees neither.
+    categoryBadge(name) {
+        return name ? ` <span class="badge line-cost-category" style="font-size:9px" title="Cost category">${escapeHtml(name)}</span>` : '';
+    },
+
+    categoryName(id) {
+        return (typeof CostCategories !== 'undefined' && CostCategories.find(id) || {}).name || '';
+    },
+
+    // A typed line follows its item's category. A line that bills a job cost
+    // or a category's markup stays where it was put.
+    followItemCategory(row) {
+        if (typeof CostCategories === 'undefined' || !CostCategories.on()) return;
+        if (InvoicesPage.rowBilledCosts(row).length || row.dataset.categoryMarkup) return;
+        const itemId = ItemQuickAdd.itemId(row.querySelector('.line-item'));
+        const item = (InvoicesPage._items || []).find(i => String(i.id) === String(itemId)) || {};
+        const category = item.cost_category_id && CostCategories.find(item.cost_category_id);
+        row.querySelector('.line-cost-category')?.remove();
+        delete row.dataset.costCategoryId;
+        if (!category) return;
+        row.dataset.costCategoryId = category.id;
+        row.querySelector('.line-desc')?.insertAdjacentHTML('afterend', InvoicesPage.categoryBadge(category.name));
+    },
+
+    // What a save says of the row's category: nothing where the company has
+    // none, so the line is sent as it always was.
+    rowCategory(row) {
+        const id = row.dataset.costCategoryId;
+        if (!id && (typeof CostCategories === 'undefined' || !CostCategories.on())) return {};
+        return { cost_category_id: id ? parseInt(id) : null, is_category_markup: !!row.dataset.categoryMarkup };
     },
 
     // ── Bill job costs (#1206) ──────────────────────────────────────────
@@ -1315,60 +1357,118 @@ const InvoicesPage = {
         const items = (InvoicesPage._items || []).filter(i => !i.is_discount && !i.track_inventory);
         const itemOpts = (picked) => '<option value="">Select...</option>'
             + items.map(i => `<option value="${i.id}" ${String(i.id) === String(picked || '') ? 'selected' : ''}>${escapeHtml(ItemQuickAdd.label(i))}</option>`).join('');
-        const jobs = [...new Set(costs.map(c => c.job_id))];
-        const rows = jobs.map(jobId => {
-            const mine = costs.filter(c => c.job_id === jobId);
-            return `<tr><th scope="colgroup" colspan="9" style="text-align:left; background:var(--gray-50);">${escapeHtml(mine[0].job_name)}</th></tr>`
-                + mine.map(c => {
-                    const key = InvoicesPage.jobCostKey(c);
-                    const label = escapeHtml(c.label);
-                    const doc = InvoicesPage.jobCostDoc(c);
-                    return `<tr data-cost="${key}">
+        const grouped = typeof CostCategories !== 'undefined' && CostCategories.on();
+        const costRow = (c) => {
+            const key = InvoicesPage.jobCostKey(c);
+            const label = escapeHtml(c.label);
+            const doc = InvoicesPage.jobCostDoc(c);
+            return `<tr data-cost="${key}">
                         <td style="text-align:center"><input type="checkbox" class="jc-pick" aria-label="Bill ${label}" checked></td>
                         <td>${escapeHtml(c.date)}</td>
                         <td>${escapeHtml(c.vendor_name || '')}</td>
                         <td>${escapeHtml(doc)}</td>
                         <td>${escapeHtml(c.account_name || '')}</td>
-                        <td>${escapeHtml(c.description || '')}</td>
+                        <td>${escapeHtml(c.description || '')}</td>${grouped ? `
+                        <td><select class="jc-category" data-no-search style="min-width:130px" aria-label="Category for ${label}" onchange="InvoicesPage.jobCostCategory(this)">${CostCategories.optionsHtml(c.category)}</select></td>` : ''}
                         <td class="amount">${formatCurrency(c.amount)}</td>
                         <td class="amount">${formatCurrency(SalesLines.cents(c.amount - c.left))}</td>
                         <td><input class="jc-now money" type="number" step="any" value="${c.left.toFixed(2)}" aria-label="Bill now for ${label}" style="width:100px"></td>
                     </tr>`;
-                }).join('');
+        };
+        const columns = grouped ? 10 : 9;
+        const byJob = (list) => [...new Set(list.map(c => c.job_id))].map(jobId => {
+            const mine = list.filter(c => c.job_id === jobId);
+            return `<tr class="jc-job"><th scope="colgroup" colspan="${columns}" style="text-align:left; background:var(--gray-50);">${escapeHtml(mine[0].job_name)}</th></tr>`
+                + mine.map(costRow).join('');
         }).join('');
+        // With categories in use, the costs of each stand together under its
+        // name, with a markup of their own; those in none come first.
+        let body;
+        if (grouped) {
+            for (const c of costs) c.category = CostCategories.find(c.cost_category_id) ? c.cost_category_id : '';
+            body = [{ id: '', name: 'No category', markup_pct: cfg.markup || '0', markup_own_line: false }, ...CostCategories._list].map(g => {
+                const mine = costs.filter(c => String(c.category) === String(g.id));
+                const name = escapeHtml(g.name);
+                return `<tbody data-category="${g.id}"${mine.length ? '' : ' hidden'}>
+                    <tr class="jc-category-head"><th scope="colgroup" colspan="${columns}" style="text-align:left;">
+                        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:4px 16px;"><span>${name}</span>
+                            <label style="font-weight:normal;">Markup % <input class="jc-group-markup" type="number" step="0.0001" min="0" max="999.9999" value="${Number(g.markup_pct) || 0}" aria-label="Markup % for ${name}" oninput="InvoicesPage.jobCostOwnLine()" style="width:90px"></label>
+                            <label style="font-weight:normal;"><input type="checkbox" class="jc-group-own-line" style="width:auto; vertical-align:middle;" aria-label="Markup on its own line for ${name}" onchange="InvoicesPage.jobCostOwnLine()" ${g.markup_own_line ? 'checked' : ''}> Markup on its own line</label></div></th></tr>
+                    ${byJob(mine)}</tbody>`;
+            }).join('');
+        } else {
+            body = `<tbody id="jc-costs">${byJob(costs)}</tbody>`;
+        }
+        const markupFields = grouped ? '' : `
+                <div class="form-group"><label for="jc-markup">Markup %</label>
+                    <input id="jc-markup" type="number" step="0.0001" min="0" max="999.9999" value="${escapeHtml(cfg.markup || '0')}"></div>`;
+        const ownLineField = grouped ? '' : `
+                <div class="form-group"><label style="font-weight:normal;"><input type="checkbox" id="jc-own-line" aria-describedby="jc-own-line-help" onchange="InvoicesPage.jobCostOwnLine()"> Markup on its own line</label>
+                    <div class="hint" id="jc-own-line-help">${escapeHtml(Terms.text("Off, the markup is in each line's rate. On, the costs go on at cost and one markup line is added per job; that line is yours to change if a cost is taken off later."))}</div></div>`;
         panel.innerHTML = `
             <h3 id="inv-job-costs-h" tabindex="-1" style="margin:0 0 8px; font-size:14px;">${escapeHtml(T('Job'))} costs to bill</h3>
-            <div class="form-grid">
-                <div class="form-group"><label for="jc-markup">Markup %</label>
-                    <input id="jc-markup" type="number" step="0.0001" min="0" max="999.9999" value="${escapeHtml(cfg.markup || '0')}"></div>
+            <div class="form-grid">${markupFields}
                 <div class="form-group"><label for="jc-item">Bill on item</label>
                     <select id="jc-item" aria-describedby="jc-item-help">${itemOpts(cfg.item)}</select>
-                    <div class="hint" id="jc-item-help">A cost whose bill line has an item of its own is billed on that item.</div></div>
-                <div class="form-group"><label style="font-weight:normal;"><input type="checkbox" id="jc-own-line" aria-describedby="jc-own-line-help" onchange="InvoicesPage.jobCostOwnLine()"> Markup on its own line</label>
-                    <div class="hint" id="jc-own-line-help">${escapeHtml(Terms.text("Off, the markup is in each line's rate. On, the costs go on at cost and one markup line is added per job; that line is yours to change if a cost is taken off later."))}</div></div>
+                    <div class="hint" id="jc-item-help">A cost whose bill line has an item of its own is billed on that item.</div></div>${ownLineField}
                 <div class="form-group" id="jc-markup-item-group" hidden><label for="jc-markup-item">Item for markup</label>
                     <select id="jc-markup-item">${itemOpts(cfg.markupItem)}</select></div>
             </div>
-            <table class="line-items-table">
+            ${grouped ? '<div style="overflow-x:auto;">' : ''}<table class="line-items-table"${grouped ? ' id="jc-costs"' : ''}>
                 <thead><tr>
-                    <th scope="col">Bill</th><th scope="col">Date</th><th scope="col">Vendor</th><th scope="col">Document</th><th scope="col">Account</th><th scope="col">Memo</th>
+                    <th scope="col">Bill</th><th scope="col">Date</th><th scope="col">Vendor</th><th scope="col">Document</th><th scope="col">Account</th><th scope="col">Memo</th>${grouped ? '<th scope="col">Category</th>' : ''}
                     <th scope="col" class="col-amount">Cost</th><th scope="col" class="col-amount">Billed</th><th scope="col" class="col-amount">Bill now</th>
                 </tr></thead>
-                <tbody id="jc-costs">${rows}</tbody>
-            </table>
+                ${body}
+            </table>${grouped ? '</div>' : ''}
             <p id="jc-problem" role="alert" style="color:var(--text-danger); margin:6px 0 0 0;"></p>
             <div style="display:flex; gap:6px; margin-top:8px;">
                 <button type="button" class="btn btn-sm btn-primary" id="jc-add" onclick="InvoicesPage.addJobCosts()">Add selected costs</button>
                 <button type="button" class="btn btn-sm btn-secondary" onclick="InvoicesPage.closeJobCosts(true)">Cancel</button>
             </div>`;
+        InvoicesPage.jobCostOwnLine();
         panel.hidden = false;
         if (btn) btn.setAttribute('aria-expanded', 'true');
         $('#inv-job-costs-h').focus();
     },
 
+    // The item the markup goes on is asked for while some markup has a line
+    // of its own and no category says where it posts.
     jobCostOwnLine() {
         const group = $('#jc-markup-item-group');
-        if (group) group.hidden = !$('#jc-own-line').checked;
+        if (!group) return;
+        const one = $('#jc-own-line');
+        group.hidden = one ? !one.checked
+            : ![...$$('#jc-costs tbody[data-category]')].some(b => !b.hidden
+                && b.querySelector('.jc-group-own-line').checked
+                && Number(b.querySelector('.jc-group-markup').value) > 0
+                && InvoicesPage.needsItem(CostCategories.find(b.dataset.category), true));
+    },
+
+    // A cost put in another category moves under it, with its tick and its
+    // amount, and the keyboard stays on it.
+    jobCostCategory(select) {
+        const row = select.closest('tr[data-cost]');
+        const from = row.closest('tbody');
+        const to = [...$$('#jc-costs tbody[data-category]')].find(b => b.dataset.category === select.value);
+        if (!to || to === from) return;
+        // under its job there, after that job's other costs
+        const jobRow = (r) => { while (r && !r.classList.contains('jc-job')) r = r.previousElementSibling; return r; };
+        const head = jobRow(row);
+        const name = head.textContent;
+        let there = [...to.querySelectorAll('tr.jc-job')].find(r => r.textContent === name);
+        if (!there) {
+            there = head.cloneNode(true);
+            to.appendChild(there);
+        }
+        let last = there;
+        while (last.nextElementSibling && last.nextElementSibling.dataset.cost) last = last.nextElementSibling;
+        last.after(row);
+        if (!head.nextElementSibling || !head.nextElementSibling.dataset.cost) head.remove();
+        from.hidden = !from.querySelector('tr[data-cost]');
+        to.hidden = false;
+        InvoicesPage.jobCostOwnLine();
+        select.focus();
     },
 
     closeJobCosts(refocus) {
@@ -1392,21 +1492,99 @@ const InvoicesPage = {
         return false;
     },
 
+    // Whether a line of the category must name an item: its account is where
+    // the line posts, unless the category says where.
+    needsItem(category, markup = false) {
+        if (!category) return true;
+        if (markup && category.markup_account_id) return false;
+        return markup ? category.posting !== 'income_account' : category.posting === 'item';
+    },
+
+    // The invoice lines of the picked costs, group by group: a line for each
+    // cost, then a line for each job's markup where the group has it apart.
+    // Null when one that must have an item has none.
+    jobCostLines(picked, groups, item, markupItem) {
+        const byId = Object.fromEntries((InvoicesPage._items || []).map(i => [String(i.id), i]));
+        // The Tax box follows the line's item, as it does when the item is
+        // picked by hand (SalesLines.fillFromItem); an exempt customer's is
+        // held off by TaxExempt.enforce in recalc.
+        const taxable = (id) => !byId[String(id)] || byId[String(id)].is_taxable !== false;
+        const lines = [];
+        for (const group of groups) {
+            const { markup, ownLine, category } = group;
+            const mine = picked.filter(p => p.group === group);
+            const inCategory = category ? { cost_category_id: category.id } : {};
+            const costLines = mine.map(({ cost, now }) => {
+                const doc = InvoicesPage.jobCostDoc(cost);
+                const what = [cost.vendor_name, doc].filter(Boolean).join(', ');
+                // the bill line's own item when it is still on the list
+                const own = cost.item_id && byId[String(cost.item_id)] && !byId[String(cost.item_id)].track_inventory;
+                const itemId = own ? cost.item_id : (item ? parseInt(item) : '');
+                return {
+                    item_id: itemId,
+                    is_taxable: itemId || !category ? taxable(itemId) : TaxDefault.on(),
+                    description: cost.description ? `${what}: ${cost.description}` : what,
+                    quantity: 1,
+                    rate: ownLine ? now : SalesLines.cents(now * (1 + markup / 100)),
+                    job_id: cost.job_id,
+                    cost_code_id: cost.cost_code_id,
+                    cost_type: cost.cost_type,
+                    billed_costs: [{
+                        bill_line_id: cost.bill_line_id,
+                        transaction_line_id: cost.transaction_line_id,
+                        amount: now.toFixed(2),
+                        markup_pct: markup,
+                    }],
+                    ...inCategory,
+                };
+            });
+            if (InvoicesPage.needsItem(category) && costLines.some(l => !l.item_id)) return null;
+            lines.push(...costLines);
+            if (!ownLine) continue;
+            // one markup line per job, after that job's costs
+            for (const jobId of [...new Set(mine.map(p => p.cost.job_id))]) {
+                const atCost = mine.filter(p => p.cost.job_id === jobId).reduce((sum, p) => sum + p.now, 0);
+                const pct = `Markup ${+markup.toFixed(4)}%`;
+                lines.push({
+                    item_id: markupItem ? parseInt(markupItem) : '',
+                    // with no item of its own, taxed as the costs it is on
+                    is_taxable: markupItem ? taxable(markupItem)
+                        : costLines.some(l => l.job_id === jobId && l.is_taxable),
+                    description: category ? pct : Terms.text(`${pct} on job costs`),
+                    quantity: 1,
+                    rate: SalesLines.cents(atCost * markup / 100),
+                    job_id: jobId,
+                    ...inCategory,
+                    ...(category ? { is_category_markup: true } : {}),
+                });
+            }
+        }
+        return lines;
+    },
+
     addJobCosts() {
         const costs = InvoicesPage.jobCostsLeft();
         const byKey = Object.fromEntries(costs.map(c => [InvoicesPage.jobCostKey(c), c]));
-        const markupField = $('#jc-markup');
-        const markup = markupField.value.trim() === '' ? 0 : Number(markupField.value);
-        if (!(markup >= 0 && markup <= 999.9999)) {
-            return InvoicesPage.jobCostProblem('Markup % is a number from 0 to 999.9999.', markupField);
+        // the markup each cost takes: the panel's one, or its category's
+        const groups = [];
+        for (const box of $('#jc-markup') ? [null] : $$('#jc-costs tbody[data-category]')) {
+            if (box && ![...box.querySelectorAll('.jc-pick')].some(p => p.checked)) continue;
+            const field = box ? box.querySelector('.jc-group-markup') : $('#jc-markup');
+            const markup = field.value.trim() === '' ? 0 : Number(field.value);
+            if (!(markup >= 0 && markup <= 999.9999)) {
+                return InvoicesPage.jobCostProblem('Markup % is a number from 0 to 999.9999.', field);
+            }
+            const ownLine = (box ? box.querySelector('.jc-group-own-line') : $('#jc-own-line')).checked && markup > 0;
+            const category = box && box.dataset.category ? CostCategories.find(box.dataset.category) : null;
+            groups.push({ box, markup, ownLine, category });
         }
-        const ownLine = $('#jc-own-line').checked && markup > 0;
         const item = $('#jc-item').value;
         const markupItem = $('#jc-markup-item').value;
         const picked = [];
         for (const row of $$('#jc-costs tr[data-cost]')) {
             if (!row.querySelector('.jc-pick').checked) continue;
             const cost = byKey[row.dataset.cost];
+            const group = groups.find(g => !g.box || g.box === row.closest('tbody'));
             const field = row.querySelector('.jc-now');
             const now = SalesLines.cents(Number(field.value));
             if (!(now > 0) || now !== Number(field.value)) {
@@ -1415,61 +1593,20 @@ const InvoicesPage = {
             if (now > cost.left) {
                 return InvoicesPage.jobCostProblem(`${cost.label} has ${formatCurrency(cost.left)} left to bill.`, field);
             }
-            if (!cost.item_id && !item) {
+            if (!cost.item_id && !item && InvoicesPage.needsItem(group.category)) {
                 return InvoicesPage.jobCostProblem('Pick the item to bill these costs on.', $('#jc-item'));
             }
-            picked.push({ cost, now });
+            picked.push({ cost, now, group });
         }
         if (!picked.length) {
             return InvoicesPage.jobCostProblem('Tick at least one cost to bill.', $('#jc-costs .jc-pick'));
         }
-        if (ownLine && !markupItem) {
+        if (!markupItem && groups.some(g => g.ownLine && InvoicesPage.needsItem(g.category, true))) {
             return InvoicesPage.jobCostProblem('Pick the item the markup line goes on.', $('#jc-markup-item'));
         }
-        const byId = Object.fromEntries((InvoicesPage._items || []).map(i => [String(i.id), i]));
-        // The Tax box follows the line's item, as it does when the item is
-        // picked by hand (SalesLines.fillFromItem); an exempt customer's is
-        // held off by TaxExempt.enforce in recalc.
-        const taxable = (id) => !byId[String(id)] || byId[String(id)].is_taxable !== false;
-        const lines = picked.map(({ cost, now }) => {
-            const doc = InvoicesPage.jobCostDoc(cost);
-            const what = [cost.vendor_name, doc].filter(Boolean).join(', ');
-            // the bill line's own item when it is still on the list
-            const own = cost.item_id && byId[String(cost.item_id)] && !byId[String(cost.item_id)].track_inventory;
-            const itemId = own ? cost.item_id : (item ? parseInt(item) : '');
-            return {
-                item_id: itemId,
-                is_taxable: taxable(itemId),
-                description: cost.description ? `${what}: ${cost.description}` : what,
-                quantity: 1,
-                rate: ownLine ? now : SalesLines.cents(now * (1 + markup / 100)),
-                job_id: cost.job_id,
-                cost_code_id: cost.cost_code_id,
-                cost_type: cost.cost_type,
-                billed_costs: [{
-                    bill_line_id: cost.bill_line_id,
-                    transaction_line_id: cost.transaction_line_id,
-                    amount: now.toFixed(2),
-                    markup_pct: markup,
-                }],
-            };
-        });
-        if (lines.some(l => !l.item_id)) {
+        const lines = InvoicesPage.jobCostLines(picked, groups, item, markupItem);
+        if (!lines) {
             return InvoicesPage.jobCostProblem('Pick the item to bill these costs on.', $('#jc-item'));
-        }
-        if (ownLine) {
-            // one markup line per job, after that job's costs
-            for (const jobId of [...new Set(picked.map(p => p.cost.job_id))]) {
-                const atCost = picked.filter(p => p.cost.job_id === jobId).reduce((sum, p) => sum + p.now, 0);
-                lines.push({
-                    item_id: parseInt(markupItem),
-                    is_taxable: taxable(markupItem),
-                    description: Terms.text(`Markup ${+markup.toFixed(4)}% on job costs`),
-                    quantity: 1,
-                    rate: SalesLines.cents(atCost * markup / 100),
-                    job_id: jobId,
-                });
-            }
         }
         const tbody = $('#inv-lines');
         // the empty line a new invoice starts with gives way to the costs
@@ -1498,6 +1635,7 @@ const InvoicesPage = {
         // "+ Add item" opens the quick add; its save picks the item here (#445)
         if (row && ItemQuickAdd.selected(row.querySelector('.line-item'), InvoicesPage._items, () => InvoicesPage.itemSelected(idx))) return;
         if (row) SalesLines.showOnHand(row, InvoicesPage._items);
+        if (row) InvoicesPage.followItemCategory(row);
         if (row && SalesLines.fillFromItem(row, InvoicesPage._items)) InvoicesPage.recalc();
     },
 
@@ -1578,6 +1716,7 @@ const InvoicesPage = {
                 // the job costs the line bills (#1206); always sent, so a
                 // line without them says it bills none
                 billed_costs: InvoicesPage.rowBilledCosts(row),
+                ...InvoicesPage.rowCategory(row),
             });
         });
 

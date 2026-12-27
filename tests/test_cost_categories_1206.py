@@ -8,7 +8,10 @@ saved.
 """
 
 import re
+import shutil
+import subprocess
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -1019,3 +1022,17 @@ def test_a_category_of_markup_alone_and_an_all_cost_invoice_print(
     _in_order(
         _text(now), "Outside consultants", "Handling", "Total Outside consultants"
     )
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_forms_lines_and_fields():
+    root = Path(__file__).resolve().parent.parent
+    out = subprocess.run(
+        ["node", "--test", str(root / "tests/js/cost_categories_1206.test.cjs")],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert out.returncode == 0, out.stdout + out.stderr

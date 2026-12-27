@@ -1824,6 +1824,7 @@ const App = {
         App._accountFormState = { acct, accounts, tree: App._accountTree(accounts) };
         // the tax line it lands on, on the worksheet Tax Reports draws (#1574)
         App._accountFormState.tax = await App._accountTaxState(acct);
+        if (typeof CostCategories !== 'undefined') await CostCategories.load();
 
         // One picker (#390): a group per base type, QuickBooks' types inside;
         // the base type follows from the choice. Accounts Receivable and
@@ -1875,6 +1876,7 @@ const App = {
                         </select>
                         <span id="account-parent-status" class="hint" role="status"></span></div>
                     ${App._accountTaxField(acct)}
+                    ${typeof CostCategories === 'undefined' ? '' : CostCategories.fieldHtml('account-cost-category', acct.cost_category_id, Terms.text("A billable job cost entered to this account starts in this category when it is picked onto an invoice. It can be changed there."), App._COST_TYPES.includes(acct.account_type))}
                     <div class="form-group full-width"><label>Description</label>
                         <textarea name="description">${escapeHtml(acct.description || '')}</textarea></div>
                 </div>
@@ -1900,6 +1902,8 @@ const App = {
     },
 
     _TAX_TYPES: ['income', 'cogs', 'expense'],
+    // the accounts a job cost is entered to, which can name a cost category
+    _COST_TYPES: ['cogs', 'expense'],
 
     // The Tax line picker: shown for an income, cost of goods sold or
     // expense account; the account's default line first, every line of the
@@ -1923,6 +1927,10 @@ const App = {
     _accountTaxShown() {
         const group = $('#account-tax-group');
         const picker = document.querySelector('select[name=detail_type]');
+        const costGroup = $('#account-cost-category-group');
+        if (costGroup && picker && picker.selectedOptions[0]) {
+            costGroup.hidden = !App._COST_TYPES.includes(picker.selectedOptions[0].dataset.accountType);
+        }
         if (!group || !picker || !picker.selectedOptions[0]) return;
         group.hidden = !App._TAX_TYPES.includes(picker.selectedOptions[0].dataset.accountType);
     },
@@ -2238,6 +2246,15 @@ const App = {
         if (parentSel) {
             if (parentSel.value === (parentSel.dataset.was || '')) delete data.parent_id;
             else data.parent_id = parentSel.value ? Number(parentSel.value) : null;
+        }
+        // the cost category goes only when it moves; an account that is not
+        // for costs names none (#1206)
+        const categorySel = e.target.cost_category_id;
+        if (categorySel) {
+            const hidden = $('#account-cost-category-group')?.hidden;
+            const chosen = hidden ? '' : categorySel.value;
+            if (chosen === (categorySel.dataset.was || '')) delete data.cost_category_id;
+            else data.cost_category_id = chosen ? Number(chosen) : null;
         }
         const box = $('#account-form-error');
         if (box) box.textContent = '';
