@@ -686,6 +686,43 @@ def test_another_site_cannot_start_a_sign_in(visitor, site, starts):
 # -- local administrators ------------------------------------------------------
 
 
+def _two_admins(client, db_session):
+    """The suite's own administrator, and a second one with an end date."""
+    from datetime import date, timedelta
+
+    later = (date.today() + timedelta(days=30)).isoformat()
+    db_session.query(User).delete()
+    db_session.add_all(
+        User(username=name, password_hash="!", role="admin")
+        for name in ("maple.user", "oak.user")
+    )
+    db_session.commit()
+    first, second = db_session.query(User).order_by(User.id).all()
+    ending = client.put(f"/api/users/{second.id}", json={"expires_on": later})
+    assert ending.status_code == 200
+    return f"/api/users/{first.id}", f"/api/users/{second.id}", later
+
+
+def test_end_dates_without_oidc_work_as_before(client, db_session):
+    first, second, later = _two_admins(client, db_session)
+    # the last administrator can be given an end date, and not demoted
+    assert client.put(second, json={"is_active": False}).status_code == 200
+    assert client.put(first, json={"expires_on": later}).status_code == 200
+    assert client.put(first, json={"role": "readonly"}).status_code == 409
+    # one with an end date still counts as another administrator
+    assert client.put(second, json={"is_active": True}).status_code == 200
+    assert client.put(first, json={"role": "readonly"}).status_code == 200
+
+
+def test_with_oidc_one_administrator_never_ends(
+    configured, client, db_session  # noqa: F811
+):
+    first, second, later = _two_admins(client, db_session)
+    assert client.put(first, json={"role": "readonly"}).status_code == 409
+    assert client.put(first, json={"expires_on": later}).status_code == 409
+    assert client.put(second, json={"role": "readonly"}).status_code == 200
+
+
 def test_encryption_needs_an_administrator_with_a_password(mapped, client, db_session):
     from types import SimpleNamespace
 

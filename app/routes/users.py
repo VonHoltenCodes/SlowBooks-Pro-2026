@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.users import ROLE_ACCOUNTANT, ROLE_ADMIN, VALID_ROLES, User
+from app.services import oidc
 from app.services.auth import MIN_PASSWORD_LEN, hash_password, one_time_password
 
 
@@ -62,18 +63,15 @@ def _user_out(u: User) -> dict:
 
 
 def _other_active_admin_exists(db: Session, user: User) -> bool:
-    return (
-        db.query(User)
-        .filter(
-            User.auth_source == "local",
-            User.expires_on.is_(None),
-            User.role == ROLE_ADMIN,
-            User.is_active,
-            User.id != user.id,
-        )
-        .count()
-        > 0
+    others = db.query(User).filter(
+        User.auth_source == "local",
+        User.role == ROLE_ADMIN,
+        User.is_active,
+        User.id != user.id,
     )
+    if oidc.settings():
+        others = others.filter(User.expires_on.is_(None))
+    return others.count() > 0
 
 
 class UserCreate(StrictModel):
@@ -154,6 +152,10 @@ def update_user(
         raise HTTPException(409, "Role managed by your identity provider")
     demoting = payload.role is not None and payload.role != ROLE_ADMIN
     deactivating = payload.is_active is False
+    # With single sign-on, a password administrator is the way back in when
+    # the provider is down, so one must stay whose sign-in never ends. An
+    # install without it keeps the rule it always had.
+    ending = payload.expires_on is not None and oidc.settings() is not None
     # captured before the row is mutated: a role that is merely re-set to its
     # current value should not end the user's sessions
     role_changed = payload.role is not None and payload.role != user.role
@@ -161,7 +163,7 @@ def update_user(
         user.role == ROLE_ADMIN
         and user.is_active
         and user.auth_source == "local"
-        and (demoting or deactivating or payload.expires_on is not None)
+        and (demoting or deactivating or ending)
         and not _other_active_admin_exists(db, user)
     ):
         raise HTTPException(

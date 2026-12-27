@@ -5,6 +5,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from app.models.users import User
+from tests.test_oidc import configured  # noqa: F401
 
 
 @pytest.fixture
@@ -79,10 +80,14 @@ def test_external_role(books):
 
 
 def test_local_admin(books):
-    from datetime import date
-
     reject_update(books, 1, role="readonly")
     reject_update(books, 1, is_active=False)
+
+
+def test_local_admin_with_oidc_on(books, configured):  # noqa: F811
+    from datetime import date
+
+    test_local_admin(books)
     reject_update(books, 1, expires_on=date.today())
 
 
