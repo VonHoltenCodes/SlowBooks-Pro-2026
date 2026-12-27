@@ -145,7 +145,11 @@ def get_tax_liability(
 ):
     """What payroll tax is owed for the quarter, and when it is due. The
     year is 1900 to 9999 and the quarter 1 to 4; any other is a 422 naming
-    the bounds (#810)."""
+    the bounds (#810). A state item given a liability account of its own
+    under Settings → Payroll Accounts (#1731) has a line of its own, with
+    `accounts`: each account the quarter's runs posted it to, the `amount`
+    they put there and the account's `balance` now. "State Other" then has
+    `accounts` too, for what is still in the account they all shared."""
     return tax_liability.compute_tax_liability(db, year, quarter)
 
 

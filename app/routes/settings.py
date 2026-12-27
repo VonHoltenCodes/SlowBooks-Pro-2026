@@ -300,8 +300,10 @@ def get_payroll_accounts(db: Session = Depends(get_db)):
     with its settings key, the account chosen for it (`chosen`, "" for the
     default), the seeded account it posts to when none is chosen
     (`default`), what it takes in words (`wanted`), and `problem`, the
-    sentence that says why a chosen account no longer works; plus
-    `choices`, per kind (bank, liability, expense), the active accounts a
+    sentence that says why a chosen account no longer works;
+    `state_pieces`, the same for each state item (#1731), with its `state`
+    and `in_use` (the company pays people there, or an account is chosen);
+    plus `choices`, per kind (bank, liability, expense), the active accounts a
     piece of that kind may be pointed at. The Settings page draws its
     Payroll Accounts pickers from this."""
     from app.services import payroll_accounts

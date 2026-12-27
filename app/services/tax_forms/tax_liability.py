@@ -10,13 +10,18 @@ import calendar
 from datetime import date, timedelta
 from decimal import Decimal
 
+from sqlalchemy import func
 from sqlalchemy.orm import selectinload
 
+from app.models.accounts import Account
 from app.models.local_tax import EIT
 from app.models.payroll import PayRun, PayStub, PayRunStatus
+from app.models.transactions import TransactionLine
+from app.services import state_items
+from app.services.account_label import label_for
 from app.services.accounting import _q
 from app.services.local_tax import KIND_WORDS, stub_total
-from app.services.state_tax import employee_unemployment
+from app.services.state_tax import employee_unemployment, state_name
 
 
 def _quarter_bounds(year: int, quarter: int) -> tuple:
@@ -73,6 +78,111 @@ def _local_lines(stubs: list, end: date, due: date) -> list[dict]:
     return out
 
 
+# process_pay_run's description of the umbrella account's line
+_OTHER_LINE = "Other payroll deductions payable"
+
+
+def _posted_to(db, stubs: list) -> dict[int, dict[str, int]]:
+    """Where each run's entry credited its state items, by run: {the item's
+    settings key: account id}, with "" for the umbrella line. Read from the
+    entry, not the settings: a run keeps the accounts it posted to when a
+    setting changes after it (#1731)."""
+    wanted = {item.line: key for key, item in state_items.ITEM_BY_KEY.items()}
+    wanted[_OTHER_LINE] = ""
+    out: dict[int, dict[str, int]] = {}
+    rows = (
+        db.query(PayRun.id, TransactionLine.description, TransactionLine.account_id)
+        .join(TransactionLine, TransactionLine.transaction_id == PayRun.transaction_id)
+        .filter(
+            PayRun.id.in_({s.pay_run_id for s in stubs}),
+            TransactionLine.description.in_(list(wanted)),
+            TransactionLine.credit > 0,
+        )
+    )
+    for run_id, line, account_id in rows:
+        out.setdefault(run_id, {})[wanted[line]] = account_id
+    return out
+
+
+def _accounts(db, amounts: dict[int, Decimal]) -> list[dict]:
+    """The accounts a line is owed from: what the quarter's runs credited to
+    each for it, and what the account holds now, whatever put it there. A
+    payment recorded against the account brings its balance down."""
+    out = []
+    for account_id, amount in amounts.items():
+        balance = (
+            db.query(
+                func.coalesce(func.sum(TransactionLine.credit), 0)
+                - func.coalesce(func.sum(TransactionLine.debit), 0)
+            )
+            .filter(TransactionLine.account_id == account_id)
+            .scalar()
+        )
+        out.append(
+            {
+                "account_id": account_id,
+                "account": label_for(db.get(Account, account_id), db),
+                "amount": float(_q(amount)),
+                "balance": float(_q(balance)),
+            }
+        )
+    return out
+
+
+def _state_item_lines(
+    db, stubs: list, due: date
+) -> tuple[list[dict], Decimal, list[dict] | None]:
+    """The state items the quarter's runs posted to accounts of their own
+    (#1731): a line each, their total (which comes out of the "State Other"
+    line), and the accounts that line is still owed from. ([], 0, None) for
+    a company that never chose an account, whose report is as it was."""
+    from app.services.payroll_accounts import chosen_state_items
+
+    posted = _posted_to(db, stubs)
+    own: dict[str, dict[int, Decimal]] = {}
+    umbrella: dict[int, Decimal] = {}
+    for s in stubs:
+        accounts = posted.get(s.pay_run_id, {})
+        # what the stub put with "State Other", less what went elsewhere
+        left = (
+            _q(s.state_other_employee)
+            + _q(s.state_other_employer)
+            - _q(employee_unemployment(s))
+            - stub_total(s)
+        )
+        for key, amount in state_items.amounts(s).items():
+            if key in accounts:
+                into = own.setdefault(key, {})
+                into[accounts[key]] = into.get(accounts[key], Decimal("0")) + amount
+                left -= amount
+        if left > 0 and "" in accounts:
+            umbrella[accounts[""]] = umbrella.get(accounts[""], Decimal("0")) + left
+    if not own and not chosen_state_items(db):
+        return [], Decimal("0"), None
+    lines = []
+    total = Decimal("0")
+    for item in state_items.STATE_ITEMS:
+        if item.key not in own:
+            continue
+        amount = _q(sum(own[item.key].values(), Decimal("0")))
+        total += amount
+        lines.append(
+            {
+                "form": item.short,
+                "agency": state_name(item.state),
+                "description": item.label,
+                "amount": float(amount),
+                # an opening balance keeps a state's other items in one
+                # figure, so the old payroll's part stays in "State Other"
+                "prior_system": 0.0,
+                "due": float(amount),
+                "due_date": due.isoformat(),
+                "accounts": _accounts(db, own[item.key]),
+            }
+        )
+    return lines, total, _accounts(db, umbrella)
+
+
 def compute_tax_liability(db, year: int, quarter: int) -> dict:
     """Return the payroll tax liability schedule for one calendar quarter."""
     if quarter not in (1, 2, 3, 4):
@@ -114,6 +224,8 @@ def compute_tax_liability(db, year: int, quarter: int) -> dict:
         - local
         - employee_ui
     )
+
+    item_lines, items_total, other_accounts = _state_item_lines(db, stubs, due)
 
     # Opening balances (#433): the old system's share of this quarter. The
     # 941 for the quarter reports it (line 12), so the schedule carries it
@@ -175,10 +287,13 @@ def compute_tax_liability(db, year: int, quarter: int) -> dict:
             "State Other",
             "State",
             "State disability / paid-leave / L&I premiums",
-            state_other,
+            state_other - items_total,
             "other",
         ),
     ]
+    if other_accounts is not None:
+        liabilities[-1]["accounts"] = other_accounts
+    liabilities += item_lines
     liabilities += _local_lines(stubs, end, due)
     total_due = _q(federal_941 + futa + suta + state_income + state_other + local)
     total_prior = _q(sum(prior.values(), Decimal("0")))

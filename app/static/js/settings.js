@@ -478,6 +478,30 @@ const SettingsPage = {
         return h;
     },
 
+    // The state items (#1731), drawn as the pieces above are: those of the
+    // states this company pays people in, and any with an account chosen, in
+    // view; the other states' behind one line, still in the form, so Save
+    // keeps what they hold.
+    _payrollStateItemsHtml(data) {
+        const items = data && Array.isArray(data.state_pieces) ? data.state_pieces : [];
+        if (!items.length) return '';
+        const draw = (pieces) => SettingsPage._payrollAccountsHtml({ pieces, choices: data.choices });
+        const used = items.filter(p => p.in_use);
+        const rest = items.filter(p => !p.in_use);
+        let h = '<div role="group" aria-labelledby="settings-h-payroll-state-items" aria-describedby="settings-payroll-state-items-help">';
+        h += '<h4 id="settings-h-payroll-state-items" style="margin:12px 0 4px; font-size:12px;">State payroll items</h4>';
+        if (used.length) h += draw(used);
+        if (rest.length) {
+            h += '<details id="settings-payroll-other-states"><summary>' + (used.length ? 'Other states' : 'Every state') + '</summary>' + draw(rest) + '</details>';
+        }
+        return h + '</div>';
+    },
+    // the note's entry for them, when they are drawn
+    _payrollStateItemsEntry(data) {
+        if (!SettingsPage._payrollStateItemsHtml(data)) return [];
+        return [{ name: 'State payroll items', id: 'settings-payroll-state-items-help', text: 'Disability, paid leave, workers’ compensation and the like, withheld from the employee, charged to you, or both. Each posts with Other payroll deductions payable unless it is given a liability account of its own here, so what is owed to each agency can be kept apart. An amount already posted stays in the account it is in: pay it from there.' }];
+    },
+
     // Each piece's hint from the server, as entries of the Payroll Accounts
     // note (#977): the piece's own name over it.
     _payrollAccountEntries(data) {
@@ -1307,8 +1331,10 @@ const SettingsPage = {
                         the bank against that account. A run already processed keeps the accounts it posted to,
                         and voiding it reverses those.` },
                         ...SettingsPage._payrollAccountEntries(payrollAccounts),
+                        ...SettingsPage._payrollStateItemsEntry(payrollAccounts),
                     ])}</div>
                     ${SettingsPage._payrollAccountsHtml(payrollAccounts)}
+                    ${SettingsPage._payrollStateItemsHtml(payrollAccounts)}
                 </div>
 
                 <div class="settings-section" data-group="payroll" data-feature="payroll"${SettingsPage._featureHidden(s, 'payroll')} id="settings-leave-employer-share" role="group" aria-labelledby="settings-h-leave-employer-share">

@@ -451,6 +451,29 @@ DEFAULT_SETTINGS = {
     "payroll_futa_account_id": "",
     "payroll_suta_account_id": "",
     "payroll_other_deductions_account_id": "",
+    # A state item's own liability account (#1731), "" for the account the
+    # other deductions post to; one per item of services/state_items.py.
+    "payroll_state_ca_sdi_account_id": "",
+    "payroll_state_co_famli_account_id": "",
+    "payroll_state_ct_paid_leave_account_id": "",
+    "payroll_state_de_paid_leave_account_id": "",
+    "payroll_state_dc_pfl_account_id": "",
+    "payroll_state_hi_tdi_account_id": "",
+    "payroll_state_me_pfml_account_id": "",
+    "payroll_state_md_famli_account_id": "",
+    "payroll_state_ma_pfml_account_id": "",
+    "payroll_state_mn_paid_leave_account_id": "",
+    "payroll_state_nj_tdi_account_id": "",
+    "payroll_state_nj_fli_account_id": "",
+    "payroll_state_ny_sdi_account_id": "",
+    "payroll_state_ny_pfl_account_id": "",
+    "payroll_state_or_paid_leave_account_id": "",
+    "payroll_state_or_transit_account_id": "",
+    "payroll_state_ri_tdi_account_id": "",
+    "payroll_state_vt_child_care_account_id": "",
+    "payroll_state_wa_pfml_account_id": "",
+    "payroll_state_wa_cares_account_id": "",
+    "payroll_state_wa_lni_account_id": "",
     # The paid-leave employer share as the agency determined it (#825):
     # "yes" (ESD / OED determined it applies), "no" (it does not), or
     # "headcount", the pay run's own count (Washington PFML from 50

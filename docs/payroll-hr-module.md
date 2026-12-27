@@ -394,6 +394,26 @@ nothing posts exactly as before. The table is
 | FUTA payable | `payroll_futa_account_id` | a liability | 2350 (2300) |
 | SUTA payable (the employer's state unemployment, and the employee's share in Alaska, New Jersey and Pennsylvania) | `payroll_suta_account_id` | a liability | 2360 (2300) |
 | Other payroll deductions payable (garnishments, state taxes other than income tax and unemployment, deductions typed on a stub) | `payroll_other_deductions_account_id` | a liability | 2370 (2300) |
+| Each state item: disability, paid leave, workers' compensation, transit and the like (#1731) | `payroll_state_<state>_<item>_account_id`, such as `payroll_state_wa_pfml_account_id` | a liability | wherever Other payroll deductions payable posts |
+
+**State items (#1731).** `app/services/state_items.py` lists every state item
+a pay run can post, by state and program; the employee's part and the
+employer's are one item. With an account chosen, a run credits the item there
+on a line of its own and takes it out of Other payroll deductions payable;
+the expense and the paycheck are the same either way. Garnishments, a flat
+local tax rate and deductions typed on a stub have no such setting, and the
+employee's share of state unemployment is the SUTA payable account's. An item
+whose chosen account no longer works stops only a run that owes that item.
+
+Entries already posted stay where they are when a setting changes. The
+payroll tax liability schedule, `GET /api/tax-forms/liability`, reads each
+run's own entry: an item posted to its own account has a line (`WA PFML`)
+with `accounts`, each with the `amount` the quarter's runs put there and the
+account's `balance` now, and `State Other` keeps what was posted to the shared
+account, with `accounts` of its own. A payment is a check, expense, bill or
+journal entry against that account, and brings its `balance` down; `due` is
+what the quarter's pay runs owe, before payments. For a company that has
+never chosen an account the response has no `accounts` and is as it was.
 
 Reimbursements (6140, else 6950) and benefit codes (each code's own
 accounts, 6150 for the rest) are not settings. The save refuses an account

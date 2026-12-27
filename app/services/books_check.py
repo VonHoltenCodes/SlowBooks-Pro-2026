@@ -1168,11 +1168,12 @@ def run_liabilities(run: PayRun) -> Decimal:
 def _payroll_liability_accounts(db: Session) -> list[int]:
     """The liability accounts payroll owes from: every liability a pay run's
     entry ever credited, the payables the Payroll Accounts settings post to
-    (their seeded defaults when none is chosen) and 2300 Payroll
-    Liabilities with every liability under it. Bank and card accounts
-    never."""
+    (their seeded defaults when none is chosen), the accounts chosen for
+    the state items (#1731), and 2300 Payroll Liabilities with every
+    liability under it. Bank and card accounts never."""
     from app.services.payroll_accounts import PIECES, default_account, posting_accounts
     from app.services.payroll_accounts import PayrollAccountProblem
+    from app.services.payroll_accounts import chosen_state_items
 
     ids: set[int] = set()
     ids |= {
@@ -1189,6 +1190,7 @@ def _payroll_liability_accounts(db: Session) -> list[int]:
             acct = default_account(db, piece)
             if acct is not None:
                 ids.add(acct.id)
+    ids |= set(chosen_state_items(db).values())
     # the umbrella the seeded liability pieces sit under (2300 Payroll
     # Liabilities), read from the pieces themselves rather than by number
     umbrellas = {

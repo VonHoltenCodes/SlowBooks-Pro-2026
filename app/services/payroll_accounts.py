@@ -13,6 +13,11 @@ so a company that pays the wages later had no way to hold them in 2300
 Payroll Liabilities. It now takes a bank account or a liability. The other
 pieces take an expense (or cost of goods sold) account or a liability, as
 the seeded one is.
+
+Each state item (disability, paid leave, workers' compensation, transit) is
+a piece too (#1731), kept apart from the others in STATE_PIECES: with no
+account chosen it is part of Other payroll deductions payable, wherever that
+posts, and a run looks one up only when it owes the item.
 """
 
 from dataclasses import dataclass
@@ -20,9 +25,12 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session
 
 from app.models.accounts import Account, AccountType
+from app.models.payroll import Employee, PayStub
+from app.models.settings import Settings
 from app.services.account_label import label_for
 from app.services.control_accounts import also_name_ok, is_control_account
 from app.services.settings_service import get_setting_raw
+from app.services.state_items import STATE_ITEMS
 
 # Where the pickers are, for a sentence that sends someone to fix a choice.
 SETTINGS_PLACE = "Settings → Payroll Accounts"
@@ -105,10 +113,17 @@ PIECES: tuple[PostingPiece, ...] = (
         ("liability",),
         ("2370", "2300"),
         "Garnishments, state taxes other than income tax and unemployment, and "
-        "deductions typed on a stub with no benefit code.",
+        "deductions typed on a stub with no benefit code. A state item given "
+        "an account of its own below posts there instead.",
     ),
 )
-PIECE_BY_KEY = {piece.key: piece for piece in PIECES}
+OTHER_DEDUCTIONS_KEY = "payroll_other_deductions_account_id"
+# One per state item (#1731); its default is wherever Other payroll
+# deductions payable posts, so `numbers` is not its own to say.
+STATE_PIECES: tuple[PostingPiece, ...] = tuple(
+    PostingPiece(item.key, item.label, ("liability",), ()) for item in STATE_ITEMS
+)
+PIECE_BY_KEY = {piece.key: piece for piece in PIECES + STATE_PIECES}
 KINDS = ("bank", "liability", "expense")
 
 _WANTED = {
@@ -203,6 +218,23 @@ class PayrollAccountProblem(ValueError):
     where to fix it."""
 
 
+def _chosen_account(db: Session, piece: PostingPiece) -> Account | None:
+    """The account chosen for the piece, None when none is; raises
+    PayrollAccountProblem when the one chosen no longer works."""
+    raw = get_setting_raw(db, piece.key)
+    if not raw:
+        return None
+    acct_id = parse_id(raw)
+    acct = db.get(Account, acct_id) if acct_id is not None else None
+    problem = account_problem(acct, piece, db)
+    if problem:
+        raise PayrollAccountProblem(
+            f"{problem} Choose another under {SETTINGS_PLACE}, then "
+            "process the pay run again."
+        )
+    return acct
+
+
 def posting_accounts(db: Session) -> dict[str, int | None]:
     """The account id each piece posts to: the chosen account when one is
     set, else the first seeded default in the chart (None when neither is
@@ -212,21 +244,46 @@ def posting_accounts(db: Session) -> dict[str, int | None]:
     else."""
     out: dict[str, int | None] = {}
     for piece in PIECES:
-        raw = get_setting_raw(db, piece.key)
-        if raw:
-            acct_id = parse_id(raw)
-            acct = db.get(Account, acct_id) if acct_id is not None else None
-            problem = account_problem(acct, piece, db)
-            if problem:
-                raise PayrollAccountProblem(
-                    f"{problem} Choose another under {SETTINGS_PLACE}, then "
-                    "process the pay run again."
-                )
-            out[piece.key] = acct.id
-        else:
-            acct = default_account(db, piece)
-            out[piece.key] = acct.id if acct is not None else None
+        chosen = _chosen_account(db, piece)
+        if chosen is None:
+            chosen = default_account(db, piece)
+        out[piece.key] = chosen.id if chosen is not None else None
     return out
+
+
+def state_item_accounts(db: Session, keys) -> dict[str, int]:
+    """The account chosen for each of these state items (#1731), by its
+    settings key. One with none chosen is left out: it posts with the other
+    deductions. A chosen account that no longer works raises
+    PayrollAccountProblem, as for every piece; only the items asked for are
+    looked at, so another state's never stops a run."""
+    out: dict[str, int] = {}
+    for piece in STATE_PIECES:
+        if piece.key in keys:
+            chosen = _chosen_account(db, piece)
+            if chosen is not None:
+                out[piece.key] = chosen.id
+    return out
+
+
+def chosen_state_items(db: Session) -> dict[str, int]:
+    """Every state item with an account saved for it, working or not: the
+    settings keys and the account ids they hold."""
+    rows = db.query(Settings.key, Settings.value).filter(
+        Settings.key.in_([piece.key for piece in STATE_PIECES])
+    )
+    found = {key: parse_id(value) for key, value in rows if value}
+    return {key: acct_id for key, acct_id in found.items() if acct_id is not None}
+
+
+def _states_paid(db: Session) -> set[str]:
+    """The states this company runs payroll in: where its employees work and
+    where any stub was worked."""
+    return {
+        (state or "").strip().upper()
+        for column in (Employee.work_state, PayStub.work_state)
+        for (state,) in db.query(column).distinct()
+    } - {""}
 
 
 def describe(db: Session) -> dict:
@@ -236,7 +293,10 @@ def describe(db: Session) -> dict:
     posts to when none is chosen, and, when the chosen account no longer
     works, the sentence that says so; and, per kind, the active accounts a
     piece of that kind may be pointed at, labelled as the company labels
-    accounts."""
+    accounts. `state_pieces` are the state items (#1731) in the same shape,
+    each with its `state` and `in_use`: an account is chosen for it, or the
+    company pays people in that state. Its default is the account Other
+    payroll deductions payable posts to."""
     from app.services.settings_service import use_account_numbers
     from app.services.account_label import account_label
 
@@ -248,28 +308,40 @@ def describe(db: Session) -> dict:
             "label": account_label(acct.account_number, acct.name, numbered, " "),
         }
 
-    pieces = []
-    for piece in PIECES:
+    def described(piece, default):
         raw = get_setting_raw(db, piece.key) or ""
-        default = default_account(db, piece)
-        problem = ""
+        acct = problem = None
         if raw:
             acct_id = parse_id(raw)
             acct = db.get(Account, acct_id) if acct_id is not None else None
             problem = account_problem(acct, piece, db)
-        pieces.append(
-            {
-                "key": piece.key,
-                "label": piece.label,
-                "hint": piece.hint,
-                "kinds": list(piece.kinds),
-                "wanted": wanted(piece),
-                "chosen": raw,
-                "problem": problem,
-                "default": words(default) if default is not None else None,
-            }
-        )
+        return acct, {
+            "key": piece.key,
+            "label": piece.label,
+            "hint": piece.hint,
+            "kinds": list(piece.kinds),
+            "wanted": wanted(piece),
+            "chosen": raw,
+            "problem": problem or "",
+            "default": words(default) if default is not None else None,
+        }
+
+    pieces = []
+    other = None  # where the state items with no account of their own post
+    for piece in PIECES:
+        default = default_account(db, piece)
+        acct, row = described(piece, default)
+        pieces.append(row)
+        if piece.key == OTHER_DEDUCTIONS_KEY:
+            other = acct or default
+    states = _states_paid(db)
+    state_pieces = []
+    for item, piece in zip(STATE_ITEMS, STATE_PIECES):
+        _acct, row = described(piece, other)
+        row["state"] = item.state
+        row["in_use"] = bool(row["chosen"]) or item.state in states
+        state_pieces.append(row)
     choices = {
         kind: [words(acct) for acct in eligible_accounts(db, kind)] for kind in KINDS
     }
-    return {"pieces": pieces, "choices": choices}
+    return {"pieces": pieces, "state_pieces": state_pieces, "choices": choices}
