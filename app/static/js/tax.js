@@ -262,6 +262,65 @@ const TaxPage = {
 };
 
 /**
+ * Sales Tax (#1830): what is owed, the payments made and the way to pay,
+ * on a page of its own. Paying sales tax was a button on Tax Reports, the
+ * income tax worksheet, where nobody looked for it. The payment form is the
+ * same one (TaxPage.showPaySalesTax); the report is the Report Center's.
+ */
+const SalesTaxPage = {
+    async render() {
+        const [balSheet, journal] = await Promise.all([
+            API.get('/reports/balance-sheet'),
+            API.get('/journal?source_type=sales_tax_payment&start_date=1900-01-01&limit=500'),
+        ]);
+        const payable = (balSheet.liabilities || []).find(l => l.account_number === '2200');
+        const owed = payable ? Number(payable.amount) || 0 : 0;
+        const rows = (journal.entries || []).map(e => {
+            const credits = (e.lines || []).filter(l => Number(l.credit) > 0);
+            // the bank or card line is posted first; a collection allowance after it
+            const sent = credits.length ? Number(credits[0].credit) : 0;
+            const kept = credits.slice(1).reduce((sum, l) => sum + Number(l.credit), 0);
+            return {
+                id: e.id, date: e.date, reference: e.reference || '',
+                paid_from: credits.length ? credits[0].account_name : '',
+                sent, kept, voided: !!e.voided,
+            };
+        });
+        const header = `
+            <div class="page-header">
+                <h2>Sales Tax</h2>
+            </div>
+            <div class="toolbar">
+                <button class="btn btn-primary" onclick="TaxPage.showPaySalesTax()">Pay Sales Tax</button>
+                <a class="btn btn-secondary" href="#/reports/sales-tax">Sales Tax Report</a>
+            </div>
+            <div style="margin:12px 0; padding:8px; background:var(--primary-light); border-radius:4px;">
+                <strong>Sales Tax Payable:</strong> ${formatCurrency(Math.abs(owed))} ${owed < -0.004 ? 'paid ahead' : 'owed'}
+            </div>
+            <h3 id="sales-tax-payments-heading">Payments made</h3>`;
+        if (!rows.length) {
+            return header + '<div class="empty-state"><p>No sales tax payments recorded yet.</p></div>';
+        }
+        return header + listViewHtml({
+            id: 'sales-tax-payments',
+            labelledBy: 'sales-tax-payments-heading',
+            columns: [{ label: 'Date', key: 'date' }, { label: 'Reference', key: 'reference' }, { label: 'Paid From', key: 'paid_from' },
+                { label: 'Sent', cls: 'amount', key: 'sent' }, { label: 'Allowance Kept', cls: 'amount', key: 'kept' }, 'Actions'],
+            sort: { id: 'sales-tax-payments', column: 'date', direction: 'desc' },
+            items: rows,
+            row: r => `<tr data-id="${Number(r.id)}">
+                <td>${formatDate(r.date)}</td>
+                <td>${escapeHtml(r.reference)}</td>
+                <td>${escapeHtml(r.paid_from)}</td>
+                <td class="amount">${formatCurrency(r.sent)}</td>
+                <td class="amount">${r.kept ? formatCurrency(r.kept) : ''}</td>
+                <td class="actions">${r.voided ? statusBadge('void') + ' ' : ''}<a class="btn btn-sm btn-secondary" href="#/journal/${Number(r.id)}">View Entry</a></td>
+            </tr>`,
+        });
+    },
+};
+
+/**
  * Tax Lines (#1574): each worksheet's lines, which account is on which, and
  * the worksheet the Tax Reports page draws. A worksheet nobody has changed
  * is its starting set as shipped; the first change saves it. Changing lines

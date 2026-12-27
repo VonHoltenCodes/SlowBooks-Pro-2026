@@ -95,6 +95,7 @@ const FastRack = {
         { id: 'reports', label: 'Reports', kind: 'nav', target: '#/reports', page: 'reports' },
         { id: 'analytics', label: 'Analytics & AI', kind: 'nav', target: '#/analytics', page: 'analytics' },
         { id: 'tax', label: 'Tax Reports', kind: 'nav', target: '#/tax', page: 'tax' },
+        { id: 'sales_tax', label: 'Sales Tax', kind: 'nav', target: '#/sales-tax', page: 'sales-tax' },
         { id: 'settings', label: 'Settings', kind: 'nav', target: '#/settings', page: 'settings' },
         { id: 'audit', label: 'Audit Log', kind: 'nav', target: '#/audit', page: 'audit' },
         { id: 'companies', label: 'Companies', kind: 'nav', target: '#/companies', page: 'companies' },

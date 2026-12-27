@@ -68,6 +68,7 @@ SECTIONS = {
         "reports",
         "analytics",
         "tax",
+        "sales-tax",  # its own page since #1830
     ],
     "System": ["settings", "audit", "companies", "migrate", "iif", "csv"],
 }

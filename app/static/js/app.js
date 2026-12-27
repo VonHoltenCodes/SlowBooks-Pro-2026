@@ -84,6 +84,8 @@ const App = {
         // Phase 5: Advanced Integration
         '/tax':           { page: 'tax',             label: 'Tax Reports',        render: () => TaxPage.render() },
         '/tax/lines':     { page: 'tax',             label: 'Tax Lines',          render: () => TaxLinesPage.render() },
+        // Sales tax on a page of its own (#1830): what is owed, the payments, Pay Sales Tax
+        '/sales-tax':     { page: 'sales-tax',       label: 'Sales Tax',          render: () => SalesTaxPage.render() },
         // Phase 6: Ambitious
         '/companies':     { page: 'companies',       label: 'Companies',          render: () => CompaniesPage.render() },
         '/employees':     { page: 'employees',       label: 'Employees',          render: () => EmployeesPage.render() },
@@ -3149,7 +3151,8 @@ const App = {
     MOVED_SECTIONS: {
         'section:Payroll & HR': ['hr-onboarding', 'hr-time-entries', 'hr-pto', 'hr-benefits', 'hr-earnings', 'hr-deductions', 'hr-tax-forms', 'reseller-permits'],
         'section:Banking': ['section:Banking', 'fixed-assets', 'opening-balances', 'migrate'],
-        'section:Accounting': ['accounts', 'journal', 'classes', 'releases', 'functional-allocations', 'budgets', 'reports', 'analytics', 'tax'],
+        // 'sales-tax' (#1830) was a button on Tax Reports then, so it goes where 'tax' goes
+        'section:Accounting': ['accounts', 'journal', 'classes', 'releases', 'functional-allocations', 'budgets', 'reports', 'analytics', 'tax', 'sales-tax'],
         'section:System': ['audit', 'companies'],
     },
 
