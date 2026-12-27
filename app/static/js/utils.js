@@ -4901,7 +4901,7 @@ const AttachmentPreview = {
         const name = escapeHtml(a.filename);
         if (a.missing) return `<span>${name}</span>`;
         const preview = ['application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(a.mime_type);
-        return `<a href="/api/attachments/download/${Number(a.id)}" target="_blank" rel="noopener"${preview ? ` data-preview-file="${a.mime_type}"` : ''}>${name}</a>`;
+        return `<a href="/api/attachments/download/${Number(a.id)}" target="_blank" rel="noopener"${preview ? ` data-preview-file="${escapeHtml(a.mime_type)}"` : ''}>${name}</a>`;
     },
     async matches(blob) {
         const bytes = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
