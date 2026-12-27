@@ -24,16 +24,19 @@ desktop app.
    only where you are registered. Which states those are is your decision, or
    your accountant's; SlowBooks Pro does not keep them.
 2. Create a **restricted key** for SlowBooks Pro alone, with these permissions
-   and no others:
+   and no others. (Stripe may call it a secret key with **custom permissions**.
+   What matters is that it starts with `rk_`; one that starts with `sk_` can do
+   everything, and is refused here.)
 
 | Permission | Access | Why |
 |---|---|---|
 | Customers | Write | Your customer's name, email and address |
 | Invoices | Write | Make, send, void and read the invoice |
 | Credit notes | Read | Credit notes you make at Stripe |
-| Charges and Refunds | Read | What was paid and refunded |
+| Charges and Refunds | Read | What was paid, refunded and disputed |
 | PaymentIntents | Read | A payment that failed, and which charge paid |
 | Balance | Read | Stripe's fee on each payment |
+| Tax rates | Read | The name and percent of the tax Stripe charged. Without it the tax is right and has no name |
 | Tax settings | Read | **Check connection** |
 
 Try it first in a Stripe **sandbox**, whose restricted key is a test key, **and
@@ -49,8 +52,9 @@ administrator's):
 1. Paste your restricted key in **Restricted Key** and save. It is stored
    encrypted and never shown again; the screen says only that a live or a test
    key is saved. A secret key is refused.
-2. Click **Check connection**. It says whether the key works, whether Stripe
-   Tax is set up, and the states you collect in. It changes nothing.
+2. Click **Check connection**. It says whether the key works and can read what
+   it must, whether Stripe Tax is set up, and the states you collect in. It
+   changes nothing, so it can't tell whether the key may write.
 3. Set **Send invoices through Stripe** to **Enabled** and save.
 
 ### 3. Your items and customers
@@ -60,7 +64,12 @@ administrator's):
   *General - Tangible Goods* for a product or material. Enter another code
   where one fits better; Stripe lists them in its
   [tax codes](https://docs.stripe.com/tax/tax-codes). An item with a shipping
-  code (`txcd_92010001`) goes on as the invoice's shipping cost.
+  code (`txcd_92010001`) goes on as the invoice's shipping cost. Stripe has more
+  than one shipping code and taxes them differently, so pick the one that says
+  what you charge for.
+- A **Stripe product id** is for an item that is also a product in your Stripe
+  account. The product's own tax code there decides the tax, so leave **Stripe
+  tax code** blank. With both filled in, the tax code is what is sent.
 - **Customers** need an email address and a full United States street address
   with its ZIP code. A **Tax exempt** customer is exempt at Stripe too.
 
@@ -82,10 +91,16 @@ it names the address Stripe emails. Then:
    what the invoice had here. No rate of yours is put on top.
 4. Stripe emails it.
 
-The box then shows Stripe's invoice number, the tax by state, county and city,
-and Stripe's page for the invoice. Your own invoice number stays, and is in the
-footer of Stripe's. A quantity with a fraction (1.5 hours) goes as one line at
-the line's amount, with the quantity in its words.
+The box then shows Stripe's invoice number, the tax as Stripe names it (one
+combined rate, or a part for each jurisdiction), and Stripe's page for the
+invoice. Your own invoice number stays, and is in the footer of Stripe's. A
+quantity with a fraction (1.5 hours) goes as one line at the line's amount, with
+the quantity in its words. Stripe takes 500 characters on a line and longer
+words are cut; notes over 500 characters go in the footer. The question before
+sending says when something is cut.
+
+Stripe uses the invoice's date for the tax. An invoice dated before your
+registration in a state began gets no tax there.
 
 SlowBooks Pro does not email that invoice too, adds no late fee to it, and takes
 its Pay Online link away, so it can't be paid twice. Stripe sends no reminders
@@ -114,8 +129,8 @@ is asked about for 120 days, for its refunds; after that, use **Check Stripe**.
 |---|---|
 | A payment, whole or in part | A payment on the invoice into **Stripe Clearing**, with Stripe's fee in **Merchant Account Fees** |
 | A payment that failed | A note on the invoice |
-| A credit note | A credit memo with the sales tax Stripe gave back, taken off the invoice when it is still owed |
-| A refund | A refund of a credit memo, out of Stripe Clearing, with any fee Stripe charged for it. Stripe keeps the fee on the first payment, so it stays an expense |
+| A credit note | A credit memo with the sales tax in it, taken off the invoice when it is still owed |
+| A refund | A refund of a credit memo with its share of the sales tax, out of Stripe Clearing, with any fee Stripe charged for it. Stripe keeps the fee on the first payment, so it stays an expense |
 | Voided | The invoice is voided here |
 | Marked uncollectible | The balance is written off to Bad Debt Expense |
 | Marked paid outside Stripe | A note: enter that money with Receive Payment |
@@ -125,16 +140,27 @@ account** is on for the Pay Online link. When Stripe's payout reaches your bank,
 record it as [setup-stripe.md](setup-stripe.md#how-it-posts) describes, and the
 clearing account comes back to zero.
 
-**Refund with a credit note when tax should go back.** Stripe takes no sales tax
-back for a refund made without one, so none is taken back here, and the invoice
-says so.
+**The sales tax in a refund.** A credit note for lines of the invoice gives back
+the tax of those lines. A refund without a credit note, or a credit note for an
+amount, gives back tax in proportion: refund half of the invoice and half of its
+tax goes back. That is how Stripe Tax
+[reports it](https://docs.stripe.com/tax/invoicing/refunds). To give back the tax
+of one line only, make the credit note for that line.
+
+**An uncollectible invoice** keeps its sales tax in Sales Tax Payable here, while
+Stripe Tax takes it off its reports. States have their own rules for tax on a bad
+debt; when yours lets you take it back, enter that with a journal entry.
 
 A credit memo made this way puts no stock back on the shelf. If the goods came
 back, enter an inventory adjustment.
 
 **Disputes are not recorded.** The invoice says that a payment is disputed.
 Answer the dispute at Stripe, and enter what it takes with a journal entry to
-Stripe Clearing.
+Stripe Clearing. Stripe Tax does not give the sales tax back for a dispute you
+lose.
+
+**Stripe's charges for Invoicing and Tax**, apart from the fee on each payment,
+are not recorded. Enter them from Stripe's statement.
 
 ### Sales tax
 

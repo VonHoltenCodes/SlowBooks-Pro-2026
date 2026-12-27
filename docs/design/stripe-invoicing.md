@@ -1,7 +1,8 @@
 # Stripe Invoicing — design notes
 
-Status: BUILT (#1692), tested against a double of Stripe only. **Nothing here
-has been run against a real Stripe account.** The guide for users is
+Status: BUILT (#1692), and run on 2026-12-27 against Stripe's test mode, in a
+sandbox with Stripe Tax on and one registration (Illinois). What that showed, and
+what it could not, is under [Seen at Stripe](#seen-at-stripe). The guide for users is
 [../stripe-invoicing.md](../stripe-invoicing.md).
 
 An invoice written here is sent by Stripe as Stripe's own, Stripe Tax works out
@@ -35,9 +36,9 @@ permissions named in the guide, from Stripe's
 |---|---|---|
 | `POST /v1/customers`, `POST /v1/customers/{id}` | Name, email, address, shipping, `tax_exempt`, `tax[validate_location]=immediately` | [create](https://docs.stripe.com/api/customers/create), [update](https://docs.stripe.com/api/customers/update) |
 | `POST /v1/invoices` | The draft: `collection_method=send_invoice`, `days_until_due`, `auto_advance=false`, `automatic_tax[enabled]`, `pending_invoice_items_behavior=exclude`, `shipping_cost`, `effective_at`, `metadata` | [create](https://docs.stripe.com/api/invoices/create) |
-| `POST /v1/invoiceitems` | One line: `unit_amount_decimal`, `quantity`, `tax_behavior=exclusive`, `tax_code`, or `price_data` with the item's product | [create](https://docs.stripe.com/api/invoiceitems/create) |
+| `POST /v1/invoiceitems` | One line: `unit_amount_decimal`, `quantity`, `tax_behavior=exclusive`, `tax_code`; or `price_data` with the item's product and no `tax_code`. Sent last line first | [create](https://docs.stripe.com/api/invoiceitems/create) |
 | `GET /v1/invoices/{id}` | `status`, `number`, `total`, `total_excluding_tax`, `total_taxes`, `shipping_cost`, `automatic_tax[status]`, `hosted_invoice_url`, `amount_paid_off_stripe` | [the invoice](https://docs.stripe.com/api/invoices/object) |
-| `GET /v1/invoices/{id}/lines` | Each line's `taxes[].taxable_amount` | [the line](https://docs.stripe.com/api/invoice-line-item/object) |
+| `GET /v1/invoices/{id}/lines`, `GET /v1/credit_notes/{id}/lines` | Each line's `taxes[].taxable_amount` | [the line](https://docs.stripe.com/api/invoice-line-item/object) |
 | `GET /v1/invoices?customer=` | Finding an invoice whose answer was lost, by `metadata[slowbooks_key]` | [list](https://docs.stripe.com/api/invoices/list) |
 | `POST /v1/invoices/{id}/finalize`, `/send`, `/void`, `/mark_uncollectible` | The steps after the draft | [finalize](https://docs.stripe.com/api/invoices/finalize), [send](https://docs.stripe.com/api/invoices/send), [void](https://docs.stripe.com/api/invoices/void), [uncollectible](https://docs.stripe.com/api/invoices/mark_uncollectible) |
 | `DELETE /v1/invoices/{id}` | A draft given up | [delete](https://docs.stripe.com/api/invoices/delete) |
@@ -91,36 +92,57 @@ difference never reaches a final invoice. The final one is compared again.
   account with the fee (#583). Always clearing, whatever the Pay Online link is
   set to: the fee and the later payout need it.
 - **A credit note**: a credit memo over the invoice's lines in proportion, with
-  the tax Stripe took back.
+  the tax Stripe took back. One for an amount and not for lines shows no tax in
+  Stripe's answer; its tax is worked out as a refund's is.
 - **A refund**: a refund of a credit memo, paid out of clearing. One made without
-  a credit note gets a credit memo with no tax, because Stripe Tax takes none
-  back for it.
+  a credit note gets a credit memo with its share of the tax not given back yet,
+  since Stripe Tax "adjusts your tax liability in proportion to the refunded
+  amount" from "the remaining amounts"
+  ([refunds](https://docs.stripe.com/tax/invoicing/refunds)). Stripe does this
+  line by line; here it is done on the invoice's total, so a cent can differ.
+- **A credit note made for a refund already recorded** is the same event, at
+  Stripe Tax too: nothing more is posted, and a difference is told.
+- **Uncollectible**: the balance goes to bad debt, tax and all, though Stripe Tax
+  takes the tax off its reports. The invoice says so.
 
 Stored balances and the cash basis follow from those rows
 ([one-definition.md](one-definition.md)); nothing here writes one.
 
-## Not verified
+## Seen at Stripe
 
-Stripe's pages do not settle these, or they were only read and never seen. Each
-needs a real test account before this ships.
+Run in test mode on 2026-12-27, with version `2026-12-16.endive`:
 
-1. That `total_excluding_tax` includes shipping, and `total_taxes` the tax on it.
-2. That a draft read right after its lines are added already has its totals.
-3. `tax_code` beside `price_data` on an invoice item.
-4. An empty `shipping` clearing the customer's shipping address.
-5. `days_until_due=0`, and `effective_at` in the past.
-6. A line of $0.00.
-7. The longest line, description and footer Stripe takes. Lines are cut at 500
-   characters.
-8. The order Stripe shows the lines in.
-9. How soon a payment's balance transaction, and so its fee, can be read.
-   Without one, the payment waits for the next check.
-10. The answer for an invoice marked paid outside Stripe
-    (`amount_paid_off_stripe`).
-11. `total_taxes[].tax_rate_details.tax_rate` opening up with `expand`.
-12. That a refund without a credit note changes nothing in Stripe Tax's reports.
-13. That the permissions in the guide are enough, for an item with a Stripe
-    product id too.
+1. `total_excluding_tax` includes shipping, and `total_taxes` the tax on it.
+2. A draft read right after its lines were added had its totals every time.
+3. `tax_code` beside `price_data` is refused (400). An item with a product id and
+   no tax code is sent by its product; with a tax code, by the code, and the
+   product id is kept in the line's metadata. Changing the tax code of a line made
+   from a product **changes the product itself**, so that is never done.
+4. An empty `shipping` clears the customer's shipping address.
+5. `days_until_due=0` makes it due the same day. A past `effective_at` is taken,
+   and is the date the tax is worked out for: before the registration began, none.
+6. A line of $0.00 is taken.
+7. The longest: a line 500 characters, the description 500, the footer 5000, a
+   customer's name 256, a metadata value 500.
+8. Stripe shows the newest line on top, so the lines are sent last first.
+9. The fee could be read from under a second to about three seconds after a
+   payment. Once it could not yet, and the next check recorded the payment.
+10. `amount_paid_off_stripe` is in the answer only when expanded.
+11. `total_taxes[].tax_rate_details.tax_rate` opens up with `expand`. Illinois
+    came as one combined rate and not a part for each jurisdiction.
+12. A refund without a credit note **does** change Stripe Tax's reports, by
+    Stripe's own pages; so does an uncollectible mark. The reports lag by a day or
+    more, so the figures were not yet compared with one.
+13. Each request was matched with Stripe's permission reference, which added Tax
+    rates to the guide's table. A key that may not read them still works: the
+    invoice is read again without them.
+
+Not seen, and still to be tried by hand: a real **restricted key** (the run used
+the sandbox's own key, so that the table's permissions are enough is read and not
+proven, most of all for shipping and for an item with a product id); a webhook
+Stripe delivers itself (signed ones made by hand were taken, and wrong ones
+refused); the email; paying on Stripe's page in a browser; a tax report beside
+the books.
 
 ## Left out
 
