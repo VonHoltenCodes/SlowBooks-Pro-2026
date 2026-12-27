@@ -38,6 +38,9 @@ TEMPLATES = Path(__file__).resolve().parents[1] / "app" / "templates"
 # what is not a printed page: the rule itself, an email's body and the web
 # page a customer pays on (the portal's pages are in a folder of their own)
 NOT_PRINTED = {"_print_text.html", "invoice_email.html", "public_pay.html"}
+# a section of a printed template, drawn inside its style block: it is drawn
+# with a long word like any other, and takes the rule from the page it is in
+PARTS = {"_invoice_cost_categories.html": "invoice_pdf.html"}
 LONG = 120
 MONEY = re.compile(r"^-?(?:[A-Z]{3} -?|\$)[\d,]+\.\d{2}$")
 
@@ -227,6 +230,35 @@ def invoice(client, acc, db, w):
             "allocations": [{"invoice_id": doc["id"], "amount": "100.00"}],
         },
     )
+    # lines under a cost category's heading, with its markup and subtotal
+    # (#1206): the heading is the category's name
+    category = send(
+        client, "post", "/api/cost-categories", {"name": w("category", 100)}
+    )
+    grouped = _lines(w, cost_category_id=category["id"])
+    grouped.append(
+        {
+            "description": "Markup " + w("markup"),
+            "quantity": 1,
+            "rate": "56.78",
+            "cost_category_id": category["id"],
+            "is_category_markup": True,
+        }
+    )
+    doc = send(
+        client,
+        "post",
+        "/api/invoices",
+        {
+            "customer_id": c,
+            "date": "2026-06-03",
+            "tax_rate": "0.08875",
+            "notes": w("notes"),
+            "lines": [{"description": w("ownline"), "quantity": 1, "rate": "9.87"}]
+            + grouped,
+        },
+    )
+    made.append(f"/api/invoices/{doc['id']}/pdf")
     return made
 
 
@@ -1582,6 +1614,7 @@ def test_every_printed_template_carries_the_rule():
         p.name
         for p in sorted(TEMPLATES.glob("*.html"))
         if p.name not in NOT_PRINTED
+        and p.name not in PARTS
         and not any(
             taken in p.read_text(encoding="utf-8")
             # a report page takes it in with the report theme
@@ -1589,6 +1622,14 @@ def test_every_printed_template_carries_the_rule():
         )
     ]
     assert missing == [], missing
+    # a section is taken in by the printed page it belongs to, and nowhere else
+    for part, page in PARTS.items():
+        takers = [
+            p.name
+            for p in sorted(TEMPLATES.glob("*.html"))
+            if f'"{part}"' in p.read_text(encoding="utf-8")
+        ]
+        assert takers == [page], (part, takers)
 
 
 # --- the long words ----------------------------------------------------------

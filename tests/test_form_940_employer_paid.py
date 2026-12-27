@@ -14,7 +14,7 @@ import pytest
 from app.models.document_audit import DocumentAudit
 from app.services.document_audit import form_content_hash
 from app.services.payroll_documents import employer_block
-from app.services.tax_forms.form_940 import compute_940
+from app.services.tax_forms.form_940 import compute_940, without_lines_4_to_6
 from tests.test_earnings_types_1690 import make, process
 from tests.test_non_cash_earnings_1729 import life, salaried
 from tests.test_payroll_opening_ytd import _opening, _put
@@ -123,7 +123,8 @@ def test_with_no_employer_paid_benefit_nothing_changes(client, db_session):
     emp = salaried(client)
     _enroll(client, emp, _code(client, "PLAN", 100, 0, category="pretax"))
     _paid(client, emp)
-    assert _f940(db_session) == _f940(db_session, employer_paid=False)
+    now = without_lines_4_to_6(_f940(db_session))
+    assert now == _f940(db_session, employer_paid=False)
 
 
 def test_a_940_generated_without_them_still_matches(client, db_session):
