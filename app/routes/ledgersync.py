@@ -166,6 +166,8 @@ def _accounts(db, mapping):
     marked gone, for as long as it is mapped."""
     cached = json.loads(_setting(db, "accounts_cache", "[]"))
     kept = set(mapping) | set(_document_map(db))
+    for account in cached:  # a list kept by a version before this one
+        account.setdefault("documents", _has_documents(account))
     return [a for a in cached if not a.get("gone") or a["id"] in kept]
 
 
@@ -647,19 +649,25 @@ def fetch_documents(db: Session = Depends(get_db)):
     return _bring_documents(db, token, accounts, mapping, listing=False)
 
 
-@router.get("/documents/statements")
-def list_statements(
-    account_id: int,
-    near: Optional[date] = None,
-    db: Session = Depends(get_db),
-):
-    """The statements kept for one bank account (by its chart account), the
-    newest first; with `near`, the one for a reconciliation of that date."""
-    if near is not None:
-        row = documents.statement_near(db, account_id, near)
-        return {"statements": [documents.statement_json(row)] if row else []}
+@router.get("/documents/register")
+def register_documents(account_id: int, db: Session = Depends(get_db)):
+    """What is kept for one bank account (by its chart account): its
+    statements, the newest first, and its check and deposit images by
+    statement line, by the entry a line became, and the ones LedgerSync has
+    matched to no line here."""
     rows = documents.statement_rows(db, account_id)
-    return {"statements": [documents.statement_json(r) for r in rows]}
+    return {
+        "statements": [documents.statement_json(r) for r in rows],
+        **documents.images_of_register(db, account_id),
+    }
+
+
+@router.get("/documents/statements")
+def statement_for(account_id: int, near: date, db: Session = Depends(get_db)):
+    """The statement kept for a reconciliation of one bank account (by its
+    chart account) whose statement is dated `near`, when there is one."""
+    row = documents.statement_near(db, account_id, near)
+    return {"statements": [documents.statement_json(row)] if row else []}
 
 
 @router.get("/documents/statements/{statement_id}/file")
@@ -667,14 +675,6 @@ def statement_file(statement_id: int, db: Session = Depends(get_db)):
     row = db.get(BankFeedStatement, statement_id)
     when = row.statement_date.isoformat() if row and row.statement_date else "undated"
     return documents.file_response(db, row, KIND_BANK_STATEMENT, f"statement-{when}")
-
-
-@router.get("/documents/images")
-def list_images(account_id: int, db: Session = Depends(get_db)):
-    """The check and deposit images kept for one bank account (by its chart
-    account): by statement line, by the entry a line became, and the ones
-    LedgerSync has matched to no line here."""
-    return documents.images_of_register(db, account_id)
 
 
 @router.get("/documents/images/{image_id}/file")

@@ -98,16 +98,22 @@ def checks(fake, *rows, data=PNG_BYTES, kind="image/png"):
         fake.answers["GET", path] = the_file(data, kind)
 
 
-def images(client, bank):
-    r = client.get(f"/api/ledgersync/documents/images?account_id={bank.account_id}")
+def register(client, bank):
+    r = client.get(f"/api/ledgersync/documents/register?account_id={bank.account_id}")
     assert r.status_code == 200, r.text
     return r.json()
 
 
+def images(client, bank):
+    return register(client, bank)
+
+
 def statements(client, bank, near=""):
+    if not near:
+        return register(client, bank)["statements"]
     r = client.get(
-        f"/api/ledgersync/documents/statements?account_id={bank.account_id}"
-        + (f"&near={near}" if near else "")
+        "/api/ledgersync/documents/statements"
+        f"?account_id={bank.account_id}&near={near}"
     )
     assert r.status_code == 200, r.text
     return r.json()["statements"]
@@ -693,9 +699,10 @@ def test_an_api_token_is_refused_the_files_and_the_lists(client, both, fake, rol
     # the token works, and reads what a token may
     assert token.get("/api/banking/overview").status_code == 200
     for path in (
-        f"/api/ledgersync/documents/statements?account_id={both.account_id}",
+        f"/api/ledgersync/documents/register?account_id={both.account_id}",
+        "/api/ledgersync/documents/statements"
+        f"?account_id={both.account_id}&near=2026-08-31",
         f"/api/ledgersync/documents/statements/{shown['id']}/file",
-        f"/api/ledgersync/documents/images?account_id={both.account_id}",
         f"/api/ledgersync/documents/images/{image['id']}/file",
     ):
         r = token.get(path)
