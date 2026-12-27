@@ -265,6 +265,10 @@ def test_collector_finds_something():
 _INTENTIONAL_BACKEND_ONLY: set[tuple[str, str]] = {
     ("POST", "/api/mercury/webhook"),  # signed balance events from Mercury
     ("POST", "/api/stripe/webhook"),  # legacy alias for provider webhook
+    # Stripe Invoicing (#1692): the round the app makes by itself every
+    # hour, for a program to ask for at once; on screen each invoice has its
+    # own Check Stripe
+    ("POST", "/api/stripe-invoicing/check-all"),
     # Forgot your password (#719): the desktop launcher posts this for its
     # own window with a secret the page never sees; the page only calls
     # window.pywebview.api.reset_admin_password.
