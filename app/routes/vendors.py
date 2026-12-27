@@ -18,6 +18,7 @@ from app.schemas.contacts import (
     VendorUpdate,
 )
 from app.routes._helpers import get_or_404, reject_null_updates
+from app.services import api_packs
 from app.services.contact_balances import ZERO, vendor_balances
 from app.services.contacts import (
     apply_contact,
@@ -81,8 +82,18 @@ def _response(db: Session, vendor: Vendor) -> VendorResponse:
     return _responses(db, [vendor])[0]
 
 
+def _for_caller(request: Request, vendors: list[VendorResponse]) -> list:
+    """A token limited to a pack that withholds the tax ID (receipt capture,
+    #1829) reads vendors without it."""
+    if api_packs.withheld(request, api_packs.VENDOR_TAX_ID):
+        for v in vendors:
+            v.tax_id = None
+    return vendors
+
+
 @router.get("", response_model=list[VendorResponse])
 def list_vendors(
+    request: Request,
     active_only: bool = False,
     inactive_only: bool = False,
     search: str = None,
@@ -106,7 +117,7 @@ def list_vendors(
                 Vendor.id.in_(contact_matches(db, Contact.vendor_id, like)),
             )
         )
-    return _responses(db, q.order_by(Vendor.name).all())
+    return _for_caller(request, _responses(db, q.order_by(Vendor.name).all()))
 
 
 @router.get("/check-duplicate")
@@ -119,13 +130,15 @@ def check_duplicate(
 
 
 @router.get("/{vendor_id}", response_model=VendorResponse)
-def get_vendor(vendor_id: int, db: Session = Depends(get_db)):
-    return _response(db, get_or_404(db, Vendor, vendor_id))
+def get_vendor(vendor_id: int, request: Request, db: Session = Depends(get_db)):
+    vendor = _response(db, get_or_404(db, Vendor, vendor_id))
+    return _for_caller(request, [vendor])[0]
 
 
 @router.post("", response_model=VendorResponse, status_code=201)
 def create_vendor(
     data: VendorCreate,
+    request: Request,
     force: bool = Query(False, description="Bypass duplicate-name warning"),
     db: Session = Depends(get_db),
 ):
@@ -156,7 +169,7 @@ def create_vendor(
         set_vendor_rule(db, vendor, True)
     db.commit()
     db.refresh(vendor)
-    return _response(db, vendor)
+    return _for_caller(request, [_response(db, vendor)])[0]
 
 
 @router.put("/{vendor_id}", response_model=VendorResponse)

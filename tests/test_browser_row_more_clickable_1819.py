@@ -121,8 +121,16 @@ def test_more_opens_its_menu_and_never_the_row(browser, company, route, size):
         page.keyboard.press("Escape")
         page.wait_for_selector("#modal-overlay.hidden", state="attached")
 
-        # and the row still opens on a click on its words
+        # and the row still opens on a click on its words. A job's row goes
+        # to its page at once; a customer's or a vendor's reads the record
+        # first and then puts up its dialog, so wait for either to happen
+        # rather than for a number of frames.
         row.locator("td").first.click()
+        page.wait_for_function(
+            "route => location.hash !== route"
+            " || !document.getElementById('modal-overlay').classList.contains('hidden')",
+            arg=route,
+        )
         at = _state(page)
         assert at["hash"] != route or at["dialog"], at
     finally:

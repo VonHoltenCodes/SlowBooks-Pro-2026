@@ -85,9 +85,9 @@ class Transaction(Base):
     replaced_by_id = Column(Integer, nullable=True)
 
     # Class tracking dimension (QB-style); NULL groups with Uncategorized
-    class_id = Column(Integer, ForeignKey("classes.id"), nullable=True)
+    class_id = Column(Integer, ForeignKey("classes.id"), nullable=True, index=True)
     # Job-costing dimension (QB "Customer:Job"); NULL = no job
-    job_id = Column(Integer, ForeignKey("jobs.id"), nullable=True)
+    job_id = Column(Integer, ForeignKey("jobs.id"), nullable=True, index=True)
     # The vendor a register entry was paid to or refunded by (#491): a
     # line added from a bank feed names its payee's vendor here, so the
     # vendor's page and payments list include it. Documents (bills,
@@ -142,9 +142,11 @@ class TransactionLine(Base):
     credit = Column(Numeric(15, 2), default=0, nullable=False)
     description = Column(String(300), nullable=True)  # split memo, 0x18
     # Per-line job / class; NULL falls back to the transaction header
-    job_id = Column(Integer, ForeignKey("jobs.id"), nullable=True)
-    class_id = Column(Integer, ForeignKey("classes.id"), nullable=True)
-    cost_code_id = Column(Integer, ForeignKey("cost_codes.id"), nullable=True)
+    job_id = Column(Integer, ForeignKey("jobs.id"), nullable=True, index=True)
+    class_id = Column(Integer, ForeignKey("classes.id"), nullable=True, index=True)
+    cost_code_id = Column(
+        Integer, ForeignKey("cost_codes.id"), nullable=True, index=True
+    )
     # The name on a register line (#606): the donor or customer a line of a
     # bank entry came from. A label, not money.
     customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True, index=True)
@@ -160,13 +162,15 @@ class TransactionLine(Base):
     # Cost billable to the job's customer; set when it is pulled onto an invoice
     is_billable = Column(Boolean, nullable=False, default=False)
     billed_invoice_line_id = Column(
-        Integer, ForeignKey("invoice_lines.id"), nullable=True
+        Integer, ForeignKey("invoice_lines.id"), nullable=True, index=True
     )
     # Bank register: a line on a bank/credit-card account is "cleared" when
     # it matches a statement line or was ticked in a reconciliation, and it
     # carries the reconciliation that closed it (then it can't be voided).
     cleared = Column(Boolean, nullable=False, default=False)
-    reconciliation_id = Column(Integer, ForeignKey("reconciliations.id"), nullable=True)
+    reconciliation_id = Column(
+        Integer, ForeignKey("reconciliations.id"), nullable=True, index=True
+    )
     # Undeposited Funds: on a payment's money-in line, the deposit (its
     # journal entry) that took it to the bank; NULL = not deposited yet, or
     # deposited before deposits kept their list (see routes/deposits.py).

@@ -442,7 +442,7 @@ def test_the_migration_is_the_head():
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(_cfg("sqlite://"))
-    assert script.get_heads() == ["e1792a7c3b50"]  # a token's API pack (#1792)
+    assert len(script.get_heads()) == 1  # one chain; test_migration_chain_770 walks it
     assert script.get_revision("f3c8a2d6b190").down_revision == REVISION
     assert script.get_revision(REVISION).down_revision == BELOW
 
