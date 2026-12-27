@@ -333,6 +333,13 @@ SETTINGS_TAKEN = {
         "/api/payment-terms",
         {"name": "Net 20", "net_days": 20},
     ),
+    # the kinds of cost passed on to a customer (#1206) are company setup too.
+    # The probe's stub lists none, so only the Add button is shown.
+    "Cost Categories › + Add Category": (
+        "POST",
+        "/api/cost-categories",
+        {"name": "Outside consultants"},
+    ),
     # Reminder rules (#653): the schedule and wording are the administrator's;
     # a bookkeeper runs them from Collections. The probe's stub lists no
     # rules, so only the Add rule row is shown.
