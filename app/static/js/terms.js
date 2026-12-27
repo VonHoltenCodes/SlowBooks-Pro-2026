@@ -92,6 +92,10 @@ const TERMS_CONSTRUCTION = {
 // The dictionary for each non-business company type; business has none.
 const TERMS_DICTS = { nonprofit: TERMS_NONPROFIT, construction: TERMS_CONSTRUCTION };
 
+// The company types that keep the business words (#1696), so they have no
+// dictionary; what they change is which areas they are offered.
+const TERMS_PLAIN_TYPES = ['real_estate'];
+
 const Terms = {
     mode: 'business',
     _re: {},
@@ -100,12 +104,14 @@ const Terms = {
         const type = settings && settings.company_type;
         // own-key check: `'constructor' in TERMS_DICTS` is true by prototype
         const known = type && Object.prototype.hasOwnProperty.call(TERMS_DICTS, type);
-        Terms.mode = known ? type : 'business';
+        Terms.mode = known || TERMS_PLAIN_TYPES.includes(type) ? type : 'business';
     },
 
     isNonprofit() { return Terms.mode === 'nonprofit'; },
 
     isConstruction() { return Terms.mode === 'construction'; },
+
+    isRealEstate() { return Terms.mode === 'real_estate'; },
 
     _dict() { return TERMS_DICTS[Terms.mode] || null; },
 

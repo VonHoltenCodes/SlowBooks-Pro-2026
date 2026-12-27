@@ -884,7 +884,14 @@ jobs:
           # test_browser_preview_locations_1565.py (#1565).
           # 621 with the PostgreSQL step of
           # test_migration_vendor_1099_misc_box.py (#1833).
-          MAX_SKIPS: "621"
+          # 627 with Brokerage (#1696): its three browser modules
+          # (test_browser_brokerage_1696.py,
+          # test_browser_brokerage_trust_1696.py,
+          # test_browser_trust_rules_1696.py) and the PostgreSQL step of its
+          # three migration tests (test_migration_brokerage_1696.py,
+          # test_migration_brokerage_trust_1696.py,
+          # test_migration_trust_rules_1696.py).
+          MAX_SKIPS: "627"
         run: |
           total=0
           for f in shards/*/skips.txt; do

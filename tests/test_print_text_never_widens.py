@@ -1034,6 +1034,128 @@ def local_tax_report(client, acc, db, w):
     ]
 
 
+def commission_papers(client, acc, db, w):
+    """A deal's commission statement and disbursement instruction (#1696), its
+    earnest money receipt, and the reports that print several tables a page,
+    every name in them as long as the form takes."""
+    send(client, "put", "/api/settings", {"company_type": "real_estate"})
+    send(client, "post", "/api/brokerage/teams", {"name": w("team")})
+    outside, payee = _vendor(client, w, "outside"), _vendor(client, w, "payee")
+    plan = send(
+        client,
+        "post",
+        "/api/brokerage/plans",
+        {
+            "name": w("plan"),
+            "agent_percent": 70,
+            "fees": [
+                {"name": w("feekept"), "amount": 100},
+                {"name": w("feepaid"), "percent": 5, "payee_vendor_id": payee},
+            ],
+        },
+    )["id"]
+    agent = send(
+        client,
+        "post",
+        "/api/brokerage/agents",
+        {
+            "vendor_id": _vendor(client, w, "agent"),
+            "license_number": w("license"),
+            "plan_id": plan,
+        },
+    )["id"]
+    send(
+        client,
+        "post",
+        f"/api/brokerage/agents/{agent}/charges",
+        {"date": "2026-01-05", "description": w("charge"), "amount": 50},
+    )
+    deal = send(
+        client,
+        "post",
+        "/api/brokerage/deals",
+        {
+            "customer_id": _customer(client, w),
+            "property_address": w("property"),
+            "property_city": w("propcity"),
+            "property_zip": w("propzip"),
+            "side": "listing",
+            "price": 400000,
+            "commission_percent": 3,
+            "closing_company": w("closer"),
+            "closing_company_address": w("closeraddr"),
+            "closing_file_number": w("file"),
+            "agents": [
+                {"agent_id": agent, "share_percent": 100, "paid_at_closing": True}
+            ],
+            "referrals": [
+                {"vendor_id": outside, "percent": 10, "paid_at_closing": True}
+            ],
+        },
+    )["id"]
+    bank = {"name": w("trustbank"), "account_type": "asset", "bank_kind": "bank"}
+    trust = send(client, "post", "/api/accounts", bank)["id"]
+    marked = send(
+        client, "post", "/api/brokerage/trust-accounts", {"account_id": trust}
+    )["id"]
+    entry = {
+        "account_id": trust,
+        "date": "2026-05-01",
+        "party": w("party"),
+        "reference": w("trustref"),
+        "memo": w("trustmemo"),
+    }
+    url = f"/api/brokerage/deals/{deal}/trust"
+    received = {"kind": "receipt", "amount": 9000, "on_behalf_of": w("behalf")}
+    got = send(client, "post", url, {**entry, **received})
+    receipt = got["trust"]["ledgers"][0]["entries"][0]["id"]
+    send(client, "post", url, {**entry, "kind": "refund", "amount": 1000})
+    send(
+        client,
+        "post",
+        f"/api/brokerage/deals/{deal}/earnest-money",
+        {
+            "holder_kind": "other_brokerage",
+            "holder_name": w("holder"),
+            "amount": 100,
+            "delivered_date": "2026-05-01",
+        },
+    )
+    # the records Illinois' rule asks for, and what they print
+    send(client, "put", "/api/brokerage/trust-rules", {"state": "IL"})
+    parties = {"seller_names": w("sellers"), "buyer_names": w("buyers")}
+    send(client, "put", f"/api/brokerage/deals/{deal}/escrow", parties)
+    url = f"/api/brokerage/trust-accounts/{marked}"
+    bank = {"bank_name": w("bank"), "bank_address": w("bankaddr"), "deal_id": deal}
+    send(client, "put", url, bank)
+    checking = {"name": w("operating"), "account_type": "asset", "bank_kind": "bank"}
+    checking = send(client, "post", "/api/accounts", checking)["id"]
+    own = {"kind": "in", "date": "2026-05-02", "amount": 100, "reference": w("ownref")}
+    send(client, "post", f"{url}/own-funds", {**own, "other_account_id": checking})
+    on = "?on=2026-06-15"
+    report = "/api/reports/brokerage-"
+    record = f"{report}state-record/pdf?account_id={trust}&{{}}&record="
+    period = record.format("start_date=2026-05-01&end_date=2026-05-31")
+    day = "as_of=2026-06-15"
+    return [
+        f"/api/brokerage/deals/{deal}/statement/pdf{on}",
+        f"/api/brokerage/deals/{deal}/disbursement/pdf{on}",
+        f"/api/brokerage/trust/{receipt}/receipt/pdf",
+        f"{report}agent-statement/pdf?agent_id={agent}"
+        "&start_date=2026-01-01&end_date=2026-12-31",
+        f"{report}earnest-money/pdf?{day}",
+        f"{report}trust-ledger/pdf?deal_id={deal}",
+        f"{report}trust-reconciliation/pdf?account_id={trust}&{day}",
+        f"{report}trust-balances/pdf?account_id={trust}&{day}",
+        f"{period}journal",
+        f"{period}ledgers",
+        f"{record.format('as_of=2026-06-15')}reconciliation",
+        f"{report}state-record/pdf?record=log",
+        f"{report}pending/pdf",
+        f"{report}agents/pdf?start_date=2026-01-01&end_date=2026-12-31",
+    ]
+
+
 _CERTIFIED_BOOKS = {}
 
 
@@ -1188,6 +1310,7 @@ MAKERS = {
     "reports": reports,
     "union fund report": union_fund_report,
     "local tax report": local_tax_report,
+    "commission statement": commission_papers,
     "certified payroll": certified_payroll,
     "union labor rate sheet": union_labor_rate,
 }

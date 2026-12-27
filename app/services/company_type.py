@@ -17,6 +17,8 @@ COMPANY_TYPES = {
     "business": "Business",
     "nonprofit": "Nonprofit",
     "construction": "Construction",
+    # keeps the business words; offers the Brokerage area (#1696)
+    "real_estate": "Real Estate",
 }
 
 

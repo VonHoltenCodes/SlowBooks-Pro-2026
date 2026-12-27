@@ -495,6 +495,13 @@ _SOURCE_WORDS = {
     "restriction_release": "a release from restriction",
     "in_kind_gift": "an in-kind gift",
     "job_deposit": "a job deposit",
+    "commission_closing": "a deal's closing",
+    "trust_receipt": "a deal's trust ledger",
+    "trust_payment": "a deal's trust ledger",
+    "trust_commission": "a deal's trust ledger",
+    "trust_own_in": "the brokerage's own funds in trust",
+    "trust_own_fee": "the brokerage's own funds in trust",
+    "trust_own_out": "the brokerage's own funds in trust",
     "accountants_copy": "the accountant's changes",
 }
 

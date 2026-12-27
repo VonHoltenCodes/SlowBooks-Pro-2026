@@ -359,6 +359,12 @@ def create_journal_entry(
 
         check_closing_date(db, txn_date)
 
+    # A trust account (#1696) takes a deal's own receipts and payments only,
+    # whichever part of the program is posting.
+    from app.services.trust import refuse_outside_a_deal
+
+    refuse_outside_a_deal(db, [line.get("account_id") for line in lines], source_type)
+
     # Every amount in cents before anything is checked or written: the
     # columns hold two decimals, so a journal that balanced on sub-cent
     # values could be stored a cent out (#286) — the stored precision is
@@ -722,6 +728,26 @@ CONSTRUCTION_ACCOUNTS = (
         AccountType.COGS,
         "cost_of_goods_sold",
     ),
+)
+
+
+# The accounts a deal's closing posts to (#1696), made when the first one
+# closes. Commissions, referral and franchise fees are what a deal costs, so
+# they stand above the line, as a contractor's subcontract costs do.
+BROKERAGE_ACCOUNTS = (
+    ("4500", "Commission Income", AccountType.INCOME, "income"),
+    ("4510", "Agent Charges Income", AccountType.INCOME, "income"),
+    ("5700", "Agent Commissions", AccountType.COGS, "cost_of_goods_sold"),
+    ("5710", "Referral Fees Paid", AccountType.COGS, "cost_of_goods_sold"),
+    ("5720", "Franchise and Deal Fees", AccountType.COGS, "cost_of_goods_sold"),
+    # money held for others, and the brokerage's own commission still in it
+    (
+        "2250",
+        "Earnest Money Held in Trust",
+        AccountType.LIABILITY,
+        "other_current_liability",
+    ),
+    ("1250", "Commission Due from Trust", AccountType.ASSET, "other_current_asset"),
 )
 
 

@@ -36,6 +36,7 @@ from app.services.bank_register import (
 )
 from app.services.closing_date import check_closing_date
 from app.services.entry_text import BANK_ENTRY_HEADER
+from app.services.trust import refuse_outside_a_deal
 
 
 def feed_for_ledger_account(db: Session, account_id: int, kinds=None):
@@ -525,6 +526,10 @@ def replace_bank_entry(
     ):
         # nothing moves: update the header and the lines where they are
         check_closing_date(db, txn_date)
+        if txn_date != txn.date:
+            refuse_outside_a_deal(
+                db, [o.account_id for o in old_lines], txn.source_type
+            )
         txn.date = txn_date
         txn.description = description
         txn.reference = reference or ""
@@ -685,6 +690,10 @@ def replace_journal_lines(
         # a save that changes nothing writes nothing and the reconciled
         # lines keep their marks without a DELETE/INSERT churn (#388)
         check_closing_date(db, txn_date)
+        if txn_date != txn.date:
+            refuse_outside_a_deal(
+                db, [o.account_id for o in old_lines], txn.source_type
+            )
         txn.date = txn_date
         txn.description = description
         txn.reference = reference or ""

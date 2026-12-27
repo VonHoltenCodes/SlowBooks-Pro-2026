@@ -63,6 +63,16 @@ TRANSACTION_KEYED_VOIDS = frozenset(
         "wip_reversal_void",
         # an accrued job cost's reversal, voided with its accrual (#897)
         "job_cost_reversal_void",
+        # a deal's closing, reopened to be corrected (#1696)
+        "commission_closing_void",
+        # a deal's trust ledger (#1696)
+        "trust_receipt_void",
+        "trust_payment_void",
+        "trust_commission_void",
+        # the brokerage's own money in a trust account
+        "trust_own_in_void",
+        "trust_own_fee_void",
+        "trust_own_out_void",
     }
 )
 
