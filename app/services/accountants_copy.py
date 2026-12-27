@@ -259,8 +259,11 @@ def _strip_owner(plain_db: Path, copy: dict) -> None:
         if "audit_log" in tables:
             from app.services.audit_redaction import redact_values
 
+            # a log from before a row's id was kept has no record_id
+            cols = {r[1] for r in cur.execute("PRAGMA table_info(audit_log)")}
+            which = "record_id" if "record_id" in cols else "NULL"
             rows = cur.execute(
-                "SELECT id, table_name, record_id, old_values, new_values "
+                f"SELECT id, table_name, {which}, old_values, new_values "
                 "FROM audit_log "
                 "WHERE table_name IN ('users', 'settings', 'api_tokens', "
                 "'employee_bank_accounts', 'portal_accesses', 'employees', "
