@@ -1,14 +1,14 @@
 """Native customer/work-type time tracking and employee portal workflow.
 
 Revision ID: 1805a7e5c001
-Revises: d94b7c2e1755
+Revises: c1099e5a7b301
 """
 
 from alembic import op
 import sqlalchemy as sa
 
 revision = "1805a7e5c001"
-down_revision = "d94b7c2e1755"
+down_revision = "c1099e5a7b301"
 branch_labels = None
 depends_on = None
 

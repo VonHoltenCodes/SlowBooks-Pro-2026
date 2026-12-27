@@ -7,7 +7,7 @@ from alembic import command
 from alembic.config import Config
 
 ROOT = Path(__file__).resolve().parents[1]
-PREV = "d94b7c2e1755"
+PREV = "c1099e5a7b301"
 REVISION = "1805a7e5c001"
 
 
@@ -45,8 +45,9 @@ def test_weekly_columns_upgrade_and_downgrade_keep_original_time(tmp_path):
         }
 
 
-def test_upgrade_from_either_branch_keeps_both_changes(tmp_path):
-    for start in ("e1792a7c3b50", REVISION):
+def test_upgrade_from_the_step_before_keeps_what_came_before(tmp_path):
+    # one chain: the timesheet steps follow the API pack column and the rest
+    for start in (PREV,):
         path = tmp_path / f"{start}.db"
         cfg = Config(str(ROOT / "alembic.ini"))
         cfg.set_main_option("script_location", str(ROOT / "migrations"))
