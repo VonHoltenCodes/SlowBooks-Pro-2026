@@ -64,7 +64,7 @@
         {# a $0 threshold (Box 5 from 2026) means any amount paid is reported #}
         {% if not rec.threshold %}{% if rec.reportable %}REPORTABLE (any amount in Box {{ rec.misc_box }} is reportable for {{ year }})
         {% else %}nothing to report for {{ year }} &mdash; informational only{% endif %}
-        {% elif rec.reportable %}REPORTABLE (meets the {{ rec.threshold | currency }} threshold for {{ year }})
+        {% elif rec.reportable %}REPORTABLE (meets the {{ rec.threshold | currency }} threshold for {{ year }}{% if rec.with_others %}, counted with other payments to the same tax ID{% endif %})
         {% else %}below the {{ rec.threshold | currency }} threshold for {{ year }} &mdash; informational only{% endif %}
         &bull; W-9 on file: {{ 'Yes' if rec.w9_on_file else 'No' }}
     </div>

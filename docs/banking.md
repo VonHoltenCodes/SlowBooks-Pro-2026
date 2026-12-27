@@ -274,7 +274,8 @@ vendor. A linked entry counts toward that vendor's 1099-NEC, and the 1099
 Summary, beside its bill payments (QuickBooks counts a register check the
 same way; a bill paid from a credit card account is left out of both, #1756), subject to the same vendor rules — a 1099 vendor of NEC type, the
 IRS reporting threshold ($600 for payments through 2025, $2,000 for
-payments from 2026 on), voided entries left out, and only an entry paid from a bank
+payments from 2026 on; 1099 vendor records with the same tax ID, form and
+box are counted together toward it), voided entries left out, and only an entry paid from a bank
 account (not a credit card) counts, by its expense and cost-of-goods lines; a refund linked to the vendor nets
 off. A bank-feed line linked to a vendor counts the same, and so does an expense
 entered for one (Enter Expense, #1814). A transfer, and
