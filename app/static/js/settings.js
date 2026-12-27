@@ -1419,7 +1419,19 @@ const SettingsPage = {
                             <input name="stripe_webhook_secret" type="password"${SettingsPage._secretDescribed(s.stripe_webhook_secret, 'stripe-webhook-secret-help')} value="${escapeHtml(s.stripe_webhook_secret || '')}" placeholder="whsec_..."></div>
                     </div>
                     ${SettingsPage._clearingHtml('stripe', 'Stripe', s, accounts)}
-                    ${typeof StripeInvoicing === 'undefined' ? '' : StripeInvoicing.settingsHtml(s)}
+                    <h4 id="settings-h-stripe-invoicing" style="margin:12px 0 4px; font-size:12px;">Stripe Invoicing</h4>
+                    <div class="form-grid" role="group" aria-labelledby="settings-h-stripe-invoicing">
+                        <div class="form-group"><label>Send invoices through Stripe</label>
+                            <select name="stripe_invoicing_enabled" aria-describedby="settings-stripe-invoicing-help">
+                                <option value="false" ${s.stripe_invoicing_enabled !== 'true' ? 'selected' : ''}>Disabled</option>
+                                <option value="true" ${s.stripe_invoicing_enabled === 'true' ? 'selected' : ''}>Enabled</option>
+                            </select></div>
+                        <div class="form-group"><label>Restricted Key <span id="stripe-invoicing-mode"></span></label>
+                            <input name="stripe_invoicing_key" type="password" autocomplete="off"${SettingsPage._secretDescribed(s.stripe_invoicing_key, 'stripe-invoicing-key-help')} value="${escapeHtml(s.stripe_invoicing_key || '')}" placeholder="rk_..."></div>
+                        ${s.stripe_invoicing_key === SettingsPage._SECRET_PLACEHOLDER ? `<div class="form-group full-width">
+                            <button type="button" class="btn btn-sm btn-secondary" data-admin data-write style="align-self:flex-start;" onclick="StripeInvoicing.checkConnection()">Check connection</button>
+                            <div id="stripe-invoicing-check" role="status" style="margin-top:6px;"></div></div>` : ''}
+                    </div>
                     <h4 id="settings-h-paypal" style="margin:12px 0 4px; font-size:12px;">PayPal</h4>
                     <div class="form-grid" role="group" aria-labelledby="settings-h-paypal">
                         <div class="form-group"><label>PayPal Payments</label>
