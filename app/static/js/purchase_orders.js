@@ -291,7 +291,7 @@ const PurchaseOrdersPage = {
                             title="Sales tax the vendor charges, if any. It becomes part of what the goods cost."></div>
                     ${jobGroup}
                     <div class="form-group"><label for="po-invoice-id">Fills ${T('invoice')}</label>
-                        ${FindOlder.boxHtml('po-invoice-id', 'fillsInvoice', invoices.length >= FindOlder.PAGE, `Find an ${T('invoice')} by number or customer`)}
+                        ${FindOlder.boxHtml('po-invoice-id', 'fillsInvoice', invoices.length >= FindOlder.PAGE, Terms.text('Find an invoice by number or customer'))}
                         <select name="invoice_id" id="po-invoice-id" title="The customer ${T('invoice')} this order was bought for. A reference only: nothing posts.">${PurchaseOrdersPage.fillsInvoiceOptions(invoices, po)}</select></div>
                     ${PurchaseOrdersPage.commitmentFieldsHtml(po)}
                 </div>
