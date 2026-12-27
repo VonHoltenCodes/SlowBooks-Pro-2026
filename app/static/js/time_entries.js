@@ -20,12 +20,15 @@ const TimeEntriesPage = {
         // what the office sets on a portal row (its hours stay the employee's)
         if (admin && entries.some(en => en.portal_entered)) await CostCodes.load();
         const coding = admin && (union || (typeof CostCodes !== 'undefined' && CostCodes.any()));
+        // Employee Timesheets off: no button for a review nobody uses, but
+        // time entered before it was turned off can still be reviewed
+        const reviews = admin && (App.featureOn('portal_timesheets') || entries.some(en => en.portal_entered));
         const hrs = (v) => Number(v || 0).toFixed(2);
         // the employee filter sits in the heading row and keeps that
         // employee's entries on every page of the list (#1647)
         return renderListPage({
             title: 'Time Entries',
-            headerHtml: `<button class="btn btn-primary" onclick="TimeEntriesPage.showForm()">+ Log Time</button>${admin ? ' <button class="btn btn-secondary" onclick="TimeEntriesPage.weeklyPicker()">Weekly Review</button> <button class="btn btn-secondary" onclick="TimeEntriesPage.hoursReport()">Hours Report</button>' : ''}`,
+            headerHtml: `<button class="btn btn-primary" onclick="TimeEntriesPage.showForm()">+ Log Time</button>${reviews ? ' <button class="btn btn-secondary" onclick="TimeEntriesPage.weeklyPicker()">Weekly Review</button>' : ''}${admin ? ' <button class="btn btn-secondary" onclick="TimeEntriesPage.hoursReport()">Hours Report</button>' : ''}`,
             filter: {
                 id: 'te-emp-filter',
                 key: 'employee_id',

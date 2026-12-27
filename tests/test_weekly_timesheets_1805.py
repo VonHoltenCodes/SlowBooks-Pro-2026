@@ -20,6 +20,9 @@ HEADERS = {"X-Timesheet-Request": "1"}
 
 
 def employee(client, name):
+    # off until a company turns it on
+    on = client.put("/api/settings", json={"feature_portal_timesheets": "true"})
+    assert on.status_code == 200, on.text
     response = client.post(
         "/api/employees",
         json={

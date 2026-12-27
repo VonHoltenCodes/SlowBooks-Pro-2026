@@ -405,9 +405,12 @@ DEFAULT_SETTINGS = {
     "feature_fixed_assets": "true",
     "feature_reseller_permits": "true",
     "feature_foreign_currency": "true",
-    # Union Payroll (#1654) is the one area off until turned on: locals,
+    # Union Payroll (#1654) is off until turned on: locals,
     # rate sheets and an employee's home local and classification.
     "feature_union_payroll": "false",
+    # Employee Timesheets (#1805), off until turned on: the employee portal's
+    # Timesheets tab shows each employee the active customers and jobs.
+    "feature_portal_timesheets": "false",
     # Online Payments and Email Reminders (#1648): on, as every company
     # had them before.
     "feature_online_payments": "true",

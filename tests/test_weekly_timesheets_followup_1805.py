@@ -3,12 +3,15 @@ approved one, code a row for pay, clear away one nobody can finish."""
 
 from datetime import date, timedelta
 from decimal import Decimal
+from pathlib import Path
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
+import app as app_package
 from app.main import app
 from app.models.jobs import Job
+from app.models.settings import Settings
 from app.models.time_entries import TimeEntry, TimeEntryStatus
 from app.services import job_costing, nonprofit
 from tests.test_prevailing_wage_1654 import book
@@ -438,3 +441,53 @@ def test_a_week_far_ahead_is_refused(client, db_session):
     ):
         assert r.status_code == 422
         assert r.json()["detail"] == "Choose a week no more than 8 weeks from now"
+
+
+def _switch(client, on):
+    r = client.put("/api/settings", json={"feature_portal_timesheets": on})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_the_portal_has_no_timesheets_until_they_are_turned_on(client, db_session):
+    _, portal = employee(client, "Switched")
+    a, _, work, *_ = dimensions(db_session)
+    # an upgraded company has no row for the switch
+    db_session.query(Settings).filter_by(key="feature_portal_timesheets").delete()
+    db_session.commit()
+    home = portal.get("/portal/")
+    assert home.status_code == 200 and "imesheet" not in home.text
+    for visitor in (portal, TestClient(app)):
+        for r in (
+            visitor.get("/portal/timesheets"),
+            visitor.get(PORTAL, params={"week": WEEK}),
+            visitor.get(PORTAL, params={"week": "never"}),
+            visitor.post(PORTAL, json={}, headers=HEADERS),
+            save(visitor, "0" * 64, [row(work, 8, a)]),
+        ):
+            assert r.status_code == 404, r.text
+            assert "Farm" not in r.text
+    _switch(client, "true")
+    assert 'href="/portal/timesheets"' in portal.get("/portal/").text
+    assert portal.get("/portal/timesheets").status_code == 200
+    assert get_week(portal)["customers"]
+
+
+def test_turned_off_again_the_time_stays_and_can_be_reviewed(client, db_session):
+    eid, portal = employee(client, "Stopped")
+    _, _, work, *_ = dimensions(db_session)
+    r = save(portal, get_week(portal)["version"], [row(work, 8)], True)
+    notes = _switch(client, "false")["feature_notes"]
+    assert len(notes) == 1
+    assert notes[0].startswith("1 time entry employees entered (1 waiting for review)")
+    assert portal.get(PORTAL, params={"week": WEEK}).status_code == 404
+    assert review(client, eid, r.json()["version"], True).status_code == 200
+
+
+def test_the_switch_says_what_employees_will_see():
+    js = (Path(app_package.__file__).parent / "static/js/app.js").read_text("utf-8")
+    text = js[js.index("portal_timesheets: {") :].split("\n        //")[0]
+    assert (
+        "Employees will see the names of your active customers and jobs to pick from."
+        in text
+    )

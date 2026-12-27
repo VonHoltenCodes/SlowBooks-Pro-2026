@@ -68,3 +68,21 @@ test('the coding form sends what the office decides, cleared boxes included', ()
     assert.doesNotMatch(coding, /te-union-total|te-union-hand/);
     assert.match(coding, /te-union-nocontrib/);
 });
+
+test('the Weekly Review button goes with the switch, while portal time is left to review', async () => {
+    const draw = (on, entries) => {
+        let head = '';
+        const P = page({
+            App: { role: 'admin', featureOn: k => (k === 'portal_timesheets' ? on : false) },
+            API: { get: async p => (p.startsWith('/employees') ? [] : entries) },
+            CostCodes: { load: async () => [], any: () => false },
+            renderListPage: o => { head = o.headerHtml; },
+        });
+        return P.render().then(() => head);
+    };
+    assert.match(await draw(true, []), /Weekly Review.*Hours Report/);
+    const off = await draw(false, []);
+    assert.doesNotMatch(off, /Weekly Review/);
+    assert.match(off, /Hours Report/);
+    assert.match(await draw(false, [entry('submitted')]), /Weekly Review/);
+});

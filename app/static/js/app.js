@@ -3072,6 +3072,10 @@ const App = {
         union_payroll: { setting: 'feature_union_payroll', label: 'Union Payroll', offByDefault: true,
             hides: "Union and prevailing-wage payroll: the Union Payroll page with its locals, wage determinations, rate sheets and certified payroll reports, and an employee's Home local and Union classification. A shop that is not union turns it on for prevailing-wage jobs. It is off until turned on; what was entered stays.",
             pages: ['hr-union'] },
+        // Off until turned on (#1805): it adds a tab to every employee's
+        // portal link, and the server answers 404 there while it is off.
+        portal_timesheets: { setting: 'feature_portal_timesheets', label: 'Employee Timesheets', offByDefault: true,
+            hides: "The Timesheets tab of the employee portal, where employees enter their own hours for a week and submit them, and the Weekly Review button on Time Entries, where an administrator approves or returns them. Employees will see the names of your active customers and jobs to pick from. It is off until turned on; time already entered stays." },
         // #1648: a pay link the company cannot see it is sending would be
         // sent unseen, so documents and emails stop offering one while off
         // (invoice_pay_url in app/services/payments). The pay page and the

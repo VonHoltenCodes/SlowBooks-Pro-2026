@@ -44,8 +44,9 @@ def _customer(client):
     return r.json()["id"]
 
 
-# Union Payroll (#1654) is the one switch off until a company turns it on
-OFF_BY_DEFAULT = ["feature_union_payroll"]
+# Union Payroll (#1654) and Employee Timesheets (#1805) are off until a
+# company turns them on
+OFF_BY_DEFAULT = ["feature_portal_timesheets", "feature_union_payroll"]
 
 
 def test_every_switch_is_a_setting_that_defaults_on():
@@ -58,6 +59,7 @@ def test_every_switch_is_a_setting_that_defaults_on():
         "feature_foreign_currency",
         "feature_online_payments",
         "feature_payroll",
+        "feature_portal_timesheets",
         "feature_purchase_orders",
         "feature_reseller_permits",
         "feature_union_payroll",
