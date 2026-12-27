@@ -46,7 +46,9 @@ and `GET /api/packs/<key>` with one. Any sign-in or token may read them.
 
 ## What no pack holds
 
-- A full Social Security number. Every operation gives the last four digits.
+- An employee's full Social Security number. Every operation gives the last
+  four digits. A vendor's tax ID is given as it was entered, for the 1099s, to
+  the tax preparation packs only.
 - Restoring a backup, which replaces the whole company.
 - The direct deposit bank file, an employee's bank accounts, documents and
   portal sign-in.

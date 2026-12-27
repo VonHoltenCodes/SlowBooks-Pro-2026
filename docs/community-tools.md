@@ -17,7 +17,8 @@ questions about it to its author.
 
 Building one? [API packs](api-packs.md) lists the operations a tax preparer's
 program, a payroll service's program or a receipt-capture program needs, and
-the token each takes. An administrator can limit a token to one pack.
+the token each takes. An administrator can limit a token to one pack. A tool
+that fills in tax forms and posts nothing takes **Read-only tax preparation**.
 
 ## Getting a tool listed
 

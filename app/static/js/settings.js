@@ -1956,7 +1956,8 @@ const SettingsPage = {
                         or <em>import</em> (the migration imports).
                         <em>Limit to</em> holds a token to one API pack, the
                         operations one kind of outside service needs (a tax
-                        preparer's program, a payroll service's, a receipt-capture
+                        preparer's program, one that only reads the tax
+                        figures, a payroll service's, a receipt-capture
                         program's): it may use those
                         and nothing else, and its role and permissions are the
                         pack's own. The pack is chosen when the token is made and

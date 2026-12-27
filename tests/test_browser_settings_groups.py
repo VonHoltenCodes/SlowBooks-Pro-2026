@@ -682,6 +682,7 @@ def test_a_new_token_can_be_limited_to_a_pack(browser, company, books):
         assert page.locator("#token-new-pack option").all_inner_texts() == [
             "The role decides",
             "Tax preparation pack",
+            "Read-only tax preparation pack",
             "Payroll servicer pack",
             "Receipt capture pack",
         ]

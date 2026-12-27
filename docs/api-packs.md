@@ -19,7 +19,9 @@ and `GET /api/packs/<key>` with one. Any sign-in or token may read them.
 
 ## What no pack holds
 
-- A full Social Security number. Every operation gives the last four digits.
+- An employee's full Social Security number. Every operation gives the last
+  four digits. A vendor's tax ID is given as it was entered, for the 1099s, to
+  the tax preparation packs only.
 - Restoring a backup, which replaces the whole company.
 - The direct deposit bank file, an employee's bank accounts, documents and
   portal sign-in.
@@ -82,7 +84,8 @@ with the company's name, the token's name, its role and its pack.
 
 | Pack | Version | Operations | Token |
 |---|---|---|---|
-| [Tax preparation](#tax-preparation) | 1 | 76 (74 read, 2 write) | **Accountant** token with **Can read tax forms** |
+| [Tax preparation](#tax-preparation) | 1 | 79 (77 read, 2 write) | **Accountant** token with **Can read tax forms** |
+| [Read-only tax preparation](#read-only-tax-preparation) | 1 | 77 (77 read, 0 write) | **Read-only** token with **Can read tax forms** |
 | [Payroll servicer](#payroll-servicer) | 1 | 77 (50 read, 27 write) | **Bookkeeper** token with **Can run payroll** |
 | [Receipt capture](#receipt-capture) | 1 | 21 (16 read, 5 write) | **Bookkeeper** token |
 
@@ -116,7 +119,7 @@ Every account with its type, its number and its balance, and the first date the 
 
 ### The year's statements
 
-The trial balance, the general ledger and the financial statements for any dates, as figures and as CSV or PDF files.
+The trial balance, the general ledger and the financial statements for any dates, as figures and as CSV or PDF files, and profit and loss by class, as figures: one class for each rental property gives Form 8825 its columns.
 
 | | Operation |
 |---|---|
@@ -132,6 +135,7 @@ The trial balance, the general ledger and the financial statements for any dates
 | Read | `GET /api/reports/profit-loss-detail` |
 | Read | `GET /api/reports/profit-loss-detail/csv` |
 | Read | `GET /api/reports/profit-loss-detail/pdf` |
+| Read | `GET /api/reports/profit-loss-by-class` |
 | Read | `GET /api/reports/balance-sheet` |
 | Read | `GET /api/reports/balance-sheet/csv` |
 | Read | `GET /api/reports/balance-sheet/pdf` |
@@ -175,10 +179,12 @@ Each account's line on the return, the return's figures by line, Schedule C, and
 
 ### Tax forms
 
-The figures and the PDFs of the 1099s and Form 1096, the W-2s, Forms 940 and 941, state unemployment wages, the payroll tax liability, the local tax report, and the sales tax collected. A Social Security number is given as its last four digits.
+The figures and the PDFs of the 1099s and Form 1096, the W-2s, Forms 940 and 941, state unemployment wages, the payroll tax liability, the local tax report, and the sales tax collected. For the 1099s, the vendors with their addresses and tax IDs, and what each was paid. An employee's Social Security number is given as its last four digits.
 
 | | Operation |
 |---|---|
+| Read | `GET /api/vendors` |
+| Read | `GET /api/vendors/{vendor_id}/payment-history` |
 | Read | `GET /api/reports/1099-summary` |
 | Read | `GET /api/tax-forms/1099` |
 | Read | `GET /api/tax-forms/1099/{vendor_id}/pdf` |
@@ -228,7 +234,153 @@ Read the journal, post an entry, and void one this token posted. The only writes
 
 - Employee records, pay runs and pay stubs: the forms above carry what a return needs from payroll.
 - Changing an account, a tax line or a fixed asset: the preparer tells the bookkeeper, or posts a journal entry.
-- Invoices, bills, customers and vendors as records: the statements and the general ledger carry their figures.
+- Invoices, bills and customers as records: the statements and the general ledger carry their figures.
+- Adding or changing a vendor.
+
+## Read-only tax preparation
+
+Pack `tax-preparation-read-only`, version 1. For a program that fills in tax forms or checks the year's figures and changes nothing: everything the Tax preparation pack reads, and none of what it posts.
+
+**The token:** a **Read-only** token with **Can read tax forms**.
+
+### Start
+
+Who the token is, which version of the app answered, and what this pack holds.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/whoami` |
+| Read | `GET /api/system` |
+| Read | `GET /api/packs` |
+| Read | `GET /api/packs/{key}` |
+
+### The chart of accounts
+
+Every account with its type, its number and its balance, and the first date the books hold anything.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/accounts` |
+| Read | `GET /api/accounts/{account_id}` |
+| Read | `GET /api/accounts/detail-types` |
+| Read | `GET /api/reports/first-date` |
+
+### The year's statements
+
+The trial balance, the general ledger and the financial statements for any dates, as figures and as CSV or PDF files, and profit and loss by class, as figures: one class for each rental property gives Form 8825 its columns.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/reports/trial-balance` |
+| Read | `GET /api/reports/trial-balance/csv` |
+| Read | `GET /api/reports/trial-balance/pdf` |
+| Read | `GET /api/reports/general-ledger` |
+| Read | `GET /api/reports/general-ledger/csv` |
+| Read | `GET /api/reports/general-ledger/pdf` |
+| Read | `GET /api/reports/profit-loss` |
+| Read | `GET /api/reports/profit-loss/csv` |
+| Read | `GET /api/reports/profit-loss/pdf` |
+| Read | `GET /api/reports/profit-loss-detail` |
+| Read | `GET /api/reports/profit-loss-detail/csv` |
+| Read | `GET /api/reports/profit-loss-detail/pdf` |
+| Read | `GET /api/reports/profit-loss-by-class` |
+| Read | `GET /api/reports/balance-sheet` |
+| Read | `GET /api/reports/balance-sheet/csv` |
+| Read | `GET /api/reports/balance-sheet/pdf` |
+| Read | `GET /api/reports/cash-flow` |
+| Read | `GET /api/reports/financial-statements/pdf` |
+| Read | `GET /api/reports/account-transactions` |
+| Read | `GET /api/reports/account-transactions/csv` |
+| Read | `GET /api/reports/account-transactions/pdf` |
+
+### Checks before the return
+
+What to look at before relying on the figures: the books check, entries dated in a closed period, the adjusting entries already posted, and the accountant's package with its list of contents.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/reports/books-check` |
+| Read | `GET /api/reports/books-check/csv` |
+| Read | `GET /api/reports/books-check/pdf` |
+| Read | `GET /api/reports/closing-date-exceptions` |
+| Read | `GET /api/reports/closing-date-exceptions/csv` |
+| Read | `GET /api/reports/closing-date-exceptions/pdf` |
+| Read | `GET /api/reports/adjusting-entries` |
+| Read | `GET /api/reports/adjusting-entries/csv` |
+| Read | `GET /api/reports/adjusting-entries/pdf` |
+| Read | `GET /api/reports/accountants-package` |
+| Read | `GET /api/reports/accountants-package/manifest` |
+
+### Tax lines
+
+Each account's line on the return, the return's figures by line, Schedule C, and the worksheets behind them.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/tax/mappings` |
+| Read | `GET /api/tax/return` |
+| Read | `GET /api/tax/return/csv` |
+| Read | `GET /api/tax/schedule-c` |
+| Read | `GET /api/tax/schedule-c/csv` |
+| Read | `GET /api/tax/worksheets` |
+| Read | `GET /api/tax/worksheets/{worksheet}` |
+
+### Tax forms
+
+The figures and the PDFs of the 1099s and Form 1096, the W-2s, Forms 940 and 941, state unemployment wages, the payroll tax liability, the local tax report, and the sales tax collected. For the 1099s, the vendors with their addresses and tax IDs, and what each was paid. An employee's Social Security number is given as its last four digits.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/vendors` |
+| Read | `GET /api/vendors/{vendor_id}/payment-history` |
+| Read | `GET /api/reports/1099-summary` |
+| Read | `GET /api/tax-forms/1099` |
+| Read | `GET /api/tax-forms/1099/{vendor_id}/pdf` |
+| Read | `GET /api/tax-forms/1096/pdf` |
+| Read | `GET /api/tax-forms/1099-misc` |
+| Read | `GET /api/tax-forms/1099-misc/{vendor_id}/pdf` |
+| Read | `GET /api/tax-forms/1096-misc/pdf` |
+| Read | `GET /api/tax-forms/w2` |
+| Read | `GET /api/tax-forms/w2/{employee_id}` |
+| Read | `GET /api/tax-forms/w2/{employee_id}/pdf` |
+| Read | `GET /api/tax-forms/940` |
+| Read | `GET /api/tax-forms/940/pdf` |
+| Read | `GET /api/tax-forms/941` |
+| Read | `GET /api/tax-forms/941/pdf` |
+| Read | `GET /api/tax-forms/sui` |
+| Read | `GET /api/tax-forms/liability` |
+| Read | `GET /api/tax-forms/work-state-missing` |
+| Read | `GET /api/payroll/local-tax/report` |
+| Read | `GET /api/payroll/local-tax/report/csv` |
+| Read | `GET /api/reports/sales-tax` |
+| Read | `GET /api/reports/sales-tax/csv` |
+| Read | `GET /api/reports/sales-tax/pdf` |
+
+### Fixed assets
+
+The asset register with each asset's cost, method, life and depreciation to date, and the register checked against the ledger.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/fixed-assets` |
+| Read | `GET /api/fixed-assets/{asset_id}` |
+| Read | `GET /api/fixed-assets/types` |
+| Read | `GET /api/fixed-assets/reports/reconciliation` |
+
+### The journal
+
+The journal entries, adjusting entries among them, and one entry with its lines.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/journal` |
+| Read | `GET /api/journal/{entry_id}` |
+
+### Not in the read-only tax preparation pack
+
+- Any change to the books: a program that posts adjusting entries takes the Tax preparation pack.
+- Employee records, pay runs and pay stubs: the forms above carry what a return needs from payroll.
+- Invoices, bills and customers as records: the statements and the general ledger carry their figures.
 
 ## Payroll servicer
 

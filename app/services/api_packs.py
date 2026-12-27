@@ -85,6 +85,20 @@ class Pack:
 VENDOR_TAX_ID = "vendor_tax_id"
 
 
+def _reads_only(
+    groups: tuple[Group, ...], reworded: dict[str, tuple[str, str]]
+) -> tuple[Group, ...]:
+    """The same groups with their writes left out, and a group that held
+    only writes gone. ``reworded`` gives a group whose words speak of its
+    writes another title and description."""
+    out = []
+    for g in groups:
+        reads = tuple(op for op in g.operations if op[0] in READ_METHODS)
+        if reads:
+            out.append(Group(*reworded.get(g.title, (g.title, g.about)), reads))
+    return tuple(out)
+
+
 def _with_files(path: str, *kinds: str) -> tuple[tuple[str, str], ...]:
     """A report and its files: the figures, then each file kind asked for."""
     return (("GET", path),) + tuple(("GET", f"{path}/{k}") for k in kinds)
@@ -128,11 +142,14 @@ TAX_PREPARATION = Pack(
         Group(
             "The year's statements",
             "The trial balance, the general ledger and the financial "
-            "statements for any dates, as figures and as CSV or PDF files.",
+            "statements for any dates, as figures and as CSV or PDF files, "
+            "and profit and loss by class, as figures: one class for each "
+            "rental property gives Form 8825 its columns.",
             _with_files("/api/reports/trial-balance", "csv", "pdf")
             + _with_files("/api/reports/general-ledger", "csv", "pdf")
             + _with_files("/api/reports/profit-loss", "csv", "pdf")
             + _with_files("/api/reports/profit-loss-detail", "csv", "pdf")
+            + (("GET", "/api/reports/profit-loss-by-class"),)
             + _with_files("/api/reports/balance-sheet", "csv", "pdf")
             + (
                 ("GET", "/api/reports/cash-flow"),
@@ -173,8 +190,12 @@ TAX_PREPARATION = Pack(
             "The figures and the PDFs of the 1099s and Form 1096, the W-2s, "
             "Forms 940 and 941, state unemployment wages, the payroll tax "
             "liability, the local tax report, and the sales tax collected. "
-            "A Social Security number is given as its last four digits.",
+            "For the 1099s, the vendors with their addresses and tax IDs, "
+            "and what each was paid. An employee's Social Security number "
+            "is given as its last four digits.",
             (
+                ("GET", "/api/vendors"),
+                ("GET", "/api/vendors/{vendor_id}/payment-history"),
                 ("GET", "/api/reports/1099-summary"),
                 ("GET", "/api/tax-forms/1099"),
                 ("GET", "/api/tax-forms/1099/{vendor_id}/pdf"),
@@ -226,8 +247,42 @@ TAX_PREPARATION = Pack(
         "what a return needs from payroll.",
         "Changing an account, a tax line or a fixed asset: the preparer "
         "tells the bookkeeper, or posts a journal entry.",
-        "Invoices, bills, customers and vendors as records: the statements "
-        "and the general ledger carry their figures.",
+        "Invoices, bills and customers as records: the statements and the "
+        "general ledger carry their figures.",
+        "Adding or changing a vendor.",
+    ),
+)
+
+
+# Built from the pack above, so a read added there is in both.
+TAX_PREPARATION_READ_ONLY = Pack(
+    key="tax-preparation-read-only",
+    title="Read-only tax preparation",
+    version=1,
+    about=(
+        "For a program that fills in tax forms or checks the year's figures "
+        "and changes nothing: everything the Tax preparation pack reads, "
+        "and none of what it posts."
+    ),
+    role="readonly",
+    permissions=("allow_tax_forms",),
+    groups=_reads_only(
+        TAX_PREPARATION.groups,
+        {
+            "Adjusting entries": (
+                "The journal",
+                "The journal entries, adjusting entries among them, and one "
+                "entry with its lines.",
+            )
+        },
+    ),
+    not_in_it=(
+        "Any change to the books: a program that posts adjusting entries "
+        "takes the Tax preparation pack.",
+        "Employee records, pay runs and pay stubs: the forms above carry "
+        "what a return needs from payroll.",
+        "Invoices, bills and customers as records: the statements and the "
+        "general ledger carry their figures.",
     ),
 )
 
@@ -474,7 +529,12 @@ RECEIPT_CAPTURE = Pack(
 )
 
 
-PACKS: tuple[Pack, ...] = (TAX_PREPARATION, PAYROLL_SERVICER, RECEIPT_CAPTURE)
+PACKS: tuple[Pack, ...] = (
+    TAX_PREPARATION,
+    TAX_PREPARATION_READ_ONLY,
+    PAYROLL_SERVICER,
+    RECEIPT_CAPTURE,
+)
 
 
 def pack(key: str) -> Pack | None:
