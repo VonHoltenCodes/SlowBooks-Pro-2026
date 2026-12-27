@@ -11,15 +11,18 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.services.donor_documents import an_invoice
 from app.services.terminology import said, terms_from_db
-from app.services import desktop_settlements
 from app.database import get_db
 from app.routes._helpers import clamp_pagination
 from app.models.accounts import Account
-from app.models.payments import Payment, PaymentAllocation
+from app.models.payments import (
+    Payment,
+    PaymentAllocation,
+    PaymentLedgerApplication,
+)
 from app.models.invoices import Invoice, InvoiceStatus
 from app.models.contacts import Customer
 from app.services.sub_customers import pays_for, refuse_unless_pays_for
-from app.models.transactions import Transaction
+from app.models.transactions import Transaction, TransactionLine
 from app.schemas.payments import (
     PaymentApply,
     PaymentCreate,
@@ -53,6 +56,7 @@ from app.services.payments.clearing import (
 )
 from app.services import (
     customer_refunds,
+    ledger_applications,
     processing_fees,
     request_keys,
     returned_checks,
@@ -98,13 +102,17 @@ def _all_or_nothing(rows: int, what: str):
 
 
 def _response(
-    payment: Payment, customer_name: str = None, refunds: list = None, returned=None
+    payment: Payment,
+    customer_name: str = None,
+    refunds: list = None,
+    returned=None,
+    unapplied: Decimal = None,
 ) -> PaymentResponse:
     """The payment as the screens read it: allocations by invoice NUMBER,
-    and how much of it is not applied to any invoice yet (a credit the
-    customer holds). Callers eager-load .allocations and their invoices;
-    a list passes each payment's `refunds` and its return, read for the
-    page at once."""
+    and how much of it is not applied to any invoice or journal line yet (a
+    credit the customer holds). Callers eager-load .allocations and their
+    invoices; a list passes each payment's `refunds`, its return and what is
+    left of it, read for the page at once."""
     from sqlalchemy.orm import object_session
 
     from app.services import early_pay_discounts
@@ -136,15 +144,9 @@ def _response(
             a.can_take_discount = False
     resp.refunds = [CreditRefundOut.model_validate(r) for r in refunds]
     resp.refunded = sum((r.amount for r in refunds), Decimal("0"))
-    applied = sum((Decimal(str(a.amount)) for a in payment.allocations), Decimal("0"))
-    applied += desktop_settlements.amount(db, "AR", payment.id)
-    resp.unapplied = (
-        Decimal("0")
-        if payment.is_voided or returned is not None
-        else max(
-            _q(Decimal(str(payment.amount)) - applied - resp.refunded), Decimal("0")
-        )
-    )
+    if unapplied is None and db is not None:
+        unapplied = customer_refunds.payment_credit(db, payment)
+    resp.unapplied = max(unapplied or Decimal("0"), Decimal("0"))
     if customer_name is None and payment.customer:
         customer_name = payment.customer.name
     resp.customer_name = customer_name
@@ -210,6 +212,9 @@ def list_payments(
     q = db.query(Payment).options(
         joinedload(Payment.customer),
         selectinload(Payment.allocations).joinedload(PaymentAllocation.invoice),
+        selectinload(Payment.ledger_applications)
+        .joinedload(PaymentLedgerApplication.line)
+        .joinedload(TransactionLine.transaction),
     )
     if customer_id:
         q = q.filter(Payment.customer_id == customer_id)
@@ -225,8 +230,14 @@ def list_payments(
     ):
         refunds.setdefault(r.document_id, []).append(r)
     returns = returned_checks.live_returns(db, [p.id for p in payments])
+    left = ledger_applications.unapplied(db, [p.id for p in payments])
     return [
-        _response(p, refunds=refunds.get(p.id, []), returned=returns.get(p.id))
+        _response(
+            p,
+            refunds=refunds.get(p.id, []),
+            returned=returns.get(p.id),
+            unapplied=left.get(p.id, Decimal("0")),
+        )
         for p in payments
     ]
 
@@ -346,6 +357,9 @@ def create_payment(
     alloc_total = sum(a.amount for a in data.allocations)
     if alloc_total > data.amount:
         raise HTTPException(status_code=400, detail="Allocations exceed payment amount")
+    ledger_applications.refuse_over_amount(
+        data.amount, alloc_total, data.ledger_applications
+    )
     # Deposit To a customer deposit or retainer account (#1237): applied in
     # full, and no more than the account holds unless the request says so;
     # any other account as before
@@ -583,6 +597,8 @@ def create_payment(
         payment.transaction_id = txn.id
 
     db.flush()
+    # and the journal lines it settles (#1288): nothing more posts
+    ledger_applications.apply(db, payment, data.ledger_applications)
     db.refresh(payment)
     resp = _response(payment, customer.name)
     request_keys.finish(db, replay, 201, resp.model_dump(mode="json"), response)
@@ -594,7 +610,8 @@ def create_payment(
 def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get_db)):
     """Apply the unapplied part of an earlier payment — an overpayment, a
     prepayment, or a payment recorded without choosing invoices — to the
-    same customer's open invoices.
+    same customer's open invoices, or to journal lines on Accounts Receivable
+    that name the customer (`ledger_applications`, #1288).
 
     Before this there was no way to: the credit sat on account 1100 while
     every invoice still read unpaid (explore 2.17.3, macbase1 F12). Moving
@@ -626,6 +643,7 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
         raise HTTPException(
             status_code=400, detail="Allocation amounts must be positive"
         )
+    ledger_applications.refuse_not_positive(data.ledger_applications)
     if any(a.discount for a in data.allocations):
         raise HTTPException(
             status_code=400,
@@ -637,6 +655,7 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
     returned_checks.refuse_if_returned(db, payment.id, "applied")
     unapplied = customer_refunds.payment_credit(db, payment)
     wanted = _q(sum((Decimal(str(a.amount)) for a in data.allocations), Decimal("0")))
+    wanted += ledger_applications.asked_total(data.ledger_applications)
     if wanted > unapplied:
         raise HTTPException(
             status_code=400,
@@ -650,7 +669,8 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
     pay_rate = Decimal(str(payment.exchange_rate or 1))
     fx_home = Decimal("0")  # A/R still to relieve (+) or over-relieved (−)
     latest = payment.date
-    with _all_or_nothing(len(data.allocations), "Nothing was applied."):
+    rows = len(data.allocations) + len(data.ledger_applications)
+    with _all_or_nothing(rows, "Nothing was applied."):
         for alloc_data in data.allocations:
             invoice = (
                 db.query(Invoice)
@@ -714,6 +734,7 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
                 )
             )
             settled(db, invoice)
+        ledger_applications.apply(db, payment, data.ledger_applications)
 
     if fx_home != 0:
         customer = db.query(Customer).filter(Customer.id == payment.customer_id).first()
@@ -1091,7 +1112,6 @@ def void_payment_unchecked(
     # A payment the QuickBooks Online import created came in through the
     # ledger import's posting, not one of its own.
     refuse_void_if_deposited(db, payment, qbo_documents.money_in_posting(db, payment))
-    desktop_settlements.prepare_void(db, "AR", payment)
     qbo_documents.void_payment_import_posting(db, payment)
     # A payment the QuickBooks Online import carried onto 1100 with no
     # posting: its amount moves back onto 1100 from QuickBooks' receivable,
@@ -1176,6 +1196,8 @@ def void_payment_unchecked(
 
     void_customer_discounts(db, payment)
 
+    # The journal lines it settled (#1288) are open again with it: an
+    # application counts while its payment stands.
     # The invoices it paid are owed again. Each is locked first, so a payment
     # being entered on one at the same moment waits and reads what this left.
     invoices = [

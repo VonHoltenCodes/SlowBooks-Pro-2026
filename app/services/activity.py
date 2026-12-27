@@ -151,7 +151,14 @@ DOC_TYPES: dict[str, DocType] = {
         "Bill Payment",
         "bill_payments",
         (),
-        (Related("bill_payment_allocations", "bill_payment_id", "bill_payment_paid"),),
+        (
+            Related("bill_payment_allocations", "bill_payment_id", "bill_payment_paid"),
+            Related(
+                "bill_payment_ledger_applications",
+                "bill_payment_id",
+                "journal_line_settled",
+            ),
+        ),
         ("bill_payment",),
         number_fields=("check_number",),
     ),
@@ -159,7 +166,12 @@ DOC_TYPES: dict[str, DocType] = {
         "Payment",
         "payments",
         (),
-        (Related("payment_allocations", "payment_id", "payment_used"),),
+        (
+            Related("payment_allocations", "payment_id", "payment_used"),
+            Related(
+                "payment_ledger_applications", "payment_id", "journal_line_settled"
+            ),
+        ),
         ("payment",),
         email_types=("acknowledgment_payment",),
         number_fields=("check_number", "reference"),
@@ -1381,6 +1393,15 @@ def _related_sentence(
             f"{amount} applied to {doc}{num}"
             if adding
             else f"{amount} unapplied from {doc}{num}"
+        )
+    if kind == "journal_line_settled":  # (#1288)
+        line = _row(words.db, "transaction_lines", values.get("transaction_line_id"))
+        entry = _row(words.db, "transactions", line.get("transaction_id"))
+        ref = f" {words.data(entry['reference'])}" if entry.get("reference") else ""
+        return (
+            f"{amount} applied to journal entry{ref}"
+            if adding
+            else f"{amount} unapplied from journal entry{ref}"
         )
     if kind == "bill_paid":
         bp = _row(words.db, "bill_payments", values.get("bill_payment_id"))
