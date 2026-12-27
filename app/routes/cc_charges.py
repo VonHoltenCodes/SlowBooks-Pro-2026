@@ -15,7 +15,7 @@ from app.services.accounting import create_journal_entry, get_cc_account_id
 from app.services.bank_posting import void_document
 from app.services.bank_register import voided_transaction_ids
 from app.services.closing_date import check_closing_date
-from app.services import pending_attachments
+from app.services import job_cost_billing, pending_attachments
 from app.services.purchase_posting import refuse_control_account
 from app.models.transactions import Transaction
 
@@ -102,6 +102,7 @@ def create_cc_charge(data: CCChargeCreate, db: Session = Depends(get_db)):
             "debit": amount,
             "credit": Decimal("0"),
             "description": data.memo or data.payee or "",
+            "is_billable": data.is_billable,
             **(
                 {"function": data.function}
                 if "function" in data.model_fields_set
@@ -146,6 +147,11 @@ def void_cc_charge(charge_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Charge not found")
     if txn.id in voided_transaction_ids(db, [txn.id]):
         raise HTTPException(status_code=400, detail="Charge is already void")
+    # A cost billed to a customer stays while it is billed (#1206); a change
+    # of the charge voids it first, so it is refused the same way.
+    billed = job_cost_billing.paid_void_blocker(db, txn)
+    if billed is not None:
+        raise HTTPException(status_code=409, detail=billed)
     reversal = void_document(db, txn, "cc_charge_void")
     db.commit()
     return {

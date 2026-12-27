@@ -5320,8 +5320,8 @@ ReportsPage.commitmentStatus = async function (prefill) {
 };
 
 
-// Unbilled Job Costs (#1206): per customer and job, the bill lines and
-// expense lines marked billable that still have something to bill. A job's
+// Unbilled Job Costs (#1206): per customer and job, the bill lines, expense
+// lines and card charges marked billable that still have something to bill. A job's
 // heading opens the job, where Bill job costs starts its invoice.
 ReportsPage.unbilledJobCosts = async function (prefill) {
     await ReportsPage.openPeriodModal(`Unbilled ${T('Job')} Costs`, ReportsPage.defaultPeriod(), async (_period, params) => {
@@ -5332,14 +5332,14 @@ ReportsPage.unbilledJobCosts = async function (prefill) {
             const head = `<tr ${ReportsPage._jobRowOpen(job.job_id)} style="font-weight:600; background:var(--gray-50); cursor:pointer;"><td colspan="8">${escapeHtml(name)}</td></tr>`;
             const rows = job.costs.map(c => `<tr>
                 <td>${escapeHtml(c.date)}</td><td>${escapeHtml(c.vendor_name)}</td>
-                <td>${escapeHtml(`${c.source === 'bill' ? 'Bill' : 'Expense'} ${c.number || ''}`.trim())}</td>
+                <td>${escapeHtml(InvoicesPage.jobCostDoc(c))}</td>
                 <td>${escapeHtml(c.account_name)}</td><td>${escapeHtml(c.description)}</td>
                 <td class="amount">${m(c.amount)}</td><td class="amount">${m(c.billed)}</td><td class="amount">${m(c.unbilled)}</td></tr>`).join('');
             const total = `<tr style="font-weight:600;"><td colspan="5">Total ${escapeHtml(name)}</td><td class="amount">${m(job.amount)}</td><td class="amount">${m(job.billed)}</td><td class="amount">${m(job.unbilled)}</td></tr>`;
             return head + rows + total;
         }).join('');
         return `${ReportsPage._exportButtons('unbilled-job-costs', `as_of=${params.as_of_date}`)}
-            <div style="font-size:11px; color:var(--gray-500); margin-bottom:8px;">Costs dated by ${escapeHtml(data.as_of)} that are marked billable and not yet billed in full. ${hint(Terms.text("A bill line or an expense line with Billable ticked, on a job. Billed is what invoices dated by then have put on the customer's invoices; an invoice that is voided lets its costs go. Add job costs on an invoice bills them."), `Unbilled ${T('Job')} Costs`)}</div>
+            <div style="font-size:11px; color:var(--gray-500); margin-bottom:8px;">Costs dated by ${escapeHtml(data.as_of)} that are marked billable and not yet billed in full. ${hint(Terms.text("A bill line, an expense line or a card charge with Billable ticked, on a job. Billed is what invoices dated by then have put on the customer's invoices; an invoice that is voided lets its costs go. Add job costs on an invoice bills them."), `Unbilled ${T('Job')} Costs`)}</div>
             <div class="table-container"><table>
                 <thead><tr><th scope="col">Date</th><th scope="col">Vendor</th><th scope="col">Document</th><th scope="col">Account</th><th scope="col">Memo</th>
                 <th scope="col" class="amount">Cost</th><th scope="col" class="amount">Billed</th><th scope="col" class="amount">Unbilled</th></tr></thead>

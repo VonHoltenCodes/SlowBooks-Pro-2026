@@ -64,7 +64,8 @@ def _period(data: dict) -> str:
 
 
 def _document(cost: dict) -> str:
-    kind = "Bill" if cost["source"] == "bill" else "Expense"
+    paid = job_cost_billing.PAID_KINDS.get(cost["source"])
+    kind = paid.word if paid is not None else "Bill"
     return f"{kind} {cost['number']}".strip()
 
 
@@ -171,8 +172,8 @@ def unbilled_job_costs(
     job_id: _JOB_Q = None,
     invoice_id: _INVOICE_Q = None,
 ):
-    """Unbilled Job Costs (#1206): per customer and job, the bill lines and
-    expense lines marked billable that still have something to bill, each
+    """Unbilled Job Costs (#1206): per customer and job, the bill lines,
+    expense lines and card charges marked billable that still have something to bill, each
     with its cost, what is billed and what is left, with a total per job
     and a grand total. A job with nothing waiting is left out. Each cost
     carries the id an invoice line names it by (`bill_line_id` or

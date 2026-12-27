@@ -65,8 +65,8 @@ class BilledCostIn(StrictModel):
     )
     transaction_line_id: Optional[int] = Field(
         None,
-        description="The cost when it is a line of an expense: the id the "
-        "unbilled costs list gives.",
+        description="The cost when it is a line of an expense or a "
+        "card charge: the id the unbilled costs list gives.",
     )
     amount: Decimal = Field(
         description="How much of the cost this line bills, at cost (before "
@@ -120,8 +120,8 @@ class BilledCostOut(BaseModel):
 
 BILLED_COSTS_DESCRIPTION = (
     "Bill job costs (#1206): the job costs this line bills to the customer, "
-    "each a bill line or an expense line marked billable on one of this "
-    "customer's jobs (GET /api/jobs/{job_id}/unbilled-costs lists them). "
+    "each a bill line, an expense line or a card charge marked billable on "
+    "one of this customer's jobs (GET /api/jobs/{job_id}/unbilled-costs lists them). "
     "The line is put on the cost's job. Saving records each cost as billed "
     "for the amount given, so it is not offered again past what is left; "
     "nothing is posted for it beyond the line itself. On an edit that sends "

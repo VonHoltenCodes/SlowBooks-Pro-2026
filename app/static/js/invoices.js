@@ -1229,6 +1229,12 @@ const InvoicesPage = {
         return c.bill_line_id != null ? `b${c.bill_line_id}` : `e${c.transaction_line_id}`;
     },
 
+    // The cost's document as the lists name it: "Bill SC-77", "Card charge 1042"
+    jobCostDoc(c) {
+        const word = { bill: 'Bill', cc_charge: 'Card charge' }[c.source] || 'Expense';
+        return `${word} ${c.number || ''}`.trim();
+    },
+
     // What each waiting cost still has to bill once the form's own rows are
     // counted; only those with something left.
     jobCostsLeft() {
@@ -1299,7 +1305,7 @@ const InvoicesPage = {
                 + mine.map(c => {
                     const key = InvoicesPage.jobCostKey(c);
                     const label = escapeHtml(c.label);
-                    const doc = `${c.source === 'bill' ? 'Bill' : 'Expense'} ${c.number || ''}`.trim();
+                    const doc = InvoicesPage.jobCostDoc(c);
                     return `<tr data-cost="${key}">
                         <td style="text-align:center"><input type="checkbox" class="jc-pick" aria-label="Bill ${label}" checked></td>
                         <td>${escapeHtml(c.date)}</td>
@@ -1409,7 +1415,7 @@ const InvoicesPage = {
         // held off by TaxExempt.enforce in recalc.
         const taxable = (id) => !byId[String(id)] || byId[String(id)].is_taxable !== false;
         const lines = picked.map(({ cost, now }) => {
-            const doc = `${cost.source === 'bill' ? 'Bill' : 'Expense'} ${cost.number || ''}`.trim();
+            const doc = InvoicesPage.jobCostDoc(cost);
             const what = [cost.vendor_name, doc].filter(Boolean).join(', ');
             // the bill line's own item when it is still on the list
             const own = cost.item_id && byId[String(cost.item_id)] && !byId[String(cost.item_id)].track_inventory;
