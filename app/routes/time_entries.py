@@ -287,7 +287,7 @@ def update_time_entry(
             detail="Time entry is costed to a job and cannot be edited",
         )
     if entry.portal_entered:
-        raise HTTPException(409, "Use weekly timesheet review for portal time")
+        raise HTTPException(409, weekly.USE_REVIEW)
     fields = reject_null_updates(TimeEntry, data.model_dump(exclude_unset=True))
     if {"customer_id", "work_type_id", "job_id", "billable"} & fields.keys():
         if (
@@ -378,7 +378,7 @@ def delete_time_entry(entry_id: int, db: Session = Depends(get_db)):
             detail="Time entry is costed to a job and cannot be deleted",
         )
     if entry.portal_entered:
-        raise HTTPException(409, "Use weekly timesheet review for portal time")
+        raise HTTPException(409, weekly.USE_REVIEW)
     emp, day, cls_id = entry.employee, entry.date, entry.union_classification_id
     db.delete(entry)
     db.flush()
@@ -393,7 +393,7 @@ def submit_time_entry(entry_id: int, db: Session = Depends(get_db)):
     if not entry:
         raise HTTPException(status_code=404, detail="Time entry not found")
     if entry.portal_entered:
-        raise HTTPException(409, "Use weekly timesheet review for portal time")
+        raise HTTPException(409, weekly.USE_REVIEW)
     entry.status = TimeEntryStatus.SUBMITTED
     db.commit()
     db.refresh(entry)
@@ -408,7 +408,7 @@ def approve_time_entry(
     if not entry:
         raise HTTPException(status_code=404, detail="Time entry not found")
     if entry.portal_entered:
-        raise HTTPException(409, "Use weekly timesheet review for portal time")
+        raise HTTPException(409, weekly.USE_REVIEW)
     entry.status = TimeEntryStatus.APPROVED
     # The approver is the signed-in principal, not whatever the body claimed
     # . data.approved_by is still accepted for backward compatibility
@@ -450,7 +450,7 @@ def reject_time_entry(entry_id: int, db: Session = Depends(get_db)):
     if not entry:
         raise HTTPException(status_code=404, detail="Time entry not found")
     if entry.portal_entered:
-        raise HTTPException(409, "Use weekly timesheet review for portal time")
+        raise HTTPException(409, weekly.USE_REVIEW)
     # A submitted entry may already be posted to its job; rejecting it has
     # to take that labor cost back off the job, not leave it behind.
     if entry.job_cost_id:

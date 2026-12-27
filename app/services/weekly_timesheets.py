@@ -19,6 +19,15 @@ from app.schemas.weekly_timesheets import WeeklySave, WeeklyReview
 
 ZERO = Decimal("0")
 EDITABLE = (Status.DRAFT, Status.REJECTED)
+RETURNABLE = (Status.SUBMITTED, Status.APPROVED)
+# Why a single portal row cannot be approved, rejected or changed by itself,
+# and the screen that does it.
+USE_REVIEW = (
+    "The employee entered this time in the portal, so it is reviewed a week at "
+    "a time. An administrator opens the week from HR → Time Entries → Weekly "
+    "Review, and can return it to the employee to correct, approved or not, "
+    "until it is paid or posted to a job."
+)
 
 
 def monday(day: date) -> date:
@@ -304,6 +313,22 @@ def save_week(db, emp, data: WeeklySave):
     return snapshot(db, emp.id, data.week)
 
 
+def _refuse_locked(entries):
+    """A week with paid or job-costed time stays as it is; say what frees it."""
+    if any(e.pay_run_id is not None for e in entries):
+        raise HTTPException(
+            409,
+            "Time in this week is on a pay run. Void the pay run first (or "
+            "discard it, if it is still a draft), then open the week again.",
+        )
+    if any(e.job_cost_id is not None for e in entries):
+        raise HTTPException(
+            409,
+            "Time in this week is posted to a job as labor cost. Void that job "
+            "cost entry first, then open the week again.",
+        )
+
+
 def review_week(db, data: WeeklyReview):
     emp = db.get(Employee, data.employee_id)
     if emp is None:
@@ -314,13 +339,20 @@ def review_week(db, data: WeeklyReview):
     if before["version"] != data.version:
         raise HTTPException(409, "The week changed. Reload it before reviewing.")
     portal = [e for e in entries if e.portal_entered]
-    if (
-        not portal
-        or any(e.status != Status.SUBMITTED for e in portal)
-        or any(e.pay_run_id is not None or e.job_cost_id is not None for e in entries)
-    ):
+    if not portal:
+        raise HTTPException(409, "The employee entered no time in the portal this week")
+    _refuse_locked(entries)
+    # An approved week can still be returned (a wrong hour is often seen only
+    # then); only a submitted one can be approved.
+    decidable = (Status.SUBMITTED,) if data.approve else RETURNABLE
+    if any(e.status not in decidable for e in portal):
         raise HTTPException(
-            409, "Only an unpaid, uncosted submitted week can be reviewed"
+            409,
+            (
+                "Only a submitted week can be approved"
+                if data.approve
+                else "Only a submitted or approved week can be returned"
+            ),
         )
     if not data.approve and not data.reason.strip():
         raise HTTPException(422, "Give the employee a reason for returning the week")
@@ -333,6 +365,14 @@ def review_week(db, data: WeeklyReview):
         )
         e.approved_at = datetime.now(timezone.utc) if data.approve else None
         e.return_reason = None if data.approve else data.reason.strip()
+        if not data.approve:
+            # The overtime split belonged to the approval; the next one
+            # splits the corrected week afresh.
+            e.hours_regular, e.hours_overtime, e.hours_doubletime = (
+                total(e),
+                ZERO,
+                ZERO,
+            )
     db.commit()
     return snapshot(db, emp.id, data.week)
 

@@ -201,7 +201,7 @@ const TimeEntriesPage = {
 
     async weeklyPicker() {
         const employees = await API.get('/employees?active_only=false');
-        openModal('Weekly Timesheet Review', `<form onsubmit="event.preventDefault(); TimeEntriesPage.reviewEntry(Number(this.employee.value), this.week.value)">
+        openModal('Weekly Review', `<form onsubmit="event.preventDefault(); TimeEntriesPage.reviewEntry(Number(this.employee.value), this.week.value)">
             <div class="form-group"><label>Employee</label><select name="employee" required>${employees.map(e => `<option value="${Number(e.id)}">${escapeHtml(e.first_name + ' ' + e.last_name)}</option>`).join('')}</select></div>
             <div class="form-group"><label>Week beginning</label><input type="date" name="week" required value="${this.weekOf(todayISO())}"></div>
             <button type="submit" class="btn btn-primary">Open week</button></form>`);
@@ -212,11 +212,25 @@ const TimeEntriesPage = {
         try {
             const sheet = await API.get(`/time-entries/weekly?employee_id=${employee}&week=${week}`);
             this.reviewing = {employee_id: employee, week, version: sheet.version};
-            const pending = sheet.entries.some(e => e.portal_entered) && sheet.entries.filter(e => e.portal_entered).every(e => e.status === 'submitted') && !sheet.entries.some(e => e.locked);
-            openModal('Weekly Timesheet Review', `<p><strong>${escapeHtml(sheet.employee_name)}</strong> · Week beginning ${escapeHtml(week)} · ${escapeHtml(sheet.total)} total native hours</p>
+            openModal('Weekly Review', `<p><strong>${escapeHtml(sheet.employee_name)}</strong> · Week beginning ${escapeHtml(week)} · ${escapeHtml(sheet.total)} total native hours</p>
                 <div style="overflow-x:auto"><table class="data-table"><thead><tr><th scope="col">Date</th><th scope="col">${T('Customer')}</th><th scope="col">${T('Job')}</th><th scope="col">Work type</th><th scope="col">Hours</th><th scope="col">Billable</th><th scope="col">Description</th><th scope="col">Status</th></tr></thead><tbody>${sheet.entries.map(e => `<tr><td>${escapeHtml(e.date)}</td><td>${escapeHtml(e.customer_name || 'Internal / unspecified')}</td><td>${escapeHtml(e.job_name || '')}</td><td>${escapeHtml(e.work_type_name || '')}</td><td>${escapeHtml(e.hours)}</td><td>${e.billable ? 'Yes' : 'No'}</td><td>${escapeHtml(e.notes || '')}</td><td>${escapeHtml(e.status)}${e.historical ? ' (history)' : ''}${e.locked ? ' (locked)' : ''}${e.return_reason ? ': ' + escapeHtml(e.return_reason) : ''}</td></tr>`).join('')}</tbody></table></div>
-                ${pending ? '<p>Verify the hours and applicable overtime rules before approving; approval uses existing overtime and union rules.</p><div class="form-group"><label for="ts-return-reason">Reason for return</label><textarea id="ts-return-reason" maxlength="2000"></textarea></div><button class="btn btn-primary" onclick="TimeEntriesPage.decideWeek(true)">Approve week</button> <button class="btn btn-secondary" onclick="TimeEntriesPage.decideWeek(false)">Return week</button>' : '<p>No submitted, unlocked portal week to review.</p>'}`);
+                ${this.reviewActionsHtml(sheet.entries)}`);
         } catch (err) { toast(err.message, 'error'); }
+    },
+
+    // What an administrator can do with the week, as the server allows it
+    // (review_week): approve a submitted one, return a submitted or an
+    // approved one until its time is paid or posted to a job. Pure.
+    reviewActionsHtml(entries) {
+        const portal = entries.filter(e => e.portal_entered);
+        if (!portal.length) return '<p>The employee entered no time in the portal this week.</p>';
+        if (entries.some(e => e.locked)) return `<p>Time in this week is paid or posted to a ${T('job')}, so the week cannot change. To correct it, first void the pay run (or discard its draft) or the ${T('job')} cost entry.</p>`;
+        const all = (...statuses) => portal.every(e => statuses.includes(e.status));
+        if (!all('submitted', 'approved')) return '<p>The employee has not submitted this week.</p>';
+        const approve = all('submitted');
+        return `<p>${approve ? 'Verify the hours and applicable overtime rules before approving; approval uses existing overtime and union rules.' : 'This week is approved. Return it if the employee needs to correct it; it is then submitted and approved again.'}</p>
+            <div class="form-group"><label for="ts-return-reason">Reason for return</label><textarea id="ts-return-reason" maxlength="2000"></textarea></div>
+            ${approve ? '<button class="btn btn-primary" onclick="TimeEntriesPage.decideWeek(true)">Approve week</button> ' : ''}<button class="btn btn-secondary" onclick="TimeEntriesPage.decideWeek(false)">Return week</button>`;
     },
 
     async decideWeek(approve) {
