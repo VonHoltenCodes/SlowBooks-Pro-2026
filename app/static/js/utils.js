@@ -2203,7 +2203,10 @@ function listViewHtml(opts) {
         ...opts, id, sort,
         items: opts.items || [],
         page: kept && samePath ? kept.page : 0,
-        filterValue: opts.filter ? (kept ? kept.filterValue : '') || '' : '',
+        // a list never opened starts on its filter's `initial` choice (the
+        // onboarding list's, #1828); after that, whatever was last chosen,
+        // "all" included
+        filterValue: opts.filter ? (kept ? kept.filterValue || '' : opts.filter.initial || '') : '',
         loading: !!source,
         likelyMore: !!source && !source.ended && (opts.items || []).length >= source.asked,
         seq: typeof App !== 'undefined' ? App._navSeq : 0,
@@ -2225,12 +2228,12 @@ function _listFilterHtml(filter, value) {
                 <option value="">${filter.all || 'All Statuses'}</option>${opts}</select>`;
 }
 
-function renderListPage({ title, headerHtml = '', filter = null, empty, columns, items, row, sort = null, source = null, id = null }) {
+function renderListPage({ title, headerHtml = '', filter = null, empty, columns, items, row, sort = null, source = null, id = null, noneText = null }) {
     const listId = id || (sort && sort.id);
     if (filter) filter = { ...filter, listId };
     const kept = _listSortState[listId];
     const filterHtml = filter && items.length
-        ? `<div class="page-header__filters">${_listFilterHtml(filter, kept ? kept.filterValue || '' : '')}</div>` : '';
+        ? `<div class="page-header__filters">${_listFilterHtml(filter, kept ? kept.filterValue || '' : filter.initial || '')}</div>` : '';
     const html = `
         <div class="page-header${filterHtml ? ' page-header--filters' : ''}">
             <h2>${title}</h2>
@@ -2241,7 +2244,7 @@ function renderListPage({ title, headerHtml = '', filter = null, empty, columns,
         delete _listSortState[listId];
         return html + `<div class="empty-state">${empty}</div>`;
     }
-    return html + listViewHtml({ id: listId, columns, items, row, sort, filter, source });
+    return html + listViewHtml({ id: listId, columns, items, row, sort, filter, source, noneText });
 }
 
 // The first rows of a paged list endpoint (newest first), for the list to
