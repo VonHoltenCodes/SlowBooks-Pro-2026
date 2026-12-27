@@ -1379,9 +1379,13 @@ def drop(connection) -> None:
 
 
 def install_if_whole(connection) -> bool:
-    """`install`, on a database that has every table the views read; one with
-    only some of them (a test's, a half-made one) is left alone."""
-    if not _tables() <= set(inspect(connection).get_table_names()):
+    """`install`, on a database that has every table the views read, and the
+    column the cash reading came with; one with only some of them (a test's,
+    a half-made one, one not migrated yet) is left alone."""
+    here = inspect(connection)
+    if not _tables() <= set(here.get_table_names()):
+        return False
+    if "cash_lines_filed" not in {c["name"] for c in here.get_columns("transactions")}:
         return False
     return install(connection)
 

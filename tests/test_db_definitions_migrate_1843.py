@@ -73,9 +73,16 @@ def _walk(url):
         with engine.begin() as conn:
             for sql in BOOKS:
                 conn.execute(sa.text(sql.format(t=yes, f=no)))
-            # as a build that knows them would have left the file
-            db_definitions.install(conn)
-        assert _views(engine) == every
+            # as a build that knows them would have left the file; the cash
+            # basis came with a column of its own, after them
+            early = {
+                name: sql
+                for name, sql in db_definitions._statements(engine.dialect.name).items()
+                if not name.startswith("sbp_cash_")
+            }
+            for sql in early.values():
+                conn.execute(sa.text(sql))
+        assert _views(engine) == set(early)
         command.upgrade(_cfg(url), REBUILDS_INVOICES)
         assert _views(engine) == set()
         command.upgrade(_cfg(url), "head")

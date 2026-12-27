@@ -9,7 +9,7 @@ entry on the day the bank took the money back:
     DR  bank fee expense      \\ what the bank charged for it, when it did
     CR  the bank account      /
 
-and the payment's cash-basis lines (#483) come out on the same day, as a void
+and what the payment recognized on the cash basis (#483) comes out on the same day, as a void
 takes them out: the income counted when the money came in, and the Unapplied
 Cash Payment Income of a part not on an invoice. They keep the invoice each
 one recognized, so the cash-basis sales reports see the sale go back out.

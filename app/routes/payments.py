@@ -535,7 +535,7 @@ def create_payment(
         unallocated = Decimal(str(data.amount)) - Decimal(str(alloc_total))
         ar_home = sum(ar_home_credits, Decimal("0")) + to_home(unallocated, pay_rate)
         # The payment's class (#686) goes on its own lines, not the
-        # header: the cash-basis lines below keep the invoices' classes.
+        # header: the cash basis keeps the invoices' classes.
         journal_lines = [
             {
                 "account_id": deposit_id,

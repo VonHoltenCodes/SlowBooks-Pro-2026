@@ -439,7 +439,7 @@ def create_bill_payment(
         unallocated = Decimal(str(data.amount)) - Decimal(str(alloc_total))
         ap_home = sum(ap_home_debits, Decimal("0")) + to_home(unallocated, pay_rate)
         # The payment's class (#686) goes on its own lines, not the
-        # header: the cash-basis lines below keep the bills' classes.
+        # header: the cash basis keeps the bills' classes.
         journal_lines = [
             {
                 "account_id": ap_id,

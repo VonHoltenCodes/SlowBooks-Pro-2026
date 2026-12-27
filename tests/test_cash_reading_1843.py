@@ -213,6 +213,76 @@ def test_a_journal_entry_for_the_cash_basis_only_is_read_as_typed(
     assert _q1(client) == {"4000": 7}
 
 
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_odd_amounts_out_of_order_agree_with_the_second_opinion(
+    client, db_session, seed_accounts, seed_customer, seed
+):
+    """Lines of the same size, so the odd cent has to be placed; payments
+    entered out of the order of their dates, voided, on several documents and
+    with money left over; invoices changed while part paid; bills alike."""
+    from random import Random
+
+    from tests.test_cash_basis import _bill, _bill_payment, _item, _vendor
+
+    pick = Random(seed)
+    cust, vendor = seed_customer.id, _vendor(client)["id"]
+    items = [_item(client, f"Kind {n}", n)["id"] for n in ("4000", "4100", "4200")]
+    costs = [seed_accounts[n].id for n in ("6000", "6100", "6200")]
+
+    def day(month=0):
+        return f"2026-{pick.randint(2, 5) + month:02d}-{pick.randint(1, 28):02d}"
+
+    def sale():
+        size = D(pick.randint(101, 999)) / 100
+        return [{"rate": float(size), "item_id": i} for i in items]
+
+    invoices = [
+        _invoice(client, cust, "2026-02-01", sale(), pick.choice([0, 0.0725]))
+        for _ in range(4)
+    ]
+    size = pick.randint(101, 999) / 100
+    bill = _bill(
+        client, vendor, "2026-02-01", [{"rate": size, "account_id": a} for a in costs]
+    )
+    left = {i["id"]: D(str(i["total"])) for i in invoices}
+    owed = D(str(bill["total"]))
+    made = []
+    for _ in range(12):
+        allocations = []
+        for i in pick.sample(sorted(left), 2):
+            part = min(left[i], D(pick.randint(1, 900)) / 100)
+            if part > 0:
+                allocations.append((i, part))
+                left[i] -= part
+        over = pick.choice([D(0), D(0), D("0.07")])
+        total = sum((a for _i, a in allocations), over)
+        if total:
+            made.append(
+                (_payment(client, cust, day(), total, allocations), allocations)
+            )
+        part = min(owed, D(pick.randint(1, 400)) / 100)
+        if part > 0:
+            _bill_payment(client, vendor, day(), part, [(bill["id"], part)])
+            owed -= part
+    for payment, _allocations in pick.sample(made, 2):
+        _ok(client.post(f"/api/payments/{payment['id']}/void"))
+    # what is on an invoice changes under its payments; its total does not
+    one = invoices[0]
+    rates = [ln["rate"] for ln in one["lines"]]
+    _ok(
+        client.put(
+            f"/api/invoices/{one['id']}",
+            json={
+                "lines": [
+                    {"description": "x", "quantity": 1, "rate": r, "item_id": i}
+                    for r, i in zip(rates, [items[1], items[1], items[0]])
+                ]
+            },
+        )
+    )
+    # `cash_reading_agrees` compares every entry when the test ends
+
+
 # ── what an older version left on file ───────────────────────────────────
 
 
