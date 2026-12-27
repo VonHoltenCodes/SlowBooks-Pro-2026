@@ -4979,7 +4979,9 @@ const AttachmentPreview = {
         close.onclick = () => this.close();
         const width = panel.querySelector('input');
         width.oninput = () => {
-            host.style.setProperty('--preview-width', width.value + 'vw');
+            // A plain number: the stylesheet turns it into a share of the
+            // window and divides by the text size (test_text_size).
+            host.style.setProperty('--preview-width', width.value);
             window.App?.syncBack?.();
         };
         host.classList.add('has-file-preview');
