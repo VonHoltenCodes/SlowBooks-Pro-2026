@@ -186,6 +186,9 @@ class LeaseOut(BaseModel):
     recurring_invoice_id: Optional[int] = None
     billing_active: bool = False
     billing_next_due: Optional[dt_date] = None
+    billing_problem: Optional[str] = Field(
+        None, description="Why the next bill can't be made until the lease is fixed."
+    )
     notes: Optional[str] = None
     steps: List[RentStepOut] = []
 

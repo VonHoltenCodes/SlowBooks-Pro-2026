@@ -40,6 +40,7 @@ from app.models.contacts import Customer
 from app.models.items import Item
 from app.models.leases import LEASE_TYPES, Lease, LeaseRentStep
 from app.models.recurring import RecurringInvoice, RecurringInvoiceLine
+from app.services.accounting import _q
 
 ZERO = Decimal("0")
 CENT = Decimal("0.01")
@@ -67,10 +68,6 @@ RENT_LINE = "Rent"
 RECOVERIES_LINE = "Recoveries (CAM, taxes, insurance)"
 
 
-def _money(v) -> Decimal:
-    return Decimal(str(v or 0)).quantize(CENT, rounding=ROUND_HALF_UP)
-
-
 # ---------------------------------------------------------------------------
 # Reading a lease on a date
 # ---------------------------------------------------------------------------
@@ -79,10 +76,10 @@ def _money(v) -> Decimal:
 def rent_on(lease: Lease, on: date) -> Decimal:
     """The base rent a month in effect on `on`: the latest rent step dated
     on or before it, or the lease's starting rent."""
-    rent = _money(lease.monthly_rent)
+    rent = _q(lease.monthly_rent)
     for step in sorted(lease.steps, key=lambda s: s.effective_date):
         if step.effective_date <= on:
-            rent = _money(step.monthly_rent)
+            rent = _q(step.monthly_rent)
         else:
             break
     return rent
@@ -198,7 +195,7 @@ def set_steps(lease: Lease, steps: Iterable) -> None:
                 status_code=422,
                 detail=f"Two rent steps on {s.effective_date.isoformat()}.",
             )
-        wanted[s.effective_date] = _money(s.monthly_rent)
+        wanted[s.effective_date] = _q(s.monthly_rent)
     _check_step_dates(lease, wanted)
     # A step kept on its date is the same row (the date is unique per lease,
     # and a delete is flushed after an insert)
@@ -261,26 +258,27 @@ def lease_out(db: Session, lease: Lease, on: date, balance=None) -> dict:
         "move_out_date": lease.move_out_date,
         "status": status,
         "status_label": STATUS_LABELS[status],
-        "monthly_rent": _money(lease.monthly_rent),
+        "monthly_rent": _q(lease.monthly_rent),
         "current_rent": rent,
         "annual_rent": annual,
         "annual_rent_per_sf": (
             (annual / sf).quantize(CENT, rounding=ROUND_HALF_UP) if sf else None
         ),
-        "monthly_recoveries": _money(lease.monthly_recoveries),
-        "security_deposit": _money(lease.security_deposit),
+        "monthly_recoveries": _q(lease.monthly_recoveries),
+        "security_deposit": _q(lease.security_deposit),
         "next_step_date": nxt.effective_date if nxt else None,
-        "next_step_rent": _money(nxt.monthly_rent) if nxt else None,
+        "next_step_rent": _q(nxt.monthly_rent) if nxt else None,
         "months_remaining": months_remaining(lease, on),
-        "balance": _money(balance) if balance is not None else None,
+        "balance": _q(balance) if balance is not None else None,
         "rent_item_id": lease.rent_item_id,
         "recoveries_item_id": lease.recoveries_item_id,
         "recurring_invoice_id": rec.id if rec else None,
         "billing_active": bool(rec and rec.is_active),
         "billing_next_due": rec.next_due if rec else None,
+        "billing_problem": cannot_bill(lease) if rec else None,
         "notes": lease.notes,
         "steps": [
-            {"effective_date": s.effective_date, "monthly_rent": _money(s.monthly_rent)}
+            {"effective_date": s.effective_date, "monthly_rent": _q(s.monthly_rent)}
             for s in sorted(lease.steps, key=lambda s: s.effective_date)
         ],
     }
@@ -517,7 +515,7 @@ def set_up_billing(
             detail="Pick the rent item the lease is billed on before setting "
             "up its billing.",
         )
-    if _money(lease.monthly_recoveries) > 0 and lease.recoveries_item_id is None:
+    if _q(lease.monthly_recoveries) > 0 and lease.recoveries_item_id is None:
         raise HTTPException(
             status_code=422,
             detail="The lease bills recoveries: pick the recoveries item "
@@ -551,7 +549,7 @@ def set_up_billing(
             terms=terms,
             payment_term_id=picked_term_id(db, terms, None),
             tax_rate=0,
-            notes=_billing_note(lease),
+            notes=_billing_note(lease.unit),
             is_active=True,
         )
         db.add(rec)
@@ -563,50 +561,111 @@ def set_up_billing(
     return rec
 
 
-def _billing_note(lease: Lease) -> str:
-    where = f" — {lease.unit}" if lease.unit else ""
+def _billing_note(unit: Optional[str]) -> str:
+    where = f" — {unit}" if unit else ""
     return f"Lease{where}"
 
 
+def _rent_words(unit: Optional[str]) -> str:
+    return RENT_LINE + (f" — {unit}" if unit else "")
+
+
 def _set_lines(rec: RecurringInvoice, lease: Lease, on: date) -> None:
-    """The schedule's lines as the lease bills on `on`: the rent line at the
-    rent in effect, the recoveries line (kept, at zero, removed) as the lease
-    bills them. Other lines the bookkeeper added stay as they are."""
-    rent = rent_on(lease, max(on, lease.start_date))
-    recov = _money(lease.monthly_recoveries)
-    lines = list(rec.lines)
-    rent_line = next((ln for ln in lines if ln.item_id == lease.rent_item_id), None)
-    recov_line = (
-        next((ln for ln in lines if ln.item_id == lease.recoveries_item_id), None)
-        if lease.recoveries_item_id is not None
-        and lease.recoveries_item_id != lease.rent_item_id
-        else None
+    """The schedule's lines as the lease bills on `on`. The lease writes two
+    lines and knows them by their role, not by their item: a changed item
+    changes its line, a cleared one takes the line away, and neither is ever
+    there twice. Lines the bookkeeper added stay as they are, and so do the
+    words and the sales tax tick on the lease's own."""
+    wanted = (
+        (
+            "rent",
+            lease.rent_item_id,
+            rent_on(lease, max(on, lease.start_date)),
+            _rent_words(lease.unit),
+        ),
+        (
+            "recoveries",
+            lease.recoveries_item_id if _q(lease.monthly_recoveries) > 0 else None,
+            _q(lease.monthly_recoveries),
+            RECOVERIES_LINE,
+        ),
     )
-    if rent_line is None:
-        rent_line = RecurringInvoiceLine(
-            item_id=lease.rent_item_id,
-            description=RENT_LINE + (f" — {lease.unit}" if lease.unit else ""),
-            quantity=1,
-            is_taxable=False,
-            line_order=0,
-        )
-        rec.lines.append(rent_line)
-    rent_line.quantity = 1
-    rent_line.rate = rent
-    if recov > 0:
-        if recov_line is None:
-            recov_line = RecurringInvoiceLine(
-                item_id=lease.recoveries_item_id,
-                description=RECOVERIES_LINE,
-                quantity=1,
+    for order, (role, item_id, amount, words) in enumerate(wanted):
+        line = next((ln for ln in rec.lines if ln.lease_role == role), None)
+        if item_id is None:
+            if line is not None:
+                rec.lines.remove(line)
+            continue
+        if line is None:
+            line = RecurringInvoiceLine(
+                lease_role=role,
+                description=words,
                 is_taxable=False,
-                line_order=1,
+                line_order=order,
             )
-            rec.lines.append(recov_line)
-        recov_line.quantity = 1
-        recov_line.rate = recov
-    elif recov_line is not None:
-        rec.lines.remove(recov_line)
+            rec.lines.append(line)
+        line.item_id = item_id
+        line.quantity = 1
+        line.rate = amount
+
+
+def rename_unit(lease: Lease, before: Optional[str]) -> None:
+    """A changed unit on the rent line and the invoices' note, where they
+    still say what the lease wrote."""
+    rec = lease.recurring_invoice
+    if rec is None:
+        return
+    for line in rec.lines:
+        if line.lease_role == "rent" and line.description == _rent_words(before):
+            line.description = _rent_words(lease.unit)
+    if rec.notes == _billing_note(before):
+        rec.notes = _billing_note(lease.unit)
+
+
+def carried_roles(rec: RecurringInvoice, lines) -> list:
+    """For an edit of the schedule as a recurring invoice, which replaces its
+    lines: the role of each line sent. The lease's own lines have to be among
+    them with the item and the amount the lease gives; their words and their
+    sales tax are the bookkeeper's."""
+    roles = [None] * len(lines)
+    for own in rec.lines:
+        if own.lease_role is None:
+            continue
+        for i, sent in enumerate(lines):
+            if (
+                roles[i] is None
+                and sent.item_id == own.item_id
+                and Decimal(str(sent.quantity)) == own.quantity
+                and Decimal(str(sent.rate)) == own.rate
+            ):
+                roles[i] = own.lease_role
+                break
+        else:
+            raise HTTPException(
+                status_code=409,
+                detail=f"The {own.lease_role} line comes from the lease this "
+                "recurring invoice bills. Change its item or amount on the "
+                "lease, under Leases.",
+            )
+    return roles
+
+
+def cannot_bill(lease: Lease) -> Optional[str]:
+    """Why the lease's next bill can't be made yet: a charge with no item to
+    bill it on. The schedule waits on its date, so nothing is lost."""
+    if _q(lease.monthly_recoveries) > 0 and lease.recoveries_item_id is None:
+        missing = "recoveries"
+    elif lease.rent_item_id is None and any(
+        _q(r) > 0 for r in (lease.monthly_rent, *(s.monthly_rent for s in lease.steps))
+    ):
+        missing = "rent"
+    else:
+        return None
+    return (
+        f"The lease has {missing} to bill and no {missing} item, so it is not "
+        "being billed. Pick the item on the lease; its bills catch up from "
+        "where they stopped."
+    )
 
 
 def lease_for_schedule(db: Session, rec: RecurringInvoice) -> Optional[Lease]:
@@ -618,11 +677,10 @@ def lease_for_schedule(db: Session, rec: RecurringInvoice) -> Optional[Lease]:
         return None
     lease = db.get(Lease, rec.lease_id)
     if lease is None or lease.customer_id != rec.customer_id:
-        who = rec.customer.name if rec.customer else f"schedule {rec.id}"
         raise NotItsLease(
-            f"The schedule for {who} was not run: it was set up from a lease "
-            "that is no longer this customer's. Set up billing on the "
-            "tenant's own lease, and delete or pause this schedule."
+            "It was set up from a lease that is no longer this customer's. Set "
+            "up billing on the tenant's own lease, and delete or pause this "
+            "schedule."
         )
     return lease
 
@@ -673,16 +731,15 @@ def price_installment(
     db: Session, rec: RecurringInvoice, lease: Lease, on: date
 ) -> bool:
     """Before the recurring run makes an installment of a lease's schedule:
-    put the rent in effect on `on` on its rent line, so a rent step bills
-    from its date. True when the rate changed (the caller commits it); a
-    schedule that bills the right rent is left as it is."""
-    if lease.rent_item_id is None:
-        return False
-    rent = rent_on(lease, max(on, lease.start_date))
-    for ln in rec.lines:
-        if ln.item_id == lease.rent_item_id:
-            if _money(ln.rate) != rent:
-                ln.rate = rent
-                return True
-            break
-    return False
+    put what the lease bills on `on` on its lines, so a rent step bills from
+    its date. True when a line changed (the caller commits it)."""
+
+    def shown():
+        return [
+            (ln.lease_role, ln.item_id, ln.quantity, _q(ln.rate), ln.description)
+            for ln in rec.lines
+        ]
+
+    before = shown()
+    _set_lines(rec, lease, on)
+    return shown() != before

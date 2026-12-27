@@ -98,20 +98,25 @@ const RecurringPage = {
         // neither); sending them made every Update a 422.
         const locked = id ? 'disabled title="A saved schedule keeps its customer and start date"' : '';
 
+        // One that bills a lease (#1631): how often, until when, and the
+        // lease's own lines are the lease's; the server refuses them here.
+        const ofLease = rec.lease_id ? 'disabled title="Set on the lease"' : '';
+
         openModal(id ? `Edit ${T('Recurring Invoices').replace(/s$/, '')}` : `New ${T('Recurring Invoices').replace(/s$/, '')}`, `
             <form id="rec-form" ${id ? `data-exempt-as-of="${escapeHtml(rec.next_due || '')}" data-exempt-job="${escapeHtml(rec.job_id == null ? '' : rec.job_id)}"` : ''} onsubmit="RecurringPage.save(event, ${id})">
+                ${ofLease ? '<p id="rec-lease-note" style="margin-bottom:8px;">This bills a lease. Its rent, its recoveries and when it stops are set on the lease, under <a href="#/leases" onclick="closeModal()">Leases</a>.</p>' : ''}
                 <div class="form-grid">
                     <div class="form-group"><label>${T('Customer')} *</label>
                         <select name="customer_id" id="rec-customer-select" required ${locked} onchange="RecurringPage.customerSelected(this.value)"><option value="">Select...</option>${custOpts}</select></div>
                     <div class="form-group"><label>Frequency *</label>
-                        <select name="frequency">
+                        <select name="frequency" ${ofLease}>
                             ${RecurringPage.FREQUENCIES.map(([f, words]) =>
                                 `<option value="${f}" ${rec.frequency===f?'selected':''}>${words}</option>`).join('')}
                         </select></div>
                     <div class="form-group"><label>Start Date *</label>
                         <input name="start_date" type="date" required ${locked} value="${rec.start_date}"></div>
                     <div class="form-group"><label>End Date</label>
-                        <input name="end_date" type="date" value="${rec.end_date || ''}"></div>
+                        <input name="end_date" type="date" ${ofLease} value="${rec.end_date || ''}"></div>
                     <div class="form-group"><label>Terms</label>
                         <select name="terms" id="recurring-terms">
                             ${PaymentTerms.optionsHtml(rec.terms, null, !id || rec.payment_term_id != null)}
@@ -149,14 +154,15 @@ const RecurringPage = {
 
     // One schedule line, priced from the item the way an invoice line is.
     lineRowHtml(idx, line) {
+        const own = line.lease_role ? ' disabled title="Set on the lease"' : '';
         return `<tr data-recline="${idx}">
-                <td><select class="line-item" onchange="RecurringPage.itemSelected(${idx})">${ItemQuickAdd.options(RecurringPage._items, line.item_id)}</select></td>
+                <td><select class="line-item"${own} onchange="RecurringPage.itemSelected(${idx})">${ItemQuickAdd.options(RecurringPage._items, line.item_id)}</select></td>
                 <td><input class="line-desc" value="${escapeHtml(line.description || '')}"></td>
-                <td><input class="line-qty" type="number" step="0.0001" value="${line.quantity || 1}" oninput="RecurringPage.recalc()"></td>
-                <td><input class="line-rate money" type="number" step="0.0001" min="0" value="${Number(line.rate) || 0}" oninput="RecurringPage.recalc()"></td>
+                <td><input class="line-qty" type="number"${own} step="0.0001" value="${line.quantity || 1}" oninput="RecurringPage.recalc()"></td>
+                <td><input class="line-rate money" type="number"${own} step="0.0001" min="0" value="${Number(line.rate) || 0}" oninput="RecurringPage.recalc()"></td>
                 <td style="text-align:center"><input type="checkbox" class="line-taxable" title="Sales tax applies to this line" ${TaxDefault.checked(line)} onchange="RecurringPage.recalc()"></td>
                 <td class="col-amount line-amount">$0.00</td>
-                <td><button type="button" class="btn btn-sm btn-danger" aria-label="Remove line" onclick="RecurringPage.removeLine(${idx})">X</button></td>
+                <td>${own ? '' : `<button type="button" class="btn btn-sm btn-danger" aria-label="Remove line" onclick="RecurringPage.removeLine(${idx})">X</button>`}</td>
             </tr>`;
     },
 

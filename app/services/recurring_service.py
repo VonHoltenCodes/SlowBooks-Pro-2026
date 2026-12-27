@@ -440,12 +440,15 @@ def generate_due_invoices(
 
         try:
             lease = leases.lease_for_schedule(db, rec)
+            waits = leases.cannot_bill(lease) if lease is not None else None
         except leases.NotItsLease as e:
+            waits = str(e)
+        if waits:
             skipped.append(
                 {
                     "recurring_id": rec.id,
                     "customer_name": rec.customer.name if rec.customer else None,
-                    "message": str(e),
+                    "message": f"The schedule for {_who(rec)} was not run: {waits}",
                 }
             )
             continue

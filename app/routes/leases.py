@@ -90,8 +90,7 @@ def _sync_billing(db: Session, le: Lease) -> None:
     ends = [d for d in (le.end_date, le.move_out_date) if d is not None]
     rec.end_date = min(ends) if ends else None
     rec.customer_id = le.customer_id
-    if le.rent_item_id is not None:
-        svc._set_lines(rec, le, rec.next_due)
+    svc._set_lines(rec, le, rec.next_due)
 
 
 @router.get(
@@ -214,6 +213,7 @@ def update_lease(lease_id: int, data: LeaseUpdate, db: Session = Depends(get_db)
     """Change what was sent. A billed lease's monthly bill follows: its rent
     and recoveries lines, and its end (the term's end or the move-out)."""
     le = _get(db, lease_id)
+    unit_before = le.unit
     sent = data.model_dump(exclude_unset=True)
     steps = sent.pop("steps", None)
     for field in ("customer_id", "start_date", "monthly_rent", "lease_type"):
@@ -233,6 +233,8 @@ def update_lease(lease_id: int, data: LeaseUpdate, db: Session = Depends(get_db)
             # the steps the lease has still have to fall after its start
             svc.check_steps(le)
         _sync_billing(db, le)
+        if le.unit != unit_before:
+            svc.rename_unit(le, unit_before)
     db.commit()
     db.refresh(le)
     return _out(db, le)

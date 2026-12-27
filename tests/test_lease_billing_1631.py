@@ -12,6 +12,7 @@ from app.models.recurring import RecurringInvoice
 from app.services.recurring_service import generate_due_invoices
 from tests.test_leases_rent_roll import (  # noqa: F401
     _customer,
+    _item,
     _lease,
     building,
 )
@@ -175,3 +176,103 @@ def test_how_often_and_until_when_a_leases_schedule_bills_is_the_leases(
     # what it has already, and what is the schedule's own, are taken
     same = {"frequency": "monthly", "end_date": None, "notes": "Paid by check"}
     assert _ok(client.put(url, json=same))["notes"] == "Paid by check"
+
+
+# -- the lease's own lines --------------------------------------------------
+
+
+def _lines(db, lease):
+    rec = _schedule(db, lease)
+    return [(ln.lease_role, ln.item_id, ln.rate) for ln in rec.lines]
+
+
+def test_a_changed_or_cleared_item_changes_its_line_and_adds_none(
+    client, building, db_session
+):
+    rent, cam = building["rent"]["id"], building["cam"]["id"]
+    base, taxes = _item(client, "Base rent"), _item(client, "Tax recoveries")
+    le = _billed(client, building, monthly_recoveries="200.00")
+    assert _lines(db_session, le) == [
+        ("rent", rent, 1000),
+        ("recoveries", cam, 200),
+    ]
+    _put(client, le, rent_item_id=base["id"])
+    _put(client, le, recoveries_item_id=taxes["id"])
+    assert _lines(db_session, le) == [
+        ("rent", base["id"], 1000),
+        ("recoveries", taxes["id"], 200),
+    ]
+    # swapped in one save, each still once
+    _put(client, le, rent_item_id=taxes["id"], recoveries_item_id=base["id"])
+    assert _lines(db_session, le) == [
+        ("rent", taxes["id"], 1000),
+        ("recoveries", base["id"], 200),
+    ]
+    # set up again: the same schedule, the same lines
+    _ok(client.post(f"/api/leases/{le['id']}/billing", json={}))
+    assert len(_lines(db_session, le)) == 2
+    _put(client, le, monthly_recoveries="0", recoveries_item_id=None)
+    assert _lines(db_session, le) == [("rent", taxes["id"], 1000)]
+    assert _bills(_run(db_session, D(2027, 1, 1))) == [
+        (D(2027, 1, 1), Decimal("1000.00"))
+    ]
+
+
+def test_a_charge_with_no_item_waits_and_says_so(client, building, db_session):
+    """Clearing the rent item takes its line away. What is left is not billed
+    as if it were the month's bill, and no month is lost."""
+    le = _billed(client, building, monthly_recoveries="200.00")
+    now = _put(client, le, rent_item_id=None)
+    assert [role for role, *_ in _lines(db_session, le)] == ["recoveries"]
+    assert "rent to bill and no rent item" in now["billing_problem"]
+    skipped = []
+    assert generate_due_invoices(db_session, D(2027, 2, 1), skipped=skipped) == []
+    assert "no rent item" in skipped[0]["message"]
+    now = _put(client, le, rent_item_id=building["rent"]["id"])
+    assert now["billing_problem"] is None
+    assert _bills(_run(db_session, D(2027, 2, 1))) == [
+        (D(2027, 1, 1), Decimal("1200.00")),
+        (D(2027, 2, 1), Decimal("1200.00")),
+    ]
+
+
+def test_an_edit_of_the_recurring_invoice_keeps_the_leases_lines(
+    client, building, db_session
+):
+    le = _billed(client, building, monthly_recoveries="200.00")
+    url = f"/api/recurring/{le['recurring_invoice_id']}"
+    rec = _ok(client.get(url))
+    assert rec["lease_id"] == le["id"]
+    keep = ("item_id", "description", "quantity", "rate", "is_taxable")
+    lines = [{k: ln[k] for k in keep} for ln in rec["lines"]]
+    parking = {
+        "item_id": building["rent"]["id"],
+        "description": "Parking",
+        "quantity": 1,
+        "rate": 40,
+        "is_taxable": False,
+    }
+    # their words and a line of the bookkeeper's own, on the rent item even
+    lines[0]["description"] = "Rent, due on the 1st"
+    rec = _ok(client.put(url, json={"lines": [*lines, parking]}))
+    assert [ln["lease_role"] for ln in rec["lines"]] == ["rent", "recoveries", None]
+    _put(client, le, monthly_rent="1100.00")
+    made = _run(db_session, D(2027, 1, 1))
+    assert [(ln.description, ln.amount) for ln in made[0].lines] == [
+        ("Rent, due on the 1st", Decimal("1100.00")),
+        ("Recoveries (CAM, taxes, insurance)", Decimal("200.00")),
+        ("Parking", Decimal("40.00")),
+    ]
+    # the amounts are the lease's, and its lines stay
+    lines[0]["rate"] = 1
+    for bad in ([*lines, parking], [parking]):
+        r = client.put(url, json={"lines": bad})
+        assert r.status_code == 409 and "comes from the lease" in r.json()["detail"]
+
+
+def test_a_changed_unit_is_said_on_the_bill(client, building, db_session):
+    le = _billed(client, building, unit="Bay 1")
+    _put(client, le, unit="Bay 2")
+    made = _run(db_session, D(2027, 1, 1))
+    assert made[0].lines[0].description == "Rent — Bay 2"
+    assert made[0].notes == "Lease — Bay 2"

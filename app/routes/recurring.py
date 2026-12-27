@@ -230,6 +230,7 @@ def update_recurring(rec_id: int, data: RecurringUpdate, db: Session = Depends(g
             raise HTTPException(status_code=409, detail=detail)
 
     if data.lines is not None:
+        roles = leases.carried_roles(rec, data.lines)
         db.query(RecurringInvoiceLine).filter(
             RecurringInvoiceLine.recurring_invoice_id == rec_id
         ).delete()
@@ -247,6 +248,7 @@ def update_recurring(rec_id: int, data: RecurringUpdate, db: Session = Depends(g
                         else True
                     ),
                     line_order=i,
+                    lease_role=roles[i],
                 )
             )
 
