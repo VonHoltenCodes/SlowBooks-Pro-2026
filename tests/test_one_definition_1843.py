@@ -34,6 +34,7 @@ from app.services.contact_balances import customer_balances, vendor_balances
 from app.services.statement_source import StatementSource
 from tests.test_cash_basis import _invoice
 from tests.test_customer_refunds_1840 import _memo, _pay, _refund, _report
+from tests.test_late_fee_job_and_void import _apply_late_fees, _overdue_job_invoice
 
 TODAY = date.today()
 AHEAD = TODAY + timedelta(days=30)
@@ -263,6 +264,21 @@ def test_a_foreign_currency_document_is_the_same_to_the_cent(
         )
     ).scalar()
     _customer(client, db_session, cid, D(str(ledger)).quantize(D("0.01")))
+
+
+def test_a_late_fee_is_owed_from_its_own_day(
+    client, db_session, seed_accounts, seed_customer, figures_agree
+):
+    """A statement as of the day before the fee does not ask for it, as the
+    A/R Aging of that day does not."""
+    cid = seed_customer.id
+    _overdue_job_invoice(client, seed_customer)
+    _apply_late_fees(client)
+    _customer(client, db_session, cid, "105")
+    before = TODAY - timedelta(days=1)
+    aging = _report(client, f"ar-aging?as_of_date={before}")["totals"]["total"]
+    said = statement_activity(db_session, seed_customer, before)["balance_due"]
+    assert (D(str(aging)), said) == (D(100), D(100))
 
 
 def _raw_payment(db, accounts, cid, amount):

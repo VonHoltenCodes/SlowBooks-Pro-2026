@@ -14,7 +14,6 @@ Revises: d4b91c7e1631
 Create Date: 2026-12-26
 """
 
-
 from typing import Sequence, Union
 
 from alembic import op
@@ -81,8 +80,11 @@ def upgrade() -> None:
                 if name in invalid:
                     op.execute(f'DROP INDEX CONCURRENTLY IF EXISTS "{name}"')
                 op.create_index(
-                    name, table, [col],
-                    postgresql_concurrently=True, if_not_exists=True,
+                    name,
+                    table,
+                    [col],
+                    postgresql_concurrently=True,
+                    if_not_exists=True,
                 )
     else:
         for table, col in todo:
@@ -108,8 +110,10 @@ def downgrade() -> None:
         with op.get_context().autocommit_block():
             for table, col in drops:
                 op.drop_index(
-                    _name(table, col), table_name=table,
-                    postgresql_concurrently=True, if_exists=True,
+                    _name(table, col),
+                    table_name=table,
+                    postgresql_concurrently=True,
+                    if_exists=True,
                 )
     else:
         for table, col in drops:
