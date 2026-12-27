@@ -129,7 +129,15 @@ def test_no_read_in_the_api_answers_with_it(
     routes, asked with a token that sees less. A PDF is compressed, so it
     could not be read here, and is drawn from the redacted settings."""
 
-    def no_network(*_args):
+    really = socket.socket.connect
+
+    def no_network(sock, address, *rest):
+        # On Windows an event loop makes its own pair of sockets by
+        # connecting one to the other on this machine; that is not a call
+        # out, and each request here starts a loop.
+        host = address[0] if isinstance(address, tuple) else address
+        if host in ("127.0.0.1", "::1"):
+            return really(sock, address, *rest)
         raise OSError("no network in this test")
 
     monkeypatch.setattr(socket.socket, "connect", no_network)
