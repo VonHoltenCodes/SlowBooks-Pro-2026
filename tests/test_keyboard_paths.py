@@ -375,7 +375,8 @@ def test_a_replaced_address_keeps_the_entrys_state_and_the_button_follows():
     ):
         assert "replaceState(null" not in _src(name), name
     reports = _src("reports.js")
-    assert reports.count("ReportsPage._addressReportCenter();") == 4
+    # the fifth is a brokerage report outside a real estate company (#1696)
+    assert reports.count("ReportsPage._addressReportCenter();") == 5
     assert (
         "history.replaceState(history.state, '', '#/reports');\n        App.addressShown();"
         in reports
