@@ -36,6 +36,7 @@ from typing import Iterable, Optional
 
 from dateutil.relativedelta import relativedelta
 from fastapi import HTTPException
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.contacts import Customer
@@ -261,7 +262,7 @@ def billing_state(lease: Lease) -> str:
     return "waiting" if cannot_bill(lease) else "active"
 
 
-def lease_out(db: Session, lease: Lease, on: date, balance=None) -> dict:
+def lease_out(db: Session, lease: Lease, on: date, balances) -> dict:
     customer = lease.customer
     prop_id, prop_name = property_of(customer)
     status = status_on(lease, on)
@@ -297,7 +298,8 @@ def lease_out(db: Session, lease: Lease, on: date, balance=None) -> dict:
         "next_step_date": nxt.effective_date if nxt else None,
         "next_step_rent": _q(nxt.monthly_rent) if nxt else None,
         "months_remaining": months_remaining(lease, on),
-        "balance": _q(balance) if balance is not None else None,
+        "balance": _q(balances[0]),
+        "tenant_balance": _q(balances[1]),
         "prorate": lease.prorate,
         "billed_through": lease.billed_through,
         "rent_item_id": lease.rent_item_id,
@@ -329,6 +331,41 @@ def tenant_balances(db: Session, customer_ids, as_of: date) -> dict:
     return customer_balances(db, ids, as_of=as_of)
 
 
+def lease_balances(db: Session, leases: Iterable[Lease], as_of: date) -> dict:
+    """What is owed on each lease on `as_of`, by lease id: the balance to
+    show on it, and the tenant's whole balance. With one lease they are the
+    same. A tenant with several has each show what is open on its own
+    invoices, the ones its schedule made; what else the tenant owes, or has
+    paid ahead, is on none of them."""
+    leases = list(leases)
+    tenants = {le.customer_id for le in leases}
+    whole = tenant_balances(db, tenants, as_of)
+    several = {
+        cid
+        for (cid,) in db.query(Lease.customer_id)
+        .group_by(Lease.customer_id)
+        .having(func.count(Lease.id) > 1)
+        if cid in tenants
+    }
+    own: dict = {}
+    if several:
+        from app.services.open_balances import open_invoices_as_of
+
+        for inv, owed in open_invoices_as_of(db, as_of):
+            if inv.customer_id in several and inv.recurring_invoice_id is not None:
+                key = inv.recurring_invoice_id
+                own[key] = own.get(key, ZERO) + owed
+    out = {}
+    for le in leases:
+        owes = whole.get(le.customer_id, ZERO)
+        if le.customer_id in several:
+            rec = le.recurring_invoice
+            out[le.id] = (own.get(rec.id, ZERO) if rec else ZERO, owes)
+        else:
+            out[le.id] = (owes, owes)
+    return out
+
+
 def list_leases(
     db: Session,
     as_of: date,
@@ -340,10 +377,8 @@ def list_leases(
     if customer_id is not None:
         q = q.filter(Lease.customer_id == customer_id)
     leases = q.all()
-    balances = tenant_balances(db, [le.customer_id for le in leases], as_of)
-    rows = [
-        lease_out(db, le, as_of, balances.get(le.customer_id, ZERO)) for le in leases
-    ]
+    balances = lease_balances(db, leases, as_of)
+    rows = [lease_out(db, le, as_of, balances[le.id]) for le in leases]
     if property_id is not None:
         rows = [r for r in rows if r["property_id"] == property_id]
     if status is not None:
@@ -379,8 +414,11 @@ def _totals(rows: list[dict]) -> dict:
         for k in _SUMMED:
             if r[k] is not None:
                 out[k] += r[k]
-    # the balance is owed whether or not the tenant is still in
-    out["balance"] = sum((r["balance"] or ZERO for r in rows), ZERO)
+    # the balance is owed whether or not the tenant is still in, and by the
+    # tenant, once, however many leases they have
+    owed = {r["customer_id"]: r["tenant_balance"] for r in rows}
+    out["balance"] = sum(owed.values(), ZERO)
+    out["other_balance"] = out["balance"] - sum((r["balance"] for r in rows), ZERO)
     out["leases_in_place"] = len(in_place)
     out["leases_upcoming"] = sum(1 for r in rows if r["status"] == "upcoming")
     out["holding_over"] = sum(1 for r in in_place if r["status"] == "holdover")
@@ -457,6 +495,9 @@ def rent_roll(
     }
 
 
+# What tenants with more than one lease owe outside the ones listed
+OTHER_BALANCE = "Not on a listed lease"
+
 CSV_COLUMNS = (
     ("Property", "property_name"),
     ("Unit", "unit"),
@@ -497,6 +538,9 @@ def rent_roll_csv(report: dict) -> str:
         for r in prop["leases"]:
             w.writerow([cell(r[k]) for _, k in CSV_COLUMNS])
     t = report["totals"]
+    if t["other_balance"]:
+        blank = [""] * (len(CSV_COLUMNS) - 2)
+        w.writerow([OTHER_BALANCE, *blank, cell(t["other_balance"])])
     w.writerow(
         [
             "Total in place",

@@ -58,7 +58,7 @@ const LeasesPage = {
                     <td>${l.end_date ? formatDate(l.end_date) : (l.status === 'ended' ? '' : '<span class="lease-hint">Month to month</span>')}</td>
                     <td>${LeasesPage._status(l)}</td>
                     <td class="amount">${formatCurrency(l.current_rent)}</td>
-                    <td class="amount">${formatCurrency(l.balance)}</td>
+                    <td class="amount">${LeasesPage._balance(l)}</td>
                     <td>${LeasesPage._billingCell(l)}</td>
                     <td class="actions">
                         <button class="btn btn-sm btn-secondary" onclick="LeasesPage.showForm(${l.id})">Edit</button>
@@ -72,6 +72,13 @@ const LeasesPage = {
         if (l.status !== 'holdover') return escapeHtml(l.status_label);
         return `<span class="badge badge-partial">${escapeHtml(l.status_label)}</span>
             <div class="lease-hint">Term ended ${formatDate(l.end_date)}; billed month to month until a move-out date is entered.</div>`;
+    },
+
+    // This lease's own invoices, for a tenant with more than one lease.
+    _balance(l) {
+        const all = Number(l.balance) === Number(l.tenant_balance) ? ''
+            : `<div class="lease-hint">Tenant owes ${formatCurrency(l.tenant_balance)} in all</div>`;
+        return formatCurrency(l.balance) + all;
     },
 
     _billingCell(l) {
@@ -376,7 +383,7 @@ const RentRollPage = {
             <td class="amount">${r.annual_rent_per_sf === null ? '' : formatCurrency(r.annual_rent_per_sf)}</td>
             <td class="amount">${formatCurrency(r.monthly_recoveries)}</td>
             <td class="amount">${formatCurrency(r.security_deposit)}</td>
-            <td class="amount">${formatCurrency(r.balance)}</td>
+            <td class="amount">${LeasesPage._balance(r)}</td>
         </tr>`;
     },
 
@@ -390,7 +397,7 @@ const RentRollPage = {
             <td class="amount">${t.annual_rent_per_sf === null ? '' : formatCurrency(t.annual_rent_per_sf)}</td>
             <td class="amount">${formatCurrency(t.monthly_recoveries)}</td>
             <td class="amount">${formatCurrency(t.security_deposit)}</td>
-            <td class="amount">${formatCurrency(t.balance)}</td>
+            <td class="amount">${formatCurrency(t.balance)}${Number(t.other_balance) ? `<div class="lease-hint">${formatCurrency(t.other_balance)} of it not on a listed lease</div>` : ''}</td>
         </tr>`;
     },
 

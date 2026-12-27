@@ -229,7 +229,13 @@ class LeaseOut(BaseModel):
     next_step_rent: Optional[Decimal] = None
     months_remaining: Optional[Decimal] = None
     balance: Optional[Decimal] = Field(
-        None, description="What the tenant owed on the date asked."
+        None,
+        description="What was owed on the date asked: all the tenant owes, or "
+        "for a tenant with several leases what is open on this lease's own "
+        "invoices.",
+    )
+    tenant_balance: Optional[Decimal] = Field(
+        None, description="All the tenant owed on the date asked."
     )
     prorate: bool = True
     billed_through: Optional[dt_date] = Field(
@@ -268,7 +274,13 @@ class RentRollTotals(BaseModel):
     annual_rent_per_sf: Optional[Decimal] = None
     monthly_recoveries: Decimal
     security_deposit: Decimal
-    balance: Decimal
+    balance: Decimal = Field(
+        description="What the tenants listed owe, each counted once."
+    )
+    other_balance: Decimal = Field(
+        description="The part of it on none of the leases listed: other "
+        "invoices, and payments not applied, of tenants with several leases."
+    )
     leases_in_place: int
     leases_upcoming: int
     month_to_month: int

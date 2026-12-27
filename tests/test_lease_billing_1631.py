@@ -676,3 +676,48 @@ def test_a_move_out_entered_after_the_months_bill_is_not_billed_on_and_says_so(
         f"/api/leases/{gone['id']}/billing", json={"first_due": "2027-03-11"}
     )
     assert r.status_code == 409 and "nothing to bill" in r.json()["detail"]
+
+
+# -- a tenant with two leases -----------------------------------------------
+
+
+def test_a_tenant_with_two_leases_owes_once_and_each_lease_shows_its_own(
+    client, building, db_session
+):
+    _billed(client, building, unit="Bay 1")
+    _billed(client, building, unit="Bay 2", monthly_rent="400.00")
+    _billed(client, building, tenant="Corner Auto", monthly_rent="50.00")
+    _run(db_session, D(2027, 2, 1))
+    # an invoice of the tenant's that is no lease's
+    _ok(
+        client.post(
+            "/api/invoices",
+            json={
+                "customer_id": building["tenants"]["Acme Fence"]["id"],
+                "date": "2027-02-05",
+                "tax_rate": 0,
+                "lines": [{"description": "Key", "quantity": 1, "rate": 25}],
+            },
+        ),
+        201,
+    )
+    ask = {"as_of": "2027-02-10"}
+    roll = _ok(client.get("/api/leases/rent-roll", params=ask))
+    rows = {
+        (r["tenant_name"], r["unit"]): (r["balance"], r["tenant_balance"])
+        for r in roll["properties"][0]["leases"]
+    }
+    assert rows == {
+        ("Acme Fence", "Bay 1"): ("2000.00", "2825.00"),
+        ("Acme Fence", "Bay 2"): ("800.00", "2825.00"),
+        ("Corner Auto", None): ("100.00", "100.00"),
+    }
+    for totals in (roll["totals"], roll["properties"][0]["totals"]):
+        assert (totals["balance"], totals["other_balance"]) == ("2925.00", "25.00")
+    text = client.get("/api/leases/rent-roll", params={**ask, "format": "csv"}).text
+    last = [line.split(",") for line in text.strip().splitlines()[-2:]]
+    assert [(r[0], r[-1]) for r in last] == [
+        ("Not on a listed lease", "25.00"),
+        ("Total in place", "2925.00"),
+    ]
+    assert len({len(r) for r in last}) == 1

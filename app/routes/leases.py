@@ -72,8 +72,8 @@ def _out(
     db: Session, le: Lease, on: Optional[date] = None, said: Optional[list] = None
 ) -> LeaseOut:
     on = on or date.today()
-    bal = svc.tenant_balances(db, [le.customer_id], on).get(le.customer_id, svc.ZERO)
-    out = LeaseOut.model_validate(svc.lease_out(db, le, on, bal))
+    owed = svc.lease_balances(db, [le], on)[le.id]
+    out = LeaseOut.model_validate(svc.lease_out(db, le, on, owed))
     out.billing_notes = said or []
     return out
 
