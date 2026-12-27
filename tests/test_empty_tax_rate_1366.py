@@ -481,9 +481,15 @@ def test_an_empty_total_or_balance_reads_as_zero(
         },
     }[table]
     doc = _ok(client.post(_BASE[table], json=dict(body, tax_rate=0)))
-    db_session.execute(
-        text(f"UPDATE {table} SET {column} = NULL WHERE id = :id"), {"id": doc["id"]}
-    )
+    # as an older version's books have it: with the triggers in place the
+    # database would put a stored balance straight back (#1843)
+    from tests.older_books import triggers_off
+
+    with triggers_off(db_session):
+        db_session.execute(
+            text(f"UPDATE {table} SET {column} = NULL WHERE id = :id"),
+            {"id": doc["id"]},
+        )
     db_session.commit()
 
     row, opened = _listed_and_opened(client, _BASE[table], doc["id"])

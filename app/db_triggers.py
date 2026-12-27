@@ -188,7 +188,7 @@ RULES = (
         columns=("credit_memo_id", "invoice_id", "amount"),
     ),
     Rule(
-        "credit_memos_void",
+        "credit_memos_voided",
         "credit_memos",
         (
             (
@@ -199,7 +199,7 @@ RULES = (
         outside=("VOID",),
     ),
     Rule(
-        "invoices_void",
+        "invoices_voided",
         "invoices",
         (
             (
@@ -262,7 +262,7 @@ RULES = (
         columns=("vendor_credit_id", "bill_id", "amount"),
     ),
     Rule(
-        "vendor_credits_void",
+        "vendor_credits_voided",
         "vendor_credits",
         (
             (
@@ -275,7 +275,7 @@ RULES = (
         outside=("VOID",),
     ),
     Rule(
-        "bills_void",
+        "bills_voided",
         "bills",
         (
             (
