@@ -26,6 +26,49 @@ _BASIS_QUERY = Query(
 )
 
 
+class _StripeTax:
+    """The sales Stripe Tax worked the tax out of (#1692): the taxable amount
+    is the one Stripe taxed, not the lines ticked here, and there is no rate
+    of ours to show."""
+
+    MARK = "Stripe Tax"
+
+    def __init__(self, db: Session):
+        from app.models.stripe_invoices import (
+            IN_THE_BOOKS,
+            StripeInvoice,
+            StripeInvoiceCredit,
+        )
+
+        self.invoices = dict(
+            db.query(StripeInvoice.invoice_id, StripeInvoice.stripe_taxable).filter(
+                StripeInvoice.state.in_(IN_THE_BOOKS)
+            )
+        )
+        self.memos = dict(
+            db.query(
+                StripeInvoiceCredit.credit_memo_id, StripeInvoiceCredit.taxable
+            ).filter(StripeInvoiceCredit.taxable.is_not(None))
+        )
+
+    def _found(self, kind: str) -> dict:
+        return self.invoices if kind == "invoice" else self.memos
+
+    def taxable(self, kind: str, doc, lines) -> Decimal:
+        """What was taxed of the document, when it carries tax."""
+        amount = self._found(kind).get(doc.id)
+        return taxable_subtotal(lines) if amount is None else _q(amount)
+
+    def cells(self, kind: str, doc, taxable) -> dict:
+        """The row's rate, and who worked the tax out when it was not us."""
+        if doc.id in self._found(kind):
+            return {"tax_rate": None, "tax_worked_out_by": self.MARK}
+        return {
+            "tax_rate": float(doc.tax_rate or 0) if taxable else None,
+            "tax_worked_out_by": None,
+        }
+
+
 class SalesTaxPaymentRequest(StrictModel):
     # `dt_date`, not `date`: inside the class body the field named `date`
     # shadows the type, so `Optional[date]` became `Optional[None]` and every
@@ -117,6 +160,7 @@ def sales_tax_report(
         (cm.id for cm in memos if _q(cm.tax_amount or 0) > 0),
     )
 
+    stripe_tax = _StripeTax(db)
     rows = []
     for inv in invoices:
         # Booked amounts: a foreign-currency invoice posts to the ledger at
@@ -126,7 +170,7 @@ def sales_tax_report(
         # Only the taxable lines form the base (a labor line on a
         # customer-owned device sits beside a taxed part).
         taxable = (
-            to_home(taxable_subtotal(inv_lines.get(inv.id, [])), fx)
+            to_home(stripe_tax.taxable("invoice", inv, inv_lines.get(inv.id, [])), fx)
             if tax > 0
             else _q(0)
         )
@@ -134,7 +178,11 @@ def sales_tax_report(
         rows.append(("invoice", inv, inv.invoice_number, subtotal, taxable, tax))
     for cm in memos:
         tax = _q(cm.tax_amount or 0)
-        taxable = taxable_subtotal(memo_lines.get(cm.id, [])) if tax > 0 else _q(0)
+        taxable = (
+            stripe_tax.taxable("credit_memo", cm, memo_lines.get(cm.id, []))
+            if tax > 0
+            else _q(0)
+        )
         subtotal = _q(cm.subtotal or 0)
         rows.append(("credit_memo", cm, cm.memo_number, -subtotal, -taxable, -tax))
     rows.sort(key=lambda r: (r[1].date, r[0] != "invoice", str(r[2])))
@@ -152,7 +200,7 @@ def sales_tax_report(
                 "customer_name": doc.customer.name if doc.customer else "",
                 "subtotal": float(subtotal),
                 "taxable": float(taxable),
-                "tax_rate": float(doc.tax_rate or 0) if taxable else None,
+                **stripe_tax.cells(kind, doc, taxable),
                 "tax_amount": float(tax),
                 "exempt_reason": exempt.add(doc, subtotal - taxable),
             }
@@ -256,6 +304,7 @@ def _sales_tax_cash(db: Session, start_date, end_date):
     }
     settlements = _settlements_of(db, list(invoices))
     filed = _filed_tax(db)
+    stripe_tax = _StripeTax(db)
     rows = []
     for inv in invoices.values():
         fx = Decimal(str(inv.exchange_rate or 1))
@@ -274,7 +323,9 @@ def _sales_tax_cash(db: Session, start_date, end_date):
             continue
         tax_full = to_home(inv.tax_amount or 0, fx)
         taxable_full = (
-            to_home(taxable_subtotal(inv.lines), fx) if tax_full > 0 else _q(0)
+            to_home(stripe_tax.taxable("invoice", inv, inv.lines), fx)
+            if tax_full > 0
+            else _q(0)
         )
         subtotal_full = to_home(inv.subtotal or 0, fx)
         # Each settlement takes the rounded running total less what the
@@ -304,7 +355,7 @@ def _sales_tax_cash(db: Session, start_date, end_date):
             taken = [a + b for a, b in zip(taken, shares)]
             if (type(moved).__name__, moved.id) in in_dates:
                 rows.append(("invoice", moved, inv, *shares))
-    rows += _refunded_memo_rows(db, start_date, end_date)
+    rows += _refunded_memo_rows(db, start_date, end_date, stripe_tax)
     rows.sort(key=lambda r: (r[1].date, r[1].id, _document_number(r[0], r[2])))
 
     exempt = _ExemptSales(db)
@@ -318,7 +369,7 @@ def _sales_tax_cash(db: Session, start_date, end_date):
             "customer_name": doc.customer.name if doc.customer else "",
             "subtotal": float(subtotal),
             "taxable": float(taxable),
-            "tax_rate": float(doc.tax_rate or 0) if taxable else None,
+            **stripe_tax.cells(kind, doc, taxable),
             "tax_amount": float(tax),
             "exempt_reason": exempt.add(doc, subtotal - taxable),
         }
@@ -389,7 +440,9 @@ def _document_number(kind: str, doc) -> str:
     return str(doc.invoice_number if kind == "invoice" else doc.memo_number)
 
 
-def _refunded_memo_rows(db: Session, start_date, end_date) -> list[tuple]:
+def _refunded_memo_rows(
+    db: Session, start_date, end_date, stripe_tax: _StripeTax
+) -> list[tuple]:
     """The cash basis's rows for credit memos paid back to their customers in
     the dates (#1840), as _sales_tax_cash builds an invoice's, each negative:
     ("credit_memo", refund, memo, sales, taxable, tax). Refunds in parts take
@@ -419,7 +472,9 @@ def _refunded_memo_rows(db: Session, start_date, end_date) -> list[tuple]:
         if total == 0:
             continue
         tax_full = _q(cm.tax_amount or 0)
-        taxable_full = taxable_subtotal(cm.lines) if tax_full > 0 else _q(0)
+        taxable_full = (
+            stripe_tax.taxable("credit_memo", cm, cm.lines) if tax_full > 0 else _q(0)
+        )
         full = (_q(cm.subtotal or 0), taxable_full, tax_full)
         prior = Decimal("0")
         # in the order the cash basis settles them in
@@ -742,7 +797,7 @@ def _sales_tax_sections(data: dict, t) -> list[dict]:
                     _money(i["subtotal"]),
                     _money(i["taxable"]),
                     (
-                        ""
+                        i.get("tax_worked_out_by") or ""
                         if i["tax_rate"] is None
                         else f"{_format_tax_percent(i['tax_rate'])}%"
                     ),

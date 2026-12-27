@@ -176,6 +176,9 @@ class Invoice(Base):
     # passthrough (Square) resolve the invoice by this id on webhook/poll.
     checkout_provider = Column(String(20), nullable=True)
     checkout_external_id = Column(String(255), nullable=True, index=True)
+    # The number Stripe gave an invoice it sent (#1692); the rest of what
+    # Stripe holds is in stripe_invoices.
+    stripe_invoice_number = Column(String(50), nullable=True)
 
     # Class tracking dimension (QB-style); NULL groups with Uncategorized
     class_id = Column(Integer, ForeignKey("classes.id"), nullable=True, index=True)

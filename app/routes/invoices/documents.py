@@ -124,6 +124,10 @@ def email_invoice(
     if not inv:
         raise HTTPException(status_code=404, detail="Invoice not found")
     refuse_if_draft(db, inv, "be emailed")
+    # Stripe emailed it, or is about to (#1692): one invoice, one email
+    from app.services.stripe_invoicing import refuse_if_held
+
+    refuse_if_held(db, inv, "emailed")
     # Settle the recipient before anything is logged: the typed address, else
     # the customer's email on file. EmailLog.recipient is NOT NULL, so an
     # empty recipient would crash send_email() on its own log row — and the

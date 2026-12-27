@@ -522,6 +522,7 @@ const SettingsPage = {
         email_oauth_pending: 'a sign-in that was under way, under Email (SMTP): start it again',
         stripe_secret_key: 'the Stripe secret key, under Online Payments',
         stripe_webhook_secret: 'the Stripe webhook secret, under Online Payments',
+        stripe_invoicing_key: 'the Stripe Invoicing restricted key, under Online Payments',
         paypal_client_secret: 'the PayPal client secret, under Online Payments',
         square_access_token: 'the Square access token, under Online Payments',
         square_webhook_signature_key: 'the Square webhook signature key, under Online Payments',
@@ -916,6 +917,7 @@ const SettingsPage = {
             SettingsPage.loadInstallApp();
             SettingsPage.loadMyPreferences();
             SettingsPage.loadUnreadableSecrets();
+            if (typeof StripeInvoicing !== 'undefined') StripeInvoicing.showMode();
             SettingsPage.loadEmailLog(true);
             if (typeof EmailSignIn !== 'undefined') EmailSignIn.mount(s);
             SettingsPage.loadFeatures();
@@ -1396,6 +1398,8 @@ const SettingsPage = {
                         providers — the customer pay page shows one button per enabled provider.` },
                         SettingsPage._secretEntry(s.stripe_secret_key, 'Stripe Secret Key', 'stripe-secret-key-help'),
                         SettingsPage._secretEntry(s.stripe_webhook_secret, 'Stripe Webhook Secret', 'stripe-webhook-secret-help'),
+                        { name: 'Stripe Invoicing', id: 'settings-stripe-invoicing-help', text: 'Send an invoice through Stripe from its own window: Stripe Tax works out the sales tax, Stripe emails the invoice, and its total, tax, payments and refunds are recorded here. It takes a restricted key of its own, not the Secret Key above, and Stripe Tax set up in your Stripe account. Stripe may charge you for both. The guide Stripe Invoicing lists the permissions the key needs.' },
+                        SettingsPage._secretEntry(s.stripe_invoicing_key, 'Stripe Invoicing Restricted Key', 'stripe-invoicing-key-help'),
                         SettingsPage._secretEntry(s.paypal_client_secret, 'PayPal Client Secret', 'paypal-client-secret-help'),
                         SettingsPage._secretEntry(s.square_access_token, 'Square Access Token', 'square-access-token-help'),
                         SettingsPage._secretEntry(s.square_webhook_signature_key, 'Square Webhook Signature Key', 'square-webhook-signature-key-help'),
@@ -1416,6 +1420,19 @@ const SettingsPage = {
                             <input name="stripe_webhook_secret" type="password"${SettingsPage._secretDescribed(s.stripe_webhook_secret, 'stripe-webhook-secret-help')} value="${escapeHtml(s.stripe_webhook_secret || '')}" placeholder="whsec_..."></div>
                     </div>
                     ${SettingsPage._clearingHtml('stripe', 'Stripe', s, accounts)}
+                    <h4 id="settings-h-stripe-invoicing" style="margin:12px 0 4px; font-size:12px;">Stripe Invoicing</h4>
+                    <div class="form-grid" role="group" aria-labelledby="settings-h-stripe-invoicing">
+                        <div class="form-group"><label>Send invoices through Stripe</label>
+                            <select name="stripe_invoicing_enabled" aria-describedby="settings-stripe-invoicing-help">
+                                <option value="false" ${s.stripe_invoicing_enabled !== 'true' ? 'selected' : ''}>Disabled</option>
+                                <option value="true" ${s.stripe_invoicing_enabled === 'true' ? 'selected' : ''}>Enabled</option>
+                            </select></div>
+                        <div class="form-group"><label>Restricted Key <span id="stripe-invoicing-mode"></span></label>
+                            <input name="stripe_invoicing_key" type="password" autocomplete="off"${SettingsPage._secretDescribed(s.stripe_invoicing_key, 'stripe-invoicing-key-help')} value="${escapeHtml(s.stripe_invoicing_key || '')}" placeholder="rk_..."></div>
+                        ${s.stripe_invoicing_key === SettingsPage._SECRET_PLACEHOLDER ? `<div class="form-group full-width">
+                            <button type="button" class="btn btn-sm btn-secondary" data-admin data-write style="align-self:flex-start;" onclick="StripeInvoicing.checkConnection()">Check connection</button>
+                            <div id="stripe-invoicing-check" role="status" style="margin-top:6px;"></div></div>` : ''}
+                    </div>
                     <h4 id="settings-h-paypal" style="margin:12px 0 4px; font-size:12px;">PayPal</h4>
                     <div class="form-grid" role="group" aria-labelledby="settings-h-paypal">
                         <div class="form-group"><label>PayPal Payments</label>

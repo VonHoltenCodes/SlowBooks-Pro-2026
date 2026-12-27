@@ -22,6 +22,7 @@ from app.models.payments import (
 from app.models.invoices import Invoice, InvoiceStatus
 from app.services.draft_invoices import refuse_if_draft
 from app.models.contacts import Customer
+from app.services.stripe_invoicing import refuse_payment
 from app.services.sub_customers import pays_for, refuse_unless_pays_for
 from app.models.transactions import Transaction, TransactionLine
 from app.schemas.payments import (
@@ -437,6 +438,7 @@ def create_payment(
     # Apply allocations to the invoices locked and validated above.
     with _all_or_nothing(len(data.allocations), not_recorded):
         for alloc_data, invoice in zip(data.allocations, allocated_invoices):
+            refuse_payment(db, invoice)
             if alloc_data.amount > invoice.balance_due:
                 raise HTTPException(
                     status_code=400,
@@ -688,6 +690,7 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
             # those of a sub-customer billed with it (#638).
             refuse_unless_pays_for(db, payment.customer_id, invoice, "payment")
             refuse_if_draft(db, invoice)
+            refuse_payment(db, invoice)
             if invoice.status == InvoiceStatus.VOID:
                 raise HTTPException(
                     status_code=400,
@@ -848,6 +851,7 @@ def add_discount(
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
     refuse_if_draft(db, invoice, "be given a discount")
+    refuse_payment(db, invoice)
     number = invoice.invoice_number
     on_it = [a for a in payment.allocations if a.invoice_id == invoice.id]
     paid = next((a for a in on_it if not a.from_remainder), None)

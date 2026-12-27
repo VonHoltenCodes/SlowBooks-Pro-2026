@@ -26,9 +26,17 @@ from app.services.payments.clearing import (
     fee_account_id,
     fee_line_memo,
 )
+from app.services.closing_date import get_closing_date
 from app.services.donor_documents import document_label
 from app.services.terminology import terms_from_db
 from app.services.stored_figures import settled
+
+
+def _open_day(db: Session, when: Optional[date]) -> date:
+    closing = get_closing_date(db)
+    if when is None or (closing is not None and when <= closing):
+        return date.today()
+    return when
 
 
 def record_provider_payment(
@@ -39,11 +47,20 @@ def record_provider_payment(
     external_id: str,
     amount: Decimal,
     fee: Optional[Decimal] = None,
+    *,
+    when: Optional[date] = None,
+    exact: bool = False,
 ) -> str:
     """Record a captured online payment against an invoice.
 
     Returns a status string: "payment_recorded" | "already_processed" |
-    "invoice_not_found" | "invoice_already_settled".
+    "invoice_not_found" | "invoice_already_settled" | "over_balance".
+
+    ``when`` is the day the money moved; today when it is not given, or is in
+    a closed period. ``exact`` is for a payment on an invoice the provider
+    itself sent (#1692): its account is always the clearing account, whatever
+    the setting, since refunds and payouts of it are booked there, and an
+    amount over the balance is answered "over_balance" and not cut down.
 
     Idempotency under contention: providers retry webhooks with backoff on
     any non-2xx; two deliveries can land milliseconds apart (and a poll can
@@ -74,12 +91,15 @@ def record_provider_payment(
 
     # Cap at balance due
     capped = amount > invoice.balance_due
+    if capped and exact:
+        return "over_balance"
     if capped:
         amount = invoice.balance_due
+    day = _open_day(db, when)
 
     payment = Payment(
         customer_id=invoice.customer_id,
-        date=date.today(),
+        date=day,
         amount=amount,
         method=provider_name,
         reference=external_id,
@@ -97,7 +117,7 @@ def record_provider_payment(
     customer_name = invoice.customer.name if invoice.customer else "Customer"
     ar_id = get_ar_account_id(db)
 
-    if clearing_enabled_db(db, provider_name):
+    if exact or clearing_enabled_db(db, provider_name):
         # Clearing on: gross posts to the provider's clearing account (not
         # Undeposited Funds), and the reported fee — if any — posts to the
         # fee account in the same entry. The clearing balance is gross − fee;
@@ -139,7 +159,7 @@ def record_provider_payment(
             ]
         txn = create_journal_entry(
             db,
-            date.today(),
+            day,
             f"{provider_display_name} payment — "
             f"{document_label(invoice, terms_from_db(db))} #{invoice.invoice_number}",
             journal_lines,
@@ -171,7 +191,7 @@ def record_provider_payment(
         ]
         txn = create_journal_entry(
             db,
-            date.today(),
+            day,
             f"{provider_display_name} payment — "
             f"{document_label(invoice, terms_from_db(db))} #{invoice.invoice_number}",
             journal_lines,

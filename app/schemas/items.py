@@ -1,12 +1,40 @@
+import re
 from datetime import date as dt_date, datetime
 from decimal import Decimal
 from typing import Annotated, Optional
 
-from pydantic import BaseModel, BeforeValidator, StringConstraints
+from pydantic import AfterValidator, BaseModel, BeforeValidator, StringConstraints
 from app.schemas.common import NonBlankName, StrictModel, _blank_to_none
 from app.schemas.invoices import RateOut
 
 from app.models.items import ItemType, MovementType
+
+
+def _stripe_id(pattern: str, refusal: str):
+    """A Stripe id typed into a form: trimmed, blank for none, and refused
+    when it is some other kind of id."""
+
+    def check(value: Optional[str]) -> Optional[str]:
+        if value and not re.fullmatch(pattern, value):
+            raise ValueError(refusal)
+        return value
+
+    return Annotated[
+        Optional[
+            Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
+        ],
+        BeforeValidator(_blank_to_none),
+        AfterValidator(check),
+    ]
+
+
+# For invoices sent through Stripe Invoicing (#1692)
+StripeTaxCode = _stripe_id(
+    r"txcd_[0-9]{8}", "A Stripe tax code is txcd_ and eight digits, like txcd_20030000."
+)
+StripeProductId = _stripe_id(
+    r"prod_[A-Za-z0-9]+", "A Stripe product id starts with prod_."
+)
 
 # An item's code (#445): trimmed, and a blank one is no code, so an empty
 # form field clears it rather than storing "".
@@ -30,6 +58,8 @@ class ItemCreate(StrictModel):
     # Left out, the company's "New lines and items are taxable" setting
     # decides (#486; on by default).
     is_taxable: Optional[bool] = None
+    stripe_tax_code: StripeTaxCode = None
+    stripe_product_id: StripeProductId = None
     # A discount or concession item (#639): a line on it may carry a
     # negative price, taken off its income account.
     allows_negative_price: bool = False
@@ -56,6 +86,8 @@ class ItemUpdate(StrictModel):
     income_account_id: Optional[int] = None
     expense_account_id: Optional[int] = None
     is_taxable: Optional[bool] = None
+    stripe_tax_code: StripeTaxCode = None
+    stripe_product_id: StripeProductId = None
     is_active: Optional[bool] = None
     allows_negative_price: Optional[bool] = None
     track_inventory: Optional[bool] = None
@@ -90,6 +122,9 @@ class ItemResponse(BaseModel):
     # above, or a QuickBooks Online discount came in on the item. The sales
     # forms read this to let the line's price box go negative.
     is_discount: bool = False
+    # For invoices sent through Stripe Invoicing (#1692)
+    stripe_tax_code: Optional[str] = None
+    stripe_product_id: Optional[str] = None
 
     model_config = {"from_attributes": True}
 

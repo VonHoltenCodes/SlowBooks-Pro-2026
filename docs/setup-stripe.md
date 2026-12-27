@@ -40,7 +40,9 @@ copy:
 
 - the **Publishable key** (`pk_test_…`), and
 - the **Secret key** (`sk_test_…`, **Reveal** to see it). Use the standard
-  secret key; a restricted key has not been tested with SlowBooks.
+  secret key; a restricted key has not been tested with SlowBooks. (Sending an
+  invoice as Stripe's own takes a restricted key in a field of its own:
+  [stripe-invoicing.md](stripe-invoicing.md).)
 
 A live secret key you create yourself is shown once, so paste it into
 SlowBooks at the time.
@@ -68,7 +70,9 @@ step. A server should have it.
 2. Events from **Your account**; payload **Snapshot**, with the API version
    shown. (Stripe's suggested default is **Thin**; SlowBooks reads the snapshot
    event only, and answers a thin one "ignored" without recording anything.)
-3. Select the event `checkout.session.completed`, then **Continue**.
+3. Select the event `checkout.session.completed`, then **Continue**. (For
+   [Stripe Invoicing](stripe-invoicing.md#a-server-with-a-webhook), add its
+   events too.)
 4. Destination type **Webhook endpoint**; **Endpoint URL**
    `https://your-public-address/api/payments/stripe/webhook`. It must be a
    public HTTPS address: Stripe cannot reach `localhost`, and treats a redirect

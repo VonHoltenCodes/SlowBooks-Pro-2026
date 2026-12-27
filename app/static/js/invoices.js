@@ -493,7 +493,8 @@ const InvoicesPage = {
                 <div class="total-row grand-total"><span class="label">Balance Due</span><span class="value">${money(inv.balance_due)}</span></div>
             </div>
             ${inv.notes ? `<p style="margin-top:12px;color:var(--gray-500);">${escapeHtml(inv.notes)}</p>` : ''}
-            ${inv.no_online_payment && featureOn('online_payments') ? `<p class="hint" id="inv-no-online-payment" style="margin-top:12px;">No online payment: this ${T('invoice')} has no pay link, and its emails carry none. Record payments for it under Receive Payments.</p>` : ''}
+            ${inv.no_online_payment && !inv.stripe_invoice_number && featureOn('online_payments') ? `<p class="hint" id="inv-no-online-payment" style="margin-top:12px;">No online payment: this ${T('invoice')} has no pay link, and its emails carry none. Record payments for it under Receive Payments.</p>` : ''}
+            ${typeof StripeInvoicing === 'undefined' ? '' : StripeInvoicing.panelHtml(inv, settings)}
             <div id="inv-credit-note"></div>
             ${InvoicesPage.appliedMoneyHtml(inv)}
             ${InvoicesPage.linkedPOsPanelHtml(inv)}
@@ -507,7 +508,7 @@ const InvoicesPage = {
                 ${InvoicesPage.canRecur(inv) ? `<button class="btn btn-secondary" data-write onclick="InvoicesPage.makeRecurring(${inv.id})">New ${T('Recurring Invoices').replace(/s$/, '')}</button>` : ''}
                 ${draft ? `<button class="btn btn-primary" data-write onclick="InvoicesPage.postDraft(${inv.id}, ${InvoicesPage.nounArg(inv)})">Post ${InvoicesPage.viewNoun(inv)}</button>
                 <button data-destructive data-write class="btn btn-danger" onclick="InvoicesPage.deleteDraft(${inv.id}, ${InvoicesPage.numberArg(inv)}, ${InvoicesPage.nounArg(inv)})">Delete Draft</button>`
-                : `<button class="btn btn-secondary" data-invoice-logo-action onclick="InvoicesPage.emailInvoice(${inv.id})">Email ${InvoicesPage.viewNoun(inv)}</button>`}
+                : inv.stripe_invoice_number ? '' : `<button class="btn btn-secondary" data-invoice-logo-action onclick="InvoicesPage.emailInvoice(${inv.id})">Email ${InvoicesPage.viewNoun(inv)}</button>`}
                 ${draft || inv.no_online_payment || !featureOn('online_payments') ? '' : `<button class="btn btn-secondary" onclick="InvoicesPage.copyPaymentLink(${inv.id})">Copy Payment Link</button>`}
                 ${!draft && inv.checkout_provider && inv.status !== 'paid' && inv.status !== 'void' ? `<button class="btn btn-secondary" onclick="InvoicesPage.checkPaymentStatus(${inv.id}, '${inv.checkout_provider}')">Check Payment Status</button>` : ''}
                 ${inv.status === 'open' ? `<button class="btn btn-primary" onclick="InvoicesPage.markSent(${inv.id}, ${InvoicesPage.nounArg(inv)})">Mark Sent</button>` : ''}
@@ -519,6 +520,7 @@ const InvoicesPage = {
         if (App.documentAddress) App.documentAddress(`#/invoices/${Number(id)}`);
         InvoicesPage.loadAttachments('invoice', inv.id);
         InvoicesPage.loadCreditNote(inv);
+        if (typeof StripeInvoicing !== 'undefined') StripeInvoicing.load(inv.id);
     },
 
     // Payments and credit memos applied to this invoice (#1653), each a
@@ -569,7 +571,8 @@ const InvoicesPage = {
 
     async loadCreditNote(inv) {
         const el = $('#inv-credit-note');
-        if (!el || inv.status === 'void' || inv.status === 'draft' || !((parseFloat(inv.balance_due) || 0) > 0)) return;
+        // Stripe asks for the whole of an invoice it sent: no credit goes on it
+        if (!el || inv.stripe_invoice_number || inv.status === 'void' || inv.status === 'draft' || !((parseFloat(inv.balance_due) || 0) > 0)) return;
         let credits;
         try { credits = await API.get(`/customers/${inv.customer_id}/credits`); } catch (e) { return; }
         const usable = InvoicesPage._usableCredits(inv, credits);
@@ -744,7 +747,7 @@ const InvoicesPage = {
 
     // `noun` is the document's name as its window gives it (viewNoun)
     async void(id, noun = T('Invoice')) {
-        if (!(await askConfirm(`Void this ${noun.toLowerCase()}? This cannot be undone.`, { danger: true }))) return;
+        if (!(await askConfirm(`Void this ${noun.toLowerCase()}? This cannot be undone.${typeof StripeInvoicing === 'undefined' ? '' : StripeInvoicing.voidNote(id)}`, { danger: true }))) return;
         try {
             const r = await API.post(`/invoices/${id}/void`);
             toast(`${noun} voided`);

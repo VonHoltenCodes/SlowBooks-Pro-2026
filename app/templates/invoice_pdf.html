@@ -119,6 +119,7 @@
                 {% if kind != 'Pledge' and inv.terms %}<tr><th scope="row">Terms:</th><td class="text">{{ inv.terms }}</td></tr>{% endif %}
                 {% endif %}
                 {% if inv.po_number %}<tr><th scope="row">{{ po_label or "PO #" }}:</th><td class="po">{{ inv.po_number }}</td></tr>{% endif %}
+                {% if inv.stripe_invoice_number %}<tr><th scope="row">Stripe invoice:</th><td class="text">{{ inv.stripe_invoice_number }}</td></tr>{% endif %}
             </table>
         </div>
     </div>
@@ -252,7 +253,7 @@
             <tr><td class="label">Subtotal</td><td class="r">{{ inv.subtotal | currency(cur) }}</td></tr>
             {% endif %}
             {% if inv.tax_amount and inv.tax_amount != 0 %}
-            <tr><td class="label">Tax ({{ inv.tax_rate | tax_percent }}%)</td><td class="r">{{ inv.tax_amount | currency(cur) }}</td></tr>
+            <tr><td class="label">Tax{% if not inv.stripe_invoice_number %} ({{ inv.tax_rate | tax_percent }}%){% endif %}</td><td class="r">{{ inv.tax_amount | currency(cur) }}</td></tr>
             {% endif %}
             <tr><td class="label grand total">{% if kind == 'DonationReceipt' %}Contribution{% elif kind == 'Pledge' %}Pledge Amount{% else %}Total{% endif %}</td><td class="r grand total">{{ inv.total | currency(cur) }}</td></tr>
             {% endif %}

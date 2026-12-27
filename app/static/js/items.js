@@ -223,6 +223,7 @@ const ItemsPage = {
                     <div class="form-group"><label>
                         <input type="checkbox" name="is_taxable" ${item.is_taxable?'checked':''}>
                         Taxable</label></div>
+                    ${typeof StripeInvoicing === 'undefined' ? '' : StripeInvoicing.itemFieldsHtml(item)}
                     <div class="form-group full-width" id="neg-price-group" style="${canDiscount ? '' : 'display:none;'}"><label>
                         <input type="checkbox" name="allows_negative_price" id="neg-price-chk" ${item.allows_negative_price ? 'checked' : ''}>
                         Discount or concession: may carry a negative price ${hint("A line on this item can be entered at a negative price on an invoice or sales receipt, and the amount comes off the item's income account. Every other item's price stays at zero or more; a refund belongs on a credit memo.", 'Discount or concession')}</label></div>
@@ -318,6 +319,9 @@ const ItemsPage = {
             asset_account_id: trackInv && form.asset_account_id && form.asset_account_id.value
                 ? parseInt(form.asset_account_id.value) : null,
         };
+        // only when the form asked (Stripe Invoicing on), so a save never clears them
+        if (form.stripe_tax_code) data.stripe_tax_code = form.stripe_tax_code.value;
+        if (form.stripe_product_id) data.stripe_product_id = form.stripe_product_id.value;
         // sent only where the form asks for it (#1206)
         if (form.cost_category_id) data.cost_category_id = form.cost_category_id.value ? parseInt(form.cost_category_id.value) : null;
         // Active/inactive is an edit (a new item is active).

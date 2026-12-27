@@ -146,6 +146,7 @@ ENUM_SETTINGS = {
     # SlowBooks Pro puts a Sub's bill on payment hold from the paperwork
     # facts (#1569, app/services/program_holds.py); off, it only suggests.
     "program_payment_holds": frozenset({"true", "false"}),
+    "stripe_invoicing_enabled": frozenset({"true", "false"}),
     "auto_enter_on_open": frozenset({"true", "false"}),
     "email_safe_mode_enabled": frozenset({"true", "false"}),
     # A kind of automatic email paused for the whole company (#1680).

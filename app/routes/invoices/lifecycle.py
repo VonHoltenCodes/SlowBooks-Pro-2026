@@ -112,6 +112,12 @@ def void_invoice_unchecked(invoice_id: int, db: Session, commit: bool = True):
         ),
     )
 
+    # An invoice Stripe sent is voided there first (#1692); refused here when
+    # Stripe did not, with nothing posted yet.
+    from app.services import stripe_invoicing
+
+    stripe_invoicing.void_first(db, invoice)
+
     # An invoice or sales receipt the QuickBooks Online import created has
     # no posting of its own: the ledger import's posting for it is reversed
     # instead (none if that import never ran, as in 2.17). When that posting
@@ -457,8 +463,14 @@ def apply_late_fees(db: Session = Depends(get_db)):
             status_code=400, detail="Accounts Receivable (1100) not found"
         )
 
+    from app.services.stripe_invoicing import held
+
     applied = 0
     for inv in overdue:
+        # Stripe holds the total of an invoice it sent (#1692): a fee added
+        # here would never be asked for
+        if held(db, inv.id):
+            continue
         # Check if late fee already applied (look for journal entry with source_type=late_fee, source_id=inv.id)
         existing = (
             db.query(Transaction)
@@ -693,7 +705,13 @@ def write_off_invoice(
         raise HTTPException(
             status_code=400, detail="Write-off must be between 0 and the open balance"
         )
+    # an invoice Stripe sent is marked uncollectible there first (#1692)
+    from app.services.stripe_invoicing import write_off_first
+
+    at_stripe = write_off_first(db, inv, amount)
     cm = _post_write_off(db, inv, data.date, amount, data.memo)
+    if at_stripe is not None:
+        at_stripe.write_off_memo_id = cm.id
     db.commit()
     db.refresh(cm)
     resp = CreditMemoResponse.model_validate(cm)
@@ -777,6 +795,7 @@ def write_off_batch(data: WriteOffBatchRequest, db: Session = Depends(get_db)):
     if under <= 0:
         raise HTTPException(status_code=400, detail="under must be more than zero")
     from app.services.contact_balances import home_amount
+    from app.services.stripe_invoicing import held
 
     written, skipped = [], []
     for invoice_id in dict.fromkeys(data.invoice_ids):
@@ -797,6 +816,11 @@ def write_off_batch(data: WriteOffBatchRequest, db: Session = Depends(get_db)):
             continue
         if home_amount(balance, inv.exchange_rate) >= under:
             skipped.append({**row, "reason": "the balance changed since it was listed"})
+            continue
+        if held(db, inv.id):
+            skipped.append(
+                {**row, "reason": "sent by Stripe; write it off on the invoice"}
+            )
             continue
         cm = _post_write_off(db, inv, data.date, _q(balance), data.memo)
         written.append(
@@ -841,6 +865,9 @@ def duplicate_invoice(
     if not original:
         raise HTTPException(status_code=404, detail="Invoice not found")
 
+    from app.services.stripe_invoicing import held
+
+    at_stripe = held(db, original.id)
     today = date.today()
     # the copy keeps the original's Tax exempt switch (#864)
     from app.services.tax_exemption import settle_tax_exempt
@@ -902,8 +929,11 @@ def duplicate_invoice(
         currency=original.currency,
         exchange_rate=original.exchange_rate,
         is_pledge=original.is_pledge,
-        # a copy of an invoice kept off online payment is kept off too (#1295)
-        no_online_payment=original.no_online_payment,
+        # a copy of an invoice kept off online payment is kept off too (#1295);
+        # one kept off only because Stripe sent it is not (#1692)
+        no_online_payment=(
+            at_stripe.was_kept_off_online if at_stripe else original.no_online_payment
+        ),
         fair_value_amount=original.fair_value_amount,
         fair_value_description=original.fair_value_description,
         notes=original.notes,

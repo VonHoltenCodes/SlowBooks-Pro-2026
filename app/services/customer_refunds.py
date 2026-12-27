@@ -256,10 +256,17 @@ def refuse_foreign(db: Session, doc, doing: str) -> None:
 
 
 def post_refund(
-    db: Session, kind: str, document_id: int, data, allow_duplicate: bool = False
+    db: Session,
+    kind: str,
+    document_id: int,
+    data,
+    allow_duplicate: bool = False,
+    from_clearing: bool = False,
 ) -> Transaction:
     """Pay a credit back to its customer: `data` is a CreditRefundCreate.
-    Flushed, not committed."""
+    Flushed, not committed. `from_clearing` is for a refund a payment
+    provider made (#1692): the money left its clearing account, which is not
+    a bank account a person may pick."""
     from app.services.bank_posting import require_bank_account
     from app.services.check_numbers import refuse_duplicate
 
@@ -295,7 +302,10 @@ def post_refund(
             ),
         )
     check_closing_date(db, data.date)
-    account = require_bank_account(db, data.account_id)
+    if from_clearing:
+        account = db.get(Account, data.account_id)
+    else:
+        account = require_bank_account(db, data.account_id)
     if not account.is_active:
         raise HTTPException(
             status_code=400,

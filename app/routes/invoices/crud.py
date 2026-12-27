@@ -440,6 +440,11 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
                 invoice_name(invoice, terms_from_db(db)).lower(),
             ),
         )
+    # Stripe holds the same figures of an invoice it sent (#1692), so nothing
+    # on it changes here.
+    from app.services.stripe_invoicing import refuse_if_held
+
+    refuse_if_held(db, invoice, "changed")
     words = terms_from_db(db)
     # A draft is not in the books, so an edit of it posts nothing and none
     # of what guards the books is asked until it is posted.
