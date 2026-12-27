@@ -17,8 +17,15 @@
 # next cannot disagree. Control accounts are resolved through
 # app/services/control_accounts.py. Nothing is stored; every read computes.
 #
-# Accrual basis only in this cut: the agings, the deposits and the payable
-# figures are accrual figures. Cash-basis pairs are a follow-up.
+# Every figure stored on a row (an invoice's balance, a bill's, a credit's,
+# an account's, an item's count) is held to its one definition, the views of
+# app/db_definitions.py (#1843), and each customer's statement to their
+# balance.
+#
+# Accrual basis: the agings, the deposits and the payable figures are
+# accrual figures. One row asks whether the cash-basis lines fit the
+# payments; how a payment's share is split among an invoice's own accounts
+# is not asked (cash_basis.line_problems says why).
 #
 # THE RULE FOR A DOCUMENT DATED AFTER THE AS-OF DAY: every row reads both of
 # its figures to the as-of day, so such a document is in neither. The list
@@ -49,15 +56,14 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.models.accounts import Account, AccountType
-from app.models.bills import Bill, BillPayment, BillPaymentAllocation, BillStatus
-from app.models.credit_memos import CreditApplication, CreditMemo, CreditMemoStatus
+from app.models.bills import Bill, BillPayment, BillStatus
+from app.models.credit_memos import CreditMemo, CreditMemoStatus
 from app.models.invoices import Invoice, InvoiceStatus
-from app.models.payments import Payment, PaymentAllocation
+from app.models.payments import Payment
 from app.models.payroll import PayRun, PayRunStatus
 from app.models.transactions import Transaction, TransactionLine
 from app.models.vendor_credits import (
     VendorCredit,
-    VendorCreditApplication,
     VendorCreditStatus,
 )
 from app.services import control_accounts
@@ -138,6 +144,7 @@ DOCUMENT_WORDS = {
     "job_cost": "Job cost",
     "vendor": "Vendor",
     "item": "Item",
+    "account": "Account",
 }
 
 
@@ -318,107 +325,6 @@ def _today_only(key, name, sub_label, ctl_label, what, as_of, t) -> Check:
 # ── receivables ──────────────────────────────────────────────────────────
 
 
-def _invoice_drift(db: Session, as_of: date) -> list[dict]:
-    """Invoices whose balance due is not their total less what was paid and
-    credited on them: the aging reads the balance due, the ledger the
-    postings, so a balance that drifted from its documents shows here."""
-    from app.services.returned_checks import returned_ids
-
-    paid = dict(
-        db.query(PaymentAllocation.invoice_id, func.sum(PaymentAllocation.amount))
-        .join(Payment, PaymentAllocation.payment_id == Payment.id)
-        .filter(Payment.is_voided.isnot(True), Payment.id.notin_(returned_ids()))
-        .group_by(PaymentAllocation.invoice_id)
-        .all()
-    )
-    credited = dict(
-        db.query(CreditApplication.invoice_id, func.sum(CreditApplication.amount))
-        .join(CreditMemo, CreditApplication.credit_memo_id == CreditMemo.id)
-        .filter(CreditMemo.status != CreditMemoStatus.VOID)
-        .group_by(CreditApplication.invoice_id)
-        .all()
-    )
-    out = []
-    for inv in (
-        db.query(Invoice)
-        .filter(
-            Invoice.date <= as_of,
-            Invoice.status.notin_([InvoiceStatus.VOID, InvoiceStatus.DRAFT]),
-        )
-        .order_by(Invoice.date, Invoice.id)
-    ):
-        expected = _q(
-            _d(inv.total)
-            - _d(inv.retainage_held)
-            + _d(inv.retainage_released)
-            - _d(paid.get(inv.id))
-            - _d(credited.get(inv.id))
-        )
-        have = _q(_d(inv.balance_due))
-        if expected != have:
-            out.append(
-                _doc(
-                    "invoice",
-                    inv.id,
-                    inv.invoice_number,
-                    have - expected,
-                    f"Its balance due is {_money(have)}; its total less what "
-                    f"was paid and credited on it is {_money(expected)}.",
-                )
-            )
-    return out
-
-
-def _bill_drift(db: Session, as_of: date) -> list[dict]:
-    """Bills whose balance due is not their total less what was paid and
-    credited on them (the payable side of _invoice_drift)."""
-    paid = dict(
-        db.query(BillPaymentAllocation.bill_id, func.sum(BillPaymentAllocation.amount))
-        .join(BillPayment, BillPaymentAllocation.bill_payment_id == BillPayment.id)
-        .filter(BillPayment.is_voided.isnot(True))
-        .group_by(BillPaymentAllocation.bill_id)
-        .all()
-    )
-    credited = dict(
-        db.query(
-            VendorCreditApplication.bill_id, func.sum(VendorCreditApplication.amount)
-        )
-        .join(VendorCredit, VendorCreditApplication.vendor_credit_id == VendorCredit.id)
-        .filter(VendorCredit.status != VendorCreditStatus.VOID)
-        .group_by(VendorCreditApplication.bill_id)
-        .all()
-    )
-    out = []
-    for bill in (
-        db.query(Bill)
-        .filter(
-            Bill.date <= as_of,
-            Bill.status.notin_([BillStatus.VOID, BillStatus.DRAFT]),
-        )
-        .order_by(Bill.date, Bill.id)
-    ):
-        expected = _q(
-            _d(bill.total)
-            - _d(bill.retainage_held)
-            + _d(bill.retainage_released)
-            - _d(paid.get(bill.id))
-            - _d(credited.get(bill.id))
-        )
-        have = _q(_d(bill.balance_due))
-        if expected != have:
-            out.append(
-                _doc(
-                    "bill",
-                    bill.id,
-                    bill.bill_number,
-                    have - expected,
-                    f"Its balance due is {_money(have)}; its total less what "
-                    f"was paid and credited on it is {_money(expected)}.",
-                )
-            )
-    return out
-
-
 def _strays(db: Session, account_id: int, as_of: date, words: str, receivable: bool):
     """The entries on a control account that no document of its subledger
     made and that name no customer (A/R) or vendor (A/P): a hand journal
@@ -552,13 +458,12 @@ def check_ar_aging(db: Session, as_of: date, t) -> Check:
         f"The A/R Aging total equals {words} as of {as_of.isoformat()}.",
         "The A/R Aging total is {sub} and "
         + words
-        + " is {ctl}, {diff} apart. Look at the documents below: an invoice "
-        "whose balance due drifted from what was paid and credited on it, or "
-        "an entry posted straight to the account (a journal entry, a job cost entry) "
+        + " is {ctl}, {diff} apart. Look at the documents below: an "
+        "entry posted straight to the account (a journal entry, a job cost entry) "
         "that names no customer, which no customer's balance carries. "
         "The Journal checks further down name a voided document still posting "
         "and a posted invoice with no journal entry.",
-        lambda: _invoice_drift(db, as_of) + _strays(db, ar_id, as_of, words, True),
+        lambda: _strays(db, ar_id, as_of, words, True),
         t,
     )
 
@@ -635,7 +540,7 @@ def check_customer_balances(db: Session, as_of: date, today: date, t) -> Check:
                         f"Aging row is {_money(aged.get(cid, ZERO))}.",
                     )
                 )
-        return out + _invoice_drift(db, as_of) + _strays(db, ar_id, as_of, words, True)
+        return out + _strays(db, ar_id, as_of, words, True)
 
     return _row(
         "customer_balances",
@@ -647,7 +552,7 @@ def check_customer_balances(db: Session, as_of: date, today: date, t) -> Check:
         f"The customers' balances add up to {words}.",
         "The customers' balances add up to {sub} and " + words + " is {ctl}, "
         "{diff} apart. Look at the documents below: a customer whose balance is "
-        "not their A/R Aging row, an invoice whose balance due drifted, or an "
+        "not their A/R Aging row, or an "
         "entry posted straight to the account.",
         documents,
         t,
@@ -698,14 +603,12 @@ def check_ap_aging(db: Session, as_of: date, t) -> Check:
         f"The A/P Aging total equals {words} as of {as_of.isoformat()}.",
         "The A/P Aging total is {sub} and "
         + words
-        + " is {ctl}, {diff} apart. Look at the documents below: a bill whose "
-        "balance due drifted from what was paid and credited on it, or an "
+        + " is {ctl}, {diff} apart. Look at the documents below: an "
         "entry posted straight to the account (a journal entry, a job cost entry) "
         "that names no vendor, which no vendor's balance carries. The "
         "Journal checks further down name a voided document still posting and "
         "a posted bill with no journal entry.",
-        lambda: _bill_drift(db, as_of)
-        + _credit_side(_strays(db, ap_id, as_of, words, False)),
+        lambda: _credit_side(_strays(db, ap_id, as_of, words, False)),
         t,
     )
 
@@ -766,11 +669,7 @@ def check_vendor_balances(db: Session, as_of: date, today: date, t) -> Check:
                         f"Aging row is {_money(aged.get(vid, ZERO))}.",
                     )
                 )
-        return (
-            out
-            + _bill_drift(db, as_of)
-            + _credit_side(_strays(db, ap_id, as_of, words, False))
-        )
+        return out + _credit_side(_strays(db, ap_id, as_of, words, False))
 
     return _row(
         "vendor_balances",
@@ -782,7 +681,7 @@ def check_vendor_balances(db: Session, as_of: date, today: date, t) -> Check:
         f"The vendors' balances add up to {words}.",
         "The vendors' balances add up to {sub} and " + words + " is {ctl}, "
         "{diff} apart. Look at the documents below: a vendor whose balance is "
-        "not their A/P Aging row, a bill whose balance due drifted, or an "
+        "not their A/P Aging row, or an "
         "entry posted straight to the account.",
         documents,
         t,
@@ -2133,15 +2032,370 @@ def check_missing_entries(db: Session, as_of: date, t) -> Check:
     )
 
 
-def _integrity(key, name, docs, total, pass_text, diff_text, t) -> Check:
+def _integrity(
+    key, name, docs, total, pass_text, diff_text, t, noun=("document", "documents")
+) -> Check:
     if not docs:
-        return Check(key, name, "", "", None, None, ZERO, True, t.text(pass_text))
+        return Check(key, name, "", "", None, None, ZERO, True, _words(t, pass_text))
     shown, more = _cap(docs)
     n = len(docs)
-    noun = "One document is" if n == 1 else f"{n} documents are"
-    sentence = diff_text.format(n=noun, total=_money(total))
+    said = f"One {noun[0]} is" if n == 1 else f"{n} {noun[1]} are"
+    sentence = diff_text.format(n=said, total=_money(total))
     return Check(
-        key, name, "", "", None, None, _q(total), False, t.text(sentence), shown, more
+        key,
+        name,
+        "",
+        "",
+        None,
+        None,
+        _q(total),
+        False,
+        _words(t, sentence),
+        [_doc_words(t, d) for d in shown],
+        more,
+    )
+
+
+# ── stored figures (#1843) ───────────────────────────────────────────────
+#
+# A document's balance, an account's and an item's count are stored on their
+# rows. What each should be is defined once, by a view in the database
+# (app/db_definitions.py), and these rows hold every stored figure to it,
+# document by document: two that are off by the same amount in opposite
+# directions leave every total right and are still named here.
+
+
+def _stored(db, key, name, what, as_of, today, t, find, doc, **words) -> Check:
+    """A stored figure's row: `find` returns the differences
+    (services/stored_figures.py), `doc` names one."""
+    if as_of != today:
+        return _today_only(key, name, "", "", what, as_of, t)
+    by_row: dict[int, list] = {}
+    for d in find(db):
+        by_row.setdefault(d.row.id, []).append(d)
+    docs = [doc(found) for found in by_row.values()]
+    total = sum((abs(_d(d["amount"])) for d in docs), ZERO)
+    return _integrity(key, name, docs, total, t=t, **words)
+
+
+def _settlement_doc(kind: str, number: str, paid_words: str):
+    """An invoice or a bill whose stored amounts are not its definition's."""
+
+    def doc(found) -> dict:
+        said = {d.column: d for d in found}
+        why = []
+        due, paid = said.get("balance_due"), said.get("amount_paid")
+        if due is not None:
+            why.append(
+                f"Its balance due is {_money(due.stored)}; its total less what "
+                f"was paid and credited on it is {_money(due.defined)}."
+            )
+        if paid is not None:
+            why.append(
+                f"Its amount paid is {_money(paid.stored)}; {paid_words} "
+                f"come to {_money(paid.defined)}."
+            )
+        row = found[0].row
+        return _doc(
+            kind, row.id, getattr(row, number), (due or paid).amount, " ".join(why)
+        )
+
+    return doc
+
+
+def check_invoice_balances(db: Session, as_of: date, today: date, t) -> Check:
+    """Every invoice's amount paid and balance due are what its payments and
+    credits make them."""
+    from app.services import stored_figures
+
+    return _stored(
+        db,
+        "invoice_balances",
+        "Every invoice's balance is its total less its payments",
+        "An invoice's balance due",
+        as_of,
+        today,
+        t,
+        stored_figures.invoices,
+        _settlement_doc(
+            "invoice", "invoice_number", "the payments and credits applied to it"
+        ),
+        noun=("invoice", "invoices"),
+        pass_text="Every invoice's amount paid and balance due are what the "
+        "payments and credits applied to it make them.",
+        diff_text="{n} stored with a balance that the payments and credits "
+        "applied do not explain, {total} in all. The customer's balance, the "
+        "A/R Aging and the statement read the payments and credits; the "
+        "invoice and the Invoices list show the figure stored on it.",
+    )
+
+
+def check_bill_balances(db: Session, as_of: date, today: date, t) -> Check:
+    """The same for every bill."""
+    from app.services import stored_figures
+
+    return _stored(
+        db,
+        "bill_balances",
+        "Every bill's balance is its total less its payments",
+        "A bill's balance due",
+        as_of,
+        today,
+        t,
+        stored_figures.bills,
+        _settlement_doc(
+            "bill", "bill_number", "the payments and vendor credits applied to it"
+        ),
+        noun=("bill", "bills"),
+        pass_text="Every bill's amount paid and balance due are what the "
+        "payments and vendor credits applied to it make them.",
+        diff_text="{n} stored with a balance that the payments and vendor "
+        "credits applied do not explain, {total} in all. The vendor's balance "
+        "and the A/P Aging read the payments and credits; the bill and the "
+        "Bills list show the figure stored on it.",
+    )
+
+
+def check_credits_remaining(db: Session, as_of: date, today: date, t) -> Check:
+    """What is stored as left of each credit memo and vendor credit is its
+    total less what was applied and paid back."""
+    from app.services import stored_figures
+
+    key, name = (
+        "credits_remaining",
+        "What is left of every credit is its total less what was used",
+    )
+    if as_of != today:
+        return _today_only(key, name, "", "", "What is left of a credit", as_of, t)
+
+    def doc(d) -> dict:
+        memo = isinstance(d.row, CreditMemo)
+        return _doc(
+            "credit_memo" if memo else "vendor_credit",
+            d.row.id,
+            d.row.memo_number if memo else d.row.credit_number,
+            d.amount,
+            f"It says {_money(d.stored)} is left; its total less what was "
+            f"applied{' and refunded' if memo else ''} is {_money(d.defined)}.",
+        )
+
+    found = [
+        doc(d)
+        for d in stored_figures.credit_memos(db) + stored_figures.vendor_credits(db)
+    ]
+    return _integrity(
+        key,
+        name,
+        found,
+        sum((abs(_d(d["amount"])) for d in found), ZERO),
+        "What is left of every credit memo and vendor credit is its total less "
+        "what was applied and refunded.",
+        "{n} stored with more or less left than was used of it, {total} in "
+        "all. Open each below and compare what it was applied to.",
+        t,
+        noun=("credit", "credits"),
+    )
+
+
+def check_account_balances(db: Session, as_of: date, today: date, t) -> Check:
+    """Every account's stored balance is what its ledger lines add up to."""
+    from app.services import stored_figures
+
+    def doc(found) -> dict:
+        d = found[0]
+        return _doc(
+            "account",
+            d.row.id,
+            _account_words(db, d.row.id),
+            d.amount,
+            f"Its balance is stored as {_money(d.stored)}; its entries add up "
+            f"to {_money(d.defined)}.",
+        )
+
+    return _stored(
+        db,
+        "account_balances",
+        "Every account's balance is the sum of its entries",
+        "An account's stored balance",
+        as_of,
+        today,
+        t,
+        stored_figures.accounts,
+        doc,
+        noun=("account", "accounts"),
+        pass_text="Every account's balance on the Chart of Accounts is the sum "
+        "of its entries.",
+        diff_text="{n} stored with a balance its entries do not add up to, "
+        "{total} in all. The reports read the entries; the Chart of Accounts "
+        "shows the stored balance. SlowBooks Pro puts these right each time it "
+        "starts.",
+    )
+
+
+def check_items_on_hand(db: Session, as_of: date, today: date, t) -> Check:
+    """Every item's quantity on hand is what its movements add up to."""
+    from app.services import stored_figures
+
+    if as_of != today:
+        return _today_only(
+            "items_on_hand",
+            "Every item's count is the sum of its movements",
+            "",
+            "",
+            "An item's quantity on hand",
+            as_of,
+            t,
+        )
+
+    def count(value) -> str:
+        text = f"{_d(value):,.4f}".rstrip("0").rstrip(".")
+        return text or "0"
+
+    docs = []
+    total = ZERO
+    for d in stored_figures.items(db):
+        # money: the count that is off at the item's average cost
+        worth = _q(d.amount * _d(d.row.avg_cost))
+        total += abs(worth)
+        docs.append(
+            _doc(
+                "item",
+                d.row.id,
+                d.row.name,
+                worth,
+                f"It says {count(d.stored)} on hand; its movements add up to "
+                f"{count(d.defined)}.",
+            )
+        )
+    return _integrity(
+        "items_on_hand",
+        "Every item's count is the sum of its movements",
+        docs,
+        total,
+        "Every item's quantity on hand is the sum of its movements.",
+        "{n} counted differently from what was bought, sold and adjusted, "
+        "{total} in all at average cost.",
+        t,
+        noun=("item", "items"),
+    )
+
+
+def check_customer_statements(db: Session, as_of: date, today: date, t) -> Check:
+    """Every customer's statement ends on the balance their page shows, all
+    documents counted whatever their date."""
+    from app.models.contacts import Customer
+    from app.routes.reports.receivables import statement_activity
+    from app.services.contact_balances import customer_balances
+    from app.services.statement_source import StatementSource
+
+    key, name = (
+        "customer_statements",
+        "Every customer's statement ends on their balance",
+    )
+    if as_of != today:
+        return _today_only(key, name, "", "", "A customer's balance", as_of, t)
+    source = StatementSource(db, date.max, everyone=True)
+    balances = customer_balances(db)
+    docs = []
+    for customer in db.query(Customer).order_by(Customer.name, Customer.id):
+        # the page's balance: the customer's own and that of the
+        # sub-customers billed with it, which the statement carries too
+        balance = sum(
+            (
+                balances.get(cid, ZERO)
+                for cid in (customer.id, *source.subs(customer.id))
+            ),
+            ZERO,
+        )
+        ending = _q(statement_activity(db, customer, date.max, source)["balance_due"])
+        if ending != _q(balance):
+            docs.append(
+                _doc(
+                    "customer",
+                    customer.id,
+                    customer.name,
+                    ending - _q(balance),
+                    f"Their statement ends on {_money(ending)}; their balance "
+                    f"is {_money(balance)}.",
+                )
+            )
+    return _integrity(
+        key,
+        name,
+        docs,
+        sum((abs(_d(d["amount"])) for d in docs), ZERO),
+        "Every customer's statement, dated to include every document, ends on "
+        "the balance their page shows.",
+        "{n} shown a statement that ends on another figure than their "
+        "balance, {total} in all.",
+        t,
+        noun=("customer", "customers"),
+    )
+
+
+def check_vendor_aging_rows(db: Session, as_of: date, today: date, t) -> Check:
+    """Every vendor's balance is what the A/P Aging works out for them, all
+    documents counted whatever their date. There is no vendor statement; the
+    aging is the other place a vendor's figure is shown."""
+    from app.models.contacts import Vendor
+    from app.services.contact_balances import vendor_balances
+
+    key, name = "vendor_agings", "Every vendor's balance is their A/P Aging figure"
+    if as_of != today:
+        return _today_only(key, name, "", "", "A vendor's balance", as_of, t)
+    balances = vendor_balances(db)
+    aged = vendor_balances(db, as_of=date.max)
+    names = {vid: vname for vid, vname in db.query(Vendor.id, Vendor.name)}
+    docs = [
+        _doc(
+            "vendor",
+            vid,
+            names.get(vid, ""),
+            _q(balances.get(vid, ZERO)) - _q(aged.get(vid, ZERO)),
+            f"The vendor's balance is {_money(balances.get(vid, ZERO))}; the A/P "
+            f"Aging works out {_money(aged.get(vid, ZERO))}.",
+        )
+        for vid in sorted(set(balances) | set(aged))
+        if _q(balances.get(vid, ZERO)) != _q(aged.get(vid, ZERO))
+    ]
+    return _integrity(
+        key,
+        name,
+        docs,
+        sum((abs(_d(d["amount"])) for d in docs), ZERO),
+        "Every vendor's balance is the figure the A/P Aging works out for them, "
+        "with every document counted.",
+        "{n} shown one balance on their page and another by the A/P Aging, "
+        "{total} in all.",
+        t,
+        noun=("vendor", "vendors"),
+    )
+
+
+def check_cash_basis(db: Session, as_of: date, t) -> Check:
+    """The cash-basis lines on file fit the payments: each payment has its
+    lines, they recognize of each invoice and bill what the payment paid of
+    it, the document they name is there, and nothing a payment recognizes is
+    counted by the document's own entry too."""
+    from app.services.cash_basis import line_problems
+
+    docs = []
+    for p in line_problems(db, as_of):
+        if p.transaction is not None:
+            docs.append(_txn_doc(p.transaction, p.amount, p.why))
+        else:
+            docs.append(_doc(p.kind, p.document_id, p.number, p.amount, p.why))
+    return _integrity(
+        "cash_basis_lines",
+        "The cash-basis lines fit the payments",
+        docs,
+        sum((abs(_d(d["amount"])) for d in docs), ZERO),
+        "Every payment has its cash-basis lines, for what it paid of each "
+        "invoice and bill, and nothing is counted twice on the cash basis.",
+        "{n} read wrongly on the cash basis, {total} in all. The accrual "
+        "reports are not affected; the cash-basis Profit & Loss, Balance Sheet "
+        "and Sales Tax report are.",
+        t,
     )
 
 
@@ -2280,6 +2534,14 @@ def _books_check_rows(db: Session, as_of: date, today: date, t) -> dict:
     if t.is_construction:
         rows += _retainage_rows(db, as_of, t)
     rows += [
+        check_invoice_balances(db, as_of, today, t),
+        check_bill_balances(db, as_of, today, t),
+        check_credits_remaining(db, as_of, today, t),
+        check_customer_statements(db, as_of, today, t),
+        check_vendor_aging_rows(db, as_of, today, t),
+        check_account_balances(db, as_of, today, t),
+        check_items_on_hand(db, as_of, today, t),
+        check_cash_basis(db, as_of, t),
         check_unbalanced(db, as_of, t),
         check_missing_accounts(db, as_of, t),
         check_voided_live(db, as_of, t),

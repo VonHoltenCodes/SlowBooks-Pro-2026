@@ -250,6 +250,7 @@ const CustomersPage = {
                     <div style="font-size:22px;font-weight:700;color:${balance > 0 ? 'var(--text-danger)' : (balance < 0 ? 'var(--text-success)' : 'var(--text-primary)')}">
                         ${formatCurrency(Math.abs(balance))}
                     </div>
+                    ${datedAheadHtml(balance, customer.balance_today)}
                     ${Math.abs(balance - ownBalance) >= 0.005 ? `<div style="font-size:12px;color:var(--text-muted)">own ${formatCurrency(ownBalance)}</div>` : ''}
                     ${subList.length ? `<div style="font-size:12px;color:var(--text-muted)">${formatCurrency(subs.rollup_balance)} with sub-customers</div>` : ''}
                     <div style="margin-top:8px">
@@ -380,8 +381,7 @@ const CustomersPage = {
                 <td class="amount">${formatCurrency(r.balance)}</td>
             </tr>`;
         };
-        const off = Math.abs(history.ending_balance - history.open_balance) >= 0.005;
-        const about = Terms.text('Every invoice, sales receipt, payment, credit memo and refund in date order, with the balance after each. What lowers the balance is negative. Sub-customers billed with this customer are included, and voided documents are left out.');
+        const about = Terms.text('Every invoice, sales receipt, payment, credit memo and refund in date order, and every journal entry on Accounts Receivable that names this customer, with the balance after each. What lowers the balance is negative. Sub-customers billed with this customer are included, and voided documents are left out.');
         return `<div class="cust-history" style="margin-bottom:14px;font-size:12px">
                 <div style="display:flex;gap:4px;align-items:center;margin:0 0 4px 0"><h4 id="${listId}-h" style="font-size:11px;text-transform:uppercase;color:var(--text-muted);margin:0">Account history (${rows.length})</h4>${hint(about, 'Account history')}</div>
                 ${listViewHtml({
@@ -394,7 +394,6 @@ const CustomersPage = {
                     items: rows,
                     row,
                 })}
-                ${off ? `<div class="hint" style="margin-top:4px">These documents come to ${formatCurrency(history.ending_balance)} and the balance above is ${formatCurrency(history.open_balance)}. An imported document that was partly paid before it came in can leave the two apart.</div>` : ''}
             </div>`;
     },
 

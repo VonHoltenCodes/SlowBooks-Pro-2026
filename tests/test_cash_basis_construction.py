@@ -14,6 +14,8 @@ the first two) and 1150 showed as a cash asset.
 
 from decimal import Decimal
 
+import pytest
+
 from app.models.transactions import (
     BASIS_CASH,
     LEDGER_BASIS_OPTION,
@@ -32,6 +34,9 @@ from tests.test_cash_basis import (
     _pl,
     _strip_cash_lines,
 )
+
+# every figure stored is its definition at the end of each test (#1843)
+pytestmark = pytest.mark.usefixtures("figures_agree")
 
 D = Decimal
 

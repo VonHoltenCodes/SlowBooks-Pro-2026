@@ -21,6 +21,7 @@ two together lives here:
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 from typing import Iterable, Optional
 
@@ -168,14 +169,17 @@ def invoice_addresses(
     return fields
 
 
-def billed_balances(db: Session, customer_ids: Iterable[int]) -> dict[int, Decimal]:
+def billed_balances(
+    db: Session, customer_ids: Iterable[int], as_of: Optional[date] = None
+) -> dict[int, Decimal]:
     """Customer id -> what sits on its A/R in home currency: what its own
     open documents leave plus what the open documents of the sub-customers
     billed with it leave, the figure its A/R Aging row shows (2.31.1 gate,
     W-61). A customer with no subs billed with it answers its own balance;
     a sub billed with its parent answers its own balance too (its money
     sits on the parent's row, but the sub's own figure is still its own).
-    Every id asked for answers (zero with nothing open)."""
+    Every id asked for answers (zero with nothing open). Given ``as_of``, the
+    balance on that day."""
     from app.services.contact_balances import ZERO, customer_balances
 
     ids = list(dict.fromkeys(customer_ids))
@@ -187,7 +191,7 @@ def billed_balances(db: Session, customer_ids: Iterable[int]) -> dict[int, Decim
     ):
         billed.setdefault(pid, []).append(sid)
     balances = customer_balances(
-        db, ids + [sid for subs in billed.values() for sid in subs]
+        db, ids + [sid for subs in billed.values() for sid in subs], as_of=as_of
     )
     return {
         cid: balances.get(cid, ZERO)
@@ -196,8 +200,10 @@ def billed_balances(db: Session, customer_ids: Iterable[int]) -> dict[int, Decim
     }
 
 
-def billed_balance(db: Session, customer_id: int) -> Decimal:
-    return billed_balances(db, [customer_id])[customer_id]
+def billed_balance(
+    db: Session, customer_id: int, as_of: Optional[date] = None
+) -> Decimal:
+    return billed_balances(db, [customer_id], as_of)[customer_id]
 
 
 def check_parent(

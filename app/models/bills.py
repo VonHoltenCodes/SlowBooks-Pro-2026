@@ -248,10 +248,16 @@ class BillPaymentAllocation(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     bill_payment_id = Column(
-        Integer, ForeignKey("bill_payments.id", ondelete="CASCADE"), nullable=False
+        Integer,
+        ForeignKey("bill_payments.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
     )
     bill_id = Column(
-        Integer, ForeignKey("bills.id", ondelete="RESTRICT"), nullable=False
+        Integer,
+        ForeignKey("bills.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
     )
     amount = Column(Numeric(15, 2), nullable=False)
 

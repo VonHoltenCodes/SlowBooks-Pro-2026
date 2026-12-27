@@ -15,6 +15,20 @@ function formatCurrency(amount) {
     return _CURRENCY.format(amount || 0);
 }
 
+// The line under a customer's or a vendor's balance when some of it is dated
+// after today (#1843): the balance counts every document, the agings and a
+// statement of today only the ones dated by today. '' when they are one figure.
+function datedAheadHtml(balance, today) {
+    if (today === null || today === undefined) return '';
+    const now = parseFloat(today) || 0;
+    const ahead = Math.round((balance - now) * 100) / 100;
+    if (!ahead) return '';
+    const said = balance > 0 && ahead > 0 && now >= 0
+        ? `of which ${formatCurrency(ahead)} is dated after today`
+        : `${formatCurrency(Math.abs(now))}${now < 0 ? ' credit' : ''} as of today, before what is dated later`;
+    return `<div class="dated-ahead" style="font-size:12px; color:var(--text-muted)">${said}</div>`;
+}
+
 // A file's size for a person: "18 bytes", "4.2 KB", "1.3 MB". Everything
 // was shown in KB to one decimal, so an 18-byte attachment read "0.0 KB"
 // (2.17.3 exploratory test, W-L7).

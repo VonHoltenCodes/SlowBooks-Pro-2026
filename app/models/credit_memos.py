@@ -143,9 +143,12 @@ class CreditApplication(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     credit_memo_id = Column(
-        Integer, ForeignKey("credit_memos.id", ondelete="CASCADE"), nullable=False
+        Integer,
+        ForeignKey("credit_memos.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
     )
-    invoice_id = Column(Integer, ForeignKey("invoices.id"), nullable=False)
+    invoice_id = Column(Integer, ForeignKey("invoices.id"), nullable=False, index=True)
     amount = Column(Numeric(15, 2), nullable=False)
 
     credit_memo = relationship("CreditMemo", back_populates="applications")

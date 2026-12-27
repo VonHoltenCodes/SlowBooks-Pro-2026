@@ -317,3 +317,10 @@ from app.models.brokerage import (  # noqa: E402,F401
 # (which prices a lease's installment at the rent in effect) knows the tables
 # outside the web app too.
 from app.models.leases import Lease, LeaseRentStep  # noqa: E402,F401
+
+# The one definition of each derived figure (#1843): create_all makes the
+# views after the tables, as start-up and every company opened need them.
+from app import db_definitions as _db_definitions  # noqa: E402
+from app.database import Base as _Base  # noqa: E402
+
+_db_definitions.register(_Base.metadata)

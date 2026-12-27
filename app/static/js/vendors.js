@@ -186,6 +186,7 @@ const VendorsPage = {
                     <div style="font-size:22px;font-weight:700;color:${balance > 0 ? 'var(--text-danger)' : (balance < 0 ? 'var(--text-success)' : 'var(--text-primary)')}">
                         ${formatCurrency(Math.abs(balance))}
                     </div>
+                    ${datedAheadHtml(balance, vendor.balance_today)}
                     <div style="margin-top:8px">
                         <button class="btn btn-sm btn-primary" data-write onclick="closeModal({ keepAddress: true });BillsPage._startVendor=${id};BillsPage.showForm()">Enter Bill</button>
                         <button class="btn btn-sm btn-secondary" data-write onclick="closeModal({ keepAddress: true });BillsPage.showPayForm(${id})">Pay Bills</button>

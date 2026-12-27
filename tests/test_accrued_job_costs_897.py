@@ -402,8 +402,11 @@ def test_an_accrual_posts_reads_in_wip_and_reverses_once_on_its_date(
 
 
 def test_the_start_up_pass_runs_the_reversals():
-    src = (ROOT / "app/main.py").read_text(encoding="utf-8")
-    assert "reverse_due_accruals(_db)" in src and "reversal_sentence" in src
+    from app.services import company_startup
+
+    assert company_startup._reverse_accruals in [
+        job for _, job in company_startup.PASSES
+    ]
 
 
 def test_two_passes_racing_post_one_reversal(client, job, seed_accounts, db_session):

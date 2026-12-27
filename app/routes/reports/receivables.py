@@ -7,8 +7,7 @@ from typing import Optional
 from fastapi import Depends, HTTPException, Path, Query, Request
 from fastapi.responses import Response
 from app.schemas.common import BIGINT_MAX, BIGINT_MIN, StrictModel
-from sqlalchemy import or_
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
 from app.services.accounting import _q
@@ -123,11 +122,11 @@ def ar_aging_report(db: Session, as_of_date: date) -> dict:
     """The A/R Aging report's figures (see ar_aging). The analytics page's
     aging chart reads these too, so the two cannot disagree."""
     from app.services.contact_balances import home_amount
-    from app.services.open_balances import open_invoices_as_of
+    from app.services.open_balances import open_invoices_home_as_of
 
     # What was open on the date, not what is open today: an invoice paid
     # since still counts, so the total is account 1100 on that date.
-    invoices = open_invoices_as_of(db, as_of_date)
+    invoices = open_invoices_home_as_of(db, as_of_date)
 
     customer_names = _customer_labels(db)
     # A sub-customer billed with its parent (#638) is on the parent's A/R:
@@ -156,10 +155,14 @@ def ar_aging_report(db: Session, as_of_date: date) -> dict:
             out.append(sub_rows[cid])
         return out
 
-    for inv, open_amount in invoices:
+    held = []  # (customer, amount): what we owe them, beside what they owe
+    # At the rate each was booked at, as the ledger carries it.
+    for inv, _open_amount, bal in invoices:
+        if bal < 0:
+            # paid for more than it came to: the customer holds the difference
+            held.append((inv.customer_id, -bal))
+            continue
         days = (as_of_date - inv.due_date).days if inv.due_date else 0
-        # At the rate it was booked at, as the ledger carries it.
-        bal = home_amount(open_amount, inv.exchange_rate)
         for row in rows_for(inv.customer_id):
             if days <= 0:
                 row["current"] += bal
@@ -182,7 +185,7 @@ def ar_aging_report(db: Session, as_of_date: date) -> dict:
         unapplied_payments_as_of,
     )
 
-    held = [
+    held += [
         (cm.customer_id, _q(left))
         for cm, left in unapplied_credit_memos_as_of(db, as_of_date)
     ]
@@ -636,7 +639,9 @@ def _income_by_customer_cash(db: Session, start_date: date, end_date: date) -> d
     return _income_by_customer_answer(by_customer, start_date, end_date, "cash")
 
 
-def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dict:
+def statement_activity(
+    db: Session, customer: Customer, as_of_date: date, source=None
+) -> dict:
     """A customer statement's lines: invoices, payments and credit memos
     dated up to `as_of_date`, interleaved in date order with the balance
     after each one, and the totals.
@@ -658,31 +663,33 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
     invoice was summed as 850 dollars beside the dollar ones (explore
     2.17.3, A11). A foreign line names its own amount ("EUR 850.00").
 
+    A journal line on Accounts Receivable that names the customer is a line
+    too (#1843): the customer's balance and the A/R Aging count it, and the
+    statement left it out. Dated to the end of time, the ending balance is
+    sbp_customer_balance, the customer's own and those of the sub-customers
+    billed with it.
+
     Each line also says which document it opens (`kind`, `document_id`), for
     the customer page's Account History (#1391): a refund and a returned
-    check open the payment or credit memo they are about."""
-    from app.models.credit_memos import CreditApplication, CreditMemo, CreditMemoStatus
-    from app.models.payments import PaymentAllocation
+    check open the payment or credit memo they are about. `memo` is a
+    journal entry's own words, for that page and not for the customer.
+
+    `source` is where the documents come from: the database, or a whole
+    company read at once (StatementSource) by a caller going through every
+    customer."""
     from app.services.contact_balances import home_amount
-    from app.services.currency import home_currency
-    from app.services.customer_refunds import (
-        CREDIT_MEMO_REFUND,
-        PAYMENT_REFUND,
-        live_refunds,
-    )
+    from app.services.customer_refunds import CREDIT_MEMO_REFUND, PAYMENT_REFUND
     from app.services.donor_documents import document_label
-    from app.services.returned_checks import live_returns
-    from app.services.terminology import terms_from_db
+    from app.services.statement_source import StatementSource
 
-    from app.services.sub_customers import billed_subs
-
-    words = terms_from_db(db)
-    home = home_currency(db)
+    source = source or StatementSource(db, as_of_date)
+    words = source.words
+    home = source.home
 
     # A parent's statement carries the documents of the sub-customers
     # billed with it (#638), each line naming the sub; a sub's own
     # statement is its own activity.
-    subs = {s.id: s.name for s in billed_subs(db, customer.id)}
+    subs = source.subs(customer.id)
     on_statement = [customer.id] + list(subs)
     ours = set(on_statement)
 
@@ -707,13 +714,8 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
         code = (doc.currency or "").strip().upper()
         return code if code and code != home else ""
 
-    invoices = (
-        db.query(Invoice)
-        .filter(Invoice.customer_id.in_(on_statement))
-        .filter(Invoice.status != InvoiceStatus.VOID)
-        .filter(Invoice.date <= as_of_date)
-        .all()
-    )
+    invoices = source.invoices(on_statement)
+    later_fees = source.later_fees([inv.id for inv in invoices])
     # The payment and credit lines are built from what relieved the
     # statement's invoices (#638 review): the allocations and credit
     # applications on the invoices of the customers on the statement,
@@ -741,61 +743,20 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
     #   credits are not lines. The new parent's statement does not carry
     #   the old parent's payments or the invoices they relieved. The
     #   customer's own invoices show every payer, as they always did.
-    paid_here = (
-        db.query(PaymentAllocation.payment_id)
-        .join(Invoice, Invoice.id == PaymentAllocation.invoice_id)
-        .filter(Invoice.customer_id.in_(on_statement))
-    )
-    payments = (
-        db.query(Payment)
-        .options(
-            selectinload(Payment.allocations).joinedload(PaymentAllocation.invoice)
-        )
-        .filter(or_(Payment.customer_id.in_(on_statement), Payment.id.in_(paid_here)))
-        .filter(or_(Payment.is_voided.is_(False), Payment.is_voided.is_(None)))
-        .filter(Payment.date <= as_of_date)
-        .all()
-    )
-    credited_here = (
-        db.query(CreditApplication.credit_memo_id)
-        .join(Invoice, Invoice.id == CreditApplication.invoice_id)
-        .filter(Invoice.customer_id.in_(on_statement))
-    )
-    memos = (
-        db.query(CreditMemo)
-        .options(
-            selectinload(CreditMemo.applications).joinedload(CreditApplication.invoice)
-        )
-        .filter(
-            or_(
-                CreditMemo.customer_id.in_(on_statement),
-                CreditMemo.id.in_(credited_here),
-            )
-        )
-        .filter(CreditMemo.status != CreditMemoStatus.VOID)
-        .filter(CreditMemo.date <= as_of_date)
-        .all()
-    )
+    payments = source.payments(on_statement)
+    memos = source.memos(on_statement)
 
     # What was paid back to the statement's customers of their own payments
     # and credit memos (#1840): a line of its own on the day the money went
     # out, raising the balance the credit had lowered.
     def paid_back(kind, docs) -> dict[int, list]:
-        out: dict[int, list] = {}
-        for r in live_refunds(db, kind, [d.id for d in docs if d.customer_id in ours]):
-            if r.date <= as_of_date:
-                out.setdefault(r.document_id, []).append(r)
-        return out
+        return source.refunds(kind, [d.id for d in docs if d.customer_id in ours])
 
     payment_refunds = paid_back(PAYMENT_REFUND, payments)
     memo_refunds = paid_back(CREDIT_MEMO_REFUND, memos)
     # the payments the bank had returned by then (#1841): each keeps its line,
     # and the return is one of its own that takes it back
-    returns = {
-        pid: r
-        for pid, r in live_returns(db, [p.id for p in payments]).items()
-        if r.date <= as_of_date
-    }
+    returns = source.returns([p.id for p in payments])
 
     def numbers(docs):
         return ", ".join(f"#{d.invoice_number}" for d in docs if d is not None)
@@ -855,16 +816,18 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
         retainage += held - released
         # billed now: the invoice's total less the retainage it holds back,
         # plus any it releases (what its journal entry put on A/R)
-        amount = home_amount(inv.total, inv.exchange_rate) - held + released
+        # and without a late fee added to it after the statement's day
+        total = Decimal(str(inv.total or 0)) - later_fees.get(inv.id, Decimal(0))
+        amount = home_amount(total, inv.exchange_rate) - held + released
         outside = outside_relief.get(inv.id, Decimal(0))
         if outside:
             amount -= outside
-            if amount <= 0:
+            if amount == 0:
                 continue  # covered by money off this statement: not its business
         code = foreign(inv)
         parts = who(inv)
         if code:
-            parts.append(f"{code} {Decimal(str(inv.total or 0)):,.2f}")
+            parts.append(f"{code} {total:,.2f}")
         if inv.po_number:
             parts.append(f"PO {inv.po_number}")
         if inv.due_date:
@@ -1083,6 +1046,34 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
             )
         )
 
+    journaled = Decimal(0)
+    for entry in source.journal(on_statement):
+        journaled += entry.amount
+        txn = entry.transaction
+        name = subs.get(entry.party_id)
+        events.append(
+            (
+                txn.date,
+                4,
+                txn.id,
+                {
+                    "kind": "journal",
+                    "document_id": txn.id,
+                    "date": txn.date,
+                    "type": "Journal Entry",
+                    "number": txn.reference or "",
+                    # the entry's own words are the bookkeeper's, as an
+                    # invoice's notes are; the customer reads what it does
+                    "description": " · ".join(
+                        ([name] if name else []) + ["adjustment to the account"]
+                    ),
+                    "memo": " · ".join(p for p in (name, txn.description) if p),
+                    "amount": entry.amount,
+                    "currency": None,
+                },
+            )
+        )
+
     events.sort(key=lambda e: e[:3])
     running = Decimal(0)
     lines = []
@@ -1097,6 +1088,7 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
         "total_credits": credited,
         "total_refunds": refunded,
         "total_returned": sent_back,
+        "total_journal": journaled,
         "balance_due": running,
         "retainage_held": retainage,
         "home_currency": home,

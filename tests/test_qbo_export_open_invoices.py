@@ -37,6 +37,9 @@ from app.models.payments import Payment
 from app.models.transactions import Transaction, TransactionLine
 from app.services import qbo_export_import as qbo
 
+# every figure stored is its definition at the end of each test (#1843)
+pytestmark = pytest.mark.usefixtures("figures_agree")
+
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "qbo_export"
 AGING = "Sutehk_Realty_Group_A_R_Aging_Detail_Report.csv"
 BUNDLE = [

@@ -235,6 +235,9 @@ class CustomerResponse(BaseModel):
     * ``rollup_balance`` is set on a parent only: its own balance plus
       every sub-customer's, billed with it or not, what the property has
       open altogether (its page's roll-up). None otherwise.
+    * ``balance_today`` is ``billed_balance`` without the documents dated
+      after today, the figure the A/R Aging and a statement of today show.
+      Set where one customer is read, None on a list (#1843).
     """
 
     id: int
@@ -284,6 +287,7 @@ class CustomerResponse(BaseModel):
     sub_count: int = 0
     billed_balance: Decimal = Decimal("0")
     rollup_balance: Optional[Decimal] = None
+    balance_today: Optional[Decimal] = None
     # the people at the customer (#1231), inactive ones too, the primary
     # contact first
     contacts: list[ContactResponse] = []
@@ -395,6 +399,9 @@ class VendorResponse(BaseModel):
     notes: Optional[str]
     is_active: bool
     balance: Decimal
+    # the balance without the documents dated after today, the A/P Aging's
+    # figure; set where one vendor is read, None on a list (#1843)
+    balance_today: Optional[Decimal] = None
     created_at: datetime
     updated_at: datetime
     # the vendor's active bank rule, if it has one (#493)

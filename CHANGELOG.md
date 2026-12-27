@@ -101,6 +101,20 @@ Release candidate 1 (`v2.34.0-rc.1`) is a pre-release for trying the next versio
 
 **Single sign-on for the server edition.** A single-company HTTPS server can offer [sign-in through OpenID Connect](docs/oidc.md) and map directory groups to SlowBooks Pro roles, alongside sign-in with a password (#1627). It is off until the server's settings turn it on, and the desktop app does not use it. Multi-factor sign-in is the identity provider's job. Turning it on needs the Authlib and joserfc packages, which are already in `requirements.txt`.
 
+**One balance for a customer, wherever you read it (#1843, @jeremyrnelson).** What a customer owes is now worked out in one place, inside the company file, and the customer list, the customer's page, the A/R Aging, the account history and the statement all read it; the same goes for vendors and the A/P Aging. Until now each worked it out its own way, and a row written by another program could leave two of them apart. If a figure stored on an invoice is wrong, the customer's balance no longer is.
+
+- **A journal entry on Accounts Receivable that names a customer is on their statement.** It was in the balance on their page and in the A/R Aging, and missing from the statement they were sent. It has a row of its own, "Journal Entry", with its reference and "adjustment to the account" (your own description of the entry stays off what the customer reads), and the summary has a **Total Adjustments** line. A statement with no such entry prints as it did.
+- **A document dated after today is said, not left to puzzle over.** The balance on a customer's or a vendor's page counts every document; the agings and a statement count those dated by their day. When the two differ the page says so under the balance: "of which $70.00 is dated after today".
+- **A statement as of an earlier day leaves out a late fee added since**, as the A/R Aging for that day always has.
+- **An invoice or a bill paid more than it comes to** shows the difference as a credit in the balance and the agings. It was left out of both.
+- **A foreign-currency balance** converts each payment at the invoice's own rate, as its entry did, so the page and the aging can move by a cent to meet the ledger and the statement.
+
+**Books Check looks at every stored figure (#1843, @jeremyrnelson).** Eight rows join it, each naming the documents that differ: every invoice's and every bill's balance against the payments and credits applied to it, so two that are off by the same amount in opposite directions no longer pass; what is left of every credit memo and vendor credit; every customer's statement against their balance, and every vendor's balance against the A/P Aging; every account's balance against its entries; every item's count against its movements; and the cash-basis lines against the payments, with an invoice whose income is counted twice on the cash basis named. The printed report has the eight rows too.
+
+**Start-up jobs no longer fail in silence (#1843, @jeremyrnelson).** Each thing SlowBooks Pro brings up to date when it starts (account balances, cash-basis lines and the rest) now runs on its own, and one that fails is named in the log while the others go on. On Server Edition, every company the server opens gets them, not only the one it was started for.
+
+**The AI assistant's profit and loss is for the period you ask about (#1843, @jeremyrnelson).** Its profit and loss and balance sheet added up every account's balance for all time, whatever the question. They are now the Profit & Loss and Balance Sheet reports' own totals, for the dates asked, on your company's basis; the P&L analysis on the Analytics page follows the page's period.
+
 ### Unreleased
 
 ### v2.33.6 — An expense entered for a 1099 vendor counts on the 1099

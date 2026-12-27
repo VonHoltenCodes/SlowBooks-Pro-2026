@@ -1060,7 +1060,7 @@ def ap_aging_report(db: Session, as_of_date: date) -> dict:
     tie; this side still summed raw document-currency balances)."""
     from app.services.contact_balances import home_amount
     from app.services.open_balances import (
-        open_bills_as_of,
+        open_bills_home_as_of,
         unapplied_bill_payments_as_of,
         unapplied_vendor_credits_as_of,
     )
@@ -1085,8 +1085,12 @@ def ap_aging_report(db: Session, as_of_date: date) -> dict:
     # What was open on the date, not what is open today: a bill paid since
     # still counts, so the total is account 2000 on that date, as the A/R
     # side does. Only bills dated on or before it (#285).
-    bills = open_bills_as_of(db, as_of_date)
-    for bill, open_amount in bills:
+    paid_over = []
+    # At the rate each was booked at, as the ledger carries it.
+    for bill, _open_amount, bal in open_bills_home_as_of(db, as_of_date):
+        if bal < 0:
+            paid_over.append((bill.vendor_id, -bal))
+            continue
         r = row(bill.vendor_id)
         # A bill with no due date (bills made from a PO before 2.18
         # never got one) ages from its date and terms, not as current.
@@ -1094,7 +1098,6 @@ def ap_aging_report(db: Session, as_of_date: date) -> dict:
         # else the old reading of its text, never a term added since
         due = bill.due_date or document_due_date(db, bill)
         days = (as_of_date - due).days
-        bal = home_amount(open_amount, bill.exchange_rate)
         if days <= 0:
             r["current"] += bal
         elif days <= 30:
@@ -1114,6 +1117,10 @@ def ap_aging_report(db: Session, as_of_date: date) -> dict:
         r["unapplied_credits"] += amount
         r["current"] -= amount
         r["total"] -= amount
+
+    # a bill paid for more than it came to: the vendor holds the difference
+    for vid, amount in paid_over:
+        credit(vid, amount)
 
     for vc, left in unapplied_vendor_credits_as_of(db, as_of_date):
         credit(vc.vendor_id, _q(left))

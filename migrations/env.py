@@ -112,6 +112,40 @@ def _refuse_a_file_below_the_floor(connection) -> None:
         connection.rollback()
 
 
+def _walks_the_schema() -> bool:
+    """True for an upgrade, a downgrade or a stamp, which name where they are
+    going; `current`, `check` and `revision` only read the schema."""
+    return "destination_rev" in context.get_context().opts
+
+
+def _set_the_definitions_aside(connection) -> None:
+    """Take out the views that hold each derived figure's one definition
+    (#1843, app/db_definitions.py) before a schema changes: on SQLite a
+    migration rebuilds a table by copying, dropping and renaming it, and the
+    rename fails while a view names a table that is not there; on PostgreSQL
+    a column a view reads cannot be altered. Committed on its own, so alembic
+    begins its own transaction. A walk that fails leaves them out; the app's
+    start puts them back."""
+    from app import db_definitions
+
+    db_definitions.drop(connection)
+    connection.commit()
+
+
+def _put_the_definitions_back(connection) -> None:
+    """The views again, once the schema is this build's. A walk that stopped
+    at an older revision has no use for them: they are this build's."""
+    from app import db_definitions
+    from alembic.runtime.migration import MigrationContext
+
+    at = MigrationContext.configure(connection).get_current_heads()
+    if set(at) == set(context.script.get_heads()):
+        db_definitions.install_if_whole(connection)
+        connection.commit()
+    else:
+        connection.rollback()
+
+
 def run_migrations_online() -> None:
     """Run migrations in 'online' mode.
 
@@ -158,8 +192,13 @@ def run_migrations_online() -> None:
         _refuse_a_file_below_the_floor(connection)
         context.configure(connection=connection, target_metadata=target_metadata)
 
+        walks = _walks_the_schema()
+        if walks:
+            _set_the_definitions_aside(connection)
         with context.begin_transaction():
             context.run_migrations()
+        if walks:
+            _put_the_definitions_back(connection)
 
 
 if context.is_offline_mode():

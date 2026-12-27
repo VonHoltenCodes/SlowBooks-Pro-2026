@@ -906,7 +906,9 @@ jobs:
           # test_customer_refunds_1840.py and
           # test_returned_checks_1841.py, which skip where WeasyPrint's
           # native stack is absent
-          MAX_SKIPS: "633"
+          # 634 with the PostgreSQL step of
+          # test_db_definitions_migrate_1843.py (#1843)
+          MAX_SKIPS: "634"
         run: |
           total=0
           for f in shards/*/skips.txt; do

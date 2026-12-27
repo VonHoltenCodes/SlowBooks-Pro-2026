@@ -26,6 +26,9 @@ from tests.test_accountant_role import ROLE_ACCOUNTANT, _login_as, _mk_user
 from tests.test_cash_basis import _invoice
 from tests.test_customer_refunds_1840 import _lines, _pay, _picture, _refund, _report
 
+# every figure stored is its definition at the end of each test (#1843)
+pytestmark = pytest.mark.usefixtures("figures_agree")
+
 D = Decimal
 
 
