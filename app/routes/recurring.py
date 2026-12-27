@@ -226,6 +226,12 @@ def update_recurring(rec_id: int, data: RecurringUpdate, db: Session = Depends(g
         # next due date in the same request is what makes it active again.
         if rec.end_date and rec.next_due > rec.end_date:
             detail = _ended_on_resume(stored_end, rec.end_date, rec.next_due)
+            if rec.lease_id is not None:
+                detail = (
+                    "The lease this bills has ended: its move-out date is "
+                    f"{rec.end_date.isoformat()}. Clear or change that date on "
+                    "the lease to bill it again."
+                )
             db.rollback()
             raise HTTPException(status_code=409, detail=detail)
 

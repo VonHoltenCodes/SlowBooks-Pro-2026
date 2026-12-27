@@ -234,6 +234,27 @@ def _check_step_dates(lease: Lease, dates) -> None:
 # ---------------------------------------------------------------------------
 
 
+# How a lease's monthly bill stands, in the words the lists show
+BILLING_LABELS = {
+    "none": "Not billed",
+    "active": "Monthly",
+    "waiting": "Waiting for an item",
+    "paused": "Paused",
+    "ended": "Ended",
+}
+
+
+def billing_state(lease: Lease) -> str:
+    rec = lease.recurring_invoice
+    if rec is None:
+        return "none"
+    if rec.end_date is not None and rec.next_due > rec.end_date:
+        return "ended"
+    if not rec.is_active:
+        return "paused"
+    return "waiting" if cannot_bill(lease) else "active"
+
+
 def lease_out(db: Session, lease: Lease, on: date, balance=None) -> dict:
     customer = lease.customer
     prop_id, prop_name = property_of(customer)
@@ -243,6 +264,7 @@ def lease_out(db: Session, lease: Lease, on: date, balance=None) -> dict:
     annual = rent * 12
     nxt = next_step_after(lease, on)
     rec = lease.recurring_invoice
+    billing = billing_state(lease)
     return {
         "id": lease.id,
         "customer_id": lease.customer_id,
@@ -273,8 +295,12 @@ def lease_out(db: Session, lease: Lease, on: date, balance=None) -> dict:
         "rent_item_id": lease.rent_item_id,
         "recoveries_item_id": lease.recoveries_item_id,
         "recurring_invoice_id": rec.id if rec else None,
-        "billing_active": bool(rec and rec.is_active),
-        "billing_next_due": rec.next_due if rec else None,
+        "billing_state": billing,
+        "billing_state_label": BILLING_LABELS[billing],
+        "billing_active": billing in ("active", "waiting"),
+        "billing_next_due": (
+            rec.next_due if billing not in ("none", "ended") else None
+        ),
         "billing_problem": cannot_bill(lease) if rec else None,
         "notes": lease.notes,
         "steps": [
@@ -522,15 +548,16 @@ def set_up_billing(
             detail="The lease bills recoveries: pick the recoveries item "
             "before setting up its billing.",
         )
-    if lease.move_out_date is not None:
-        raise HTTPException(
-            status_code=409,
-            detail="The tenant has moved out; a lease that has ended is not " "billed.",
-        )
     rec = lease.recurring_invoice
     if rec is None:
         if first_due is None:
             first_due = max(lease.start_date, _first_of_next_month(date.today()))
+        if lease.move_out_date is not None and first_due > lease.move_out_date:
+            raise HTTPException(
+                status_code=409,
+                detail=f"The tenant moved out on {_day(lease.move_out_date)}, before "
+                f"the first bill ({_day(first_due)}), so there is nothing to bill.",
+            )
         rec = RecurringInvoice(
             customer_id=lease.customer_id,
             frequency="monthly",
@@ -551,12 +578,17 @@ def set_up_billing(
 def sync_billing(lease: Lease) -> None:
     """Bring a billed lease's schedule in step with it: its tenant, its lines
     at the rent in effect on its next bill, and its end. Only the move-out
-    ends it, never the end of the term."""
+    ends it, never the end of the term. One the move-out had ended runs again
+    from where it stopped when that date is cleared or moved later: the
+    recurring run had made it inactive, and it stayed so."""
     rec = lease.recurring_invoice
     if rec is None:
         return
+    ended = billing_state(lease) == "ended"
     rec.customer_id = lease.customer_id
     rec.end_date = lease.move_out_date
+    if ended and billing_state(lease) != "ended":
+        rec.is_active = True
     _set_lines(rec, lease, rec.next_due)
 
 
@@ -606,6 +638,36 @@ def _set_lines(rec: RecurringInvoice, lease: Lease, on: date) -> None:
         line.item_id = item_id
         line.quantity = 1
         line.rate = amount
+
+
+def term_notes(lease: Lease, state_before: str) -> list[str]:
+    """What a changed term or move-out does to the lease's billing, said
+    whenever the answer is not simply that it goes on."""
+    state = billing_state(lease)
+    rec = lease.recurring_invoice
+    if state == "none":
+        if lease.move_out_date is not None:
+            return []
+        return [
+            "This lease has no monthly bill, so nothing is billed for it. Use "
+            "Set up billing on the Leases page to start one."
+        ]
+    if state == "paused":
+        return [
+            "This lease's monthly bill is paused, so nothing is billed for it "
+            "until it is made Active again under Recurring Invoices."
+        ]
+    if state_before == "ended" and state != "ended":
+        return [
+            f"Billing goes on from where it stopped: the next bill is dated "
+            f"{_day(rec.next_due)}, and any month since then is billed on the "
+            "next run."
+        ]
+    return []
+
+
+def _day(d: date) -> str:
+    return f"{d:%B} {d.day}, {d.year}"
 
 
 def rename_unit(lease: Lease, before: Optional[str]) -> None:

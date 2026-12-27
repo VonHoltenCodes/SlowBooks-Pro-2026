@@ -75,11 +75,15 @@ const LeasesPage = {
     },
 
     _billingCell(l) {
-        if (l.billing_active) {
-            return `<a href="#/recurring" title="Its recurring invoice">Monthly · next ${formatDate(l.billing_next_due)}</a>`;
+        const said = escapeHtml(l.billing_state_label);
+        const why = l.billing_problem ? `<div class="lease-hint">${escapeHtml(l.billing_problem)}</div>` : '';
+        if (l.billing_state === 'none') {
+            if (l.status === 'ended') return '';
+            return `${said} <button class="btn btn-sm btn-secondary" onclick="LeasesPage.setUpBilling(${l.id})">Set up billing</button>`;
         }
-        if (l.status === 'ended') return '';
-        return `<button class="btn btn-sm btn-secondary" onclick="LeasesPage.setUpBilling(${l.id})">Set up billing</button>`;
+        if (l.billing_state === 'ended') return said;
+        const next = l.billing_state === 'active' ? ` · next ${formatDate(l.billing_next_due)}` : '';
+        return `<a href="#/recurring" title="Its recurring invoice">${said}${next}</a>${why}`;
     },
 
     async showForm(id) {
@@ -201,12 +205,18 @@ const LeasesPage = {
             steps,
         };
         try {
-            if (id) await API.put(`/leases/${id}`, body);
-            else await API.post('/leases', body);
+            const saved = id ? await API.put(`/leases/${id}`, body) : await API.post('/leases', body);
             toast(id ? 'Lease saved' : 'Lease created');
             closeModal();
             App.navigate('#/leases');
+            LeasesPage._say(saved);
         } catch (err) { toast(err.message, 'error'); }
+    },
+
+    // What a save means for the billing, in a box that waits to be read.
+    _say(lease) {
+        const notes = lease.billing_notes || [];
+        if (notes.length) sayNotice(notes.join(' '));
     },
 
     async setUpBilling(id) {

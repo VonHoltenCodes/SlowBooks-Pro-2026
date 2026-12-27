@@ -312,3 +312,61 @@ def test_billing_can_be_set_up_for_a_tenant_already_holding_over(
         end_date="2026-12-31",
     )
     assert [i.date for i in _run(db_session, D(2027, 6, 1))] == [D(2027, 6, 1)]
+
+
+# -- renewal ----------------------------------------------------------------
+
+
+def test_a_renewed_lease_goes_on_billing(client, building, db_session):
+    le = _billed(client, building, end_date="2027-02-28")
+    assert len(_run(db_session, D(2027, 2, 1))) == 2
+    renewed = _put(
+        client,
+        le,
+        end_date="2028-02-29",
+        steps=[{"effective_date": "2027-03-01", "monthly_rent": "1050.00"}],
+    )
+    assert renewed["billing_state"] == "active"
+    assert renewed["billing_notes"] == []
+    assert _bills(_run(db_session, D(2027, 4, 1))) == [
+        (D(2027, 3, 1), Decimal("1050.00")),
+        (D(2027, 4, 1), Decimal("1050.00")),
+    ]
+
+
+def test_a_lease_that_had_ended_bills_again_when_it_is_renewed(
+    client, building, db_session
+):
+    """The run makes a schedule past its end inactive; clearing the move-out
+    left it so, and nothing was billed again."""
+    le = _billed(client, building, move_out_date="2027-01-31")
+    assert len(_run(db_session, D(2027, 3, 1))) == 1
+    assert not _schedule(db_session, le).is_active
+    now = _ok(client.get(f"/api/leases/{le['id']}"))
+    assert now["billing_state"] == "ended" and now["billing_next_due"] is None
+    # it is not made Active on the Recurring page over the lease's head
+    r = client.put(
+        f"/api/recurring/{le['recurring_invoice_id']}", json={"is_active": True}
+    )
+    assert r.status_code == 409 and "on the lease" in r.json()["detail"]
+    renewed = _put(client, le, move_out_date=None, end_date="2028-01-31")
+    assert renewed["billing_state"] == "active"
+    assert "next bill is dated February 1, 2027" in renewed["billing_notes"][0]
+    assert [i.date for i in _run(db_session, D(2027, 3, 1))] == [
+        D(2027, 2, 1),
+        D(2027, 3, 1),
+    ]
+
+
+def test_a_renewal_that_bills_nothing_says_why(client, building, db_session):
+    le = _billed(client, building, end_date="2027-02-28")
+    url = f"/api/recurring/{le['recurring_invoice_id']}"
+    _ok(client.put(url, json={"is_active": False}))
+    paused = _put(client, le, end_date="2028-02-29")
+    assert paused["billing_state"] == "paused"
+    assert "paused, so nothing is billed" in paused["billing_notes"][0]
+    _ok(client.delete(url))
+    unbilled = _put(client, le, end_date="2029-02-28")
+    assert "no monthly bill" in unbilled["billing_notes"][0]
+    # a save that leaves the term alone says nothing
+    assert _put(client, le, notes="Two keys")["billing_notes"] == []

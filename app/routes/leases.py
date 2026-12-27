@@ -66,10 +66,14 @@ def _get(db: Session, lease_id: int) -> Lease:
     return le
 
 
-def _out(db: Session, le: Lease, on: Optional[date] = None) -> LeaseOut:
+def _out(
+    db: Session, le: Lease, on: Optional[date] = None, said: Optional[list] = None
+) -> LeaseOut:
     on = on or date.today()
     bal = svc.tenant_balances(db, [le.customer_id], on).get(le.customer_id, svc.ZERO)
-    return LeaseOut.model_validate(svc.lease_out(db, le, on, bal))
+    out = LeaseOut.model_validate(svc.lease_out(db, le, on, bal))
+    out.billing_notes = said or []
+    return out
 
 
 def _refuse_status(status: Optional[str]) -> None:
@@ -203,6 +207,8 @@ def update_lease(lease_id: int, data: LeaseUpdate, db: Session = Depends(get_db)
     month until a move-out date is entered."""
     le = _get(db, lease_id)
     unit_before = le.unit
+    term_before = (le.end_date, le.move_out_date)
+    billing_before = svc.billing_state(le)
     sent = data.model_dump(exclude_unset=True)
     steps = sent.pop("steps", None)
     for field in ("customer_id", "start_date", "monthly_rent", "lease_type"):
@@ -224,9 +230,12 @@ def update_lease(lease_id: int, data: LeaseUpdate, db: Session = Depends(get_db)
         svc.sync_billing(le)
         if le.unit != unit_before:
             svc.rename_unit(le, unit_before)
+    said = []
+    if (le.end_date, le.move_out_date) != term_before:
+        said += svc.term_notes(le, billing_before)
     db.commit()
     db.refresh(le)
-    return _out(db, le)
+    return _out(db, le, said=said)
 
 
 @router.delete("/{lease_id}", status_code=204)
@@ -236,7 +245,7 @@ def delete_lease(lease_id: int, db: Session = Depends(get_db)):
     the lease's history on the rent roll."""
     le = _get(db, lease_id)
     rec = le.recurring_invoice
-    if rec is not None and rec.is_active:
+    if svc.billing_state(le) in ("active", "waiting"):
         raise HTTPException(status_code=409, detail=STILL_BILLED)
     if rec is not None and not svc.made_invoices(db, rec):
         db.delete(rec)  # it bills nothing but this lease

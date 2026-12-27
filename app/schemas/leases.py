@@ -187,10 +187,21 @@ class LeaseOut(BaseModel):
     rent_item_id: Optional[int] = None
     recoveries_item_id: Optional[int] = None
     recurring_invoice_id: Optional[int] = None
+    billing_state: str = Field(
+        "none",
+        description="none (not set up), active, waiting (billing_problem says "
+        "for what), paused, or ended (the move-out date).",
+    )
+    billing_state_label: str = "Not billed"
     billing_active: bool = False
     billing_next_due: Optional[dt_date] = None
     billing_problem: Optional[str] = Field(
         None, description="Why the next bill can't be made until the lease is fixed."
+    )
+    billing_notes: List[str] = Field(
+        [],
+        description="On the answer to a save: what it means for the lease's "
+        "billing, to tell the person.",
     )
     notes: Optional[str] = None
     steps: List[RentStepOut] = []
