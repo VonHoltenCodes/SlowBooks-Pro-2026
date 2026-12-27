@@ -3047,6 +3047,7 @@ const ReportsPage = {
                         <button class="btn btn-sm btn-secondary" onclick="ReportsPage.writeOffSmall('${params.as_of_date}')">List them…</button>
                     </span>
                 </div>
+                ${typeof AutomaticEmails !== 'undefined' ? AutomaticEmails.noticeHtml('letters') : ''}
                 <div class="table-container"><table>
                     <thead><tr>
                         <th scope="col">${T('Customer')}</th><th scope="col" class="amount">Current</th><th scope="col" class="amount">1-30</th>

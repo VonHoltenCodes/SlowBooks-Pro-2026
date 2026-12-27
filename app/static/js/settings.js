@@ -1256,6 +1256,14 @@ const SettingsPage = {
                         Send Test Email</button>
                 </div>
 
+                <div class="settings-section" data-group="email" id="settings-automatic-emails" role="group" aria-labelledby="settings-h-automatic-emails">
+                    <div class="settings-h-row"><h3 id="settings-h-automatic-emails">Automatic Emails</h3>${hintList('Automatic Emails', [
+                        { id: 'settings-automatic-emails-help', text: 'Payment reminders, monthly statements and collection letters: whether each is on, when it goes out and who gets it. Each can be paused there for the whole company.' },
+                    ])}</div>
+                    ${typeof AutomaticEmails !== 'undefined' ? AutomaticEmails.kinds().map(k => AutomaticEmails.noticeHtml(k, s)).join('') : ''}
+                    <a class="btn btn-sm btn-secondary" href="#/automatic-emails">Open Automatic Emails</a>
+                </div>
+
                 <div class="settings-section" data-group="email" id="settings-email-recent-sends" data-admin role="group" aria-labelledby="settings-h-email-recent-sends" hidden>
                     <div class="settings-h-row"><h3 id="settings-h-email-recent-sends">Recent sends</h3>${hintList('Recent sends', [
                         { id: 'settings-email-recent-sends-help', text: `Every invoice, statement, collection letter, portal invite and test email, newest first,
@@ -1589,6 +1597,7 @@ const SettingsPage = {
 
                 <div class="settings-section" data-group="sales" id="settings-collections" data-feature="email_reminders"${SettingsPage._featureHidden(s, 'email_reminders')} role="group" aria-labelledby="settings-h-collections">
                     <div id="collections-test-mode-state" data-email-test-mode>${SettingsPage._testModeNotice(s)}</div>
+                    ${typeof AutomaticEmails !== 'undefined' ? AutomaticEmails.noticeHtml('reminders', s) : ''}
                     <div class="settings-h-row"><h3 id="settings-h-collections">Collections</h3>${hintList('Collections', [
                         { id: 'settings-collections-help', text: `Reminders go to ${Terms.text("a customer's email when an invoice")} is coming due or is overdue. Run them from the <a href="#/collections">Collections</a> page, or let SlowBooks Pro send them for you.` },
                         { name: 'Send reminders automatically', id: 'invoice-reminders-auto-help', text: 'Once a day, when SlowBooks Pro is opened. Needs email set up.' },
@@ -1610,6 +1619,7 @@ const SettingsPage = {
                                 <option value="both" ${s.invoice_reminders_billed_sub_to === 'both' ? 'selected' : ''}>Both</option>
                             </select></div>
                     </div>
+                    <p style="margin:8px 0 0; font-size:11px;"><a href="#/automatic-emails">Automatic Emails</a>: who gets reminders, and a pause for them.</p>
                     <h4 id="settings-h-reminder-rules" style="margin:12px 0 4px; font-size:12px;">Reminder rules</h4>
                     <div id="reminder-rules-list" role="group" aria-labelledby="settings-h-reminder-rules" aria-describedby="reminder-rules-help"></div>
                 </div>
@@ -2994,7 +3004,7 @@ const SettingsPage = {
 
     _featureHints(s) {
         return Object.entries(SettingsPage._featureTable()).filter(([, f]) => SettingsPage._featureOffered(f, s)).map(([key, f]) => ({
-            name: T(f.label), id: `feature-${key}-help`, text: escapeHtml(Terms.text(f.hides || '')),
+            name: T(f.label), id: `feature-${key}-help`, text: escapeHtml(Terms.text(f.hides || '')) + (f.more ? ` ${f.more}` : ''),
         }));
     },
 
@@ -4913,7 +4923,9 @@ const SettingsPage = {
         try { summary = await CollectionsPage.dueSummary(); } catch (err) { toast(err.message, 'error'); return; }
         const n = summary.due.items.length;
         if (!n) { toast('Nothing is due today. Once saved, the first automatic run sends whatever is due when SlowBooks Pro next opens.', 'info'); return; }
-        openModal('Reminders the first run will send', `
+        const held = summary.due.paused && typeof AutomaticEmails !== 'undefined'
+            ? AutomaticEmails.noticeHtml('reminders', { auto_email_pause_reminders: 'true' }) : '';
+        openModal('Reminders the first run will send', `${held}
             <p>The first automatic run, the next time SlowBooks Pro opens after you save, emails <strong>${n}</strong> reminder${n === 1 ? '' : 's'}:</p>
             ${summary.html}
             <p style="font-size:11px; color:var(--text-muted);">To hold any of them back, turn reminders off on that ${T('customer').toLowerCase()} first, or send them yourself from Collections and review the result.</p>

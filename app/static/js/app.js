@@ -57,6 +57,11 @@ const App = {
         // ReportsPage._VIEWS (docs/dev/report-views.md).
         '/reports/:view': { page: 'reports',         label: 'Report',             render: (view, query) => App.withDocument(() => ReportsPage.render(), () => ReportsPage.openView(view, query)) },
         '/settings':      { page: 'settings',        label: 'Company Settings',   render: () => SettingsPage.render() },
+        // Automatic Emails (#1680): reached from Settings, so it lights that
+        // entry; the second address is who gets one kind. Listed after
+        // '/settings', which stays the page's own address (App.pageUnder).
+        '/automatic-emails': { page: 'settings',     label: 'Automatic Emails',   render: () => AutomaticEmails.render() },
+        '/automatic-emails/:id': { page: 'settings', label: 'Automatic Emails',   render: (kind) => AutomaticEmails.renderKind(kind) },
         '/iif':           { page: 'iif',             label: 'Interoperability',   render: () => IIFPage.render() },
         '/quick-entry':   { page: 'quick-entry',     label: 'Quick Entry',        render: () => App.renderQuickEntry(), mount: () => () => PendingFiles.discard() },
         // Phase 1: Foundation
@@ -3120,6 +3125,8 @@ const App = {
             hides: "The Online Payments section of Settings, an invoice's Copy Payment Link button and No online payment box (each invoice keeps its choice), and the Pay Online link in invoice emails. A link already sent still works, and a payment made through it is recorded as before." },
         email_reminders: { setting: 'feature_email_reminders', label: 'Email Reminders',
             hides: "The Collections page and its Fast Rack button, the Collections section of Settings with the reminder rules, and a customer's Send invoice reminders box (each customer keeps its choice). No reminder is sent from the window while it is off. Statements and collection letters still go out from Reports.",
+            // page markup after the sentence, for the Features help
+            more: '<a href="#/automatic-emails">Automatic Emails</a> shows what goes out and can pause one kind without turning the area off.',
             pages: ['collections'], rack: ['collections'] },
         // #1648: every class field, column and filter is drawn by ClassPick
         // (utils.js), which asks this switch; a hidden field keeps a

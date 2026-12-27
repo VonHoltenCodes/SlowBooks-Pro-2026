@@ -1,6 +1,6 @@
 import html
 import logging
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 from typing import Optional
 
@@ -1111,7 +1111,15 @@ def collection_letters(
     request: Request,
     db: Session = Depends(get_db),
 ):
-    """Generate and optionally email collection letters."""
+    """Generate and optionally email collection letters. While they are
+    paused under Automatic Emails (#1680) none are emailed."""
+    from app.services.collections import LETTER_DAYS, letter_invoices
+    from app.services.email_pause import (
+        LETTERS,
+        EmailPaused,
+        is_paused,
+        stopped_line,
+    )
     from app.services.email_service import send_email
 
     letter_type = data.letter_type
@@ -1120,35 +1128,12 @@ def collection_letters(
     settings = get_settings(db)
     today = date.today()
 
-    # Map letter type to minimum days overdue
-    min_days = {"30": 30, "60": 60, "90": 90}.get(letter_type, 30)
+    if send_email_flag and is_paused(db, LETTERS):
+        raise HTTPException(status_code=400, detail=EmailPaused(LETTERS).message)
 
-    # A draft was never sent, so it can't be overdue (as for statements).
-    q = (
-        db.query(Invoice)
-        .filter(Invoice.status.in_([InvoiceStatus.SENT, InvoiceStatus.PARTIAL]))
-        .filter(Invoice.balance_due > 0)
-        .filter(Invoice.due_date <= today - timedelta(days=min_days))
+    by_customer = letter_invoices(
+        db, today, LETTER_DAYS.get(letter_type, 30), customer_ids
     )
-    if customer_ids:
-        from app.services.sub_customers import billed_subs
-
-        # a parent picked covers the sub-customers billed with it (#638)
-        wanted = set(customer_ids)
-        for cid in customer_ids:
-            wanted.update(s.id for s in billed_subs(db, cid))
-        q = q.filter(Invoice.customer_id.in_(wanted))
-
-    overdue_invoices = q.all()
-
-    # Group by the customer the invoice is billed to: the parent's letter
-    # lists the invoices of the sub-customers billed with it (#638).
-    from app.services.sub_customers import billed_to
-
-    owners = billed_to(db, {inv.customer_id for inv in overdue_invoices})
-    by_customer = {}
-    for inv in overdue_invoices:
-        by_customer.setdefault(owners[inv.customer_id], []).append(inv)
 
     generated = 0
     emailed = 0
@@ -1159,6 +1144,10 @@ def collection_letters(
         customer = db.query(Customer).filter(Customer.id == cid).first()
         if not customer:
             continue
+        if send_email_flag and is_paused(db, LETTERS):
+            # paused while this run was sending
+            errors.append(stopped_line(LETTERS))
+            break
 
         # Add days_overdue to each invoice for the template
         for inv in invs:

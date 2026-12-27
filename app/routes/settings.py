@@ -35,6 +35,7 @@ from app.services.state_tax.employer_share import (
     SHARE_VALUES,
     refusal as employer_share_refusal,
 )
+from app.services.email_pause import PAUSE_SETTINGS
 from app.services.settings_service import (
     ENCRYPTED_SETTINGS_KEYS,
     SECRET_PLACEHOLDER,
@@ -147,6 +148,8 @@ ENUM_SETTINGS = {
     "program_payment_holds": frozenset({"true", "false"}),
     "auto_enter_on_open": frozenset({"true", "false"}),
     "email_safe_mode_enabled": frozenset({"true", "false"}),
+    # A kind of automatic email paused for the whole company (#1680).
+    **{key: frozenset({"true", "false"}) for key in PAUSE_SETTINGS.values()},
     # A construction estimate's layout (#774).
     "estimate_style": frozenset({"line_markup", "commercial_bid"}),
     # The paid-leave employer share as the agency determined it (#825).

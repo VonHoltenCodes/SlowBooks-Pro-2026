@@ -141,7 +141,7 @@ def reminders_run(
         return svc.run_reminders(
             db, "run", data.invoice_ids, admin=reads_mail_server_words(request)
         )
-    except svc.EmailNotSetUp as e:
+    except (svc.EmailNotSetUp, svc.EmailPaused) as e:
         raise _bad_request(e)
 
 
@@ -181,5 +181,5 @@ def statements_run(
         return svc.run_statements(
             db, data.force, admin=reads_mail_server_words(request)
         )
-    except svc.EmailNotSetUp as e:
+    except (svc.EmailNotSetUp, svc.EmailPaused) as e:
         raise _bad_request(e)

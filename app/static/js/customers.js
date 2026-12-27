@@ -6,6 +6,11 @@
  * level deep: a property's tenants. The list shows each under its parent.
  */
 const CustomersPage = {
+    // beside a customer's own box: that kind is paused for everyone (#1680)
+    _paused(kind) {
+        return typeof AutomaticEmails !== 'undefined' ? AutomaticEmails.besideBox(kind) : '';
+    },
+
     async render() {
         const qs = ActiveLists.query('customers');
         const customers = await API.get(`/customers?tree=1` + (qs ? '&' + qs.slice(1) : ''));
@@ -234,8 +239,8 @@ const CustomersPage = {
                     </div>
                     ${exemption && exemption.warning ? `<div class="tax-exempt-warning" role="status" style="margin-top:4px;font-size:12px;font-weight:600;color:var(--text-warning)">${escapeHtml(exemption.warning)}</div>` : ''}
                     <div style="margin-top:4px;font-size:12px;color:var(--text-muted)">
-                        ${(typeof featureOn !== 'function' || featureOn('email_reminders')) ? `${T('Invoice')} reminders: ${customer.invoice_reminders_enabled === false ? 'Off' : 'Enabled'}
-                        &nbsp;·&nbsp; ` : ''}Monthly statement: ${customer.monthly_statement ? 'Enabled' : 'Off'}
+                        ${(typeof featureOn !== 'function' || featureOn('email_reminders')) ? `${T('Invoice')} reminders: ${customer.invoice_reminders_enabled === false ? 'Off' : 'Enabled'}${CustomersPage._paused('reminders')}
+                        &nbsp;·&nbsp; ` : ''}Monthly statement: ${customer.monthly_statement ? 'Enabled' : 'Off'}${CustomersPage._paused('statements')}
                     </div>
                 </div>
                 <div style="text-align:right">
@@ -530,9 +535,9 @@ const CustomersPage = {
                     ${id ? `<div class="form-group"><label>Status</label>
                         <label style="font-weight:normal;"><input type="checkbox" name="is_active" ${c.is_active === false ? '' : 'checked'}>
                             Active (an inactive one is left out of the lists you pick from)</label></div>` : ''}
-                    ${(typeof featureOn !== 'function' || featureOn('email_reminders')) ? `<div class="form-group full-width"><label style="font-weight:normal;"><input type="checkbox" name="invoice_reminders_enabled" ${c.invoice_reminders_enabled === false ? '' : 'checked'}> Send ${T('invoice')} reminders</label></div>`
+                    ${(typeof featureOn !== 'function' || featureOn('email_reminders')) ? `<div class="form-group full-width"><label style="font-weight:normal;"><input type="checkbox" name="invoice_reminders_enabled" ${c.invoice_reminders_enabled === false ? '' : 'checked'}> Send ${T('invoice')} reminders</label>${CustomersPage._paused('reminders')}</div>`
                         : `<input type="checkbox" name="invoice_reminders_enabled" aria-label="Send ${T('invoice')} reminders" hidden ${c.invoice_reminders_enabled === false ? '' : 'checked'}>`}
-                    <div class="form-group full-width"><label style="font-weight:normal;"><input type="checkbox" name="monthly_statement" ${c.monthly_statement ? 'checked' : ''}> Send a monthly statement</label></div>
+                    <div class="form-group full-width"><label style="font-weight:normal;"><input type="checkbox" name="monthly_statement" ${c.monthly_statement ? 'checked' : ''}> Send a monthly statement</label>${CustomersPage._paused('statements')}</div>
                     ${Terms.isNonprofit() ? `
                     <div class="form-group"><label>${T('Customer')} type</label>
                         <select name="donor_type">

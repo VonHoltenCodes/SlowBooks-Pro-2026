@@ -477,6 +477,12 @@ DEFAULT_SETTINGS = {
     # billed with its property): property, tenant or both. The property,
     # whose A/R the invoice sits on, unless chosen otherwise.
     "invoice_reminders_billed_sub_to": "property",
+    # Automatic Emails (#1680): "true" pauses that kind of email for the
+    # whole company, leaving every other setting and each customer's own
+    # boxes as they are (app/services/email_pause.py).
+    "auto_email_pause_reminders": "false",
+    "auto_email_pause_statements": "false",
+    "auto_email_pause_letters": "false",
     # Outbound email safe mode: when "true", every outgoing email (invoices,
     # statements, collection reminders, portal invites, test emails) is
     # redirected to email_safe_mode_redirect_to with CC/BCC stripped so
