@@ -166,7 +166,7 @@ const BrokeragePage = {
     },
 
     async removeDeal(id) {
-        if (!confirm('Delete this deal? Its job goes with it when nothing else is on the job.')) return;
+        if (!(await askConfirm('Delete this deal? Its job goes with it when nothing else is on the job.', { danger: true }))) return;
         try {
             const r = await API.del(`/brokerage/deals/${Number(id)}`);
             toast((r && r.message) || 'Deal deleted');
@@ -362,7 +362,7 @@ const BrokeragePage = {
     saveReceipt(id) { window.open(`/api/brokerage/trust/${Number(id)}/receipt/pdf`, '_blank'); },
 
     async voidTrust(dealId, id) {
-        if (!confirm("Void this entry? It is reversed in the books, and both stay on the deal's ledger.")) return;
+        if (!(await askConfirm("Void this entry? It is reversed in the books, and both stay on the deal's ledger.", { danger: true }))) return;
         try {
             await API.post(`/brokerage/trust/${Number(id)}/void`, {});
             toast('Entry voided');
@@ -402,7 +402,7 @@ const BrokeragePage = {
         const amount = move ? Math.min(Number(d.trust.commission_due), Number(d.trust.balance)).toFixed(2) : '';
         const state = d.trust.state || { rule: null };
         const notes = receipt || move ? [] : state.pay_notes || [];
-        return `<form id="brokerage-trust-form" onsubmit="BrokeragePage.saveTrust(event, ${Number(d.id)}, '${escapeHtml(kind)}')" data-amount-form>
+        return `<form id="brokerage-trust-form" data-kind="${escapeHtml(kind)}" onsubmit="BrokeragePage.saveTrust(event, ${Number(d.id)}, this.dataset.kind)" data-amount-form>
                 ${notes.map(n => `<p role="note" style="margin:0 0 10px;">${escapeHtml(n)}</p>`).join('')}
                 <div class="form-grid">
                     <div class="form-group"><label for="brk-trust-date">Date *</label>
@@ -606,7 +606,7 @@ const BrokeragePage = {
     },
 
     async removeHeld(dealId, id) {
-        if (!confirm('Delete this record of earnest money? Nothing was posted for it.')) return;
+        if (!(await askConfirm('Delete this record of earnest money? Nothing was posted for it.', { danger: true }))) return;
         try { await API.del(`/brokerage/earnest-money/${Number(id)}`); toast('Record deleted'); App.navigate(`#/brokerage/deals/${Number(dealId)}`); }
         catch (err) { toast(err.message, 'error'); }
     },
@@ -667,7 +667,7 @@ const BrokeragePage = {
                     <td><span class="badge ${BrokeragePage._ITEMS[i.kind][1]}">${BrokeragePage._ITEMS[i.kind][0]}</span> ${escapeHtml(i.text)} ${cite(i.cite)}</td><td>${i.due ? formatDate(i.due) : ''}</td></tr>`).join('')}</tbody></table></div>`
             : '<p>Nothing is due or missing.</p>';
         const closed = `<h4 style="font-size:13px;margin:16px 0 6px;">Days your bank was closed ${hint('Business days here are weekdays that are not federal holidays. Add any other day your bank was closed, and due dates move past it.', 'Days your bank was closed')}</h4>
-            <p style="margin:0 0 6px;">${r.closed_days.map(d => `${formatDate(d)} ${rowAction('Remove', `BrokeragePage.closedDay('${escapeHtml(d)}', false)`, { attrs: `data-write aria-label="Remove ${escapeHtml(formatDate(d))}"` })}`).join(' ')}</p>
+            <p style="margin:0 0 6px;">${r.closed_days.map(d => `${formatDate(d)} ${rowAction('Remove', 'BrokeragePage.closedDay(this.dataset.day, false)', { attrs: `data-write data-day="${escapeHtml(d)}" aria-label="Remove ${escapeHtml(formatDate(d))}"` })}`).join(' ')}</p>
             <div style="display:flex;gap:8px;align-items:end;"><div class="form-group" style="margin:0;"><label for="brk-rule-closed">Another day</label><input id="brk-rule-closed" type="date"></div>
                 <button type="button" class="btn btn-secondary" data-write onclick="BrokeragePage.closedDay(document.getElementById('brk-rule-closed').value, true)">Add Day</button></div>`;
         return `<section aria-labelledby="brokerage-rules-h" style="margin-top:28px;">
@@ -729,9 +729,9 @@ const BrokeragePage = {
             const day = d => (d ? formatDate(d) : '');
             return `<tr><td>${name}${m.activity ? '' : ' (no activity)'}</td><td>${day(m.statement_date)}</td><td>${day(m.received_date)}</td>
                 <td>${m.activity ? day(m.due) : 'Not required'}</td><td>${day(m.reconciled_date)}</td><td>${day(m.keep_until)}</td>
-                <td class="actions">${rowAction('Enter Dates', `BrokeragePage.showStatementForm(${id}, '${escapeHtml(m.month)}')`, { attrs: `data-write aria-label="Enter dates for ${name}"` })}
+                <td class="actions">${rowAction('Enter Dates', `BrokeragePage.showStatementForm(${id}, this.dataset.month)`, { attrs: `data-write data-month="${escapeHtml(m.month)}" aria-label="Enter dates for ${name}"` })}
                     ${rowAction('Remove Dates', `BrokeragePage.removeStatement(${id}, ${Number(m.statement_id)})`, { cls: 'btn-danger', attrs: `data-write data-destructive aria-label="Remove dates for ${name}"`, off: m.statement_id ? '' : 'No dates entered' })}
-                    ${rowAction('Work Sheet', `App.navigate('#/reports/brokerage-state-record?record=reconciliation&account_id=${account}&start_date=${escapeHtml(m.month)}&end_date=${escapeHtml(m.month)}')`, { attrs: `aria-label="Reconciliation work sheet for ${name}"`, read: true })}</td></tr>`;
+                    ${rowAction('Work Sheet', 'App.navigate(this.dataset.to)', { attrs: `data-to="#/reports/brokerage-state-record?record=reconciliation&amp;account_id=${account}&amp;start_date=${encodeURIComponent(m.month)}&amp;end_date=${encodeURIComponent(m.month)}" aria-label="Reconciliation work sheet for ${name}"`, read: true })}</td></tr>`;
         }).join('');
         return `
             <div class="page-header"><h2>${escapeHtml(t.name)}</h2>
@@ -835,7 +835,7 @@ const BrokeragePage = {
     // Pure, so tests read it.
     ownFormHtml(t, kind, choices) {
         const from = { in: 'From account', fee: 'Expense account', out: 'To account' }[kind];
-        return `<form id="brokerage-own-form" onsubmit="BrokeragePage.saveOwn(event, ${Number(t.id)}, '${escapeHtml(kind)}')" data-amount-form>
+        return `<form id="brokerage-own-form" data-kind="${escapeHtml(kind)}" onsubmit="BrokeragePage.saveOwn(event, ${Number(t.id)}, this.dataset.kind)" data-amount-form>
                 ${kind === 'in' && t.own_note ? `<p style="margin:0 0 10px;">${escapeHtml(t.own_note)}</p>` : ''}
                 <div class="form-grid">
                     <div class="form-group"><label for="brk-own-date">Date *</label>
@@ -868,7 +868,7 @@ const BrokeragePage = {
     },
 
     async voidOwn(trustId, id) {
-        if (!confirm('Void this entry? It is reversed in the books, and both stay on file.')) return;
+        if (!(await askConfirm('Void this entry? It is reversed in the books, and both stay on file.', { danger: true }))) return;
         try { await API.post(`/brokerage/trust-own/${Number(id)}/void`, {}); toast('Entry voided'); App.navigate(`#/brokerage/trust/${Number(trustId)}`); }
         catch (err) { toast(err.message, 'error'); }
     },
@@ -911,7 +911,7 @@ const BrokeragePage = {
     },
 
     async removeStatement(trustId, id) {
-        if (!confirm('Remove the dates entered for this statement?')) return;
+        if (!(await askConfirm('Remove the dates entered for this statement?', { danger: true }))) return;
         try { await API.del(`/brokerage/trust-statements/${Number(id)}`); toast('Dates removed'); App.navigate(`#/brokerage/trust/${Number(trustId)}`); }
         catch (err) { toast(err.message, 'error'); }
     },
@@ -944,7 +944,7 @@ const BrokeragePage = {
     },
 
     async unmarkTrust(id) {
-        if (!confirm('Make this an ordinary bank account again?')) return;
+        if (!(await askConfirm('Make this an ordinary bank account again?'))) return;
         try { await API.del(`/brokerage/trust-accounts/${Number(id)}`); toast('An ordinary bank account again'); App.navigate('#/brokerage/trust'); }
         catch (err) { toast(err.message, 'error'); }
     },
@@ -1020,7 +1020,7 @@ const BrokeragePage = {
     },
 
     async reopen(id) {
-        if (!confirm('Reopen this deal? What it posted is reversed and its bills are voided. Correct it, then close it again.')) return;
+        if (!(await askConfirm('Reopen this deal? What it posted is reversed and its bills are voided. Correct it, then close it again.', { danger: true }))) return;
         try {
             await API.post(`/brokerage/deals/${Number(id)}/reopen`, {});
             toast('Deal reopened');
@@ -1372,7 +1372,7 @@ const BrokeragePage = {
     },
 
     async removeAgent(id) {
-        if (!confirm('Delete this agent profile? The vendor stays on file.')) return;
+        if (!(await askConfirm('Delete this agent profile? The vendor stays on file.', { danger: true }))) return;
         try { await API.del(`/brokerage/agents/${Number(id)}`); toast('Agent deleted'); App.navigate('#/brokerage/agents'); }
         catch (err) { toast(err.message, 'error'); }
     },
@@ -1445,7 +1445,7 @@ const BrokeragePage = {
     },
 
     async removeCharge(agentId, id) {
-        if (!confirm('Delete this charge?')) return;
+        if (!(await askConfirm('Delete this charge?', { danger: true }))) return;
         try { await API.del(`/brokerage/charges/${Number(id)}`); toast('Charge deleted'); BrokeragePage.showCharges(agentId); }
         catch (err) { toast(err.message, 'error'); }
     },
@@ -1453,7 +1453,7 @@ const BrokeragePage = {
     async billCharges(agentId) {
         const ids = [...document.querySelectorAll('#modal-body [data-charge]:checked')].map(el => Number(el.dataset.charge));
         if (!ids.length) { toast('Tick the charges to bill first', 'error'); return; }
-        if (!confirm('Make an invoice for what is still owed on the ticked charges?')) return;
+        if (!(await askConfirm('Make an invoice for what is still owed on the ticked charges?'))) return;
         try {
             await API.post(`/brokerage/agents/${Number(agentId)}/charges/bill`, { charge_ids: ids });
             toast(Terms.text('Invoice made'));
@@ -1497,14 +1497,14 @@ const BrokeragePage = {
 
     async renameTeam(id) {
         const team = BrokeragePage._teams.find(t => t.id === id);
-        const name = prompt('Team name:', team ? team.name : '');
+        const name = await askText('Team name:', team ? team.name : '');
         if (name === null || !name.trim()) return;
         try { await API.put(`/brokerage/teams/${Number(id)}`, { name: name.trim() }); toast('Team saved'); App.navigate('#/brokerage/agents'); }
         catch (err) { toast(err.message, 'error'); }
     },
 
     async removeTeam(id) {
-        if (!confirm('Delete this team?')) return;
+        if (!(await askConfirm('Delete this team?', { danger: true }))) return;
         try { await API.del(`/brokerage/teams/${Number(id)}`); toast('Team deleted'); App.navigate('#/brokerage/agents'); }
         catch (err) { toast(err.message, 'error'); }
     },
@@ -1670,7 +1670,7 @@ const BrokeragePage = {
     },
 
     async removePlan(id) {
-        if (!confirm('Delete this commission plan?')) return;
+        if (!(await askConfirm('Delete this commission plan?', { danger: true }))) return;
         try { await API.del(`/brokerage/plans/${Number(id)}`); toast('Plan deleted'); App.navigate('#/brokerage/plans'); }
         catch (err) { toast(err.message, 'error'); }
     },

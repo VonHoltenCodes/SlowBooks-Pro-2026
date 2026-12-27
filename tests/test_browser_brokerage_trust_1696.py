@@ -29,6 +29,10 @@ REPORTS = {
 }
 
 
+# OK on the app's own question (askConfirm): never the browser's dialog
+OK = "[role='alertdialog'] button:text-is('OK')"
+
+
 def test_earnest_money_from_receipt_to_commission(browser, client, seed_accounts):
     _ok(
         client.put(
@@ -47,7 +51,6 @@ def test_earnest_money_from_receipt_to_commission(browser, client, seed_accounts
     page, _handled = _open_at(browser, client, "#/brokerage/trust")
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.on("dialog", lambda d: d.accept())
     form = page.locator("#brokerage-trust-form")
 
     def enter(button, amount, on, **fields):
@@ -79,6 +82,8 @@ def test_earnest_money_from_receipt_to_commission(browser, client, seed_accounts
         )
         page.wait_for_selector("text=Held by you, in trust: $8,000.00")
         page.get_by_role("button", name="Void: Returned to the buyer").click()
+        # the app's own question, over the page
+        page.locator(OK).click()
         page.wait_for_selector("text=Held by you, in trust: $9,000.00")
         assert page.locator("tr.row--dim .badge-void").count() == 1
         # more than the deal has: said, and nothing posted
