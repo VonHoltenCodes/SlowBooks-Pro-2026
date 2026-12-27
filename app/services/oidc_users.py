@@ -5,7 +5,7 @@ import re
 from datetime import date, datetime, timezone
 from app.services.oidc import mapped_role
 from sqlalchemy.exc import IntegrityError
-from app.models.users import User
+from app.models.users import ROLE_READONLY, User
 
 
 def find_identity(db, issuer, subject):
@@ -54,13 +54,16 @@ def provision(db, issuer, claims, role):
 
 
 def synchronize(db, user, role):
+    """Store what the provider says now. No role is a refusal: every session
+    ends, and the row keeps the least role until a sign-in succeeds, so
+    nothing that asks who is an administrator here (the users list, an AI
+    assistant's token) goes on counting someone the provider dropped."""
     from app.services.auth import bump_session_version
 
     db.info["acting_username"] = user.username
     if user.role != role:
         bump_session_version(user)
-        if role:
-            user.role = role
+        user.role = role or ROLE_READONLY
         db.flush()
 
 
@@ -71,10 +74,15 @@ def sign_in(db, config, claims):
         if not role:
             return None
         user = provision(db, config.issuer, claims, role)
-    if not user.is_active or (user.expires_on and user.expires_on < date.today()):
-        return None
+    # before the refusals below: a sign-in turned off here must not come back
+    # with a role the provider has since taken away
     synchronize(db, user, role)
-    if role:
+    allowed = (
+        role
+        and user.is_active
+        and not (user.expires_on and user.expires_on < date.today())
+    )
+    if allowed:
         user.last_login_at = datetime.now(timezone.utc)
     db.commit()
-    return user if role else None
+    return user if allowed else None

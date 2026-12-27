@@ -12,7 +12,9 @@ from pathlib import Path
 
 import pytest
 
-from app.services import oidc, oidc_client
+from app.models.api_tokens import ApiToken
+from app.models.users import User
+from app.services import api_token_service, oidc, oidc_client, oidc_users
 from tests.test_oidc import configured  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -297,3 +299,82 @@ def test_an_answer_has_a_size_limit_and_no_redirect(answers):
     with pytest.raises(httpx.HTTPStatusError):
         oidc_client.fetch(url)
     assert asked == [url]
+
+
+# -- when the provider takes a role away ---------------------------------------
+
+
+@pytest.fixture
+def mapped(configured, monkeypatch):  # noqa: F811
+    monkeypatch.setenv(
+        "OIDC_GROUP_ROLE_MAP", json.dumps({"boss": "admin", "staff": "bookkeeper"})
+    )
+
+
+def _person(subject="subject-1", groups=("boss",), **claims):
+    return {"sub": subject, "groups": list(groups), **claims}
+
+
+def _assistant_token(db, maker):
+    bearer = api_token_service.generate_token()
+    db.add(
+        ApiToken(
+            label="AI assistant (test)",
+            token_hash=api_token_service.hash_token(bearer),
+            token_hint=bearer[-4:],
+            role="readonly",
+            created_by=maker,
+        )
+    )
+    db.commit()
+    return bearer
+
+
+def test_a_refused_administrator_is_one_nowhere(mapped, client, db_session):
+    cfg = oidc.settings()
+    user = oidc_users.sign_in(db_session, cfg, _person(preferred_username="maple.user"))
+    assert user.role == "admin"
+    bearer = _assistant_token(db_session, user.username)
+    assert api_token_service.resolve(bearer)["role"] == "readonly"
+
+    version = user.session_version
+    assert oidc_users.sign_in(db_session, cfg, _person(groups=[])) is None
+    db_session.refresh(user)
+    assert user.role == "readonly" and user.session_version > version
+    assert api_token_service.resolve(bearer).get("maker_gone") is True
+    listed = {u["username"]: u["role"] for u in client.get("/api/users").json()}
+    assert listed["maple.user"] == "readonly"
+
+    # the next sign-in that succeeds restores what the provider says
+    assert oidc_users.sign_in(db_session, cfg, _person()).role == "admin"
+    assert api_token_service.resolve(bearer)["role"] == "readonly"
+
+
+def test_a_role_is_taken_away_from_a_sign_in_turned_off_here(
+    mapped, client, db_session
+):
+    cfg = oidc.settings()
+    user = oidc_users.sign_in(db_session, cfg, _person())
+    user.is_active = False
+    db_session.commit()
+    assert oidc_users.sign_in(db_session, cfg, _person(groups=[])) is None
+    user.is_active = True
+    db_session.commit()
+    assert user.role == "readonly"
+
+
+def test_a_provider_no_longer_in_use_vouches_for_nobody(
+    mapped, client, db_session, monkeypatch
+):
+    user = oidc_users.sign_in(db_session, oidc.settings(), _person())
+    bearer = _assistant_token(db_session, user.username)
+    monkeypatch.setenv("OIDC_ISSUER", "https://new.example")
+    assert api_token_service.resolve(bearer).get("maker_gone") is True
+    monkeypatch.setenv("OIDC_ENABLED", "false")
+    assert api_token_service.resolve(bearer).get("maker_gone") is True
+
+
+def test_a_local_administrators_token_does_not_ask_the_provider(client, db_session):
+    db_session.add(User(username="oak.user", password_hash="!", role="admin"))
+    bearer = _assistant_token(db_session, "oak.user")
+    assert api_token_service.resolve(bearer)["role"] == "readonly"

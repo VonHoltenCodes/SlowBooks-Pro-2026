@@ -113,6 +113,12 @@ def mapped_role(config, claims):
     return roles.pop() if len(roles) == 1 else None
 
 
+def can_sign_in_here(user):
+    """The provider that vouched for this user is the one in use now."""
+    cfg = settings()
+    return bool(cfg and user.oidc_issuer == cfg.issuer)
+
+
 def current_session(session, user, now):
     cfg = settings()
     started = session.get("oidc_started")
@@ -120,6 +126,6 @@ def current_session(session, user, now):
         cfg
         and started
         and 0 <= now - started < cfg.lifetime
-        and user.oidc_issuer == cfg.issuer
+        and can_sign_in_here(user)
         and session.get("oidc_issuer") == cfg.issuer
     )
