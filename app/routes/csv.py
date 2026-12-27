@@ -36,6 +36,7 @@ from app.services.chart_import import import_chart
 from app.services.column_fit import add_notes, fit_to_columns
 from app.services.upload_limits import MAX_IMPORT_BYTES, read_limited
 from app.services.request_utils import content_disposition
+from app.services.terminology import said
 
 router = APIRouter(prefix="/api/csv", tags=["csv"])
 
@@ -473,7 +474,9 @@ def _build_xlsx_template(entity: str) -> tuple[bytes, str]:
     template for ``entity`` using ``openpyxl``."""
     spec = _XLSX_TEMPLATE_SPECS.get(entity)
     if spec is None:
-        raise HTTPException(status_code=404, detail=f"Unknown template '{entity}'.")
+        raise HTTPException(
+            status_code=404, detail=said("Unknown template '{}'.", entity)
+        )
 
     csv_file, sheet_title, download_name, money_cols, qty_cols = spec
     if csv_file is None:
