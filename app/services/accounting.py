@@ -8,9 +8,7 @@ from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 
 from fastapi import HTTPException
-from sqlalchemy import func, update
 from sqlalchemy.orm import Session
-from sqlalchemy.orm.util import identity_key
 
 from app.models.transactions import (
     BASES,
@@ -24,6 +22,7 @@ from app.models.transactions import (
 from app.models.accounts import Account, AccountType
 from app.services import control_accounts
 from app.services.safe_errors import DataProblem
+from app.services.stored_figures import posted
 
 CENT = Decimal("0.01")
 
@@ -204,115 +203,33 @@ def all_lines(db: Session, transaction_id: int) -> list[TransactionLine]:
     )
 
 
-def apply_balance_deltas(db: Session, deltas: dict) -> None:
-    """Apply per-account balance changes with an atomic SQL update.
-
-    `deltas` maps account_id -> signed Decimal already in the account's
-    natural direction (debit-normal accounts get debit-credit, the rest
-    credit-debit). A single `UPDATE accounts SET balance = balance + delta`
-    per account is what keeps the stored balance correct under concurrency:
-    the old read-modify-write in Python (`account.balance += delta`) lets two
-    sessions posting to the same account on Postgres both read the same
-    starting balance and one overwrite the other, silently dropping an update
-    — the journal lines stayed right, but Account.balance drifted. The
-    database does the add, so each posting's delta lands even when they race.
-
-    Deltas are aggregated per account by the caller and applied here in
-    ascending account-id order, so two transactions touching the same set of
-    accounts take the row locks in the same order and a single call cannot
-    deadlock with another. That holds per call, not per transaction: an
-    edit's reversal followed by its repost in one transaction can still
-    contend with a concurrent edit of the same accounts, which the database
-    resolves by failing one of them. COALESCE guards a NULL balance (the
-    column is nullable). Behaviour is identical on SQLite, which runs the
-    same expression serially.
-
-    A pending `account.balance = x` assignment is flushed first so the UPDATE
-    adds to it rather than the expire below discarding it. In-session Account
-    objects are then expired, looked up by key rather than by walking the
-    identity map (a migration committing mid-bundle can hold tens of
-    thousands of objects), so a read later in the same request/session (e.g.
-    an API response that returns Account.balance) reflects the new value
-    instead of a stale Python copy.
-    """
-    pending = {aid: d for aid, d in deltas.items() if d != 0}
-    if not pending:
-        return
-    db.flush()
-    for account_id in sorted(pending):
-        db.execute(
-            update(Account)
-            .where(Account.id == account_id)
-            .values(balance=func.coalesce(Account.balance, 0) + pending[account_id])
-            .execution_options(synchronize_session=False)
-        )
-    # synchronize_session=False leaves loaded objects untouched, so expire the
-    # ones we changed: their balance reloads from the row on next access.
-    for account_id in pending:
-        obj = db.identity_map.get(identity_key(Account, account_id))
-        if obj is not None:
-            db.expire(obj, ["balance"])
-
-
-def natural_delta(account: Account, debit, credit) -> Decimal:
-    """What a posted line adds to its account's stored balance, in the
-    account's natural direction: debit - credit on an asset, expense or
-    cost of goods account, credit - debit on the rest. The same rule the
-    posting path applies line by line; here for the code that moves or
-    recomputes lines after they are posted (#490)."""
-    debit = Decimal(str(debit or 0))
-    credit = Decimal(str(credit or 0))
-    if account.account_type.value in ("asset", "expense", "cogs"):
-        return debit - credit
-    return credit - debit
-
-
 def rebuild_stored_balances(db: Session) -> list[dict]:
-    """Recompute every account's stored balance from its ledger lines and
-    write back the ones that were off, committing when any were.
+    """Bring every account's stored balance to its definition
+    (sbp_account_balance, app/db_definitions.py) and commit when any was off.
 
     The lines are the record; `Account.balance` is a running total kept
-    beside them for the Chart of Accounts, the accounts export and the AI
-    tools. Before 2.29.0 a reclassify moved the line and left the total on
-    the old account (#490), so the books it touched carry totals that
-    disagree with the ledger. This puts them back: one grouped sum over
-    the lines, one UPDATE per account that differs. Nothing to do on books
-    that agree, so it runs at every start and can be asked for any time
+    beside them, by triggers (app/db_triggers.py), for the Chart of Accounts
+    and the accounts export. Books an older build wrote can carry totals that
+    disagree with the ledger: before 2.29.0 a reclassify moved the line and
+    left the total on the old account (#490). Nothing to do on books that
+    agree, so it runs at every start and can be asked for any time
     (`POST /api/accounts/rebuild-balances`). Returns the corrections, each
     naming the account, what was stored and what the ledger says.
     """
-    totals = {
-        account_id: (Decimal(str(dr)), Decimal(str(cr)))
-        for account_id, dr, cr in db.query(
-            TransactionLine.account_id,
-            func.coalesce(func.sum(TransactionLine.debit), 0),
-            func.coalesce(func.sum(TransactionLine.credit), 0),
-        ).group_by(TransactionLine.account_id)
-    }
-    corrected = []
-    for acct in db.query(Account).order_by(Account.id).all():
-        dr, cr = totals.get(acct.id, (Decimal("0"), Decimal("0")))
-        ledger = _q(natural_delta(acct, dr, cr))
-        stored = _q(acct.balance or 0)
-        if ledger == stored:
-            continue
-        db.execute(
-            update(Account)
-            .where(Account.id == acct.id)
-            .values(balance=ledger)
-            .execution_options(synchronize_session=False)
-        )
-        db.expire(acct, ["balance"])
-        corrected.append(
-            {
-                "account_id": acct.id,
-                "account_number": acct.account_number,
-                "name": acct.name,
-                "was": str(stored),
-                "now": str(ledger),
-            }
-        )
+    from app.services import stored_figures
+
+    corrected = [
+        {
+            "account_id": off.row.id,
+            "account_number": off.row.account_number,
+            "name": off.row.name,
+            "was": str(_q(off.stored)),
+            "now": str(_q(off.defined)),
+        }
+        for off in sorted(stored_figures.accounts(db), key=lambda d: d.row.id)
+    ]
     if corrected:
+        stored_figures.align(db, Account)
         db.commit()
     return corrected
 
@@ -458,9 +375,6 @@ def create_journal_entry(
     from app.services.classes_service import default_function_of
 
     fn_cache: dict = {}
-    # Aggregate per account, then apply as one atomic SQL update each so a
-    # concurrent poster to the same account can't clobber our delta.
-    balance_deltas: dict = {}
     for line_data in lines:
         debit = Decimal(str(line_data.get("debit", 0)))
         credit = Decimal(str(line_data.get("credit", 0)))
@@ -494,25 +408,8 @@ def create_journal_entry(
         )
         db.add(txn_line)
 
-        # The stored balance is the accrual reading (#483): a cash
-        # recognition line never moves it.
-        if line_data["basis"] == BASIS_CASH:
-            continue
-        # Accumulate the balance change in the account's natural direction;
-        # the atomic update is applied once per account after the loop.
-        account = (
-            db.query(Account).filter(Account.id == line_data["account_id"]).first()
-        )
-        if account:
-            if account.account_type.value in ("asset", "expense", "cogs"):
-                delta = debit - credit
-            else:
-                delta = credit - debit
-            balance_deltas[account.id] = (
-                balance_deltas.get(account.id, Decimal("0")) + delta
-            )
-
-    apply_balance_deltas(db, balance_deltas)
+    # the database moves each account's stored balance with its lines
+    posted(db, [line["account_id"] for line in lines])
     return txn
 
 

@@ -12,7 +12,7 @@ from typing import Optional
 
 from app.database import get_db
 from app.models.payments import Payment, PaymentAllocation
-from app.models.invoices import Invoice, InvoiceStatus
+from app.models.invoices import Invoice
 from app.models.contacts import Customer
 from app.services.sub_customers import pays_for
 from app.services.donor_documents import invoice_name
@@ -25,6 +25,7 @@ from app.services.accounting import (
 from app.services import cash_basis
 from app.services.closing_date import check_closing_date
 from app.services.undeposited_funds import refuse_inactive_deposit_account
+from app.services.stored_figures import settled
 
 router = APIRouter(prefix="/api/batch-payments", tags=["batch_payments"])
 
@@ -176,8 +177,7 @@ def create_batch_payment(data: BatchPaymentCreate, db: Session = Depends(get_db)
                 )
             )
             applied_home.append((invoice, Decimal(str(alloc.amount))))
-            invoice.amount_paid += Decimal(str(alloc.amount))
-            invoice.balance_due -= Decimal(str(alloc.amount))
+            settled(db, invoice)
             if invoice.balance_due < 0:
                 raise HTTPException(
                     status_code=409,
@@ -187,10 +187,6 @@ def create_batch_payment(data: BatchPaymentCreate, db: Session = Depends(get_db)
                         invoice.invoice_number,
                     ),
                 )
-            if invoice.balance_due <= 0:
-                invoice.status = InvoiceStatus.PAID
-            else:
-                invoice.status = InvoiceStatus.PARTIAL
 
         # Journal entry
         deposit_id = data.deposit_to_account_id or get_undeposited_funds_id(db)

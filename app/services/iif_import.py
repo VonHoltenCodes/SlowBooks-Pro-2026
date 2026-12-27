@@ -55,6 +55,7 @@ from app.services.accounting import (
     get_default_income_account_id,
 )
 from app.services.safe_errors import DataProblem, safe_message
+from app.services.stored_figures import settled
 
 logger = logging.getLogger(__name__)
 
@@ -1459,7 +1460,6 @@ def _import_bill(db: Session, trns: dict, spls: list, warnings=None) -> Bill:
         tax_rate=Decimal("0"),
         tax_amount=Decimal("0"),
         total=total,
-        balance_due=total,
         notes=trns.get("MEMO", "").strip() or None,
         class_id=block_class_id,
     )
@@ -1856,7 +1856,6 @@ def _import_invoice(
         tax_rate=Decimal("0"),
         tax_amount=Decimal("0"),
         total=total,
-        balance_due=total,
         class_id=header_class_id,
     )
     db.add(invoice)
@@ -1917,7 +1916,7 @@ def _import_invoice(
     invoice.subtotal = subtotal
     invoice.tax_amount = tax_total
     invoice.total = subtotal + tax_total
-    invoice.balance_due = invoice.total
+    settled(db, invoice)
 
     # Create journal entry
     ar_id = get_ar_account_id(db)
@@ -2098,15 +2097,7 @@ def _import_payment(
                 )
                 db.add(alloc)
 
-                # Update invoice status
-                invoice.amount_paid = (invoice.amount_paid or Decimal("0")) + (
-                    alloc_amount or amount
-                )
-                invoice.balance_due = invoice.total - invoice.amount_paid
-                if invoice.balance_due <= 0:
-                    invoice.status = InvoiceStatus.PAID
-                elif invoice.amount_paid > 0:
-                    invoice.status = InvoiceStatus.PARTIAL
+                settled(db, invoice)
 
     # Create journal entry
     ar_id = get_ar_account_id(db)
@@ -2224,9 +2215,9 @@ def _import_cash_sale(
     db.add(
         PaymentAllocation(payment_id=payment.id, invoice_id=invoice.id, amount=total)
     )
-    invoice.amount_paid = total
-    invoice.balance_due = Decimal("0")
-    invoice.status = InvoiceStatus.PAID
+    settled(db, invoice)
+    if total == 0:
+        invoice.status = InvoiceStatus.PAID
 
     # Payment journal: DR deposit account / CR A/R, clearing the A/R debit
     # _import_invoice posted — the ledger nets to cash + income, matching

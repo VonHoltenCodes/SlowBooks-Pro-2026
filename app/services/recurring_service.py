@@ -731,7 +731,6 @@ def _post_installment(
             tax_rate=tax_rate,
             tax_amount=tax_amount,
             total=total,
-            balance_due=total,
             notes=rec.notes,
             class_id=rec.class_id,
             job_id=job_id,

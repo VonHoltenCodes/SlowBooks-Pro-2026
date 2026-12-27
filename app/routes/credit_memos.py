@@ -55,6 +55,7 @@ from app.services.settings_service import (
 )
 from app.services.request_utils import content_disposition
 from app.services.tax_exemption import note_certificate
+from app.services.stored_figures import settled
 
 router = APIRouter(prefix="/api/credit-memos", tags=["credit_memos"])
 
@@ -232,7 +233,6 @@ def create_credit_memo(data: CreditMemoCreate, db: Session = Depends(get_db)):
             tax_rate=tax_rate,
             tax_amount=tax_amount,
             total=total,
-            balance_remaining=total,
             notes=data.notes,
             contact_id=contact["contact_id"],
             contact_name=contact["contact_name"],
@@ -447,23 +447,13 @@ def apply_credit(
         )
     )
 
-    amount = Decimal(str(data.amount))
-    cm.amount_applied += amount
-    cm.balance_remaining -= amount
+    settled(db, cm, invoice)
     if cm.balance_remaining < 0:
         raise HTTPException(status_code=400, detail="Amount exceeds credit balance")
-    if cm.balance_remaining == 0:
-        cm.status = CreditMemoStatus.APPLIED
-
-    invoice.amount_paid += amount
-    invoice.balance_due -= amount
     if invoice.balance_due < 0:
         raise HTTPException(
             status_code=400, detail=said("Amount exceeds {} balance", doc.lower())
         )
-    invoice.status = (
-        InvoiceStatus.PAID if invoice.balance_due == 0 else InvoiceStatus.PARTIAL
-    )
 
     db.commit()
     return {"message": f"Applied {data.amount} to invoice {invoice.invoice_number}"}
@@ -571,6 +561,7 @@ def void_credit_memo_unchecked(db: Session, cm: CreditMemo) -> None:
 
     check_closing_date(db, cm.date, document=f"Credit memo {cm.memo_number}")
 
+    freed = []
     for app_row in list(cm.applications):
         invoice = (
             db.query(Invoice)
@@ -579,14 +570,9 @@ def void_credit_memo_unchecked(db: Session, cm: CreditMemo) -> None:
             .first()
         )
         if invoice:
-            amt = Decimal(str(app_row.amount))
-            invoice.amount_paid = Decimal(str(invoice.amount_paid or 0)) - amt
-            invoice.balance_due = Decimal(str(invoice.balance_due or 0)) + amt
-            if invoice.amount_paid > 0:
-                invoice.status = InvoiceStatus.PARTIAL
-            else:
-                invoice.status = InvoiceStatus.SENT
+            freed.append(invoice)
         db.delete(app_row)
+    settled(db, *freed)
 
     if cm.transaction_id:
         txn = db.query(Transaction).filter(Transaction.id == cm.transaction_id).first()
@@ -607,10 +593,8 @@ def void_credit_memo_unchecked(db: Session, cm: CreditMemo) -> None:
     # reversed, each return movement mirrored at its own cost (#641).
     reverse_return_for_credit_memo(db, cm, txn_date=cm.date)
 
-    cm.amount_applied = Decimal("0")
-    cm.balance_remaining = Decimal("0")
     cm.status = CreditMemoStatus.VOID
-    db.flush()
+    settled(db, cm)
 
 
 @router.post("/{cm_id}/replace", response_model=CreditMemoResponse)

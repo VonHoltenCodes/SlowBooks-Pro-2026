@@ -1248,7 +1248,6 @@ def convert_to_invoice(
         tax_rate=estimate.tax_rate,
         tax_amount=tax_amount,
         total=total,
-        balance_due=total,
         class_id=estimate.class_id,
         job_id=header_job_id,
         tax_exempt=exempt,

@@ -6,6 +6,10 @@ and each used to be worked out again by every screen that showed it. Here
 each has ONE definition, a view in the company's own database, and the
 screens read that. See docs/design/one-definition.md.
 
+The triggers that keep the figures stored on the rows in step with these
+views are in app/db_triggers.py; they are installed and taken out here, with
+the views.
+
 The views are not part of the migration history. `alembic` drops them before
 it changes a schema and puts them back once the schema is this build's
 (migrations/env.py): on SQLite a migration rebuilds a table by copying,
@@ -504,11 +508,16 @@ def definitions(dialect: str) -> dict[str, str]:
     }
 
 
-def _statements(dialect: str) -> dict[str, str]:
-    return {
-        name: f"CREATE VIEW {name} AS {select}"
+def _statements(dialect: str) -> dict[tuple, str]:
+    """{(kind, name): the CREATE statement}, in the order they are made: the
+    views, then the triggers that read them (app/db_triggers.py)."""
+    from app import db_triggers
+
+    views = {
+        ("view", name): f"CREATE VIEW {name} AS {select}"
         for name, select in definitions(dialect).items()
     }
+    return {**views, **db_triggers.statements(dialect)}
 
 
 def _tables() -> set[str]:
@@ -539,64 +548,136 @@ def _mark(sql: str) -> str:
     return "sbp:" + hashlib.sha256(sql.encode()).hexdigest()
 
 
-def _installed(connection) -> dict[str, str]:
-    """{view: what it was made from}, for every sbp_ view there is. SQLite
-    keeps the statement itself; PostgreSQL rewrites it, so there the view
-    carries a comment naming the statement."""
+_PG_INSTALLED = """
+SELECT 'view', c.relname, '', obj_description(c.oid, 'pg_class')
+FROM pg_class c
+WHERE c.relkind = 'v' AND c.relnamespace = current_schema()::regnamespace
+AND c.relname LIKE 'sbp!_%' ESCAPE '!'
+UNION ALL
+SELECT 'function', p.proname, pg_get_function_identity_arguments(p.oid),
+obj_description(p.oid, 'pg_proc')
+FROM pg_proc p
+WHERE p.pronamespace = current_schema()::regnamespace
+AND p.proname LIKE 'sbp!_%' ESCAPE '!'
+UNION ALL
+SELECT 'trigger', t.tgname, c.relname, obj_description(t.oid, 'pg_trigger')
+FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+WHERE NOT t.tgisinternal AND c.relnamespace = current_schema()::regnamespace
+AND t.tgname LIKE 'sbp!_%' ESCAPE '!'
+"""
+
+
+def _installed(connection) -> dict[tuple, tuple[str, str]]:
+    """{(kind, name): (what it was made from, where it is)}, for every sbp_
+    view, trigger and function there is. SQLite keeps the statement itself;
+    PostgreSQL rewrites it, so there each carries a comment naming the
+    statement. "Where" is a trigger's table and a function's arguments,
+    which PostgreSQL asks for to drop one."""
     if connection.dialect.name == "sqlite":
         rows = connection.execute(
             text(
-                "SELECT name, sql FROM sqlite_master WHERE type = 'view' "
+                "SELECT type, name, sql FROM sqlite_master "
+                "WHERE type IN ('view', 'trigger') "
                 "AND name LIKE 'sbp!_%' ESCAPE '!'"
             )
         )
-        return {name: _mark(sql or "") for name, sql in rows}
-    rows = connection.execute(
-        text(
-            "SELECT c.relname, obj_description(c.oid, 'pg_class') FROM pg_class c "
-            "WHERE c.relkind = 'v' AND c.relnamespace = current_schema()::regnamespace "
-            "AND c.relname LIKE 'sbp!_%' ESCAPE '!'"
-        )
-    )
-    return {name: mark or "" for name, mark in rows}
+        return {(kind, name): (_mark(sql or ""), "") for kind, name, sql in rows}
+    return {
+        (kind, name): (mark or "", where)
+        for kind, name, where, mark in connection.execute(text(_PG_INSTALLED))
+    }
 
 
-def install(connection) -> bool:
-    """Make every view what this build says it is, in the caller's
-    transaction. Books whose views are this build's already are only read, so
-    every start and every worker can ask. True when anything was written."""
+def _name(name: str) -> str:
+    """A name as SQL quotes it. The names in a file someone else made can
+    hold anything."""
+    return '"' + name.replace('"', '""').replace(":", "\\:") + '"'
+
+
+def install(connection, afresh: bool = False) -> bool:
+    """Make every view and trigger what this build says it is, in the
+    caller's transaction. Books whose own are this build's already are only
+    read, so every start and every worker can ask; `afresh` makes them again
+    whatever is there, for books that came out of a dump, whose comments say
+    only what the dump says. True when anything was written."""
+    from app.db_triggers import table_of
+
     wanted = _statements(connection.dialect.name)
-    if _installed(connection) == {n: _mark(sql) for n, sql in wanted.items()}:
+    there = {key: mark for key, (mark, _where) in _installed(connection).items()}
+    if not afresh and there == {key: _mark(sql) for key, sql in wanted.items()}:
         return False
     drop(connection)
-    for name, sql in wanted.items():
+    for (kind, name), sql in wanted.items():
         connection.execute(text(sql))
         if connection.dialect.name == "postgresql":
-            connection.execute(text(f"COMMENT ON VIEW {name} IS '{_mark(sql)}'"))
+            on = f" ON {table_of(sql)}" if kind == "trigger" else ""
+            connection.execute(
+                text(f"COMMENT ON {kind.upper()} {name}{on} IS '{_mark(sql)}'")
+            )
     return True
 
 
 def drop(connection) -> None:
-    """Remove every sbp_ view, whichever build made it."""
-    names = _installed(connection)
-    # the ones that read others first
+    """Remove every sbp_ view, trigger and function, whichever build made
+    it, and whoever: this is also what makes a file from somewhere else safe
+    to write to (backup_files.inspect). Dropping one fires nothing."""
+    installed = _installed(connection)
+    postgres = connection.dialect.name == "postgresql"
+    views = [name for kind, name in installed if kind == "view"]
+    # the views that read others first
     order = list(reversed(definitions(connection.dialect.name)))
-    known = [n for n in order if n in names]
-    for name in [*sorted(set(names) - set(known)), *known]:
-        cascade = " CASCADE" if connection.dialect.name == "postgresql" else ""
-        connection.execute(text(f"DROP VIEW IF EXISTS {name}{cascade}"))
+    known = [n for n in order if n in views]
+    views = [*sorted(set(views) - set(known)), *known]
+    for kind, names in (
+        ("trigger", [n for k, n in installed if k == "trigger"]),
+        ("function", [n for k, n in installed if k == "function"]),
+        ("view", views),
+    ):
+        for name in names:
+            sql = f"DROP {kind.upper()} IF EXISTS {_name(name)}"
+            if postgres:
+                where = installed[(kind, name)][1]
+                if kind == "trigger":
+                    sql += f" ON {_name(where)}"
+                elif kind == "function":
+                    sql += f"({where})"
+                sql += " CASCADE"
+            connection.execute(text(sql))
 
 
-def install_if_whole(connection) -> bool:
-    """`install`, on a database that has every table the views read; one with
-    only some of them (a test's, a half-made one) is left alone."""
+def install_if_whole(connection, afresh: bool = False) -> bool:
+    """`install`, on a database that has every table they read; one with
+    part of the schema (a migration test's, a repair's) is left without."""
     if not _tables() <= set(inspect(connection).get_table_names()):
         return False
-    return install(connection)
+    return install(connection, afresh)
+
+
+_FILE_OBJECTS = (
+    "SELECT type, name, sql FROM sqlite_master WHERE type IN ('view', 'trigger') "
+    "AND name LIKE 'sbp!_%' ESCAPE '!'"
+)
+
+
+def file_is_this_builds(conn) -> bool:
+    """Whether a company file's sbp_ views and triggers are exactly what this
+    build installs, or it has none. `conn` is a driver's connection to the
+    file (company_file.connect_raw)."""
+    found = {(kind, name): sql for kind, name, sql in conn.execute(_FILE_OBJECTS)}
+    return not found or found == _statements("sqlite")
+
+
+def strip_file(conn) -> None:
+    """Take every sbp_ view and trigger out of a company file, on a driver's
+    connection to it. Nothing else is written, so nothing fires."""
+    for kind, name, _sql in conn.execute(_FILE_OBJECTS).fetchall():
+        quoted = name.replace('"', '""')
+        conn.execute(f'DROP {kind} "{quoted}"')
+    conn.commit()
 
 
 def register(metadata) -> None:
-    """Have `metadata.create_all` put the views in after the tables, and
+    """Have `metadata.create_all` put them in after the tables, and
     `drop_all` take them out before (PostgreSQL drops no table a view
     reads)."""
 

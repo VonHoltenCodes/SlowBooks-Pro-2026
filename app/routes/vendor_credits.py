@@ -56,6 +56,7 @@ from app.services.purchase_posting import (
     spread,
     unit_cost_with_tax,
 )
+from app.services.stored_figures import settled
 
 router = APIRouter(prefix="/api/vendor-credits", tags=["vendor_credits"])
 
@@ -156,7 +157,6 @@ def create_vendor_credit(data: VendorCreditCreate, db: Session = Depends(get_db)
             tax_rate=data.tax_rate,
             tax_amount=tax_amount,
             total=total,
-            balance_remaining=total,
             notes=data.notes,
             class_id=data.class_id,
             job_id=data.job_id,
@@ -389,15 +389,7 @@ def apply_vendor_credit(
         )
     )
 
-    vc.amount_applied = Decimal(str(vc.amount_applied or 0)) + amount
-    vc.balance_remaining = Decimal(str(vc.balance_remaining or 0)) - amount
-    if vc.balance_remaining == 0:
-        vc.status = VendorCreditStatus.APPLIED
-
-    bill.amount_paid = Decimal(str(bill.amount_paid or 0)) + amount
-    bill.balance_due = Decimal(str(bill.balance_due or 0)) - amount
-    bill.status = BillStatus.PAID if bill.balance_due == 0 else BillStatus.PARTIAL
-
+    settled(db, vc, bill)
     db.commit()
     return {
         "message": f"Applied {amount} to bill {bill.bill_number}",
@@ -453,18 +445,15 @@ def void_vendor_credit_unchecked(db: Session, vc: VendorCredit) -> None:
 
     void_carried_payable_posting(db, credit=vc)
 
+    freed = []
     for app_row in list(vc.applications):
         bill = (
             db.query(Bill).filter(Bill.id == app_row.bill_id).with_for_update().first()
         )
         if bill:
-            amt = Decimal(str(app_row.amount))
-            bill.amount_paid = Decimal(str(bill.amount_paid or 0)) - amt
-            bill.balance_due = Decimal(str(bill.balance_due or 0)) + amt
-            bill.status = (
-                BillStatus.PARTIAL if bill.amount_paid > 0 else BillStatus.UNPAID
-            )
+            freed.append(bill)
         db.delete(app_row)
+    settled(db, *freed)
 
     reversal_id = None
     if vc.transaction_id:
@@ -490,10 +479,8 @@ def void_vendor_credit_unchecked(db: Session, vc: VendorCredit) -> None:
         db, vc, txn_date=vc.date, transaction_id=reversal_id
     )
 
-    vc.amount_applied = Decimal("0")
-    vc.balance_remaining = Decimal("0")
     vc.status = VendorCreditStatus.VOID
-    db.flush()
+    settled(db, vc)
 
 
 @router.post("/{vc_id}/replace", response_model=VendorCreditResponse)

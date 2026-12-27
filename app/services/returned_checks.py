@@ -44,6 +44,7 @@ from app.services.accounting import (
     reversing_lines,
 )
 from app.services.closing_date import check_closing_date
+from app.services.stored_figures import settled
 
 ZERO = Decimal("0")
 
@@ -354,18 +355,6 @@ def _bill_customer_fee(db: Session, payment: Payment, data) -> Optional[int]:
         return post_invoice(invoice, db).id
 
 
-def _set_balance(invoice: Invoice, amount: Decimal) -> None:
-    """Move `amount` from paid to due (a return), or back (negative)."""
-    invoice.amount_paid = _q(invoice.amount_paid or 0) - amount
-    invoice.balance_due = _q(invoice.balance_due or 0) + amount
-    if invoice.balance_due <= 0:
-        invoice.status = InvoiceStatus.PAID
-    elif invoice.amount_paid > 0:
-        invoice.status = InvoiceStatus.PARTIAL
-    else:
-        invoice.status = InvoiceStatus.SENT
-
-
 def _applied(db: Session, payment: Payment) -> list[tuple[Invoice, Decimal]]:
     """The invoices the payment paid, each held for this request, and how
     much of each."""
@@ -449,9 +438,8 @@ def post_return(db: Session, payment_id: int, data) -> Transaction:
         source_id=payment.id,
         source_ref=f"{_FEE_INVOICE}{fee_invoice_id}" if fee_invoice_id else None,
     )
-    for invoice, amount in _applied(db, payment):
-        _set_balance(invoice, amount)
-    db.flush()
+    # owed again: the balances stop counting a payment with a return standing
+    settled(db, *(invoice for invoice, _amount in _applied(db, payment)))
     return txn
 
 
@@ -534,9 +522,7 @@ def void_return(db: Session, payment_id: int) -> Optional[str]:
         source_id=txn.id,
     )
     release_statement_links(db, txn)
-    for invoice, amount in applied:
-        _set_balance(invoice, -amount)
-    db.flush()
+    settled(db, *(invoice for invoice, _amount in applied))
     # The invoices may have been edited while the payment was off them, when
     # its cash-basis lines were not rewritten as a paid invoice's are.
     for invoice, _amount in applied:

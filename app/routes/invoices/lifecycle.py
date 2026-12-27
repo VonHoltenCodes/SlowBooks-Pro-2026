@@ -40,6 +40,7 @@ from app.routes.invoices.helpers import (
 from app.services.donor_documents import document_label, invoice_name
 from app.services.sub_customers import invoice_addresses
 from app.services.terminology import document_reference, said, terms_from_db
+from app.services.stored_figures import settled
 
 
 @router.post("/{invoice_id}/void", response_model=InvoiceResponse)
@@ -239,11 +240,9 @@ def void_invoice_unchecked(invoice_id: int, db: Session, commit: bool = True):
             )
 
     invoice.status = InvoiceStatus.VOID
-    invoice.balance_due = Decimal("0")
+    settled(db, invoice)
     if commit:
         db.commit()
-    else:
-        db.flush()
     db.refresh(invoice)
     resp = InvoiceResponse.model_validate(invoice)
     DocumentTerms(db, "invoice").fill(resp, invoice)
@@ -381,7 +380,7 @@ def apply_late_fees(db: Session = Depends(get_db)):
         # Update invoice totals (add to subtotal too so total == subtotal + tax_amount)
         inv.subtotal += fee_amount
         inv.total += fee_amount
-        inv.balance_due += fee_amount
+        settled(db, inv)
         applied += 1
 
     db.commit()
@@ -440,7 +439,6 @@ def post_applied_credit(
     from app.services import cash_basis
     from app.services.numbering import next_credit_memo_number
 
-    balance = Decimal(str(inv.balance_due or 0))
     ar_id = get_ar_account_id(db)
     cm = None
     for _ in range(10):
@@ -453,8 +451,6 @@ def post_applied_credit(
             tax_rate=Decimal("0"),
             tax_amount=Decimal("0"),
             total=amount,
-            amount_applied=amount,
-            balance_remaining=Decimal("0"),
             notes=memo,
             class_id=class_id or inv.class_id,
             job_id=inv.job_id,
@@ -524,9 +520,7 @@ def post_applied_credit(
     )
     cm.transaction_id = txn.id
     db.add(CreditApplication(credit_memo_id=cm.id, invoice_id=inv.id, amount=amount))
-    inv.amount_paid = Decimal(str(inv.amount_paid or 0)) + amount
-    inv.balance_due = balance - amount
-    inv.status = InvoiceStatus.PAID if inv.balance_due == 0 else InvoiceStatus.PARTIAL
+    settled(db, inv, cm)
     return cm
 
 
@@ -773,7 +767,6 @@ def duplicate_invoice(
         tax_rate=original.tax_rate,
         tax_amount=tax_amount,
         total=total,
-        balance_due=total,
         currency=original.currency,
         exchange_rate=original.exchange_rate,
         is_pledge=original.is_pledge,

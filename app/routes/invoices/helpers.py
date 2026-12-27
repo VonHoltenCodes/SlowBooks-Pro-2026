@@ -11,7 +11,6 @@ from fastapi import HTTPException
 from fastapi.exceptions import RequestValidationError
 from sqlalchemy.orm import Session
 
-from app.models.accounts import Account
 from app.models.invoices import InvoiceStatus
 from app.models.items import Item
 from app.services.accounting import (
@@ -718,17 +717,15 @@ def _reverse_and_delete_journal(db: Session, transaction_id: int):
     rebuild.
     """
     from app.models.transactions import (
-        BASIS_CASH,
         LEDGER_BASIS_OPTION,
         READ_ALL,
         TransactionLine,
     )
-    from app.services.accounting import apply_balance_deltas
     from app.services.audit import audited_bulk_delete
+    from app.services.stored_figures import posted
 
     # Every basis is deleted (a cash-basis journal entry's lines are all
-    # cash lines); a cash line never moved a stored balance, so it is not
-    # reversed (#483).
+    # cash lines); the accounts' stored balances follow in the database.
     everything = {LEDGER_BASIS_OPTION: READ_ALL}
     old_lines = (
         db.query(TransactionLine)
@@ -736,37 +733,23 @@ def _reverse_and_delete_journal(db: Session, transaction_id: int):
         .execution_options(**everything)
         .all()
     )
+    accounts = [ol.account_id for ol in old_lines]
     if old_lines:
         # a trust account's entries (#1696) are not rewritten
         from app.services.trust import refuse_outside_a_deal
 
         refuse_outside_a_deal(
             db,
-            [ol.account_id for ol in old_lines],
+            accounts,
             old_lines[0].transaction.source_type,
         )
-    # Aggregate the reversal per account and apply atomically, the same way
-    # the posting path does, so this can't lose a concurrent update.
-    balance_deltas: dict = {}
-    for ol in old_lines:
-        if ol.basis == BASIS_CASH:
-            continue
-        account = db.query(Account).filter(Account.id == ol.account_id).first()
-        if account:
-            if account.account_type.value in ("asset", "expense", "cogs"):
-                delta = -(ol.debit - ol.credit)
-            else:
-                delta = -(ol.credit - ol.debit)
-            balance_deltas[account.id] = (
-                balance_deltas.get(account.id, Decimal("0")) + delta
-            )
-    apply_balance_deltas(db, balance_deltas)
     audited_bulk_delete(
         db,
         db.query(TransactionLine)
         .filter(TransactionLine.transaction_id == transaction_id)
         .execution_options(**everything),
     )
+    posted(db, accounts)
 
 
 def fill_last_emailed(db: Session, responses) -> None:

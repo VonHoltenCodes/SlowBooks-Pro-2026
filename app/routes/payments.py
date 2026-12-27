@@ -58,6 +58,7 @@ from app.services import (
     returned_checks,
 )
 from app.services.audit import _actor
+from app.services.stored_figures import settled
 from app.schemas.common import BIGINT_MAX
 
 router = APIRouter(prefix="/api/payments", tags=["payments"])
@@ -480,9 +481,7 @@ def create_payment(
                 amount=alloc_data.amount,
             )
             db.add(alloc)
-
-            invoice.amount_paid += alloc_data.amount
-            invoice.balance_due -= alloc_data.amount
+            settled(db, invoice)
             # Only an exact zero is PAID; a negative balance means something
             # over-applied — surface it rather than masking corruption as PAID.
             if invoice.balance_due < 0:
@@ -494,11 +493,6 @@ def create_payment(
                         invoice.invoice_number,
                     ),
                 )
-            invoice.status = (
-                InvoiceStatus.PAID
-                if invoice.balance_due == 0
-                else InvoiceStatus.PARTIAL
-            )
             if discount > 0:
                 early_pay_discounts.refuse_foreign(
                     invoice,
@@ -732,13 +726,7 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
                     from_remainder=True,
                 )
             )
-            invoice.amount_paid += amount
-            invoice.balance_due -= amount
-            invoice.status = (
-                InvoiceStatus.PAID
-                if invoice.balance_due == 0
-                else InvoiceStatus.PARTIAL
-            )
+            settled(db, invoice)
 
     if fx_home != 0:
         customer = db.query(Customer).filter(Customer.id == payment.customer_id).first()
@@ -1226,27 +1214,20 @@ def void_payment_unchecked(
 
     void_customer_discounts(db, payment)
 
-    # Reverse invoice allocations. Lock each invoice row so a concurrent
-    # create_payment / second void can't race the read-modify-write of
-    # amount_paid and balance_due.
-    for alloc in payment.allocations:
-        invoice = (
-            db.query(Invoice)
+    # The invoices it paid are owed again. Each is locked first, so a payment
+    # being entered on one at the same moment waits and reads what this left.
+    invoices = [
+        invoice
+        for alloc in payment.allocations
+        if (
+            invoice := db.query(Invoice)
             .filter(Invoice.id == alloc.invoice_id)
             .with_for_update()
             .first()
         )
-        if invoice:
-            invoice.amount_paid -= alloc.amount
-            invoice.balance_due += alloc.amount
-            if invoice.balance_due >= invoice.total:
-                invoice.status = InvoiceStatus.SENT
-            elif invoice.amount_paid > 0:
-                invoice.status = InvoiceStatus.PARTIAL
-            else:
-                invoice.status = InvoiceStatus.SENT
-
+    ]
     payment.is_voided = True
+    settled(db, *invoices)
     if commit:
         db.commit()
     else:

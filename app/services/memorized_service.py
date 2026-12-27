@@ -356,7 +356,6 @@ def _enter_bill(db: Session, mem: MemorizedTransaction, on: date) -> Bill:
         tax_rate=tax_rate,
         tax_amount=tax_amount,
         total=total,
-        balance_due=total,
         class_id=mem.class_id,
         job_id=mem.job_id,
         notes=mem.notes,

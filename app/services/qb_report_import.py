@@ -49,6 +49,7 @@ from app.services.iif_import import _find_account
 from app.services.jobs_service import resolve_customer_and_job
 from app.services.safe_errors import DataProblem, safe_message
 from app.services.two_tense import TwoTense, as_planned
+from app.services.stored_figures import settled
 
 
 def _done(planned: str, done: str) -> str:
@@ -531,8 +532,6 @@ def import_sales_receipt_report(db: Session, csv_text: str) -> dict:
                 tax_rate=rec["tax_rate"] if rec["tax_amount"] else Decimal("0"),
                 tax_amount=_q(rec["tax_amount"]),
                 total=rec["total"],
-                amount_paid=rec["total"],
-                balance_due=Decimal("0"),
                 class_id=header_class_id,
             )
             db.add(invoice)
@@ -649,6 +648,7 @@ def import_sales_receipt_report(db: Session, csv_text: str) -> dict:
                     amount=rec["total"],
                 )
             )
+            settled(db, invoice)
             if ar_id and deposit_acct and rec["total"] > 0:
                 txn = create_journal_entry(
                     db,
@@ -796,6 +796,7 @@ def _record_report_payment(db, invoice, customer_id, paid_amt, ar_id, ledger_ref
     db.add(
         PaymentAllocation(payment_id=payment.id, invoice_id=invoice.id, amount=paid_amt)
     )
+    settled(db, invoice)
     if ar_id and uf_id:
         txn = create_journal_entry(
             db,
@@ -921,10 +922,6 @@ def import_invoice_report(db: Session, csv_text: str) -> dict:
                     _record_report_payment(
                         db, dup, customer.id, paid_amt, ar_id, ledger_ref
                     )
-                    dup.amount_paid = paid_amt
-                    dup.balance_due = open_bal
-                    dup.status = status
-                    db.flush()
                     sp.commit()
                     result["updated"] += 1
                     continue
@@ -946,8 +943,6 @@ def import_invoice_report(db: Session, csv_text: str) -> dict:
                 tax_rate=blk["tax_rate"] if blk["tax_amount"] else Decimal("0"),
                 tax_amount=_q(blk["tax_amount"]),
                 total=blk["total"],
-                amount_paid=paid_amt,
-                balance_due=open_bal,
                 class_id=header_class_id,
             )
             db.add(invoice)

@@ -241,6 +241,8 @@ def apply_repairs(db: Session, report: Report) -> int:
         "estimate": Estimate,
         "purchase_order": PurchaseOrder,
     }
+    from app.services.stored_figures import align
+
     updated = 0
     for d in report.header_drift:
         model = model_by_entity[d.entity]
@@ -251,7 +253,7 @@ def apply_repairs(db: Session, report: Report) -> int:
         row.tax_amount = Decimal(d.new_tax_amount)
         row.total = Decimal(d.new_total)
         if d.new_balance_due is not None:
-            row.balance_due = Decimal(d.new_balance_due)
+            align(db, model, [row])
         updated += 1
     db.commit()
     return updated

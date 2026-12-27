@@ -73,6 +73,7 @@ from app.services.jobs_service import (
 from app.services.job_costing import refuse_unknown_line_costs
 from app.services.terminology import document_reference, said, terms_from_db
 from app.services.audit import audited_bulk_delete
+from app.services.stored_figures import settled
 
 
 @router.get("", response_model=list[InvoiceResponse])
@@ -309,7 +310,6 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
             tax_rate=data.tax_rate,
             tax_amount=tax_amount,
             total=total,
-            balance_due=total,
             notes=data.notes,
             class_id=data.class_id,
             job_id=data.job_id,
@@ -886,7 +886,7 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
         invoice.subtotal = subtotal
         invoice.tax_amount = tax_amount
         invoice.total = total
-        invoice.balance_due = total - invoice.amount_paid
+        settled(db, invoice)
 
         # Keep the existing journal identity while reusing create's posting
         # path. An edit crossing $0 in either direction is handled: an invoice
@@ -941,7 +941,7 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
         if fee:
             invoice.subtotal += fee
             invoice.total += fee
-            invoice.balance_due = invoice.total - invoice.amount_paid
+            settled(db, invoice)
 
     if adopting:
         txn = _post_invoice_journal(
@@ -954,8 +954,9 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
         invoice.transaction_id = txn.id if txn is not None else None
         qbo_documents.post_adopted_cash_lines(db, invoice)
 
-    # One payment-derived decision for total edits and status-only requests.
-    # Unpaid invoices retain the explicitly supported draft/sent lifecycle.
+    # One payment-derived decision for total edits and status-only requests,
+    # from the figures the database gave. Unpaid invoices retain the
+    # explicitly supported draft/sent lifecycle.
     if needs_recompute or status_requested:
         if invoice.balance_due == 0 and invoice.amount_paid >= invoice.total:
             invoice.status = InvoiceStatus.PAID

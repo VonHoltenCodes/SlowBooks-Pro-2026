@@ -1,11 +1,16 @@
-"""Each stored figure beside its definition (#1843).
+"""Each stored figure and its definition (#1843).
 
 An invoice's amount paid and balance due, a bill's, what is left of a credit,
-an account's balance and an item's count are stored on their rows and kept
-there by the code that posts. The definition of each is a view
-(app/db_definitions.py). These read the two side by side and return the rows
-where they differ, which Books Check lists; on books only the app has written
-to there are none."""
+an account's balance and an item's count are stored on their rows. The
+definition of each is a view (app/db_definitions.py), and triggers in the
+database (app/db_triggers.py) keep the rows to it. Python works none of them
+out: it changes the rows a figure depends on and then asks `settled` for what
+the figures have become.
+
+The rest of this file reads the stored figures and the views side by side and
+returns the rows where they differ, which Books Check lists. There are none
+unless something wrote to the books without the triggers: a build from before
+them, or a tool that turned them off."""
 
 from __future__ import annotations
 
@@ -14,16 +19,89 @@ from datetime import date
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import func, or_
+from sqlalchemy import func, or_, text
 from sqlalchemy.orm import Session
 
-from app import db_definitions as defs
+from app import db_definitions as defs, db_triggers
 from app.models.accounts import Account
 from app.models.bills import Bill, BillStatus
 from app.models.credit_memos import CreditMemo, CreditMemoStatus
 from app.models.invoices import Invoice, InvoiceStatus
 from app.models.items import Item
 from app.models.vendor_credits import VendorCredit, VendorCreditStatus
+
+# what the database works out on each row, a status that follows the money too
+FIGURES = {
+    Invoice: ("amount_paid", "balance_due", "status"),
+    Bill: ("amount_paid", "balance_due", "status"),
+    CreditMemo: ("amount_applied", "balance_remaining", "status"),
+    VendorCredit: ("amount_applied", "balance_remaining", "status"),
+    Account: ("balance",),
+    Item: ("quantity_on_hand",),
+}
+
+
+def settled(db: Session, *rows) -> None:
+    """Write what is pending and read back the figures the database keeps on
+    these rows. Call it after changing anything they depend on (an
+    allocation, a void, a total, a movement) and before reading one: the
+    triggers have changed the row, and the object in the session still holds
+    what it held.
+
+    What moved is written to the audit log, as it is when Python changes a
+    row: a payment's effect on its invoice is part of the invoice's Activity.
+    An account's balance never was."""
+    from app.services.audit import log_moved
+
+    before = {
+        row: {
+            name: row.__dict__[name]
+            for name in FIGURES[type(row)]
+            if name in row.__dict__
+        }
+        for row in rows
+    }
+    db.flush()
+    for row, held in before.items():
+        db.refresh(row, FIGURES[type(row)])
+        if not isinstance(row, Account):
+            log_moved(db, row, held)
+
+
+def posted(db: Session, account_ids) -> None:
+    """`settled` for the accounts an entry posted to: the ones the session
+    holds are read again when next asked for."""
+    from sqlalchemy.orm.util import identity_key
+
+    db.flush()
+    for account_id in set(account_ids):
+        # by key: an import can hold tens of thousands of objects
+        account = db.identity_map.get(identity_key(Account, account_id))
+        if account is not None:
+            db.expire(account, FIGURES[Account])
+
+
+def align(db: Session, model, rows=None) -> None:
+    """Bring the stored figures of a table to their definition in one
+    statement: every row's, or those of `rows`. Rows that agree are not
+    written. For books written without the triggers; a row written with them
+    is right already."""
+    if rows is not None and not rows:
+        return
+    db.flush()
+    sql = db_triggers.settle(
+        db.get_bind().dialect.name,
+        model.__tablename__,
+        ", ".join(str(row.id) for row in rows or ()),
+    )
+    defs.before_reading(db)
+    db.execute(text(sql))
+    if rows is not None:
+        settled(db, *rows)
+        return
+    for row in list(db.identity_map.values()):
+        if isinstance(row, model):
+            db.expire(row, FIGURES[model])
 
 
 def _d(value) -> Decimal:

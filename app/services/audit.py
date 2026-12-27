@@ -208,9 +208,8 @@ def audited_bulk_delete(db: Session, query) -> int:
     return len(rows)
 
 
-def _after_flush(session, flush_context):
-    """SQLAlchemy after_flush event — captures all changes."""
-    audit_entries = []
+def _source(session) -> str:
+    """What a change is logged as coming from."""
     # A change made into a closed period with the closing-date password
     # (#342): the override's own row is written by closing_date, and every
     # row this request changes after it carries the same source, so the
@@ -232,7 +231,13 @@ def _after_flush(session, flush_context):
             or acting_source.get()
             or source
         )
+    return source
 
+
+def _after_flush(session, flush_context):
+    """SQLAlchemy after_flush event — captures all changes."""
+    audit_entries = []
+    source = _source(session)
     save_id = _save_id(session)
 
     # New objects (INSERT)
@@ -403,6 +408,33 @@ def _read_stored(session, insp, keys) -> dict:
     return dict(zip(keys, row)) if row is not None else {}
 
 
+def log_moved(session, row, before: dict) -> None:
+    """An UPDATE event for what the database changed on `row` itself (#1843:
+    an invoice's balance when a payment is applied to it), from the values
+    the object held before. No flush carries such a change, so _after_flush
+    cannot see it. Nothing in a session the hooks are not on."""
+    if not session.info.get(_AUDITED):
+        return
+    insp = inspect(row)
+    moved = {
+        key: (old, getattr(row, key))
+        for key, old in before.items()
+        if not _same_value(insp, key, old, getattr(row, key))
+    }
+    if not moved:
+        return
+    log_event(
+        session,
+        row.__tablename__,
+        row.id,
+        "UPDATE",
+        old_values={k: _serialize_value(old) for k, (old, _new) in moved.items()},
+        new_values={k: _serialize_value(new) for k, (_old, new) in moved.items()},
+        changed_fields=list(moved),
+        source=_source(session),
+    )
+
+
 def _blank(value) -> bool:
     """A field with nothing in it: not set, or text with no characters."""
     return value is None or (isinstance(value, str) and value == "")
@@ -456,6 +488,7 @@ def _read_before_values(session, flush_context) -> None:
 def _before_flush(session, flush_context, instances):
     """Name the actor on a new email-log row that does not name one, and read
     the before values the after_flush hook cannot know (_read_before_values)."""
+    session.info[_AUDITED] = True
     for obj in session.new:
         if getattr(obj, "__tablename__", None) not in _ACTOR_STAMPED_TABLES:
             continue
@@ -468,6 +501,8 @@ def _before_flush(session, flush_context, instances):
 
 
 _HOOKED_FLAG = "_slowbooks_audit_hook_attached"
+# session.info: this session's flushes are audited
+_AUDITED = "slowbooks_audited"
 
 
 def register_audit_hooks(session_factory):
