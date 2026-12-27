@@ -505,8 +505,19 @@ def update_item(item_id: int, data: ItemUpdate, db: Session = Depends(get_db)):
     if update_data.get("code"):
         _refuse_duplicate_code(db, update_data["code"], item.id)
     _refuse_item_accounts(db, update_data, item)
+    tracking_begins = update_data.get("track_inventory") is True and not (
+        item.track_inventory
+    )
     for key, val in update_data.items():
         setattr(item, key, val)
+    if tracking_begins:
+        # A quantity typed while the item was not tracked has no stock
+        # movement behind it. From here on the quantity on hand is what the
+        # movements come to (#1843); stock that is really there is entered
+        # with Adjust Quantity, which posts it.
+        from app.services import stored_figures
+
+        stored_figures.on_hand_from_movements(db, item)
     db.commit()
     db.refresh(item)
     return _flag_discounts(db, [item])[0]
