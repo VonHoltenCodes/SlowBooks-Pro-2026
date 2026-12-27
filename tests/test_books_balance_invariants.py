@@ -310,7 +310,7 @@ def test_ar_aging_total_equals_open_invoice_balances(
             .filter(
                 Invoice.status.in_(
                     [
-                        InvoiceStatus.DRAFT,
+                        InvoiceStatus.OPEN,
                         InvoiceStatus.SENT,
                         InvoiceStatus.PARTIAL,
                     ]

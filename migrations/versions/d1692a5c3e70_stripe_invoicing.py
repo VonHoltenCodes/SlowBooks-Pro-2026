@@ -6,7 +6,7 @@ tax code and product. Every column is optional and the tables start empty: a
 company that never turns this on has nothing in them.
 
 Revision ID: d1692a5c3e70
-Revises: c1843e7a4b20
+Revises: d2340a6c51f7
 Create Date: 2026-12-27
 """
 
@@ -16,7 +16,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision: str = "d1692a5c3e70"
-down_revision: Union[str, None] = "c1843e7a4b20"
+down_revision: Union[str, None] = "d2340a6c51f7"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

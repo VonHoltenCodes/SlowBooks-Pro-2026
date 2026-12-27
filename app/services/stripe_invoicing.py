@@ -268,6 +268,9 @@ def blockers(db: Session, invoice) -> list[str]:
         ]
     if invoice.status == InvoiceStatus.VOID:
         return ["This invoice is void."]
+    if invoice.status == InvoiceStatus.DRAFT:
+        # not in the books: what Stripe charged would have nothing to post to
+        return ["This invoice is a draft. Post it, then send it through Stripe."]
     if invoice.is_sales_receipt:
         return ["A sales receipt is already paid, so there is nothing to send."]
 
@@ -283,7 +286,7 @@ def blockers(db: Session, invoice) -> list[str]:
         .filter_by(entity_type="invoice", entity_id=invoice.id, status="sent")
         .first()
     )
-    if emailed or invoice.status != InvoiceStatus.DRAFT:
+    if emailed or invoice.status != InvoiceStatus.OPEN:
         out.append(
             "This invoice was already sent, so the customer would get a second "
             "one with other figures. Void it, duplicate it, and send the copy "

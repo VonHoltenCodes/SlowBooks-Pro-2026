@@ -101,7 +101,9 @@ Nowhere.
 | Line | Amount |
 | --- | ---: |
 | Line 3, total payments | 392,616.88 |
-| Lines 4 and 5, exempt and over $7,000 | 358,717.38 |
+| Line 4, exempt payments (boxes 4a and 4c) | 15,300.00 |
+| Line 5, over $7,000 to each employee | 343,417.38 |
+| Line 6, lines 4 and 5 | 358,717.38 |
 | Line 7, taxable FUTA wages | 33,899.50 |
 | Line 8, FUTA tax | 203.43 |
 

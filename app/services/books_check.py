@@ -47,7 +47,7 @@ import contextvars
 import re
 from collections import defaultdict
 from dataclasses import asdict, dataclass, field
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Iterable, Optional
 
@@ -1337,7 +1337,9 @@ def check_sales_tax(db: Session, as_of: date, t) -> Check:
             d
             for d in (
                 first,
-                db.query(func.min(Invoice.date)).scalar(),
+                db.query(func.min(Invoice.date))
+                .filter(Invoice.status != InvoiceStatus.DRAFT)
+                .scalar(),
                 db.query(func.min(CreditMemo.date)).scalar(),
             )
             if d is not None
@@ -2440,6 +2442,94 @@ def check_cash_basis(db: Session, as_of: date, t) -> Check:
     )
 
 
+def _update_rows(db: Session, as_of: date, t) -> list[Check]:
+    """What the update from an older version corrected (services/realign.py):
+    no rows when it moved nothing, or for a date before it ran. Not a
+    difference: it is done, and kept here to be read."""
+    from app.services import realign
+
+    found = realign.record(db)
+    if found is None:
+        return []
+    ran = datetime.fromisoformat(found["at"]).astimezone().date()
+    if as_of < ran:
+        return []
+
+    def row(key, name, count, nothing_behind, sentence) -> Check:
+        shown = realign.changes(db, found, nothing_behind, limit=MAX_DOCUMENTS)
+        docs = [
+            {
+                **_doc(
+                    c["type"],
+                    c["document_id"],
+                    c["number"],
+                    None,
+                    realign.said_and_says(c),
+                ),
+                "type_label": c["type_label"],
+            }
+            for c in shown
+        ]
+        return Check(
+            key,
+            name,
+            "",
+            "",
+            None,
+            None,
+            ZERO,
+            True,
+            _words(t, sentence),
+            [_doc_words(t, d) for d in docs],
+            count - len(docs),
+        )
+
+    rows, version = [], found["version"]
+    unpaid = found["paid_with_nothing_behind"]
+    others = found["changed"] - unpaid
+    when = f"The update to {version} on {ran.isoformat()}"
+    if unpaid:
+        one = unpaid == 1
+        rows.append(
+            row(
+                "update_paid_without_payment",
+                "Stored as paid, with no payment on record",
+                unpaid,
+                True,
+                f"{when} found {unpaid:,} {'document' if one else 'documents'} "
+                "stored as paid with no payment or credit on record, and "
+                f"{'it now shows' if one else 'each now shows'} what is owed on "
+                "it. Nothing in the ledger changed. If one was paid, look for "
+                "the money in the bank register and the account history before "
+                "recording a payment, so it is not entered twice.",
+            )
+        )
+    if others:
+        one = others == 1
+        rows.append(
+            row(
+                "update_corrected",
+                f"Corrected by the update to {version}",
+                others,
+                False,
+                f"{when} corrected the stored figures of {others:,} "
+                f"{'record' if one else 'records'} an older version had left "
+                "out of step, from the payments, credits, entries and stock "
+                "movements behind them. Nothing in the ledger changed; the list "
+                "says what each said before."
+                + (
+                    " An item's count is now what its stock movements come to. "
+                    "Before 2.27.0 a starting quantity typed on a new item was "
+                    "not recorded as one: where the shelf holds more than the "
+                    "item says, enter it with Adjust Quantity."
+                    if found["items"]
+                    else ""
+                ),
+            )
+        )
+    return rows
+
+
 # ── the report ───────────────────────────────────────────────────────────
 
 
@@ -2582,6 +2672,7 @@ def _books_check_rows(db: Session, as_of: date, today: date, t) -> dict:
         check_vendor_aging_rows(db, as_of, today, t),
         check_account_balances(db, as_of, today, t),
         check_items_on_hand(db, as_of, today, t),
+        *_update_rows(db, as_of, t),
         check_cash_basis(db, as_of, t),
         check_unbalanced(db, as_of, t),
         check_missing_accounts(db, as_of, t),

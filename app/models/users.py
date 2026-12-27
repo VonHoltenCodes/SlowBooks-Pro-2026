@@ -9,10 +9,11 @@
 
 from datetime import datetime, timezone
 
-from sqlalchemy import Index, Date, Boolean, Column, DateTime, Integer, String
+from sqlalchemy import Index, Date, Boolean, Column, Integer, String
 
 from sqlalchemy import false as sa_false
 from app.database import Base
+from app.models.column_types import UtcNaive
 
 
 def _utcnow() -> datetime:
@@ -46,8 +47,8 @@ class User(Base):
     )
     role = Column(String(20), nullable=False, default=ROLE_ADMIN)
     is_active = Column(Boolean, nullable=False, default=True)
-    created_at = Column(DateTime, default=_utcnow, nullable=False)
-    last_login_at = Column(DateTime, nullable=True)
+    created_at = Column(UtcNaive, default=_utcnow, nullable=False)
+    last_login_at = Column(UtcNaive, nullable=True)
     # An invited sign-in (#345): the one-time password must be replaced at
     # the first sign-in, and the sign-in can end on a day.
     must_change_password = Column(

@@ -67,7 +67,7 @@ def _run_unpaid_invoices(
     db: Session, _s: Optional[date], _e: Optional[date]
 ) -> Dict[str, Any]:
     # Combine the three open statuses; balance_due > 0 is the truth source.
-    statuses = ("sent", "partial", "draft")
+    statuses = ("sent", "partial", "open")
     combined: list = []
     for status in statuses:
         chunk = ai_tools.search_invoices(db, status=status, limit=200)

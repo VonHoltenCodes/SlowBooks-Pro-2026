@@ -50,7 +50,7 @@ from app.models.classes import TxnClass
 from app.models.contacts import Contact, Customer, Vendor
 from app.models.credit_memos import CreditMemo
 from app.models.items import Item
-from app.models.invoices import Invoice, InvoiceStatus
+from app.models.invoices import INVOICE_NOT_POSTED, Invoice
 from app.models.estimates import Estimate
 from app.models.payments import Payment
 from app.models.payroll import Employee
@@ -294,7 +294,7 @@ def unified_search(
         Invoice.invoice_number.ilike(pattern)
         | _is_amount(Invoice.total, amount)
         | (
-            (Invoice.status != InvoiceStatus.VOID)
+            (Invoice.status.notin_(INVOICE_NOT_POSTED))
             & _is_amount(Invoice.balance_due, amount)
         )
     )

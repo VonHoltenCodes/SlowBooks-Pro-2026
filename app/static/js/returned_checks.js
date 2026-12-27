@@ -18,8 +18,10 @@ const ReturnedChecks = {
         } catch (err) { toast(err.message, 'error'); return; }
         // a new form, a new key: a second click sends the same return again
         ReturnedChecks._key = App.requestKey ? App.requestKey() : 'k-' + Date.now();
+        const onLedger = (p.ledger_applications || []).length;
         const paid = (p.allocations || []).length
-            ? `The ${Terms.text('invoices')} it paid are owed again` : 'It stops being a credit';
+            ? `The ${Terms.text('invoices')} ${onLedger ? 'and journal entries ' : ''}it paid are owed again`
+            : onLedger ? 'The journal entries it paid are owed again' : 'It stops being a credit';
         openModal('Returned Check', `
             <form id="returned-check-form" onsubmit="ReturnedChecks.save(event, ${Number(id)})" data-amount-form>
                 <p style="font-size:13px; margin:0 0 8px;">The bank sent back the ${formatCurrency(p.amount)} payment of ${formatDate(p.date)} from ${escapeHtml(p.customer_name || '')}. ${paid}, and the money comes out of the bank account on the date below. The payment and its deposit stay as they are.</p>

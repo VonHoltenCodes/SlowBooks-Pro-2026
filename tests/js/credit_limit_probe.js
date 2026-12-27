@@ -7,7 +7,7 @@ let answer = false;
 const invoices = [
   { id: 1, status: 'sent', balance_due: '312.13', exchange_rate: '1' },
   { id: 2, status: 'void', balance_due: '0', exchange_rate: '1' },
-  { id: 3, status: 'draft', balance_due: '100.00', exchange_rate: null },
+  { id: 3, status: 'open', balance_due: '100.00', exchange_rate: null },
   { id: 4, status: 'paid', balance_due: '0.00', exchange_rate: '1' },
 ];
 const ctx = {

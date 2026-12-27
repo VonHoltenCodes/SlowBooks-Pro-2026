@@ -184,7 +184,7 @@ API = {
         "exchange_rate": 1,
         "class_id": 1,
         "job_id": None,
-        "status": "draft",
+        "status": "open",
         "total": 1.01,
         "amount_paid": 0,
         "lines": [LINE],

@@ -1351,6 +1351,7 @@ def render_invoice_html(invoice, company_settings: dict) -> str:
     """Use the same invoice face and logo preference for PDF and Print."""
     from sqlalchemy.orm import object_session
 
+    from app.services.cost_categories import sections
     from app.services.donor_documents import invoice_pdf_context
     from app.services.pay_applications import (
         invoice_is_release_only,
@@ -1374,6 +1375,8 @@ def render_invoice_html(invoice, company_settings: dict) -> str:
         # what a line-less pay application invoice bills, in place of an
         # empty table (#815)
         retainage_lines=invoice_retainage_lines(invoice, number),
+        # the lines by cost category (#1206); None prints them as ever
+        cost_sections=sections(invoice.lines),
         discount_line=document_discount_line(invoice),
         # the discount already taken, shown in place of the offer (#664)
         discount_taken=taken,

@@ -711,7 +711,7 @@ def collect_gifts(db, customer_id: int, year: int) -> dict:
     from sqlalchemy import and_, or_
 
     from app.models.in_kind import InKindGift
-    from app.models.invoices import Invoice, InvoiceStatus
+    from app.models.invoices import INVOICE_NOT_POSTED, Invoice
     from app.models.payments import Payment, PaymentAllocation
     from app.services.returned_checks import returned_ids
 
@@ -735,7 +735,7 @@ def collect_gifts(db, customer_id: int, year: int) -> dict:
         .filter(
             Invoice.customer_id == customer_id,
             Invoice.is_sales_receipt.is_(True),
-            Invoice.status != InvoiceStatus.VOID,
+            Invoice.status.notin_(INVOICE_NOT_POSTED),
             or_(
                 and_(Invoice.date >= start, Invoice.date <= end),
                 Invoice.id.in_(paid_here),

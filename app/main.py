@@ -95,6 +95,7 @@ from app.routes import classes as classes_routes
 from app.routes import jobs as jobs_routes
 from app.routes import preferences as preferences_routes
 from app.routes import cost_codes as cost_codes_routes
+from app.routes import cost_categories as cost_categories_routes
 from app.routes import job_costing as job_costing_routes
 from app.routes import nonprofit as nonprofit_routes
 from app.routes import construction as construction_routes
@@ -748,6 +749,11 @@ app = FastAPI(
         "expenses, journal entries, in-kind gifts, job costs, estimates). `DELETE` on one "
         "answers 405 and names the void route. A pledge that will not be paid "
         "is written off (`POST /api/invoices/{id}/write-off`), not voided.\n"
+        "- **A draft is not in the books.** `POST /api/invoices` posts the "
+        'invoice unless it carries `"status": "draft"`; a draft owes nothing '
+        "and takes no payment, credit or email until `POST /api/invoices/{id}/"
+        "post`, and it alone can be deleted (`DELETE /api/invoices/{id}`). An "
+        "invoice in the books and not marked sent is `open`.\n"
         "- **`tax_rate` on a document is a fraction** (0.089 = 8.9%), kept "
         "to six places (0.08875 = 8.875%); `default_tax_rate` in settings is "
         'a percent string ("8.9"). Divide by 100. A new invoice, sales '
@@ -1265,6 +1271,9 @@ _ADMIN_WRITE_PREFIXES = (
     "/api/invoice-messages",
     # The terms list is company setup too (#664): kept under Settings.
     "/api/payment-terms",
+    # Cost categories (#1206): kept under Settings, and they decide which
+    # accounts an invoice posts to.
+    "/api/cost-categories",
     # Connect to AI assistant (#1087): linking to the relay makes a token, so it is
     # an administrator's like the tokens themselves; the status is a read.
     "/api/switchboard",
@@ -2008,6 +2017,7 @@ app.include_router(jobs_routes.router)
 app.include_router(preferences_routes.router)
 app.include_router(cost_codes_routes.router)
 app.include_router(job_costing_routes.cost_types_router)
+app.include_router(cost_categories_routes.router)
 app.include_router(job_costing_routes.equipment_router)
 app.include_router(job_costing_routes.job_costs_router)
 app.include_router(nonprofit_routes.router)

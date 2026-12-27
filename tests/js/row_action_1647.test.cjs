@@ -175,12 +175,14 @@ function page(file, name, extra = {}) {
     return ctx._page;
 }
 
-test('Invoices: Mark Sent past draft, Write Off with nothing open', () => {
+test('Invoices: Mark Sent past open, Write Off with nothing open', () => {
     const P = page('invoices.js', 'InvoicesPage');
-    assert.equal(P.markSentOff({ status: 'draft' }), '');
+    assert.equal(P.markSentOff({ status: 'open' }), '');
+    assert.equal(P.markSentOff({ status: 'draft' }), 'A draft invoice is not in the books. Post it before marking it sent');
     assert.equal(P.markSentOff({ status: 'sent' }), 'This invoice is already sent');
     assert.equal(P.markSentOff({ status: 'void' }), 'A void invoice cannot be marked sent');
     assert.equal(P.writeOffOff({ status: 'sent', balance_due: '12.50' }), '');
+    assert.equal(P.writeOffOff({ status: 'draft', balance_due: '12.50' }), 'A draft invoice is not in the books, so there is nothing to write off');
     assert.equal(P.writeOffOff({ status: 'paid', balance_due: '0.00' }), 'Nothing is open on this invoice');
     assert.equal(P.writeOffOff({ status: 'void', balance_due: '0.00' }), 'A void invoice has nothing to write off');
 });

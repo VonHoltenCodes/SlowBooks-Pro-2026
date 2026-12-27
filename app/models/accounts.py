@@ -227,6 +227,18 @@ class Account(Base):
     detail_type = Column(
         String(30), nullable=False, server_default="other_current_asset"
     )
+    # The cost category a billable cost entered to this account starts in
+    # when it is billed to the customer (#1206).
+    cost_category_id = Column(
+        Integer,
+        ForeignKey(
+            "cost_categories.id",
+            name="fk_accounts_cost_category_id",
+            # cost_categories names accounts too: made after both tables
+            use_alter=True,
+        ),
+        nullable=True,
+    )
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

@@ -37,6 +37,9 @@ class AccountCreate(StrictModel):
     # Omitted: the default for the type and bank kind (#390); a sub-account
     # takes its parent's.
     detail_type: Optional[DetailType] = None
+    # The cost category a billable cost entered to this expense or cost of
+    # goods sold account starts in (#1206).
+    cost_category_id: Optional[int] = None
 
     @field_validator("account_number")
     @classmethod
@@ -54,6 +57,9 @@ class AccountUpdate(StrictModel):
     is_active: Optional[bool] = None
     bank_kind: Optional[BankKind] = None
     detail_type: Optional[DetailType] = None
+    # The cost category a billable cost entered to this expense or cost of
+    # goods sold account starts in (#1206).
+    cost_category_id: Optional[int] = None
 
     @field_validator("account_number")
     @classmethod
@@ -86,6 +92,7 @@ class AccountResponse(BaseModel):
     # AI tools print, so neither keeps its own copy of the list.
     detail_type: Optional[str] = None
     detail_type_label: str = ""
+    cost_category_id: Optional[int] = None
     # The sub-accounts a PUT's detail-type cascade retyped (#416); None on
     # every response but that PUT, so a client can name what changed.
     retyped_sub_accounts: Optional[list[RetypedSubAccount]] = None

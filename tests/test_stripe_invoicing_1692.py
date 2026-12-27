@@ -428,7 +428,7 @@ def test_every_change_at_stripe_carries_its_own_key(client, stripe, invoice):
 
 def _as_it_was(client, db_session, invoice):
     now = look(client, invoice)
-    assert now["status"] == "draft" and now["stripe_invoice_number"] is None
+    assert now["status"] == "open" and now["stripe_invoice_number"] is None
     assert Decimal(now["total"]) == Decimal("297.00")
     assert now["no_online_payment"] is False and now["payment_token"]
     assert balance(db_session, "1100") == Decimal("297.00")
@@ -608,6 +608,23 @@ def test_a_payment_already_applied(client, db_session, stripe, customer, invoice
 def test_an_invoice_already_sent(client, stripe, invoice):
     client.post(f"/api/invoices/{invoice['id']}/send")
     assert "already sent" in blocked(client, stripe, invoice)
+
+
+def test_a_draft_is_posted_first(client, stripe, customer, goods):
+    """A draft is not in the books, so there is nothing for what Stripe
+    charges to post to: it is refused, and posted it goes."""
+    draft = make(
+        client,
+        customer,
+        [{"item_id": goods["id"], "quantity": "1", "rate": "100"}],
+        status="draft",
+    )
+    assert look(client, draft)["status"] == "draft"
+    assert "is a draft" in blocked(client, stripe, draft)
+    r = client.post(f"/api/invoices/{draft['id']}/post")
+    assert r.status_code == 200, r.text
+    send(client, draft)
+    assert look(client, draft)["stripe_invoice_number"]
 
 
 def test_a_foreign_currency(client, stripe, customer, goods):

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.accounts import (
+    AccountType,
     BASE_TYPE_OF,
     PINNED_DETAIL_TYPES,
     Account,
@@ -43,6 +44,7 @@ from app.schemas.accounts import (
 )
 from app.routes._helpers import get_or_404, reject_null_updates
 from app.services.account_label import label_for
+from app.services.cost_categories import check_choice
 from app.services.settings_service import use_account_numbers
 from app.routes._roles import require_admin
 
@@ -660,6 +662,20 @@ def _in_company_words(db: Session, accounts):
     return out
 
 
+def _check_cost_category(db: Session, category_id, current, account_type) -> None:
+    """The cost category costs entered to an account start in (#1206): on an
+    expense or cost of goods sold account, one that is in use."""
+    if category_id is None or category_id == current:
+        return
+    if account_type not in (AccountType.EXPENSE, AccountType.COGS):
+        raise HTTPException(
+            status_code=400,
+            detail="A cost category goes on an expense or cost of goods sold "
+            "account: it is where the costs entered there start.",
+        )
+    check_choice(db, category_id, current)
+
+
 def check_new_account(db: Session, data: AccountCreate) -> None:
     """The chart's rules for a new account, as POST /api/accounts applies
     them: the bank kind for the type, the detail type (a sub-account's from
@@ -685,6 +701,7 @@ def check_new_account(db: Session, data: AccountCreate) -> None:
         db.get(Account, data.parent_id) if data.parent_id else None, data.account_type
     )
     _reject_reserved_number(db, data.account_number, data.name, data.account_type)
+    _check_cost_category(db, data.cost_category_id, None, data.account_type)
 
 
 @router.post("", response_model=AccountResponse, status_code=201)
@@ -807,6 +824,12 @@ def update_account(account_id: int, data: AccountUpdate, db: Session = Depends(g
         )
     _check_bank_kind_kept(db, account, fields)
     refuse_account_change(db, account, fields)  # a trust account (#1696)
+    _check_cost_category(
+        db,
+        fields.get("cost_category_id"),
+        account.cost_category_id,
+        fields.get("account_type", account.account_type),
+    )
     retyped_subs = _update_detail_type(db, account, fields)
     # 1100, 2000 and the other control accounts are found by number and
     # stand alone: they take no new parent (#416); out from under one they

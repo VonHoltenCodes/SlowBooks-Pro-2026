@@ -12,7 +12,7 @@ from sqlalchemy import func as sqlfunc
 from app.database import get_db
 from app.services.accounting import _q, taxable_subtotal
 from app.models.accounts import Account, AccountType
-from app.models.invoices import Invoice, InvoiceStatus
+from app.models.invoices import INVOICE_NOT_POSTED, Invoice, InvoiceStatus
 from app.models.contacts import Vendor
 from app.routes.reports._router import router
 from app.services.payment_terms import document_due_date
@@ -121,7 +121,7 @@ def sales_tax_report(
         db.query(Invoice)
         .options(joinedload(Invoice.customer))
         .filter(Invoice.date >= start_date, Invoice.date <= end_date)
-        .filter(Invoice.status != InvoiceStatus.VOID)
+        .filter(Invoice.status.notin_(INVOICE_NOT_POSTED))
         .all()
     )
     # A write-off forgives a balance to Bad Debt; it returns no goods and

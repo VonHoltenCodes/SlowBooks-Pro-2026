@@ -68,6 +68,8 @@ class ItemCreate(StrictModel):
     quantity_on_hand: Decimal = Decimal("0")
     reorder_point: Decimal = Decimal("0")
     asset_account_id: Optional[int] = None
+    # The cost category a line on it starts in (#1206).
+    cost_category_id: Optional[int] = None
     # The date the opening stock is booked (books set up as of 12/31 want it
     # in that period, not today). Only used on create and only when stock is
     # posted; defaults to today in the service.
@@ -91,6 +93,7 @@ class ItemUpdate(StrictModel):
     track_inventory: Optional[bool] = None
     reorder_point: Optional[Decimal] = None
     asset_account_id: Optional[int] = None
+    cost_category_id: Optional[int] = None
 
 
 class ItemResponse(BaseModel):
@@ -110,6 +113,7 @@ class ItemResponse(BaseModel):
     reorder_point: Decimal
     avg_cost: Decimal
     asset_account_id: Optional[int]
+    cost_category_id: Optional[int] = None
     created_at: datetime
     updated_at: datetime
     # The item's own "Discount or concession" flag (#639).

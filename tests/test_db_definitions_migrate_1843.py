@@ -82,6 +82,24 @@ def _acme(engine) -> tuple:
         )
 
 
+def _first_ones(engine) -> dict:
+    """The views and triggers that need nothing a later migration added: the
+    cash basis came with a column of its own, and what a payment settled of a
+    journal line (#1288) with two tables, which PostgreSQL wants there before
+    a view that reads them, or reads a view that does."""
+    early, later = {}, {"payment_ledger_applications"}
+    for (kind, name), sql in db_definitions._statements(engine.dialect.name).items():
+        if name.startswith("sbp_cash_") or any(word in sql for word in later):
+            later.add(name)
+        else:
+            early[(kind, name)] = sql
+    # the ones that read a rebuilt table are still among them
+    assert {("view", "sbp_invoice_settlement"), ("view", "sbp_bill_settlement")} <= set(
+        early
+    )
+    return early
+
+
 def _walk(url):
     engine = sa.create_engine(url)
     yes, no = ("1", "0") if engine.dialect.name == "sqlite" else ("true", "false")
@@ -92,13 +110,8 @@ def _walk(url):
         with engine.begin() as conn:
             for sql in BOOKS:
                 conn.execute(sa.text(sql.format(t=yes, f=no)))
-            # as a build that knows them would have left the file; the cash
-            # basis came with a column of its own, after them
-            early = {
-                key: sql
-                for key, sql in db_definitions._statements(engine.dialect.name).items()
-                if not key[1].startswith("sbp_cash_")
-            }
+            # as a build that knows them would have left the file
+            early = _first_ones(engine)
             for sql in early.values():
                 conn.execute(sa.text(sql))
         assert _views(engine, early) == {n for kind, n in early if kind == "view"}

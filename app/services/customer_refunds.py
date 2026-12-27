@@ -172,16 +172,19 @@ def refuse_if_refunded(db: Session, kind: str, document_id: int, doing: str) -> 
     )
 
 
-def claim(db: Session, model, row_id: int, busy: str) -> None:
+def claim(
+    db: Session, model, row_id: int, busy: str, column: str = "discount_override"
+) -> None:
     """Write the row before anything is read (#665). On SQLite the write
     opens the transaction and takes the database's write lock, so a second
     request waits here for the first to commit and reads what it posted;
     on PostgreSQL it is the row's lock. The value is left as it was."""
     from sqlalchemy.exc import OperationalError
 
+    same = getattr(model, column)
     try:
         db.query(model).filter(model.id == row_id).update(
-            {model.discount_override: model.discount_override},
+            {same: same},
             synchronize_session=False,
         )
     except OperationalError as e:
@@ -209,15 +212,13 @@ def _locked(db: Session, kind: str, document_id: int):
 
 
 def payment_credit(db: Session, payment: Payment) -> Decimal:
-    """What is left of a payment as a credit: its amount less what it paid on
-    invoices and what was refunded."""
-    from app.services.returned_checks import is_returned
+    """What is left of a payment as a credit, by its definition
+    (sbp_payment_remaining): its amount less what it paid on invoices and
+    journal lines and what was refunded."""
+    from app.services.ledger_applications import unapplied
 
-    if payment.is_voided or is_returned(db, payment.id):
-        return ZERO
-    applied = sum((Decimal(str(a.amount)) for a in payment.allocations), ZERO)
-    left = Decimal(str(payment.amount)) - applied
-    return max(_q(left - refunded_amount(db, PAYMENT_REFUND, payment.id)), ZERO)
+    db.flush()
+    return max(unapplied(db, [payment.id]).get(payment.id, ZERO), ZERO)
 
 
 def _available(db: Session, kind: str, doc) -> Decimal:

@@ -660,6 +660,17 @@ def reclassify(
                 }
             )
             continue
+        if not same_account and job_cost_billing.line_posted_back(db, line, bill_line):
+            skipped.append(
+                {
+                    "line_id": line_id,
+                    "reason": (
+                        f"billed to the {t('job')}'s {t('customer')} on an "
+                        "invoice that posted it back to this account"
+                    ),
+                }
+            )
+            continue
         if (
             not same_cost
             and same_job

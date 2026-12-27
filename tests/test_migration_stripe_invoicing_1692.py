@@ -10,7 +10,7 @@ from app.models.stripe_invoices import StripeInvoice, StripeInvoiceCredit
 from tests.test_migration_w2_box12_1728 import _cfg
 from tests.test_tax_rate_not_null_1366 import postgres_url  # noqa: F401
 
-PREV = "c1843e7a4b20"
+PREV = "d2340a6c51f7"
 REVISION = "d1692a5c3e70"
 ADDED = {
     "customers": {"stripe_customer_id", "stripe_customer_livemode"},
