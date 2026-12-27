@@ -20,7 +20,7 @@ and for PostgreSQL:
   every start.
 
 A paid, partial or open status follows the money when a trigger moves it;
-a draft, sent or void one is a person's, and stays.
+an unsent, sent, draft or void one is a person's, and stays.
 
 Installed, compared and dropped with the views by db_definitions.
 """
@@ -58,6 +58,10 @@ _DRAFT_BILL = (
     "THEN ROUND({v}.total - {v}.retainage_held - {v}.amount_paid, 2) "
     "ELSE {v}.balance_due END"
 )
+# A draft invoice the same; what it releases of the retainage is on top.
+_DRAFT_INVOICE = _DRAFT_BILL.replace(
+    "{v}.retainage_held", "{v}.retainage_held + {v}.retainage_released"
+)
 _APPLIED = "CASE WHEN {d}.status = 'VOID' THEN 0 ELSE {v}.amount_applied END"
 _CREDIT_STATUS = (
     "CASE WHEN {d}.status = 'VOID' THEN {d}.status "
@@ -84,10 +88,10 @@ KEPT = {
             "invoices",
             "sbp_invoice_settlement",
             "invoice_id",
-            {"amount_paid": "{v}.amount_paid", "balance_due": "{v}.balance_due"},
-            status=_document_status("SENT", ("VOID",)),
+            {"amount_paid": "{v}.amount_paid", "balance_due": _DRAFT_INVOICE},
+            status=_document_status("SENT", ("VOID", "DRAFT")),
             reads=("total", "retainage_held", "retainage_released"),
-            outside=("VOID",),
+            outside=("VOID", "DRAFT"),
         ),
         Kept(
             "bills",

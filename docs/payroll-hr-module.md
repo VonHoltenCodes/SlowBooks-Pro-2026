@@ -211,7 +211,7 @@ the header and a tamper-evident audit hash in the footer. The SPA's
 | `GET, POST /api/payroll/forms/w2/{emp_id}/pdf?year=YYYY` | W-2 PDF + `document_audits` row |
 | `POST /api/payroll/forms/w3/{year}` | W-3 aggregate across all active employees (JSON) |
 | `GET, POST /api/payroll/forms/w3/{year}/pdf` | W-3 PDF |
-| `POST /api/payroll/forms/940/{year}` | Form 940 FUTA — first $7,000 per employee at 0.6% (6.0% less the full state credit). `total_payments` (line 3) is every payment, with what the company paid into employees' benefits (the employer side of every benefit code and union fund); `exempt_payments` is what FUTA does not tax, those amounts and the pay over $7,000 (the form's lines 4 and 5 together). When the company's state is a credit-reduction state for the year (Schedule A: California 1.2% and the U.S. Virgin Islands 4.5% for 2025; for 2026 California 1.5% and the Virgin Islands nothing, having repaid its advances before November 10, 2026, per the Department of Labor's final determination, #809), the form adds line 11 and line 12 for it (2.31.3); every employee's wages are treated as paid in the company's state. Each later year's row is added when the Department of Labor posts its final list in November (JSON); `credit_reduction` (line 11), `credit_reduction_state` and `credit_reduction_rate` are the same as `GET /api/tax-forms/940`'s, and read `0.00`, null and `0` for a state with no reduction that year (#810) |
+| `POST /api/payroll/forms/940/{year}` | Form 940 FUTA — first $7,000 per employee at 0.6% (6.0% less the full state credit). `total_payments` (line 3) is every payment, with what the company paid into employees' benefits (the employer side of every benefit code and union fund); `exempt_payments` is what FUTA does not tax, those amounts and the pay over $7,000 (the form's lines 4 and 5 together). `line_4_exempt_payments`, `line_5_over_wage_base` and `line_6_subtotal` are lines 4, 5 and 6 apart, and `line_4_boxes` lists the boxes to check, each with its amount and the payments it is for (see [Form 940, boxes 4a to 4e](#form-940-boxes-4a-to-4e)). `opening_payments_undivided` is the part of line 5 from opening balances already at the wage base. When the company's state is a credit-reduction state for the year (Schedule A: California 1.2% and the U.S. Virgin Islands 4.5% for 2025; for 2026 California 1.5% and the Virgin Islands nothing, having repaid its advances before November 10, 2026, per the Department of Labor's final determination, #809), the form adds line 11 and line 12 for it (2.31.3); every employee's wages are treated as paid in the company's state. Each later year's row is added when the Department of Labor posts its final list in November (JSON); `credit_reduction` (line 11), `credit_reduction_state` and `credit_reduction_rate` are the same as `GET /api/tax-forms/940`'s, and read `0.00`, null and `0` for a state with no reduction that year (#810) |
 | `GET, POST /api/payroll/forms/940/{year}/pdf` | Form 940 PDF |
 | `POST /api/payroll/forms/941/{year}/{quarter}` | Quarterly Form 941 figures: lines 1-3, 5a-5e, 6, 7 and 12 (JSON); a quarter other than 1 to 4 is a 422, "Quarter must be 1, 2, 3 or 4.", as a year outside 1900 to 9999 is (#810; it was a 400), here and on `/api/tax-forms` (941, SUI, liability). Deposits and balance due (lines 11-13), Schedule B and Form 941-X are not produced |
 | `GET /api/tax-forms/941?year=&quarter=` | The same figures under the 941 PDF's own names, and `company`: the employer's `name`, `address`, `city`, `state`, `zip` and `ein`, as the PDF prints them (#1753) |
@@ -227,6 +227,33 @@ the header and a tamper-evident audit hash in the footer. The SPA's
   response
 
 ---
+
+### Form 940, boxes 4a to 4e
+
+`compute_940` (`app/services/tax_forms/form_940.py`) puts each exempt payment
+in the box the first rule that fits gives it. The kinds are the ones the 2026
+Instructions for Form 940 name for line 4.
+
+| Payment | Box |
+|---------|-----|
+| What the company pays under a benefit code whose W-2 box 12 code (the employer's, else the employee's) is W or DD | 4a Fringe benefits |
+| ... is C | 4b Group-term life insurance |
+| ... is D, E, F, G, H, S, Y, AA, BB or EE | 4c Retirement/Pension |
+| ... is T or P (line 4's instructions name neither) | 4e Other |
+| ... with no box 12 code, on a standard code: `HEALTH_ER` | 4a |
+| ... `GTL` | 4b |
+| ... `401K`, `SIMPLE`, `ROTH401K` | 4c |
+| ... on any other pre-tax code that reduces FICA wages (Section 125) | 4a |
+| ... on any other code, and every union fund | 4e, by name |
+| An employee's own pre-tax amount that reduces FICA wages | 4a, unless its box 12 code says another box |
+| An earnings line FUTA does not apply to, of a type kept for S corporation shareholders and not paid in cash (their health premium) | 4a |
+| Any other earnings line FUTA does not apply to | 4e, by name |
+| An opening balance's pay under the wage base that was not FUTA wages, past what its benefit rows show | 4e, as "kind not entered" |
+
+An employee's 401(k) deferral is FUTA wages and is on neither line. Nothing in
+SlowBooks Pro marks dependent care, so 4d is never named: a dependent care
+account set up as a Section 125 code is under 4a, by name. The worksheet
+prints the payments beside each box, so a wrong one can be seen and moved.
 
 ## Self-service portal
 
@@ -502,7 +529,13 @@ Who reads it, each on purpose:
   941 line equals line 12.
 - **940**: payments and FUTA tax for the year; FUTA wages fill the $7,000
   first. The employer amounts of its benefits are on lines 3 and 4, but not
-  one taxable to the employee, which is in the opening's gross.
+  one taxable to the employee, which is in the opening's gross. Its gross
+  less its FUTA wages is exempt pay (line 4) or pay over $7,000 (line 5).
+  With FUTA wages under $7,000 nothing was over, so all of it is line 4. At
+  $7,000 the stored totals cannot say: the exempt amounts in its benefit
+  rows go on line 4, and the rest goes on line 5 and is totaled in
+  `opening_payments_undivided`, which the worksheet prints in a note. Lines
+  6 and 7 are the same either way.
 - **W-2 / W-3**: every quarter; boxes 3 and 5 from the taxable wages, 16 and
   17 from the state rows. Boxes 15-17 go one line per state (stubs by the
   state they were worked in, the opening's state rows by theirs; no state
@@ -526,6 +559,8 @@ Who reads it, each on purpose:
   One generated with pre-tax deductions still on line 2 is compared that way
   (`pretax_on_line_2`), and the sentence gives both figures; so is a 940
   generated without the employer's benefit payments (`employer_paid=False`).
+  A 940 generated with lines 4 and 5 as one figure is compared that way
+  (`without_lines_4_to_6`), and the sentence gives the two.
 - Not counted: benefit remittances, the pay-run list, NACHA and the payroll
   journal.
 

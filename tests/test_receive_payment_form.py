@@ -8,7 +8,7 @@ Explore 2.17.3:
   money left over is kept as a credit only when the user ticks a box that
   says so. Credits the customer already holds are offered for applying.
 - skytech W-M5: Receive Payment listed only sent and partial invoices, so a
-  draft — which already posts to A/R — could not be paid on the normal
+  one not marked sent — in A/R all the same — could not be paid on the normal
   screen, while Batch Payments and credit-memo Apply listed it.
 - skytech W-M9 / F12: Print Check on a RECEIVED payment printed a check
   payable to the customer for the money they paid us, its stub listing
@@ -132,7 +132,7 @@ def test_money_left_over_is_kept_only_when_the_box_is_ticked(probe):
     assert '<input type="checkbox" id="keep-credit">' in form
 
 
-def test_drafts_are_listed_oldest_first_and_voids_are_not(probe):
+def test_unsent_ones_are_listed_oldest_first_and_voids_are_not(probe):
     assert probe["open"]["ids"] == [1, 5, 3]
     js = _read("payments.js")
     load = js[js.index("async loadInvoices(") : js.index("_autoApply() {")]
@@ -140,7 +140,7 @@ def test_drafts_are_listed_oldest_first_and_voids_are_not(probe):
     assert "/invoices?customer_id=${customerId}&open_only=true&billed_to=true`" in load
 
 
-def test_a_draft_invoice_can_be_paid(client, seed_accounts, seed_customer):
+def test_an_invoice_not_marked_sent_can_be_paid(client, seed_accounts, seed_customer):
     r = client.post(
         "/api/invoices",
         json={
@@ -151,7 +151,7 @@ def test_a_draft_invoice_can_be_paid(client, seed_accounts, seed_customer):
         },
     )
     inv = r.json()
-    assert inv["status"] == "draft"
+    assert inv["status"] == "open"
     r = client.post(
         "/api/payments",
         json={

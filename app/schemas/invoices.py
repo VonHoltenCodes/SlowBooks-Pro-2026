@@ -164,6 +164,20 @@ class InvoiceLineCreate(StrictModel):
     billed_costs: Optional[list[BilledCostIn]] = Field(
         None, description=BILLED_COSTS_DESCRIPTION
     )
+    cost_category_id: Optional[int] = Field(
+        None,
+        description="The cost category the line is in (GET "
+        "/api/cost-categories, #1206). It prints under the category's "
+        "heading, and a cost it bills posts as the category says. null is "
+        "none. Left out, a line sent back on an edit keeps its category, "
+        "and a new line takes the one its costs or its item start in.",
+    )
+    is_category_markup: Optional[bool] = Field(
+        None,
+        description="true when the line is the category's markup on a line "
+        "of its own: it prints after the category's subtotal and posts to "
+        "the category's markup account. It bills no cost itself.",
+    )
 
     _cost_type = field_validator("cost_type")(clean_line_cost_type)
 
@@ -203,6 +217,13 @@ class InvoiceLineResponse(BaseModel):
     cost_type: Optional[str] = None
     is_taxable: bool = True
     line_order: int
+    cost_category_id: Optional[int] = None
+    cost_category_name: Optional[str] = Field(
+        None,
+        description="The heading the line prints under: its cost category's "
+        "name when the line was saved (#1206).",
+    )
+    is_category_markup: bool = False
     billed_costs: list[BilledCostOut] = Field(
         default_factory=list,
         description="Bill job costs (#1206): the job costs this line bills, "
@@ -223,6 +244,16 @@ NO_ONLINE_PAYMENT_DESCRIPTION = (
     "A payment entered in the app or through POST /api/payments applies to "
     "it by its invoice id as usual. False (the default) is an ordinary "
     "invoice; turned off again, the invoice gets a new link."
+)
+
+
+NEW_STATUS_DESCRIPTION = (
+    'Left out (or "open"), the invoice is posted to the books as it is saved, '
+    'as always. "draft" saves it without posting: it takes its number, and '
+    "nothing is owed, no income, tax, stock or job cost moves, and it can be "
+    "edited or deleted until POST /api/invoices/{invoice_id}/post posts it on "
+    "its own date. The other statuses come from what happens to the invoice "
+    "and are not taken here."
 )
 
 
@@ -251,6 +282,7 @@ class InvoiceCreate(StrictModel):
     # The Ship To's country; left out, the customer's ship country, as a
     # ship street left out is the customer's (2.31.1 gate, round 3).
     ship_to_country: Optional[str] = Field(None, max_length=100)
+    status: Optional[InvoiceStatus] = Field(None, description=NEW_STATUS_DESCRIPTION)
     tax_rate: NewTaxRate = None
     notes: Optional[str] = None
     class_id: Optional[int] = None
@@ -279,6 +311,16 @@ class InvoiceCreate(StrictModel):
     # Files attached on the form before this first save (#881, as #796):
     # the ids POST /api/attachments/pending gave.
     pending_attachments: PendingAttachmentIds = []
+
+    @field_validator("status")
+    @classmethod
+    def _draft_or_open(cls, v):
+        if v not in (None, InvoiceStatus.DRAFT, InvoiceStatus.OPEN):
+            raise ValueError(
+                'a new invoice\'s status is "draft" (saved, not posted) or left '
+                "out (posted)"
+            )
+        return v
 
     @field_validator("lines")
     @classmethod

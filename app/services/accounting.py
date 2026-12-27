@@ -284,6 +284,12 @@ def create_journal_entry(
 
         check_closing_date(db, txn_date)
 
+    # An entry a payment is applied to (#1288) is not voided under it.
+    if (source_type or "").endswith("_void"):
+        from app.services.ledger_applications import refuse_void_while_applied
+
+        refuse_void_while_applied(db, source_type, source_id)
+
     # A trust account (#1696) takes a deal's own receipts and payments only,
     # whichever part of the program is posting.
     from app.services.trust import refuse_outside_a_deal

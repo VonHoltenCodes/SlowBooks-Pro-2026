@@ -5,7 +5,7 @@ const fs = require('fs'), vm = require('vm');
 const invoices = [
   { id: 1, invoice_number: '1001', customer_id: 7, customer_name: 'Acme Diner', status: 'sent', balance_due: 100, currency: 'USD', due_date: '2026-10-01' },
   { id: 2, invoice_number: '1002', customer_id: 8, customer_name: 'Bäckerei Müller', status: 'sent', balance_due: 850, currency: 'EUR', due_date: '2026-10-01' },
-  { id: 3, invoice_number: '1003', customer_id: 7, customer_name: 'Acme Diner', status: 'draft', balance_due: 40, currency: null, due_date: '2026-10-01' },
+  { id: 3, invoice_number: '1003', customer_id: 7, customer_name: 'Acme Diner', status: 'open', balance_due: 40, currency: null, due_date: '2026-10-01' },
   { id: 4, invoice_number: '1004', customer_id: 7, customer_name: 'Acme Diner', status: 'paid', balance_due: 0, currency: 'USD', due_date: '2026-10-01' },
 ];
 const ctx = {

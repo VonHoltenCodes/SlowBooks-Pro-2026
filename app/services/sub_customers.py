@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session
 
 from app.models.contacts import Customer
 from app.models.credit_memos import CreditApplication, CreditMemo, CreditMemoStatus
-from app.models.invoices import Invoice, InvoiceStatus
+from app.models.invoices import INVOICE_NOT_POSTED, Invoice
 from app.models.payments import Payment, PaymentAllocation
 
 
@@ -288,7 +288,7 @@ def parent_money_on_open_invoices(db: Session, sub: Customer) -> list[dict]:
         inv.id: inv
         for inv in db.query(Invoice).filter(
             Invoice.customer_id == sub.id,
-            Invoice.status != InvoiceStatus.VOID,
+            Invoice.status.notin_(INVOICE_NOT_POSTED),
             Invoice.balance_due > 0,
         )
     }
@@ -385,7 +385,7 @@ def billed_subs_owing(db: Session, parent_id: int) -> list[dict]:
         .filter(
             Customer.parent_customer_id == parent_id,
             Customer.bill_with_parent.is_(True),
-            Invoice.status != InvoiceStatus.VOID,
+            Invoice.status.notin_(INVOICE_NOT_POSTED),
             Invoice.balance_due > 0,
         )
         .order_by(Customer.name, Invoice.invoice_number)

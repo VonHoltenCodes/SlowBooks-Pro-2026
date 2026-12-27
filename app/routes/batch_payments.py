@@ -13,6 +13,7 @@ from typing import Optional
 from app.database import get_db
 from app.models.payments import Payment, PaymentAllocation
 from app.models.invoices import Invoice
+from app.services.draft_invoices import refuse_if_draft
 from app.models.contacts import Customer
 from app.services.sub_customers import pays_for
 from app.services.donor_documents import invoice_name
@@ -130,6 +131,7 @@ def create_batch_payment(data: BatchPaymentCreate, db: Session = Depends(get_db)
                 raise HTTPException(
                     status_code=404, detail=f"Invoice {alloc.invoice_id} not found"
                 )
+            refuse_if_draft(db, invoice)
             # Each line's payment is recorded for its customer_id, so the
             # invoice must be that customer's (#189). The batch is one commit:
             # a refused line writes nothing for any customer.

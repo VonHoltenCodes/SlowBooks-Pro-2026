@@ -4,7 +4,11 @@ from app.models.items import Item
 from app.models.transactions import Transaction, TransactionLine
 from app.models.invoices import Invoice, InvoiceLine
 from app.models.estimates import Estimate, EstimateLine
-from app.models.payments import Payment, PaymentAllocation
+from app.models.payments import (
+    Payment,
+    PaymentAllocation,
+    PaymentLedgerApplication,
+)
 from app.models.banking import BankAccount, BankTransaction, Reconciliation
 from app.models.settings import Settings
 from app.models.classes import TxnClass  # noqa: F401 — registers the table
@@ -54,7 +58,13 @@ from app.models.api_tokens import ApiToken  # noqa: F401 — registers the table
 
 # Phase 2: Accounts Payable
 from app.models.purchase_orders import PurchaseOrder, PurchaseOrderLine
-from app.models.bills import Bill, BillLine, BillPayment, BillPaymentAllocation
+from app.models.bills import (
+    Bill,
+    BillLine,
+    BillPayment,
+    BillPaymentAllocation,
+    BillPaymentLedgerApplication,
+)
 from app.models.credit_memos import CreditMemo, CreditMemoLine, CreditApplication
 from app.models.vendor_credits import (
     VendorCredit,
@@ -63,6 +73,9 @@ from app.models.vendor_credits import (
 )
 
 # Phase 3: Productivity
+from app.models.cost_categories import (  # noqa: F401 — registers the table
+    CostCategory,
+)
 from app.models.payment_terms import PaymentTerm  # noqa: F401 — registers the table
 from app.models.recurring import RecurringInvoice, RecurringInvoiceLine
 from app.models.memorized import (  # noqa: F401 — registers the tables
@@ -150,6 +163,7 @@ __all__ = [
     "EstimateLine",
     "Payment",
     "PaymentAllocation",
+    "PaymentLedgerApplication",
     "BankAccount",
     "BankTransaction",
     "Reconciliation",
@@ -163,6 +177,7 @@ __all__ = [
     "BillLine",
     "BillPayment",
     "BillPaymentAllocation",
+    "BillPaymentLedgerApplication",
     "CreditMemo",
     "CreditMemoLine",
     "CreditApplication",

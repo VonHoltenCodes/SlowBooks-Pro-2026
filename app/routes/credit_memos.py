@@ -22,6 +22,7 @@ from app.models.credit_memos import (
     CreditApplication,
 )
 from app.models.invoices import Invoice, InvoiceStatus
+from app.services.draft_invoices import refuse_if_draft
 from app.models.contacts import Customer
 from app.models.items import Item
 from app.schemas.credit_memos import (
@@ -191,6 +192,7 @@ def create_credit_memo(data: CreditMemoCreate, db: Session = Depends(get_db)):
         original = db.get(Invoice, data.original_invoice_id)
         if original is None:
             raise HTTPException(status_code=404, detail="Invoice not found")
+        refuse_if_draft(db, original)
         # The customer's own invoice, or one of a sub-customer billed with
         # it (#638): a credit is routed the way a payment is.
         refuse_unless_pays_for(db, data.customer_id, original, "credit memo")
@@ -389,6 +391,7 @@ def apply_credit(
 
     # the document by its own name: a nonprofit's pledge is a Pledge
     doc = invoice_name(invoice, terms_from_db(db))
+    refuse_if_draft(db, invoice)
     if invoice.status == InvoiceStatus.VOID:
         raise HTTPException(
             status_code=400,

@@ -48,6 +48,15 @@ RECORD = (
 )
 
 
+def _no_triggers(conn, engine):
+    """Nothing keeps a stored figure from here on, as in an older version."""
+    for kind, name in db_triggers.statements(engine.dialect.name):
+        if kind == "trigger":
+            table = conn.dialect.name == "postgresql"
+            on = f" ON {_table_of(engine, name)}" if table else ""
+            conn.exec_driver_sql(f"DROP TRIGGER {name}{on}")
+
+
 def _older(url, off=True):
     """A company file with nothing keeping its stored figures. In a closed
     period and in an open one: an invoice stored as paid with no payment, one
@@ -56,11 +65,7 @@ def _older(url, off=True):
     engine = sa.create_engine(url)
     Base.metadata.create_all(engine)
     with engine.begin() as conn:
-        for kind, name in db_triggers.statements(engine.dialect.name):
-            if kind == "trigger":
-                table = conn.dialect.name == "postgresql"
-                on = f" ON {_table_of(engine, name)}" if table else ""
-                conn.exec_driver_sql(f"DROP TRIGGER {name}{on}")
+        _no_triggers(conn, engine)
 
         def add(model, **values):
             made = conn.execute(sa.insert(model.__table__).values(**values))
@@ -272,6 +277,63 @@ def test_every_stored_figure_is_brought_to_its_definition_once(url):
         with new_session() as db:
             assert realign.bring_to_definition(db) is None
         assert _rows(engine, *tables) == after
+    finally:
+        engine.dispose()
+
+
+def test_an_open_invoice_follows_its_payments_and_a_draft_is_left_alone(url):
+    """An invoice an older version called Draft is in the books and reads
+    Open by now: it follows what was paid on it like any other. A draft,
+    which is not in the books, keeps what it will come to."""
+    engine, ids = _older(url)
+    try:
+        with engine.begin() as conn:
+            _no_triggers(conn, engine)
+            customer = conn.execute(sa.select(Customer.__table__.c.id)).scalar()
+
+            def invoice(number, status):
+                made = conn.execute(
+                    sa.insert(Invoice.__table__).values(
+                        invoice_number=f"later-{number}",
+                        customer_id=customer,
+                        date=OPEN,
+                        total=100,
+                        status=status,
+                        amount_paid=0,
+                        balance_due=100,
+                    )
+                )
+                return made.inserted_primary_key[0]
+
+            untouched, paid_on, draft = (
+                invoice(1, "OPEN"),
+                invoice(2, "OPEN"),
+                invoice(3, "DRAFT"),
+            )
+            pay = conn.execute(
+                sa.insert(Payment.__table__).values(
+                    customer_id=customer, date=OPEN, amount=25
+                )
+            ).inserted_primary_key[0]
+            conn.execute(
+                sa.insert(PaymentAllocation.__table__).values(
+                    payment_id=pay, invoice_id=paid_on, amount=25
+                )
+            )
+            db_definitions.install(conn)
+        new_session = sessionmaker(bind=engine)
+        assert company_startup.run(new_session) == []
+        assert _figures(engine, Invoice, untouched) == (0, 100, "open")
+        assert _figures(engine, Invoice, paid_on) == (25, 75, "partial")
+        assert _figures(engine, Invoice, draft) == (0, 100, "draft")
+        with new_session() as db:
+            said = {
+                r.record_id
+                for r in db.query(AuditLog).filter(
+                    AuditLog.source.like("update:%"), AuditLog.table_name == "invoices"
+                )
+            }
+        assert paid_on in said and untouched not in said and draft not in said
     finally:
         engine.dispose()
 

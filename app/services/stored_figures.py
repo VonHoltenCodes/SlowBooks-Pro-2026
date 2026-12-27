@@ -26,7 +26,7 @@ from app import db_definitions as defs, db_triggers
 from app.models.accounts import Account
 from app.models.bills import Bill, BillStatus
 from app.models.credit_memos import CreditMemo, CreditMemoStatus
-from app.models.invoices import Invoice, InvoiceStatus
+from app.models.invoices import INVOICE_NOT_POSTED, Invoice
 from app.models.items import Item
 from app.models.vendor_credits import VendorCredit, VendorCreditStatus
 
@@ -175,7 +175,7 @@ def invoices(db: Session, as_of: Optional[date] = None) -> list[Difference]:
         defs.invoice_settlement,
         "invoice_id",
         (("amount_paid", "amount_paid"), ("balance_due", "balance_due")),
-        where=(Invoice.status != InvoiceStatus.VOID,),
+        where=(Invoice.status.notin_(INVOICE_NOT_POSTED),),
         order=(Invoice.date, Invoice.id),
         as_of=as_of,
     )

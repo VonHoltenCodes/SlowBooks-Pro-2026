@@ -753,7 +753,9 @@ def _post_installment(
     if invoice is None:
         return None
 
-    for rline, cline in zip(lines, copied):
+    from app.services.cost_categories import item_fields
+
+    for rline, cline, in_category in zip(lines, copied, item_fields(db, lines)):
         db.add(
             InvoiceLine(
                 invoice_id=invoice.id,
@@ -764,6 +766,7 @@ def _post_installment(
                 is_taxable=cline.is_taxable,
                 amount=_q(Decimal(str(rline.quantity)) * Decimal(str(rline.rate))),
                 line_order=rline.line_order,
+                **in_category,
             )
         )
 

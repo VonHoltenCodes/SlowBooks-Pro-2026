@@ -177,7 +177,14 @@ def generate_form_940(
     taxable wages times the company's state's credit reduction rate for the
     year, with `credit_reduction_state` and `credit_reduction_rate` beside
     it (null, "0.00" and "0" when the state has none that year, #810), and
-    `total_futa_tax_after_adjustments` is line 12."""
+    `total_futa_tax_after_adjustments` is line 12.
+
+    `line_4_exempt_payments`, `line_5_over_wage_base` and `line_6_subtotal`
+    are lines 4, 5 and 6; `exempt_payments` is lines 4 and 5 together.
+    `line_4_boxes` lists the boxes to check, 4a to 4e, each with its amount
+    and the payments it is for. `opening_payments_undivided` is the part of
+    line 5 from opening balances already at the wage base, entered as totals:
+    exempt pay in it cannot be told apart."""
     # Thin wrapper over compute_940 — the same service the /pdf endpoint uses.
     # It applies the $7,000 per-employee FUTA wage base across the year's pay
     # stubs in a single pass and reports the actual withheld FUTA tax.
@@ -188,6 +195,20 @@ def generate_form_940(
         "box_2": str(data["total_futa_tax"]),  # FUTA tax for the year
         "total_payments": str(data["total_payments"]),
         "exempt_payments": str(data["exempt_payments"]),
+        "line_4_exempt_payments": str(data["line_4_exempt_payments"]),
+        "line_4_boxes": [
+            {
+                **box,
+                "amount": str(box["amount"]),
+                "payments": [
+                    {**p, "amount": str(p["amount"])} for p in box["payments"]
+                ],
+            }
+            for box in data["line_4_boxes"]
+        ],
+        "line_5_over_wage_base": str(data["line_5_over_wage_base"]),
+        "line_6_subtotal": str(data["line_6_subtotal"]),
+        "opening_payments_undivided": str(data["opening_payments_undivided"]),
         # Line 11 / 12, as GET /api/tax-forms/940 carries them for a
         # credit-reduction state employer; always here, at zero otherwise
         # (#810: it read "0" with no state or rate beside it).

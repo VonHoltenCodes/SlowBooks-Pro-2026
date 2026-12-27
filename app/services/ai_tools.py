@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session
 from app.models.accounts import Account
 from app.models.bills import Bill, BillLine, BillPayment, BillStatus
 from app.models.contacts import Customer, Vendor
-from app.models.invoices import Invoice, InvoiceStatus
+from app.models.invoices import INVOICE_NOT_POSTED, Invoice, InvoiceStatus
 from app.models.payments import Payment
 from app.models.transactions import Transaction
 
@@ -392,7 +392,7 @@ def get_tax_summary(
     """Get tax-relevant summary: sales tax collected, expense totals by category."""
     # Sum of tax amounts on invoices in the period (sales tax collected); a
     # void invoice collected none
-    q = db.query(Invoice).filter(Invoice.status != InvoiceStatus.VOID)
+    q = db.query(Invoice).filter(Invoice.status.notin_(INVOICE_NOT_POSTED))
     sd = ed = None
     if start_date:
         try:
@@ -451,8 +451,8 @@ def get_sales_by_customer(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Get total sales (paid invoices) grouped by customer."""
-    q = db.query(Invoice)
+    """Get total sales grouped by customer; a draft is not a sale yet."""
+    q = db.query(Invoice).filter(Invoice.status != InvoiceStatus.DRAFT)
 
     if start_date:
         try:
@@ -727,8 +727,11 @@ TOOLS: Dict[str, Dict[str, Any]] = {
                 },
                 "status": {
                     "type": "string",
-                    "enum": ["draft", "sent", "partial", "paid", "void"],
-                    "description": "Invoice status",
+                    "enum": ["draft", "open", "sent", "partial", "paid", "void"],
+                    "description": (
+                        "Invoice status. open: posted, not marked sent. draft: "
+                        "saved and not posted, so nothing is owed on it."
+                    ),
                 },
                 "limit": {
                     "type": "integer",

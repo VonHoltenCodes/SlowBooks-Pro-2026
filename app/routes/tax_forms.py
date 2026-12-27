@@ -79,6 +79,14 @@ def get_941_pdf(year: TaxYear, quarter: TaxQuarter, db: Session = Depends(get_db
 # --- Form 940 — annual FUTA ------------------------------------------------
 @router.get("/940")
 def get_940(year: TaxYear, db: Session = Depends(get_db)):
+    """Form 940 (FUTA) for the year. `total_payments` is line 3;
+    `line_4_exempt_payments`, `line_5_over_wage_base` and `line_6_subtotal`
+    are lines 4, 5 and 6, and `exempt_payments` is lines 4 and 5 together;
+    `futa_taxable_wages` is line 7. `line_4_boxes` lists the boxes to check,
+    4a to 4e, each with its amount and the payments it is for.
+    `opening_payments_undivided` is the part of line 5 from opening balances
+    already at the wage base, entered as totals: exempt pay in it cannot be
+    told apart."""
     return form_940.compute_940(db, year)
 
 

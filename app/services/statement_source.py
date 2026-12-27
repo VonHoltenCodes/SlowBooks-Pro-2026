@@ -20,7 +20,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.credit_memos import CreditApplication, CreditMemo, CreditMemoStatus
-from app.models.invoices import Invoice, InvoiceStatus
+from app.models.invoices import INVOICE_NOT_POSTED, Invoice
 from app.models.payments import Payment, PaymentAllocation
 
 ZERO = Decimal("0")
@@ -73,7 +73,7 @@ class StatementSource:
 
     def _invoice_query(self):
         return self.db.query(Invoice).filter(
-            Invoice.status != InvoiceStatus.VOID, Invoice.date <= self.as_of
+            Invoice.status.notin_(INVOICE_NOT_POSTED), Invoice.date <= self.as_of
         )
 
     def _payment_query(self):
@@ -243,11 +243,35 @@ class StatementSource:
         return out
 
     @cached_property
+    def _all_on_ledger(self) -> dict[int, list]:
+        from app.services import ledger_applications as la
+
+        return la.applied_by(self.db, la.RECEIVABLE)
+
+    def on_ledger(self, payment_ids: list[int]) -> dict[int, list]:
+        """{payment id: the journal lines it is applied to} (#1288), those
+        dated by the day."""
+        from app.services import ledger_applications as la
+
+        found = (
+            self._all_on_ledger
+            if self.everyone
+            else la.applied_by(self.db, la.RECEIVABLE, payment_ids)
+        )
+        out = {}
+        for pid in payment_ids:
+            then = [a for a in found.get(pid, ()) if a.date <= self.as_of]
+            if then:
+                out[pid] = then
+        return out
+
+    @cached_property
     def _journal(self) -> dict[int, list]:
         from app.services.control_journal_lines import receivable_lines
 
         out: dict[int, list] = defaultdict(list)
-        for line in receivable_lines(self.db, self.as_of, named_only=True):
+        # whole: the payment applied to one (#1288) is a line of its own, whole
+        for line in receivable_lines(self.db, self.as_of, named_only=True, gross=True):
             out[line.party_id].append(line)
         return out
 

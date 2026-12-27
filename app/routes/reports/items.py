@@ -56,7 +56,7 @@ from app.models.bills import Bill, BillStatus
 from app.models.classes import TxnClass
 from app.models.contacts import Customer, Vendor
 from app.models.credit_memos import CreditMemo, CreditMemoStatus
-from app.models.invoices import Invoice, InvoiceStatus
+from app.models.invoices import INVOICE_NOT_POSTED, Invoice
 from app.models.items import InventoryMovement, Item
 from app.models.jobs import Job
 from app.models.vendor_credits import (
@@ -69,6 +69,7 @@ from app.services.accounting import _q
 from app.services.contact_balances import home_amount
 from app.services.donor_documents import document_label
 from app.services.fiscal_year import fiscal_year_start
+from app.services.sales_income import line_income
 from app.services.terminology import terms_from_db
 
 # The document a line's link opens, by its source type (matches
@@ -166,6 +167,7 @@ def _cash_sales(db: Session, start_date, end_date, customer_id, to_income):
     }
     if not recognized:
         return []
+    income_of = line_income(db)
     invoices = (
         db.query(Invoice)
         .options(joinedload(Invoice.lines), joinedload(Invoice.customer))
@@ -176,9 +178,9 @@ def _cash_sales(db: Session, start_date, end_date, customer_id, to_income):
         invoices = invoices.filter(Invoice.customer_id == customer_id)
     out = []
     for inv in invoices.all():
-        lines = [ln for ln in inv.lines if to_income(ln.item_id)]
+        lines = [ln for ln in inv.lines if income_of(ln) is not None]
         pool = [
-            {"amount": home_amount(ln.amount, inv.exchange_rate), "at": i}
+            {"amount": home_amount(income_of(ln), inv.exchange_rate), "at": i}
             for i, ln in enumerate(lines)
         ]
         total = sum((p["amount"] for p in pool), Decimal("0"))
@@ -308,19 +310,20 @@ def _sales_by_item(
         db.query(Invoice)
         .options(joinedload(Invoice.lines))
         .filter(Invoice.date >= start_date, Invoice.date <= end_date)
-        .filter(Invoice.status != InvoiceStatus.VOID)
+        .filter(Invoice.status.notin_(INVOICE_NOT_POSTED))
     )
     if customer_id is not None:
         invoices = invoices.filter(Invoice.customer_id == customer_id)
+    income_of = line_income(db)
     if basis == "cash":
         sold = _cash_sales(db, start_date, end_date, customer_id, to_income)
         sold += _cash_refunds(db, start_date, end_date, customer_id, to_income)
     else:
         sold = [
-            (inv, line, home_amount(line.amount, inv.exchange_rate), None)
+            (inv, line, home_amount(income_of(line), inv.exchange_rate), None)
             for inv in invoices.all()
             for line in inv.lines
-            if to_income(line.item_id)
+            if income_of(line) is not None
         ]
     # an invoice's part on the cash basis, for its cost of goods, and the
     # part of a credit memo that was paid back
@@ -362,7 +365,16 @@ def _sales_by_item(
         if share is not None:
             b["exact_quantity"] += qty * share
             b["exact_amount"] += (
-                Decimal(str(line.amount or 0))
+                Decimal(
+                    str(
+                        (
+                            line.amount
+                            if isinstance(inv, CreditMemo)
+                            else income_of(line)
+                        )
+                        or 0
+                    )
+                )
                 # a credit memo has no rate of its own: home currency
                 * Decimal(str(getattr(inv, "exchange_rate", None) or 1))
                 * share
@@ -647,7 +659,7 @@ def _sales_lines(
         db.query(Invoice)
         .options(joinedload(Invoice.lines), joinedload(Invoice.customer))
         .filter(Invoice.date >= start_date, Invoice.date <= end_date)
-        .filter(Invoice.status != InvoiceStatus.VOID)
+        .filter(Invoice.status.notin_(INVOICE_NOT_POSTED))
     )
     if customer_id is not None:
         invoices = invoices.filter(Invoice.customer_id == customer_id)
@@ -656,10 +668,11 @@ def _sales_lines(
     # nonprofit's Pledge, Invoice or Donation Receipt; a business's
     # Invoice or Sales Receipt, as before
     words = terms_from_db(db)
+    income_of = line_income(db)
     lines = []
     for inv in invoices.all():
         for line in inv.lines:
-            if line.item_id != item_key or not to_income(line.item_id):
+            if line.item_id != item_key or income_of(line) is None:
                 continue
             if not _dim_ok(
                 (line.class_id, line.job_id),
@@ -677,7 +690,7 @@ def _sales_lines(
                     "description": line.description,
                     "quantity": float(line.quantity or 0),
                     "rate": float(line.rate or 0),
-                    "amount": float(home_amount(line.amount, inv.exchange_rate)),
+                    "amount": float(home_amount(income_of(line), inv.exchange_rate)),
                     "link": {"type": _LINK_TYPE["invoice"], "id": inv.id},
                 }
             )
