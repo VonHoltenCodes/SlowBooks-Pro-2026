@@ -339,6 +339,28 @@
         );
     }
 
+    let oidcLabel = "";
+
+    // Why a sign-in through the identity provider came back here: the
+    // server's redirect names a reason (routes/oidc.py) and the sentence is
+    // ours, so a link someone made up can show nothing else.
+    const SSO_SENTENCES = {
+        unavailable: "The sign-in provider could not be reached. Try again in a moment, or sign in with a password.",
+        failed: "Single sign-on did not finish. Try again, or sign in with a password.",
+        denied: "Your account has no access to these books. Ask your administrator for it.",
+        restoring: "A backup is being restored. Try again in a moment.",
+    };
+
+    // The sentence for this page's address, once: the reason is taken off the
+    // address, so a reload or a bookmark does not say it again.
+    function takeSsoSentence() {
+        const here = window.location;
+        if (!here || !/[?&]sso=/.test(here.search || "")) return "";
+        const reason = new URLSearchParams(here.search).get("sso");
+        window.history.replaceState(window.history.state, "", here.pathname + (here.hash || ""));
+        return Object.prototype.hasOwnProperty.call(SSO_SENTENCES, reason) ? SSO_SENTENCES[reason] : "";
+    }
+
     function loginViewHTML() {
         // Name the books: with several companies on one machine, "Unlock
         // SlowBooks" did not say whose password it wanted (explore 2.17.3,
@@ -362,6 +384,7 @@
             "</p>" +
             recoveryNoticeHTML() +
             companySelectHTML() +
+            (oidcLabel ? '<a class="btn btn-secondary" style="display:block;margin-bottom:14px" href="/api/auth/oidc/login">' + escapeText(oidcLabel) + "</a>" : "") +
             (multiUser ? userSelectHTML() + '<div style="height:10px"></div>' : "") +
             field("auth-password", "Password", {
                 type: "password",
@@ -1088,6 +1111,7 @@
             try {
                 const status = await checkStatus();
                 multiUser = status.multi_user === true;
+                oidcLabel = status.oidc_label || "";
                 desktopWindow = status.desktop === true;
                 usernames = Array.isArray(status.usernames) ? status.usernames : [];
                 companies = Array.isArray(status.companies) ? status.companies : [];
@@ -1103,6 +1127,7 @@
                     name: (!status.setup_needed && status.company_listed_name) || status.company_name || "",
                     hasData: status.has_data === true,
                 };
+                const ssoSentence = takeSsoSentence();
                 if (status.authenticated) return false;
                 renderView(status.setup_needed ? "setup" : "login", onSuccess);
                 if (status.company_unavailable) {
@@ -1115,6 +1140,9 @@
                     // a backup (W-255); the server tells it once
                     const box = document.querySelector("#" + OVERLAY_ID + " #auth-error");
                     if (box) box.textContent = status.signed_out;
+                } else if (ssoSentence) {
+                    const box = document.querySelector("#" + OVERLAY_ID + " #auth-error");
+                    if (box) box.textContent = ssoSentence;
                 }
                 return true;
             } finally {

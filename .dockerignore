@@ -2,6 +2,7 @@
 .github
 .claude
 .env
+oidc.env
 .env.*
 __pycache__
 *.pyc

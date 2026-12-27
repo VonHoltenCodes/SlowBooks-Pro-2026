@@ -119,7 +119,12 @@ def _maker_still_admin(db, created_by: str | None) -> bool:
 
     A company with no user rows at all is a single-operator company from
     before sign-ins had names; its operator ("operator") is its
-    administrator by definition, as the gate treats such a sign-in."""
+    administrator by definition, as the gate treats such a sign-in.
+
+    Someone who signs in through an identity provider is an administrator
+    only on that provider's word: a refused sign-in takes the role away
+    (oidc_users.synchronize), and with that provider no longer in use here
+    nothing vouches for them."""
     from app.models.users import User
 
     username = (created_by or "").strip().lower()
@@ -130,6 +135,11 @@ def _maker_still_admin(db, created_by: str | None) -> bool:
         return username == "operator" and db.query(User.id).first() is None
     if not user.is_active or user.role != ROLE_ADMIN:
         return False
+    if user.auth_source == "oidc":
+        from app.services import oidc
+
+        if not oidc.can_sign_in_here(user):
+            return False
     expires_on = getattr(user, "expires_on", None)
     return expires_on is None or date.today() <= expires_on
 

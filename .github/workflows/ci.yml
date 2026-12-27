@@ -896,7 +896,8 @@ jobs:
           # test_browser_tab_covering_layer_1736.py.
           # 627 with the browser module test_browser_sandbox_1792.py
           # (#1792)
-          MAX_SKIPS: "627"
+          # 628 with the sign-in browser module test_browser_oidc.py (#1627)
+          MAX_SKIPS: "628"
         run: |
           total=0
           for f in shards/*/skips.txt; do
