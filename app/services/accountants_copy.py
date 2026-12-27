@@ -270,15 +270,21 @@ def _strip_owner(plain_db: Path, copy: dict) -> None:
         if "audit_log" in tables:
             from app.services.audit_redaction import redact_values
 
+            # a log with no record_id cannot say which setting a row is of:
+            # every settings row in it is treated as a secret one
+            cols = {r[1] for r in cur.execute("PRAGMA table_info(audit_log)")}
+            which = "record_id" if "record_id" in cols else "NULL"
             rows = cur.execute(
-                "SELECT id, table_name, record_id, old_values, new_values "
+                f"SELECT id, table_name, {which}, old_values, new_values "
                 "FROM audit_log "
                 "WHERE table_name IN ('users', 'settings', 'api_tokens', "
                 "'employee_bank_accounts', 'portal_accesses', 'employees', "
                 "'invoices', 'stripe_invoices')"
             ).fetchall()
             for row_id, table, record_id, old_raw, new_raw in rows:
-                secret = table == "settings" and record_id in secret_ids
+                secret = table == "settings" and (
+                    record_id is None or record_id in secret_ids
+                )
                 new_pair = []
                 for raw in (old_raw, new_raw):
                     if raw is None:
