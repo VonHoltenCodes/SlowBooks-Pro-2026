@@ -35,6 +35,7 @@ const ReportsPage = {
         'item-lines':           { label: 'Item Lines',         open: (p) => ReportsPage.itemLines(p) },
         'trial-balance':        { label: 'Trial Balance',      open: (p) => ReportsPage.trialBalance(p) },
         'books-check':          { label: 'Books Check',        open: (p) => ReportsPage.booksCheck(p), asOf: true },
+        'books-check-update':   { label: 'Corrected by the update', open: () => ReportsPage.booksCheckUpdate() },
         'adjusting-entries':    { label: 'Adjusting Journal Entries', open: (p) => ReportsPage.adjustingEntries(p) },
         'closing-date-exceptions': { label: 'Closing Date Exceptions', open: (p) => ReportsPage.closingDateExceptions(p) },
         'accountants-package':  { label: "Accountant's Package", open: (p) => ReportsPage.accountantsPackage(p) },
@@ -5988,7 +5989,8 @@ ReportsPage.booksCheckBody = function (data) {
     const rows = data.rows.map(r => `<tr class="books-check-row books-check-${escapeHtml(r.status)}" data-check="${escapeHtml(r.key)}">
             <td><strong>${escapeHtml(r.name)}</strong>
                 <div style="font-size:12px; color:var(--gray-500); margin-top:2px;">${escapeHtml(r.sentence)}</div>
-                ${r.documents.length ? `<ul class="books-check-documents" style="font-size:12px; margin:4px 0 0 0; padding-left:18px;">${r.documents.map((d, i) => docRow(r, d, i)).join('')}${r.more_documents ? `<li>… and ${r.more_documents} more</li>` : ''}</ul>` : ''}</td>
+                ${r.documents.length ? `<ul class="books-check-documents" style="font-size:12px; margin:4px 0 0 0; padding-left:18px;">${r.documents.map((d, i) => docRow(r, d, i)).join('')}${r.more_documents ? `<li>… and ${r.more_documents} more</li>` : ''}</ul>` : ''}
+                ${r.key.startsWith('update_') ? `<div style="font-size:12px; margin-top:4px;">${ReportsPage._rowLink("ReportsPage.openBooksCheckDocument('#/reports/books-check-update', this)", 'Open the whole list', `books:${r.key}:all`)}</div>` : ''}</td>
             <td class="amount">${r.subledger_label ? money(r.subledger) : ''}</td>
             <td class="amount">${r.control_label ? money(r.control) : ''}</td>
             <td class="amount">${result(r)}</td>
@@ -6007,4 +6009,51 @@ ReportsPage.booksCheck = async function (prefill) {
         const data = await API.get(`/reports/books-check?as_of=${params.as_of_date}`);
         return ReportsPage.booksCheckBody(data);
     }, 'As Of', true, { view: 'books-check', prefill });
+};
+
+// What the update from an older version corrected (#1843): every document,
+// account and item, with what it said and what it says now. Those stored as
+// paid with no payment on record have a list of their own, first.
+ReportsPage.booksCheckUpdateRow = function (c) {
+    const href = ReportsPage.booksCheckHref({ type: c.type, id: c.document_id });
+    const name = `${c.type_label}${c.number ? ` ${c.number}` : ''}`;
+    const link = href && c.document_id !== null
+        ? ReportsPage._rowLink(`ReportsPage.openBooksCheckDocument(${JSON.stringify(href)}, this)`, name, `update:${c.id}`)
+        : escapeHtml(name);
+    const cell = (which) => c.figures.map(f => `${escapeHtml(f.label)}: ${escapeHtml(f[which])}`).join('<br>');
+    return `<tr>
+        <td>${link}</td>
+        <td style="white-space:nowrap">${c.date ? formatDate(c.date) : ''}</td>
+        <td>${cell('was')}</td>
+        <td>${cell('now')}</td>
+    </tr>`;
+};
+ReportsPage.booksCheckUpdate = async function () {
+    ReportsPage.setAddress('books-check-update', {});
+    const path = '/reports/books-check/update';
+    const done = await API.get(path);
+    const unpaid = done.paid_with_nothing_behind;
+    const read = (behind, count) => (count ? listSource(`${path}/changes?paid_with_nothing_behind=${behind}`) : null);
+    // both read before either is drawn: a list reads its later pages once
+    // its box is in the document
+    const [first, others] = await Promise.all([read(true, unpaid), read(false, done.changed - unpaid)]);
+    const list = (id, heading, source, count) => (source ? `<h3 id="${id}-h" style="margin:16px 0 8px;font-size:14px;">${escapeHtml(heading)} (${count.toLocaleString('en-US')})</h3>
+            ${listViewHtml({
+                id,
+                name: heading.toLowerCase(),
+                labelledBy: `${id}-h`,
+                columns: [{ label: 'Record', key: 'number' }, { label: 'Date', key: 'date' }, 'It said', 'It says now'],
+                sort: { id, column: null },
+                items: source.rows,
+                source,
+                row: ReportsPage.booksCheckUpdateRow,
+            })}` : '');
+    const body = done.changed
+        ? `<p style="margin-bottom:6px;">${escapeHtml(`The update to ${done.version} set these stored figures to what the payments, credits, entries and stock movements behind them make them. An older version had left them out of step. Nothing in the ledger changed.`)}</p>
+            ${list('books-update-unpaid', 'Stored as paid, with no payment on record', first, unpaid)}
+            ${list('books-update-others', 'Other figures corrected', others, done.changed - unpaid)}`
+        : '<div class="empty-state"><p>The update found every stored figure right. There is nothing to list.</p></div>';
+    openModal('Corrected by the Update', `${body}
+        <div class="form-actions">${ReportsPage._backButton('books-check', {})}
+            <button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`, { wide: true });
 };

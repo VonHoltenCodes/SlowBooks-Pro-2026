@@ -22,7 +22,7 @@ from app.models.invoices import Invoice
 from app.models.payments import Payment, PaymentAllocation
 from app.models.settings import Settings
 from app.services import backup_files, backup_service, company_file, company_keyring
-from app.services import company_service
+from app.services import company_service, realign
 from tests.restored_engine import KeepTheTestConnection
 from tests.test_tax_rate_not_null_1366 import postgres_url  # noqa: F401
 
@@ -167,15 +167,35 @@ def test_a_restored_backups_own_triggers_never_fire(client, books, monkeypatch):
     assert not list(books.backups.glob("*.restoring"))
 
 
-def test_one_from_before_the_triggers_restores(client, books):
-    """Its figures come as they were stored; the triggers act on what is
-    touched from then on."""
+def test_one_from_before_the_triggers_restores(client, books, monkeypatch):
+    """A figure it stored out of step comes back as its definition, as at an
+    upgrade, and is on the restored books' list; the triggers keep it from
+    then on."""
     made = _books(books.backups / STAMP)
     with closing(sqlite3.connect(made)) as conn:
         db_definitions.strip_file(conn)
     _change(made, "UPDATE invoices SET balance_due = 45")
+    real = realign.after_restore
+
+    def on_the_file(_the_suites_session):
+        engine = sa.create_engine("sqlite:///" + books.live.as_posix())
+        with sessionmaker(bind=engine)() as db:
+            real(db)
+        engine.dispose()
+
+    monkeypatch.setattr(realign, "after_restore", on_the_file)
     assert _restore(client, STAMP).status_code == 200
-    assert _read(books.live) == ("Acme", (60, 45), True)
+    assert _read(books.live) == ("Acme", (60, 40), True)
+    with closing(sqlite3.connect(books.live)) as conn:
+        ((done,),) = conn.execute(
+            "SELECT value FROM settings WHERE key = 'stored_figures_aligned'"
+        )
+        rows = conn.execute(
+            "SELECT record_id, old_values FROM audit_log WHERE source LIKE 'update:%'"
+        ).fetchall()
+    assert json.loads(done)["changed"] == 1 and not json.loads(done)["seen"]
+    ((record, old),) = rows
+    assert record == 1 and json.loads(old)["balance_due"] == "45.00"
     _change(books.live, "UPDATE payment_allocations SET amount = 50")
     assert _read(books.live) == ("Acme", (50, 50), True)
 

@@ -337,8 +337,11 @@ def restore(data: RestoreRequest, request: Request, db: Session = Depends(get_db
     # The start-up's pass over closed periods, for the restored file, so it
     # reads right on the cash basis without a restart (#1843). It never fails
     # the restore.
+    from app.services import realign
     from app.services.cash_filing import catch_up_after_restore
 
+    # a backup an older version made: its stored figures, as at an upgrade
+    realign.after_restore(db)
     catch_up_after_restore(db)
     # The books now carry the backup's company name. The company list (the
     # picker) kept the name from before the restore, so a backup made before

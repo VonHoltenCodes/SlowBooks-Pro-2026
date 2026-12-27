@@ -34,7 +34,7 @@ from app.models.document_audit import DocumentAudit
 from app.models.email_log import EmailLog
 from app.services.audit_redaction import REDACTED
 from app.services.entry_text import BANK_ENTRY_HEADER
-from app.services.request_context import IMPORT_SOURCE_PREFIX
+from app.services.request_context import IMPORT_SOURCE_PREFIX, UPDATE_SOURCE_PREFIX
 from app.services.terminology import terms_from_db
 
 
@@ -784,6 +784,8 @@ class _Words:
             import_name = source[len(IMPORT_SOURCE_PREFIX) :]
             ran = "" if name in ("the system", "") else f", run by {name}"
             return f"the system, in the {import_name} import{ran}"
+        if source and source.startswith(UPDATE_SOURCE_PREFIX):
+            return f"{name}, in the update to {source[len(UPDATE_SOURCE_PREFIX) :]}"
         return name
 
     def _person(self, username: str | None) -> str:
