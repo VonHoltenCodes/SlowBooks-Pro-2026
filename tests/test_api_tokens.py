@@ -206,6 +206,26 @@ def test_last_used_recorded(client, db_session):
     )
 
 
+def test_last_used_is_written_without_a_zone(client, db_session):
+    """The column has no zone. A time written with one is turned into the
+    server's local time by PostgreSQL, so a server outside UTC read the stamp
+    back hours off and wrote it again on every request."""
+    from sqlalchemy import event
+
+    written = []
+
+    def _note(_target, value, _old, _initiator):
+        written.append(value)
+
+    created = _mint(client, "zoned", "readonly")
+    event.listen(ApiToken.last_used_at, "set", _note)
+    try:
+        _bearer(created["token"]).get("/api/customers")
+    finally:
+        event.remove(ApiToken.last_used_at, "set", _note)
+    assert written and all(stamp.tzinfo is None for stamp in written)
+
+
 def test_an_accountant_read_of_an_employee_link_is_refused_as_a_read(client):
     """The portal-token GET is an administrator's even as a read; the
     accountant's refusal used to say "cannot make this change" on a GET

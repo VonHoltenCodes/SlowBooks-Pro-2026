@@ -231,7 +231,11 @@ def resolve(bearer: str) -> dict | None:
             and not pack_missing(row.pack)
             and (last is None or (now - last) > _LAST_USED_RESOLUTION)
         ):
-            row.last_used_at = now
+            # Naive UTC, as SQLite keeps it and as it is read back above.
+            # Given a time with its zone, PostgreSQL stores the server's
+            # local time in this column, so on a server outside UTC the
+            # stamp read back hours off and was written on every request.
+            row.last_used_at = now.replace(tzinfo=None)
             db.commit()
         return {
             "label": row.label,
