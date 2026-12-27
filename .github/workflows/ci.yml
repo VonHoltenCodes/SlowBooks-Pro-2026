@@ -897,7 +897,9 @@ jobs:
           # 627 with the browser module test_browser_sandbox_1792.py
           # (#1792)
           # 628 with the sign-in browser module test_browser_oidc.py (#1627)
-          MAX_SKIPS: "628"
+          # 629 with the browser module test_browser_dialog_frame_1835.py
+          # (#1835)
+          MAX_SKIPS: "629"
         run: |
           total=0
           for f in shards/*/skips.txt; do

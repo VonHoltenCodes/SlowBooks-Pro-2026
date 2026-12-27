@@ -461,6 +461,8 @@ const App = {
         btn.disabled = !App.canGoBack();
         // under a form's overlay, not above it (App.editingDialog)
         btn.classList.toggle('tb-back--under', App.editingDialog());
+        // and under a report's dialog moved up over the bar (#1835)
+        if (typeof DialogFrame !== 'undefined' && DialogFrame.covers(btn)) btn.classList.add('tb-back--under');
     },
     // An address is on the bar (pushed, stamped or replaced): noted for the
     // next stamp, and Back follows it.

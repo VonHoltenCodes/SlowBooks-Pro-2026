@@ -1567,26 +1567,18 @@ const ReportsPage = {
         return `<button type="button" class="btn btn-secondary" id="report-fill-btn" onclick="ReportsPage.toggleFill()"
                     title="${ReportsPage._FILL_HELP}">${ReportsPage._fillLabel(fills)}</button>`;
     },
-    toggleFill() {
-        const fills = !ReportsPage._fills();
+    // The dialog's own fill (dialog_frame.js), which the button in its title
+    // bar and a double-click there use too; it calls keepFill for a report.
+    toggleFill() { DialogFrame.toggleFill(); },
+    keepFill(fills) {
         try {
             if (fills) window.localStorage.setItem(ReportsPage._FILL_KEY, '1');
             else window.localStorage.removeItem(ReportsPage._FILL_KEY);
         } catch (e) {
             // storage refused (private mode): the size lasts this report only
         }
-        const modal = document.getElementById('modal');
-        const overlay = document.getElementById('modal-overlay');
-        if (modal) modal.classList.toggle('modal--fill', fills);
-        if (overlay) overlay.classList.toggle('modal-overlay--fill', fills);
         const btn = document.getElementById('report-fill-btn');
         if (btn) btn.textContent = ReportsPage._fillLabel(fills);
-        // the dialog's size changed as a window's does: the sidebar is
-        // raised only beside a dialog clear of it, and a wide report's
-        // grid and sticky scrollbar are sized to the room
-        if (window.App && typeof window.App.syncBack === 'function') window.App.syncBack();
-        ReportsPage._gridFit();
-        ReportsPage._resizeSticky();
     },
 
     // A wide report's sticky scrollbar (stickyScrollbars, utils.js) is
