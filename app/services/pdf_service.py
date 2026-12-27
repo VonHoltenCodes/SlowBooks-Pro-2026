@@ -175,6 +175,14 @@ class _PrintedTemplate(Template):
     long words set to break (see LONG_WORD)."""
 
     def render(self, *args, **kwargs):
+        # A page is drawn from the company's settings with every credential
+        # replaced, as an email is: a local template (#1235) is a file on
+        # the server, and one that printed `company` would put a key on
+        # paper.
+        if isinstance(kwargs.get("company"), dict):
+            from app.services.settings_service import redact_secrets
+
+            kwargs["company"] = redact_secrets(kwargs["company"])
         token = _local_drawn.set([])
         try:
             html = super().render(*args, **kwargs)

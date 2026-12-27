@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import pytest
 
+from tests.made_up import stripe_key
 from app.models.accounts import Account
 from app.models.transactions import Transaction, TransactionLine
 from app.services.currency import convert_lines
@@ -198,7 +199,7 @@ def test_online_checkout_blocked_for_foreign_invoice(
     from app.services.settings_service import set_setting
 
     set_setting(db_session, "stripe_enabled", "true")
-    set_setting(db_session, "stripe_secret_key", "sk_test_x")
+    set_setting(db_session, "stripe_secret_key", stripe_key())
     db_session.commit()
     inv = client.get(f"/api/invoices/{eur_invoice['id']}").json()
     resp = unauthed_client.post(

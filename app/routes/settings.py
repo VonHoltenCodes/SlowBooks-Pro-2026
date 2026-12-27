@@ -38,6 +38,7 @@ from app.services.state_tax.employer_share import (
 from app.services.email_pause import PAUSE_SETTINGS
 from app.services.settings_service import (
     ENCRYPTED_SETTINGS_KEYS,
+    FEED_STATE_KEYS,
     SECRET_PLACEHOLDER,
     TEST_ADDRESS_KEY,
     TEST_MODE_KEY,
@@ -993,6 +994,9 @@ def update_settings(
             continue
         if key in _OAUTH_MANAGED_KEYS:
             # set only by the sign-in routes above, never by a Save
+            continue
+        if key in FEED_STATE_KEYS:
+            # a bank feed's own state, written only by the feed's routes
             continue
         if key == "email_auth":
             # any capitalization of a known method; anything else is refused

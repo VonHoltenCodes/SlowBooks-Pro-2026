@@ -17,6 +17,7 @@ from app.services.payments import enabled_providers, get_provider, provider_sett
 from app.services.payments.recorder import record_provider_payment
 from app.services.pdf_service import _format_currency, document_currency_code
 from app.services.settings_service import get_all_settings as get_settings
+from app.services.settings_service import redact_secrets
 
 router = APIRouter(tags=["public"])
 
@@ -143,10 +144,12 @@ def public_payment_page(
         # a pay application's invoice with no lines names what it bills
         # (#815); one with lines shows its retainage rows as the PDF does
         retainage_lines=invoice_retainage_lines(invoice, number),
-        company=settings,
+        company=redact_secrets(settings),
         providers=providers,
         payment_status=payment_status,
         payment_pending=(status == "success" and not verified_success),
         token=token,
     )
-    return HTMLResponse(html)
+    # the page's address is the payment link: it is not sent on to a site
+    # the page links to
+    return HTMLResponse(html, headers={"Referrer-Policy": "no-referrer"})

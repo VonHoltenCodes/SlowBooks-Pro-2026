@@ -14,6 +14,7 @@ that lets the words change at all.
 import re
 from pathlib import Path
 
+from tests.made_up import stripe_key
 from tests.test_payment_providers import SETTINGS as PROVIDER_SETTINGS
 from tests.test_square_provider import SETTINGS as SQUARE_SETTINGS
 from tests.test_square_provider import _invoice as square_invoice
@@ -239,7 +240,7 @@ def test_stripe_session_says_pledge_and_keeps_its_metadata(monkeypatch):
             return _S()
 
     monkeypatch.setattr(st.stripe.checkout, "Session", _Session)
-    settings = {**NONPROFIT_SETTINGS, "stripe_secret_key": "sk_test"}
+    settings = {**NONPROFIT_SETTINGS, "stripe_secret_key": stripe_key()}
     pledge = square_invoice()
     pledge.is_pledge = True
     st.StripeProvider().create_checkout(pledge, settings, "https://b.example")

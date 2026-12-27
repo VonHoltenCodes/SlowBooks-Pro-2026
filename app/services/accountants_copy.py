@@ -51,6 +51,7 @@ from app.services.account_label import account_label
 from app.services.auth import READABLE_ALPHABET
 from app.services.settings_service import (
     ENCRYPTED_SETTINGS_KEYS,
+    FEED_STATE_KEYS,
     get_setting_raw,
     use_account_numbers,
 )
@@ -206,7 +207,24 @@ def _strip_owner(plain_db: Path, copy: dict) -> None:
             "session_secret",
             "company_session_id",
             *ENCRYPTED_SETTINGS_KEYS,
+            # what the bank feeds keep for themselves: the accounts each
+            # saw at the bank, with balances. The copy has no feed.
+            *FEED_STATE_KEYS,
         }
+        # the audit log's rows for a changed setting hold its value and not
+        # its key: the ids, taken before the rows go, say which those are
+        from app.services.audit_redaction import sensitive_setting_keys
+
+        never_shown = sorted(gone | sensitive_setting_keys())
+        secret_ids = set()
+        if "id" in {r[1] for r in cur.execute("PRAGMA table_info(settings)")}:
+            marks = ",".join("?" * len(never_shown))
+            secret_ids = {
+                row[0]
+                for row in cur.execute(
+                    f"SELECT id FROM settings WHERE key IN ({marks})", never_shown
+                )
+            }
         for key in gone:
             cur.execute("DELETE FROM settings WHERE key = ?", (key,))
         # a bank account's check account number (#739) is encrypted under
@@ -216,6 +234,15 @@ def _strip_owner(plain_db: Path, copy: dict) -> None:
                 "UPDATE bank_check_details "
                 "SET account_number_enc = NULL, account_last_four = NULL"
             )
+        # An address that takes a payment from whoever holds it stays with
+        # the owner: an invoice's Pay Online token, and Stripe's page for an
+        # invoice sent through Stripe Invoicing (#1692).
+        if "invoices" in tables:
+            cols = {r[1] for r in cur.execute("PRAGMA table_info(invoices)")}
+            if "payment_token" in cols:
+                cur.execute("UPDATE invoices SET payment_token = NULL")
+        if "stripe_invoices" in tables:
+            cur.execute("UPDATE stripe_invoices SET hosted_url = NULL")
         # an employee's full Social Security number (#1654) never goes to
         # the accountant: the copy keeps the last four, as every screen shows
         if "employees" in tables:
@@ -228,11 +255,14 @@ def _strip_owner(plain_db: Path, copy: dict) -> None:
             from app.services.audit_redaction import redact_values
 
             rows = cur.execute(
-                "SELECT id, table_name, old_values, new_values FROM audit_log "
+                "SELECT id, table_name, record_id, old_values, new_values "
+                "FROM audit_log "
                 "WHERE table_name IN ('users', 'settings', 'api_tokens', "
-                "'employee_bank_accounts', 'portal_accesses', 'employees')"
+                "'employee_bank_accounts', 'portal_accesses', 'employees', "
+                "'invoices', 'stripe_invoices')"
             ).fetchall()
-            for row_id, table, old_raw, new_raw in rows:
+            for row_id, table, record_id, old_raw, new_raw in rows:
+                secret = table == "settings" and record_id in secret_ids
                 new_pair = []
                 for raw in (old_raw, new_raw):
                     if raw is None:
@@ -243,7 +273,7 @@ def _strip_owner(plain_db: Path, copy: dict) -> None:
                     except ValueError:
                         new_pair.append(raw)
                         continue
-                    new_pair.append(json.dumps(redact_values(table, values)))
+                    new_pair.append(json.dumps(redact_values(table, values, secret)))
                 cur.execute(
                     "UPDATE audit_log SET old_values = ?, new_values = ? WHERE id = ?",
                     (new_pair[0], new_pair[1], row_id),

@@ -575,6 +575,15 @@ class InvoiceResponse(BaseModel):
 
     model_config = {"from_attributes": True}
 
+    @field_serializer("payment_token")
+    def _payment_token(self, value):
+        # The token is the whole of the invoice's payment link, which a
+        # read-only or an accountant reader is refused (#822): they are not
+        # handed it here either.
+        from app.services.request_context import pay_link_hidden
+
+        return None if pay_link_hidden.get() else value
+
     @field_serializer("last_emailed_at")
     def _last_emailed_at(self, value):
         # The log's stamps are naive UTC. Written with "+00:00", the way

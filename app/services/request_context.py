@@ -31,6 +31,15 @@ acting_source: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "acting_source", default=None
 )
 
+# Whether this request's reader is refused an invoice's payment link (a
+# read-only or an accountant sign-in, or a token with one of those roles:
+# #822). The link's token is then left out of every invoice answer too: it
+# is the whole of the link. False outside a request and before the role is
+# known.
+pay_link_hidden: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "pay_link_hidden", default=False
+)
+
 IMPORT_SOURCE_PREFIX = "import:"
 # what an update to the app itself changed in the books: "update:<version>"
 UPDATE_SOURCE_PREFIX = "update:"

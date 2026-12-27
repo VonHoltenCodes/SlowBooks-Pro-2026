@@ -178,6 +178,11 @@ REDACT_COLUMNS = frozenset(
         "ssn_enc",
         "webhook_secret",
         "signing_secret",
+        # Stripe Invoicing (#1692): the address of Stripe's page for an
+        # invoice takes a payment from whoever holds it, and the send key is
+        # what makes a send to Stripe happen once
+        "hosted_url",
+        "send_key",
     }
 )
 _REDACT_SUFFIXES = ("_hash", "_enc", "_secret", "_token", "_password")
@@ -185,12 +190,18 @@ _REDACT_SUFFIXES = ("_hash", "_enc", "_secret", "_token", "_password")
 
 def _sensitive_setting_keys() -> frozenset:
     from app.services.accountants_copy import KEY_TOKEN
-    from app.services.settings_service import _SENSITIVE_KEYS, ENCRYPTED_SETTINGS_KEYS
+    from app.services.settings_service import (
+        _SENSITIVE_KEYS,
+        ENCRYPTED_SETTINGS_KEYS,
+        FEED_SEEN_KEYS,
+    )
 
     return frozenset(
         {
             *_SENSITIVE_KEYS,
             *ENCRYPTED_SETTINGS_KEYS,
+            # what a bank feed saw at the bank: account names and balances
+            *FEED_SEEN_KEYS,
             KEY_TOKEN,
             "ai_api_key",
             "closing_date_password",
@@ -217,15 +228,31 @@ def is_secret_column(name: str) -> bool:
     return name in REDACT_COLUMNS or name.endswith(_REDACT_SUFFIXES)
 
 
-def redact_values(table_name: str, values: dict | None) -> dict | None:
+def secret_setting_ids(db) -> frozenset:
+    """The ids of the settings rows whose value is never shown. The snapshot
+    of a changed row holds only what changed, so a row written before its
+    key was on the list says `value` and not which setting: its record id
+    does."""
+    from app.models.settings import Settings
+
+    return frozenset(
+        row_id
+        for row_id, key in db.query(Settings.id, Settings.key)
+        if key in sensitive_setting_keys()
+    )
+
+
+def redact_values(
+    table_name: str, values: dict | None, secret_setting: bool = False
+) -> dict | None:
     """A copy of a row's snapshot with its secrets replaced by ***: every
     secret column, and a settings row's value when its key is one of the
-    secrets."""
+    secrets (`secret_setting` says so for a snapshot that has no key)."""
     if not isinstance(values, dict):
         return values
     out: dict[str, Any] = {}
-    secret_setting = (
-        table_name == "settings" and values.get("key") in sensitive_setting_keys()
+    secret_setting = table_name == "settings" and (
+        secret_setting or values.get("key") in sensitive_setting_keys()
     )
     for k, v in values.items():
         # a secret is text; a flag (must_change_password, a true/false) says
@@ -239,15 +266,17 @@ def redact_values(table_name: str, values: dict | None) -> dict | None:
     return out
 
 
-def redact_row(row) -> dict:
-    """An AuditLog row as the API answers it, redacted."""
+def redact_row(row, secret_settings: frozenset = frozenset()) -> dict:
+    """An AuditLog row as the API answers it, redacted. `secret_settings` is
+    `secret_setting_ids(db)`, read once for the page."""
+    secret = row.table_name == "settings" and row.record_id in secret_settings
     return {
         "id": row.id,
         "table_name": row.table_name,
         "record_id": row.record_id,
         "action": row.action,
-        "old_values": redact_values(row.table_name, row.old_values),
-        "new_values": redact_values(row.table_name, row.new_values),
+        "old_values": redact_values(row.table_name, row.old_values, secret),
+        "new_values": redact_values(row.table_name, row.new_values, secret),
         "changed_fields": row.changed_fields,
         "timestamp": row.timestamp,
         "source": row.source,

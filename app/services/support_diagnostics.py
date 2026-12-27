@@ -59,6 +59,16 @@ _AMOUNT_RE = re.compile(
 # keywords, or a "#"-prefixed number. Keeps PIDs, ports, epoch seconds and row
 # ids (bare 6-11 digit runs with no such context) readable.
 _ACCOUNT_CONTEXT_RE = re.compile(r"account|acct|routing|aba|iban|card|swift|#\d", re.I)
+# A key or token in a log line, whole or as a provider quotes it back (its
+# first characters, asterisks and its last four): Stripe's keys and signing
+# secrets, an API token of ours, and whatever follows "Bearer".
+_KEY_RE = re.compile(
+    r"\b(?:(?:sk|rk|pk)_(?:live|test)_|whsec_|sbp_)[A-Za-z0-9_*\-]{4,}"
+)
+_BEARER_RE = re.compile(r"\b(Bearer)\s+[A-Za-z0-9._~+/=\-]{8,}", re.IGNORECASE)
+# The address of a page that is opened by its token alone: a customer's
+# payment page, an employee's portal, a print page.
+_LINK_RE = re.compile(r"(/(?:pay|portal|print)/)[A-Za-z0-9_\-]{8,}")
 _LONG_DIGITS_RE = re.compile(r"(?<!\d)\d{12,17}(?!\d)")  # unconditional
 _ROUTING_RE = re.compile(r"(?<!\d)\d{9}(?!\d)")  # contextual: exactly nine
 _ACCOUNT_RE = re.compile(r"(?<!\d)\d{6,11}(?!\d)")  # contextual: the rest
@@ -129,6 +139,9 @@ def redact(text, names=None):
     if not text:
         return text or ""
     out = text
+    out = _KEY_RE.sub("[key]", out)
+    out = _BEARER_RE.sub(r"\1 [token]", out)
+    out = _LINK_RE.sub(r"\1[link]", out)
     out = _EMAIL_RE.sub("[email]", out)
     out = _SSN_RE.sub("[tax-id]", out)
     out = _EIN_RE.sub("[tax-id]", out)

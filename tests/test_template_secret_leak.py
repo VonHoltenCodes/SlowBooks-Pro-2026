@@ -25,6 +25,7 @@ the call sites.
 
 import pytest
 
+from tests.made_up import password, stripe_key
 from app.models.email_templates import EmailTemplate
 from app.models.invoices import Invoice
 from app.services.settings_service import (
@@ -35,11 +36,13 @@ from app.services.settings_service import (
     set_setting,
 )
 
+# Each ends in CANARY so a leak is easy to spot in a failure; the rest of
+# each is made up when the tests start.
 CANARIES = {
-    "smtp_password": "hunter2-CANARY",
-    "stripe_secret_key": "sk_live_CANARY",
-    "square_access_token": "sq-CANARY",
-    "simplefin_access_url": "https://CANARY@simplefin.example/x",
+    "smtp_password": password() + "-CANARY",
+    "stripe_secret_key": stripe_key(mode="live") + "CANARY",
+    "square_access_token": password() + "-CANARY",
+    "simplefin_access_url": f"https://{password()}CANARY@simplefin.example/x",
 }
 
 

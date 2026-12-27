@@ -20,6 +20,10 @@ company's.
   then. The backup opened is added to the list as a company of its own.
 - An encrypted company file's backups are encrypted under the same key
   ([company-file-encryption.md](company-file-encryption.md)).
+- A backup is the whole company, so it carries the keys and passwords saved
+  in Settings, encrypted as they are in the company itself. The install that
+  made the backup can open them; keep a backup where you would keep the
+  company file.
 - `scripts/backup.sh` backs up a PostgreSQL database from the command line and
   can run from cron ([operations.md](operations.md)).
 

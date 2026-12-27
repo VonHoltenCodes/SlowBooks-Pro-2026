@@ -962,6 +962,7 @@ def send(db: Session, invoice) -> StripeInvoice:
         fresh, states = False, (*UNFINISHED, RECORDED)
     row = _claim(db, invoice, api, states)
     db.refresh(invoice)
+    invoice_id = invoice.id
     try:
         if fresh:
             row.livemode = api.livemode
@@ -1025,7 +1026,11 @@ def send(db: Session, invoice) -> StripeInvoice:
             _refuse(db, api, row, invoice, exc.sentence)
         return row
     except Exception:
-        logger.exception("sending invoice %s through Stripe stopped", invoice.id)
+        # Rolled back before anything is read: after a write that failed, the
+        # session answers nothing until it is, the invoice's id included, and
+        # the row was left "sending" with no word of why.
+        db.rollback()
+        logger.exception("sending invoice %s through Stripe stopped", invoice_id)
         _lost(db, row, StripeProblem("SlowBooks Pro stopped in the middle."))
         return row
     _email_it(db, api, row)

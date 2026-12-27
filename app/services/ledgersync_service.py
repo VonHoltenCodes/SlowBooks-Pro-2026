@@ -306,6 +306,21 @@ def _money(value) -> Decimal:
         raise UnreadableTransaction("LedgerSync sent an amount that cannot be read.")
 
 
+_LONG_NUMBER = re.compile(r"\d[\d \-]{5,}\d")
+
+
+def _last_four_only(name: str) -> str:
+    """An account's name with any number of seven digits or more cut to its
+    last four: a bank may put the account number in the name it gives, and
+    only the last four are kept here, as with the number itself."""
+
+    def cut(found):
+        digits = re.sub(r"\D", "", found.group())
+        return found.group() if len(digits) < 7 else "…" + digits[-4:]
+
+    return _LONG_NUMBER.sub(cut, name)
+
+
 def fetch_accounts(token: str) -> list[dict]:
     """Every account the client's banks shared, display fields only."""
     accounts = []
@@ -321,7 +336,7 @@ def fetch_accounts(token: str) -> list[dict]:
         accounts.append(
             {
                 "id": _id(row["id"]),
-                "name": _text(row.get("name"))[:200] or "Account",
+                "name": _last_four_only(_text(row.get("name")))[:200] or "Account",
                 "last_four": _text(row.get("mask"))[-4:],
                 "type": kind[:50],
                 "currency": currency[:3],
