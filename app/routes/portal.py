@@ -46,6 +46,7 @@ from app.services.nacha_export import (
 from app.services.rate_limit import limiter
 from app.services.request_utils import client_ip as _client_ip
 from app.services.settings_service import get_all_settings
+from app.services import features
 from app.services import weekly_timesheets as weekly
 from app.schemas.weekly_timesheets import WeeklySave
 
@@ -148,6 +149,7 @@ def _branding(db: Session) -> dict:
     logo = file_store.current_logo(db)
     return {
         "company_name": settings.get("company_name") or "Employer",
+        "timesheets_on": features.area_on(db, "portal_timesheets"),
         "company_logo_url": (
             f"/portal/logo?v={logo.id}" if logo is not None and not logo.missing else ""
         ),
@@ -927,7 +929,15 @@ def portal_pto_withdraw(
     return _portal_redirect("/portal/pto?withdrawn=1")
 
 
-@router.get("/portal/timesheets")
+def _timesheets_on(db: Session = Depends(get_db)) -> None:
+    """With Employee Timesheets off (as it is until an administrator turns it
+    on), these addresses are not there. Asked before anything else, so no
+    answer tells a visitor otherwise."""
+    if not features.area_on(db, "portal_timesheets"):
+        raise HTTPException(404, "Not Found")
+
+
+@router.get("/portal/timesheets", dependencies=[Depends(_timesheets_on)])
 @limiter.limit("30/minute")
 def portal_timesheets(request: Request, db: Session = Depends(get_db)):
     emp = _employee_from_cookie(request, db)
@@ -936,17 +946,19 @@ def portal_timesheets(request: Request, db: Session = Depends(get_db)):
     )
 
 
-@router.get("/portal/timesheets/data")
+@router.get("/portal/timesheets/data", dependencies=[Depends(_timesheets_on)])
 @limiter.limit("30/minute")
 def portal_timesheet_data(request: Request, week: date, db: Session = Depends(get_db)):
     emp = _employee_from_cookie(request, db)
+    weekly.check_not_far_ahead(week)
+    sheet = weekly.for_employee(weekly.snapshot(db, emp.id, week))
     return JSONResponse(
-        {**weekly.snapshot(db, emp.id, week), **weekly.choices(db)},
+        {**sheet, **weekly.choices(db)},
         headers=_PORTAL_HEADERS,
     )
 
 
-@router.post("/portal/timesheets/data")
+@router.post("/portal/timesheets/data", dependencies=[Depends(_timesheets_on)])
 @limiter.limit("10/minute")
 def portal_timesheet_save(
     request: Request, data: WeeklySave, db: Session = Depends(get_db)
@@ -958,7 +970,8 @@ def portal_timesheet_save(
         "content-type", ""
     ).startswith("application/json"):
         raise HTTPException(403, "Use the timesheet page to save time")
-    return JSONResponse(weekly.save_week(db, emp, data), headers=_PORTAL_HEADERS)
+    sheet = weekly.for_employee(weekly.save_week(db, emp, data))
+    return JSONResponse(sheet, headers=_PORTAL_HEADERS)
 
 
 @router.post("/portal/logout")

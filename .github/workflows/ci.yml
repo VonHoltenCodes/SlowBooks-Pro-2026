@@ -882,7 +882,9 @@ jobs:
           # 620 with the browser modules test_browser_search_actions_1565.py,
           # test_browser_attachment_preview_1565.py and
           # test_browser_preview_locations_1565.py (#1565).
-          MAX_SKIPS: "620"
+          # 621 with the PostgreSQL step of
+          # test_migration_vendor_1099_misc_box.py (#1833).
+          MAX_SKIPS: "621"
         run: |
           total=0
           for f in shards/*/skips.txt; do

@@ -19,6 +19,7 @@ from sqlalchemy import (
     ForeignKey,
     false,
     func,
+    or_,
 )
 from sqlalchemy.orm import relationship
 
@@ -125,3 +126,13 @@ class TimeEntry(Base):
     job = relationship("Job")
     cost_code = relationship("CostCode")
     union_classification = relationship("UnionClassification")
+
+
+def moves_costs():
+    """The entries whose hours may weigh a cost allocation, as a filter: time
+    the office entered whatever its status, as always, and time an employee
+    entered in the portal once an administrator approved the week (#1805)."""
+    return or_(
+        TimeEntry.portal_entered.is_(False),
+        TimeEntry.status == TimeEntryStatus.APPROVED,
+    )

@@ -17,12 +17,18 @@ const TimeEntriesPage = {
         // Union Payroll (#1654): the classification each entry was worked in
         const union = typeof App !== 'undefined' && App.featureOn('union_payroll') && typeof UnionPage !== 'undefined';
         const admin = typeof App !== 'undefined' && App.role === 'admin';
+        // what the office sets on a portal row (its hours stay the employee's)
+        if (admin && entries.some(en => en.portal_entered)) await CostCodes.load();
+        const coding = admin && (union || (typeof CostCodes !== 'undefined' && CostCodes.any()));
+        // Employee Timesheets off: no button for a review nobody uses, but
+        // time entered before it was turned off can still be reviewed
+        const reviews = admin && (App.featureOn('portal_timesheets') || entries.some(en => en.portal_entered));
         const hrs = (v) => Number(v || 0).toFixed(2);
         // the employee filter sits in the heading row and keeps that
         // employee's entries on every page of the list (#1647)
         return renderListPage({
             title: 'Time Entries',
-            headerHtml: `<button class="btn btn-primary" onclick="TimeEntriesPage.showForm()">+ Log Time</button>${admin ? ' <button class="btn btn-secondary" onclick="TimeEntriesPage.weeklyPicker()">Weekly Review</button> <button class="btn btn-secondary" onclick="TimeEntriesPage.hoursReport()">Hours Report</button>' : ''}`,
+            headerHtml: `<button class="btn btn-primary" onclick="TimeEntriesPage.showForm()">+ Log Time</button>${reviews ? ' <button class="btn btn-secondary" onclick="TimeEntriesPage.weeklyPicker()">Weekly Review</button>' : ''}${admin ? ' <button class="btn btn-secondary" onclick="TimeEntriesPage.hoursReport()">Hours Report</button>' : ''}`,
             filter: {
                 id: 'te-emp-filter',
                 key: 'employee_id',
@@ -66,7 +72,7 @@ const TimeEntriesPage = {
                     <td>${statusBadge(en.status)}${en.pay_run_id ? ' <span class="badge" style="font-size:9px">paid</span>' : ''}${en.source ? ' <span class="badge" style="font-size:9px" title="Imported from QuickBooks; never paid by a pay run">QuickBooks</span>' : ''}</td>
                     <td class="actions">
                         ${en.portal_entered ? (admin ? rowAction('Review week', `TimeEntriesPage.reviewEntry(${Number(en.employee_id)}, '${en.date}')`) : '') : rowAction('Approve', `TimeEntriesPage.approve(${en.id})`, { cls: 'btn-primary', off: undecided ? '' : TimeEntriesPage.decidedWhy(en) })}
-                        ${en.portal_entered ? '' : rowAction('Reject', `TimeEntriesPage.reject(${en.id})`, { off: undecided ? '' : TimeEntriesPage.decidedWhy(en) })}
+                        ${en.portal_entered ? (coding ? rowAction('Set coding', `TimeEntriesPage.showCoding(${Number(en.id)})`, { off: TimeEntriesPage.codingWhy(en) }) : '') : rowAction('Reject', `TimeEntriesPage.reject(${en.id})`, { off: undecided ? '' : TimeEntriesPage.decidedWhy(en) })}
                     </td>
                 </tr>`;
             },
@@ -78,6 +84,55 @@ const TimeEntriesPage = {
     decidedWhy(en) {
         if (en.pay_run_id) return 'A pay run has paid this time';
         return en.status === 'approved' ? 'This time is already approved' : 'This time was rejected';
+    },
+
+    // Why a portal row's coding cannot be set, for the grayed button.
+    codingWhy(en) {
+        if (en.pay_run_id) return 'This time is on a pay run';
+        return en.job_cost_id ? `This time is posted to its ${T('job')}` : '';
+    },
+
+    // An administrator's side of a portal row (#1805): the union or wage
+    // determination classification and options it is paid by, and its cost
+    // code. The form carries the row's employee, date and job unseen, as the
+    // union fields read them from the Log Time form.
+    async showCoding(id) {
+        try {
+            const [entries, emps] = await Promise.all([API.get('/time-entries'), API.get('/employees?active_only=false')]);
+            const en = entries.find(e => e.id === id);
+            if (!en) throw new Error('This time entry is no longer there');
+            await CostCodes.load();
+            const codeGroup = CostCodes.any() ? `<div class="form-group"><label for="te-coding-code">Cost Code</label><select id="te-coding-code" name="cost_code_id">${CostCodes.optionsHtml(en.cost_code_id)}</select></div>` : '';
+            const unionGroup = typeof UnionPage !== 'undefined' ? await UnionPage.timeEntryFieldsHtml(emps) : '';
+            const hours = [en.hours_regular, en.hours_overtime, en.hours_doubletime].reduce((n, h) => n + Number(h || 0), 0);
+            openModal('Set Coding', `
+                <form data-coding-only onsubmit="TimeEntriesPage.saveCoding(event, ${Number(en.id)})">
+                    <p><strong>${escapeHtml(en.employee_name || '')}</strong> · ${formatDate(en.date)} · ${escapeHtml(en.job_name || en.customer_name || '')} · ${hours.toFixed(2)} hours</p>
+                    <p>The hours, date, ${T('customer')} and ${T('job')} are the employee's. To correct those, return the week.</p>
+                    <input type="hidden" name="employee_id" value="${Number(en.employee_id)}">
+                    <input type="hidden" name="date" value="${escapeHtml(en.date)}">
+                    <input type="hidden" name="job_id" value="${en.job_id ? Number(en.job_id) : ''}">
+                    <div class="form-grid">${codeGroup}${unionGroup}</div>
+                    <div class="form-actions">
+                        <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                        <button type="submit" class="btn btn-primary">Save Coding</button>
+                    </div>
+                </form>`);
+            if (unionGroup) await UnionPage.timeEntryShow(en);
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async saveCoding(e, id) {
+        e.preventDefault();
+        const form = Object.fromEntries(new FormData(e.target).entries());
+        const data = typeof UnionPage !== 'undefined' ? UnionPage.timeEntryCodingPayload(form) : {};
+        if ('cost_code_id' in form) data.cost_code_id = form.cost_code_id ? Number(form.cost_code_id) : null;
+        try {
+            await API.put(`/time-entries/${id}`, data);
+            toast('Coding saved');
+            closeModal();
+            App.navigate('#/hr/time-entries');
+        } catch (err) { toast(err.message, 'error'); }
     },
 
     async showForm() {
@@ -201,7 +256,7 @@ const TimeEntriesPage = {
 
     async weeklyPicker() {
         const employees = await API.get('/employees?active_only=false');
-        openModal('Weekly Timesheet Review', `<form onsubmit="event.preventDefault(); TimeEntriesPage.reviewEntry(Number(this.employee.value), this.week.value)">
+        openModal('Weekly Review', `<form onsubmit="event.preventDefault(); TimeEntriesPage.reviewEntry(Number(this.employee.value), this.week.value)">
             <div class="form-group"><label>Employee</label><select name="employee" required>${employees.map(e => `<option value="${Number(e.id)}">${escapeHtml(e.first_name + ' ' + e.last_name)}</option>`).join('')}</select></div>
             <div class="form-group"><label>Week beginning</label><input type="date" name="week" required value="${this.weekOf(todayISO())}"></div>
             <button type="submit" class="btn btn-primary">Open week</button></form>`);
@@ -212,17 +267,42 @@ const TimeEntriesPage = {
         try {
             const sheet = await API.get(`/time-entries/weekly?employee_id=${employee}&week=${week}`);
             this.reviewing = {employee_id: employee, week, version: sheet.version};
-            const pending = sheet.entries.some(e => e.portal_entered) && sheet.entries.filter(e => e.portal_entered).every(e => e.status === 'submitted') && !sheet.entries.some(e => e.locked);
-            openModal('Weekly Timesheet Review', `<p><strong>${escapeHtml(sheet.employee_name)}</strong> · Week beginning ${escapeHtml(week)} · ${escapeHtml(sheet.total)} total native hours</p>
+            openModal('Weekly Review', `<p><strong>${escapeHtml(sheet.employee_name)}</strong> · Week beginning ${escapeHtml(week)} · ${escapeHtml(sheet.total)} total native hours</p>
                 <div style="overflow-x:auto"><table class="data-table"><thead><tr><th scope="col">Date</th><th scope="col">${T('Customer')}</th><th scope="col">${T('Job')}</th><th scope="col">Work type</th><th scope="col">Hours</th><th scope="col">Billable</th><th scope="col">Description</th><th scope="col">Status</th></tr></thead><tbody>${sheet.entries.map(e => `<tr><td>${escapeHtml(e.date)}</td><td>${escapeHtml(e.customer_name || 'Internal / unspecified')}</td><td>${escapeHtml(e.job_name || '')}</td><td>${escapeHtml(e.work_type_name || '')}</td><td>${escapeHtml(e.hours)}</td><td>${e.billable ? 'Yes' : 'No'}</td><td>${escapeHtml(e.notes || '')}</td><td>${escapeHtml(e.status)}${e.historical ? ' (history)' : ''}${e.locked ? ' (locked)' : ''}${e.return_reason ? ': ' + escapeHtml(e.return_reason) : ''}</td></tr>`).join('')}</tbody></table></div>
-                ${pending ? '<p>Verify the hours and applicable overtime rules before approving; approval uses existing overtime and union rules.</p><div class="form-group"><label for="ts-return-reason">Reason for return</label><textarea id="ts-return-reason" maxlength="2000"></textarea></div><button class="btn btn-primary" onclick="TimeEntriesPage.decideWeek(true)">Approve week</button> <button class="btn btn-secondary" onclick="TimeEntriesPage.decideWeek(false)">Return week</button>' : '<p>No submitted, unlocked portal week to review.</p>'}`);
+                ${this.reviewActionsHtml(sheet.entries)}`);
         } catch (err) { toast(err.message, 'error'); }
+    },
+
+    // What an administrator can do with the week, as the server allows it
+    // (review_week): approve a submitted one, return a submitted or an
+    // approved one until its time is paid or posted to a job. Pure.
+    reviewActionsHtml(entries) {
+        const portal = entries.filter(e => e.portal_entered);
+        if (!portal.length) return '<p>The employee entered no time in the portal this week.</p>';
+        const unfinished = portal.every(e => !e.locked && ['draft', 'rejected'].includes(e.status));
+        if (!unfinished && entries.some(e => e.locked)) return `<p>Time in this week is paid or posted to a ${T('job')}, so the week cannot change. To correct it, first void the pay run (or discard its draft) or the ${T('job')} cost entry.</p>`;
+        const all = (...statuses) => portal.every(e => statuses.includes(e.status));
+        if (unfinished) return '<p>The employee has not submitted this week. Delete it if nobody will finish it, such as the draft of an employee who left.</p><button class="btn btn-danger" data-destructive onclick="TimeEntriesPage.deleteWeek()">Delete week</button>';
+        if (!all('submitted', 'approved')) return '<p>The employee has not submitted this week.</p>';
+        const approve = all('submitted');
+        return `<p>${approve ? 'Verify the hours and applicable overtime rules before approving; approval uses existing overtime and union rules.' : 'This week is approved. Return it if the employee needs to correct it; it is then submitted and approved again.'}</p>
+            <div class="form-group"><label for="ts-return-reason">Reason for return</label><textarea id="ts-return-reason" maxlength="2000"></textarea></div>
+            ${approve ? '<button class="btn btn-primary" onclick="TimeEntriesPage.decideWeek(true)">Approve week</button> ' : ''}<button class="btn btn-secondary" onclick="TimeEntriesPage.decideWeek(false)">Return week</button>`;
     },
 
     async decideWeek(approve) {
         try {
             await API.post('/time-entries/weekly/review', {...this.reviewing, approve, reason: document.getElementById('ts-return-reason').value});
             toast(approve ? 'Week approved' : 'Week returned'); closeModal(); App.navigate('#/hr/time-entries');
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async deleteWeek() {
+        const { employee_id, week, version } = this.reviewing;
+        if (!(await askConfirm('Delete the time this employee entered for the week? Time the office entered stays.', { danger: true }))) return;
+        try {
+            await API.del('/time-entries/weekly?' + new URLSearchParams({ employee_id, week, version }));
+            toast('Week deleted'); closeModal(); App.navigate('#/hr/time-entries');
         } catch (err) { toast(err.message, 'error'); }
     },
 

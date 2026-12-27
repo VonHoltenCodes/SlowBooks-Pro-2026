@@ -3,7 +3,8 @@
 Each area a company may not use has one switch, a company setting
 "feature_<key>" that is "true" (the default, so an upgraded or new company
 looks as it always did) or "false". An area added later that a company
-would not expect to see is off until turned on (Union Payroll). Off hides the area from the window: its
+would not expect to see is off until turned on (Union Payroll, Employee
+Timesheets). Off hides the area from the window: its
 sidebar entries, pages, Fast Rack buttons, form fields and report cards
 (app.js App.FEATURES holds that side, and the words for what each hides).
 Nothing is deleted, no posting changes, the REST API answers as before (the
@@ -87,6 +88,7 @@ FEATURES: tuple[Feature, ...] = (
     Feature("reseller_permits", "Reseller Permits"),
     Feature("foreign_currency", "Foreign currencies"),
     Feature("union_payroll", "Union Payroll", on_by_default=False),
+    Feature("portal_timesheets", "Employee Timesheets", on_by_default=False),
     Feature("online_payments", "Online Payments"),
     Feature("email_reminders", "Email Reminders"),
     # #1648: a nonprofit's funds are its classes
@@ -236,6 +238,24 @@ def _union_payroll_note(db: Session) -> Optional[str]:
         f"{_n(locals_, 'union local', 'union locals')}{held} {verb} as entered, "
         "and each employee keeps a home local and classification. They show "
         "again when Union Payroll is turned back on."
+    )
+
+
+def _portal_timesheets_note(db: Session) -> Optional[str]:
+    from app.models.time_entries import TimeEntry, TimeEntryStatus
+
+    entered = db.query(TimeEntry).filter(TimeEntry.portal_entered.is_(True))
+    count = entered.count()
+    if not count:
+        return None
+    waiting = entered.filter(TimeEntry.status == TimeEntryStatus.SUBMITTED).count()
+    held = f" ({waiting:,} waiting for review)" if waiting else ""
+    stays = "stays" if count == 1 else "stay"
+    return (
+        f"{_n(count, 'time entry', 'time entries')} employees entered{held} "
+        f"{stays} as entered, and an administrator can still review them under "
+        "Time Entries. Employees cannot see or change them until Employee "
+        "Timesheets is turned back on."
     )
 
 
@@ -513,6 +533,7 @@ NOTES: dict[str, Callable[[Session], Optional[str]]] = {
     "fixed_assets": _fixed_assets_note,
     "reseller_permits": _reseller_permits_note,
     "union_payroll": _union_payroll_note,
+    "portal_timesheets": _portal_timesheets_note,
     "online_payments": _online_payments_note,
     "email_reminders": _email_reminders_note,
     "classes": _classes_note,

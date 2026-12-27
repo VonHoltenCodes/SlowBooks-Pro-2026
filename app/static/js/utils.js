@@ -1866,6 +1866,18 @@ function closeModal(opts) {
     if (wasOpen && onClose) onClose(!!(opts && opts.chosen === true));
 }
 
+// Escape closes an attachment's preview, and the dialog under it stays. On
+// the way up, so whatever has the key first (an open type-ahead list, a
+// note, a question, a date field's calendar) closes first, as it does with
+// no preview open; and before modalKeydown and app.js's Escape, below.
+function previewEscape(e) {
+    if (e.key !== 'Escape' || e.isComposing || !AttachmentPreview.active || _hasSegments(e.target)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    AttachmentPreview.close();
+}
+document.addEventListener('keydown', previewEscape);
+
 // Keys inside an open dialog. Escape closes it. Tab and Shift+Tab are
 // moved in script, through every control the browser's own Tab would
 // reach, in its order, wrapping at the ends: WebKit's Tab, under macOS's
@@ -4889,7 +4901,7 @@ const AttachmentPreview = {
         const name = escapeHtml(a.filename);
         if (a.missing) return `<span>${name}</span>`;
         const preview = ['application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(a.mime_type);
-        return `<a href="/api/attachments/download/${Number(a.id)}" target="_blank" rel="noopener"${preview ? ' data-preview-file' : ''}>${name}</a>`;
+        return `<a href="/api/attachments/download/${Number(a.id)}" target="_blank" rel="noopener"${preview ? ` data-preview-file="${escapeHtml(a.mime_type)}"` : ''}>${name}</a>`;
     },
     async matches(blob) {
         const bytes = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
@@ -4914,6 +4926,36 @@ const AttachmentPreview = {
         window.App?.syncBack?.();
         if (current.url) URL.revokeObjectURL(current.url);
         if (restore && current.link.isConnected) current.link.focus();
+    },
+    inDesktop() {
+        return !!window.SlowbooksDesktop?.inShell();
+    },
+    // Whether this browser loads a blob: file in a frame here. A blob page
+    // inherits the app's frame-ancestors 'none': Chromium and Firefox load
+    // it all the same, WebKit refuses it and leaves the frame blank. The
+    // PDF's own frame can't tell, since a PDF viewer's page is as closed to
+    // the app as a refused one, so a line of text is tried first: it can be
+    // read back only where it loaded.
+    framesLoad(within) {
+        return new Promise(resolve => {
+            const url = URL.createObjectURL(new Blob(['ok'], { type: 'text/plain' }));
+            const probe = document.createElement('iframe');
+            probe.hidden = true;
+            probe.tabIndex = -1;
+            const settle = () => {
+                clearTimeout(silent);
+                let loaded = false;
+                try { loaded = probe.contentDocument.body.textContent.trim() === 'ok'; } catch (e) { /* refused */ }
+                URL.revokeObjectURL(url);
+                probe.remove();
+                resolve(loaded);
+            };
+            // a frame stopped without a word never says it loaded
+            const silent = setTimeout(settle, 3000);
+            probe.onload = settle;
+            probe.src = url;
+            within.append(probe);
+        });
     },
     async open(link) {
         this.close(false);
@@ -4946,22 +4988,33 @@ const AttachmentPreview = {
         close.focus({ preventScroll: true });
         const status = panel.querySelector('[role=status]');
         try {
-            const response = await API.fetch(link.href, { signal: current.controller.signal });
+            const response = await API.fetch(link.href, {
+                signal: current.controller.signal,
+                // without it the desktop window's web view takes the answer
+                // as a download and the fetch fails (desktop_shim.js)
+                headers: { 'X-Slowbooks-Desktop': '1' },
+            });
             if (!response.ok) throw new Error();
             const blob = await response.blob();
             if (!await this.matches(blob)) throw new Error();
             if (this.active !== current) return;
             current.url = URL.createObjectURL(blob);
             tab.href = current.url;
-            tab.hidden = false;
+            // the desktop window sends a new tab to the system browser, which
+            // can't open a file this page holds
+            tab.hidden = this.inDesktop();
             const pdf = blob.type === 'application/pdf';
-            if (pdf && navigator.pdfViewerEnabled === false) {
-                status.textContent = 'PDF preview unavailable in this browser. Download the file to view it.';
+            if (pdf && (this.inDesktop() || navigator.pdfViewerEnabled === false || !await this.framesLoad(panel))) {
+                if (this.active === current) status.textContent = 'PDF preview unavailable in this browser. Download the file to view it.';
                 return;
             }
+            if (this.active !== current) return;
             const view = document.createElement(pdf ? 'iframe' : 'img');
             view.title = link.textContent;
-            if (!pdf) view.alt = link.textContent;
+            // No key pressed inside a PDF viewer reaches the app, Escape
+            // included, so Tab passes it by; New tab gives it the keyboard.
+            if (pdf) view.tabIndex = -1;
+            else view.alt = link.textContent;
             view.onerror = () => { status.textContent = 'Preview unavailable. Try downloading the file.'; };
             view.src = current.url;
             status.replaceChildren(view);
@@ -4976,19 +5029,29 @@ const AttachmentPreview = {
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('click', e => {
         const link = e.target.closest?.('a[data-preview-file]');
+        // a PDF in the desktop window opens in the app's own viewer window
+        if (link?.dataset.previewFile === 'application/pdf' && AttachmentPreview.inDesktop()) return;
         if (!link || link.origin !== location.origin || !/^\/api\/attachments\/download\/\d+$/.test(link.pathname)) return;
         if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.defaultPrevented) return;
         e.preventDefault();
         e.stopPropagation();
         AttachmentPreview.open(link);
     }, true);
-    window.addEventListener('keydown', e => {
-        if (AttachmentPreview.active && e.key === 'Escape' && !e.isComposing) {
-            e.preventDefault();
-            e.stopPropagation();
-            AttachmentPreview.close();
+    // A PDF viewer that takes the focus as it loads would leave Escape dead:
+    // focus goes back to Close, unless the pointer put it there.
+    window.addEventListener('blur', () => setTimeout(() => {
+        const panel = AttachmentPreview.active?.panel;
+        const frame = document.activeElement;
+        if (panel && frame?.tagName === 'IFRAME' && panel.contains(frame) && !frame.matches(':hover')) {
+            panel.querySelector('button').focus({ preventScroll: true });
         }
-    }, true);
+    }, 0));
+    // The file on show was deleted from its record's list: nothing to show.
+    window.addEventListener('slowbooks:books-changed', e => {
+        const gone = /^\/attachments\/(\d+)$/.exec(e.detail?.path || '');
+        const shown = AttachmentPreview.active?.link;
+        if (gone && shown?.pathname.endsWith(`/download/${gone[1]}`)) AttachmentPreview.close(false);
+    });
     window.addEventListener('hashchange', () => AttachmentPreview.close(false));
 }
 

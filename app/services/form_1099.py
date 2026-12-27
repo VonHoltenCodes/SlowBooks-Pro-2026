@@ -1,14 +1,18 @@
 # ============================================================================
-# Form 1099-NEC / 1096 Service — contractor tax-form generation
+# Form 1099-NEC, 1099-MISC and 1096 Service — vendor tax-form generation
 # ----------------------------------------------------------------------------
-# Sums vendor payments (bill_payments) per calendar year and produces:
-#   - 1099-NEC data / PDF for each eligible vendor
-#   - 1096 transmittal summary / PDF aggregating the NEC forms
+# Sums vendor payments per calendar year and produces:
+#   - 1099-NEC data / PDF for each NEC vendor
+#   - 1099-MISC data / PDF for each MISC vendor, in the box chosen on the
+#     vendor form (Box 1, Rents, when none is)
+#   - a 1096 transmittal summary / PDF for each of the two: the IRS takes a
+#     separate Form 1096 for each type of form
 #
 # A vendor crosses the IRS 1099-NEC reporting threshold at $600 of payments
 # in a calendar year through 2025, and at $2,000 from 2026 (the One Big
 # Beautiful Bill Act, section 70433, for payments made after December 31,
-# 2025; indexed for inflation after 2026). Vendor payments are recorded as
+# 2025; indexed for inflation after 2026). Each 1099-MISC box has a
+# threshold of its own (MISC_BOXES). Vendor payments are recorded as
 # BillPayment rows (vendor_id, date, amount), register entries naming the
 # vendor and expenses entered for it (Enter Expense).
 #
@@ -41,6 +45,16 @@ def nec_threshold(year: int) -> Decimal:
     2025, $2,000 from 2026 (2.31.3). The 2027+ inflation adjustment is
     published by the IRS each fall; until it is, the 2026 figure stands."""
     return NEC_THRESHOLD_2026 if year >= 2026 else NEC_THRESHOLD
+
+
+def nec_box(year: int) -> str:
+    """The box nonemployee compensation is reported in: Box 1 through 2025,
+    Box 1a from 2026. The December 2026 revision of Form 1099-NEC, first
+    used for 2026, splits Box 1 into 1a (nonemployee compensation), 1b
+    (cash tips), 1c (the tipped occupation code) and 1d (overtime), and
+    Form 1096 totals boxes 1a and 3. Tips and overtime are not tracked
+    for a vendor, so 1b to 1d are left for the filer."""
+    return "1a" if year >= 2026 else "1"
 
 
 # IRS 1099-MISC boxes, by box code: title and reporting thresholds for
@@ -104,6 +118,11 @@ MISC_BOXES: dict[str, dict] = {
 }
 
 DEFAULT_MISC_BOX = "1"
+
+# The 1099-MISC boxes that Form 1096 adds up in its own Box 5, from the
+# IRS instructions for Form 1096. Boxes 12 and 15 are not among them: their
+# forms are counted in Box 3, and their amounts are left out.
+FORM_1096_MISC_BOXES = frozenset({"1", "2", "3", "5", "6", "8", "9", "10", "11"})
 
 
 def normalize_misc_box(value: str | None) -> str | None:
@@ -421,7 +440,11 @@ def generate_1099_nec_pdf(db: Session, year: int, vendor_id: int, payer: dict) -
 
     template = _jinja_env.get_template("form_1099nec.html")
     html_str = template.render(
-        rec=record, payer=payer, year=year, threshold=nec_threshold(year)
+        rec=record,
+        payer=payer,
+        year=year,
+        threshold=nec_threshold(year),
+        nec_box=nec_box(year),
     )
     return render_pdf(html_str)
 
@@ -479,9 +502,18 @@ def compute_1099_misc_data(db: Session, year: int) -> list[dict]:
 
 
 def compute_1096_misc(db: Session, year: int) -> dict:
-    """1096 transmittal summary for 1099-MISC: count and total of reportable forms."""
+    """1096 transmittal summary for 1099-MISC: the count of every reportable
+    form (Box 3), and the total of those in the boxes Form 1096 adds up
+    (Box 5, see FORM_1096_MISC_BOXES)."""
     reportable = [d for d in compute_1099_misc_data(db, year) if d["reportable"]]
-    total = sum((Decimal(str(r["total_paid"])) for r in reportable), Decimal("0.00"))
+    total = sum(
+        (
+            Decimal(str(r["total_paid"]))
+            for r in reportable
+            if r["misc_box"] in FORM_1096_MISC_BOXES
+        ),
+        Decimal("0.00"),
+    )
     return {
         "year": year,
         "form_count": len(reportable),
@@ -517,10 +549,16 @@ def generate_1096_misc_pdf(db: Session, year: int, payer: dict) -> bytes:
     summary = compute_1096_misc(db, year)
     reportable = [d for d in compute_1099_misc_data(db, year) if d["reportable"]]
 
+    left_out = [d for d in reportable if d["misc_box"] not in FORM_1096_MISC_BOXES]
+
     template = _jinja_env.get_template("form_1096misc.html")
     html_str = template.render(
         summary=summary,
         recipients=reportable,
+        left_out_count=len(left_out),
+        left_out_total=sum(
+            (Decimal(str(d["total_paid"])) for d in left_out), Decimal("0.00")
+        ),
         payer=payer,
         year=year,
     )

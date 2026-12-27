@@ -59,7 +59,7 @@
     }
     function totals() {
         const values = Array(7).fill(0);
-        for (const e of state.entries) if (!e.portal_entered && !e.historical) values[Math.round((Date.parse(e.date) - Date.parse(state.week)) / 86400000)] += Number(e.hours);
+        for (const e of state.entries) if (!e.portal_entered && !e.historical && e.status !== 'rejected') values[Math.round((Date.parse(e.date) - Date.parse(state.week)) / 86400000)] += Number(e.hours);
         for (const tr of body.rows) { tr.renderTotal(); tr.readRow().hours.forEach((h, i) => values[i] += Number(h)); }
         foot.replaceChildren(); const tr = foot.insertRow(); const total = cell(tr, 'Daily totals (including other native time)'); total.colSpan = 5;
         values.forEach(v => cell(tr, v.toFixed(2))); cell(tr, values.reduce((n, v) => n + v, 0).toFixed(2)); cell(tr, '');

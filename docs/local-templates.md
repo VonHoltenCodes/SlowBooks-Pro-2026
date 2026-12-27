@@ -127,7 +127,7 @@ email body is customized under Settings → Email → Email Templates):
 | `labels_5160_pdf.html` | Avery 5160 mailing labels |
 | `report_pdf.html`, `_report_theme.html` | Every report's PDF and Print page |
 | `analytics_pdf.html` | The analytics snapshot |
-| `w2.html`, `w3.html`, `form_940.html`, `form_941.html`, `form_1099nec.html`, `form_1096.html`, `new_hire_report.html` | Tax and payroll forms (replace these only if you know the form's layout rules) |
+| `w2.html`, `w3.html`, `form_940.html`, `form_941.html`, `form_1099nec.html`, `form_1096.html`, `form_1099misc.html`, `form_1096misc.html`, `new_hire_report.html` | Tax and payroll forms (replace these only if you know the form's layout rules) |
 | `_print_text.html` | A partial: the long-word and line rules every printed page includes |
 
 ## What each template receives

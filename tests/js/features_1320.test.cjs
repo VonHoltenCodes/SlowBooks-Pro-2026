@@ -35,13 +35,14 @@ function load(settings, kind = 'business') {
     return ctx;
 }
 
+const OFF_UNTIL_ON = ['union_payroll', 'portal_timesheets'];
 const OFF = (keys) => Object.fromEntries(keys.map(k => [`feature_${k}`, 'false']));
 
 test('every area is on by default, and on for a setting left out', () => {
     const { App } = load({});
-    // Union Payroll (#1654) is the one area off until turned on
-    for (const key of Object.keys(App.FEATURES)) assert.equal(App.featureOn(key), key !== 'union_payroll', key);
-    assert.equal(App.FEATURES.union_payroll.offByDefault, true);
+    // Union Payroll (#1654) and Employee Timesheets (#1805) are off until turned on
+    for (const key of Object.keys(App.FEATURES)) assert.equal(App.featureOn(key), !OFF_UNTIL_ON.includes(key), key);
+    for (const key of OFF_UNTIL_ON) assert.equal(App.FEATURES[key].offByDefault, true);
     assert.equal(load({ feature_union_payroll: 'true' }).App.featureOn('union_payroll'), true);
     assert.equal(App.featureOn('no_such_area'), true);
     const { App: App2 } = load({ feature_budgets: 'true' });
@@ -232,7 +233,7 @@ test('the Settings page draws one box per area, ticked while it shows', () => {
         const box = html.match(new RegExp(`<input type="checkbox" id="feature-${key}"[^>]*>`))[0];
         assert.match(box, new RegExp(`name="${f.setting}"`));
         assert.match(box, /data-bool/);
-        assert.equal(/ checked /.test(box), key !== 'budgets' && key !== 'union_payroll', key);
+        assert.equal(/ checked /.test(box), key !== 'budgets' && !OFF_UNTIL_ON.includes(key), key);
         assert.doesNotMatch(box, /disabled/);
     }
     // a construction company's contractor areas are ticked and locked

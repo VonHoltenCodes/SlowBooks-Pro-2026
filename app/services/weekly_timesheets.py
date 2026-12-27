@@ -18,7 +18,56 @@ from app.models.time_entries import TimeEntry, TimeEntryStatus as Status
 from app.schemas.weekly_timesheets import WeeklySave, WeeklyReview
 
 ZERO = Decimal("0")
+# How far past the current week an employee may enter time: a week of leave
+# booked ahead is real, a mistyped year is not.
+WEEKS_AHEAD = 8
 EDITABLE = (Status.DRAFT, Status.REJECTED)
+RETURNABLE = (Status.SUBMITTED, Status.APPROVED)
+# Why a single portal row cannot be approved, rejected or changed by itself,
+# and the screen that does it.
+USE_REVIEW = (
+    "The employee entered this time in the portal, so it is reviewed a week at "
+    "a time. An administrator opens the week from HR → Time Entries → Weekly "
+    "Review, and can return it to the employee to correct, approved or not, "
+    "until it is paid or posted to a job."
+)
+USE_REVIEW_DELETE = (
+    "The employee entered this time in the portal, so it is deleted a week at a "
+    "time. An administrator opens the week from HR → Time Entries → Weekly "
+    "Review and deletes it there while it is a draft or returned."
+)
+
+
+# What the office decides about a portal row: how it is paid and costed.
+# Everything else on the row is what the employee entered.
+OFFICE_FIELDS = {
+    "union_classification_id",
+    "union_second_wage",
+    "union_no_contribution",
+    "union_extra_ids",
+    "cost_code_id",
+}
+
+
+def check_office_change(entry: TimeEntry, fields: dict) -> None:
+    """Refuse a change to what the employee entered. A field sent back as it
+    stands is no change, so a client can round-trip the whole entry."""
+    for name, value in fields.items():
+        if name in OFFICE_FIELDS:
+            continue
+        now = getattr(entry, name)
+        if name == "status":
+            now = now.value
+        elif name.startswith("hours_"):
+            now, value = Decimal(str(now or 0)), Decimal(str(value or 0))
+        if now != value:
+            raise HTTPException(
+                409,
+                "The employee entered this time in the portal: only its union "
+                "classification and options and its cost code can be set here. "
+                "To correct anything else, return the week to the employee from "
+                "HR → Time Entries → Weekly Review.",
+            )
 
 
 def monday(day: date) -> date:
@@ -29,6 +78,32 @@ def days(week: date) -> list[date]:
     if week != monday(week) or week.year < 1900 or week.year > 9998:
         raise HTTPException(422, "Choose a Monday for the week start")
     return [week + timedelta(days=i) for i in range(7)]
+
+
+def check_not_far_ahead(week: date) -> None:
+    if days(week)[0] > monday(date.today()) + timedelta(weeks=WEEKS_AHEAD):
+        raise HTTPException(
+            422,
+            f"Choose a week no more than {WEEKS_AHEAD} weeks from now",
+        )
+
+
+def counts(entry: TimeEntry) -> bool:
+    """Does the row count toward the day? Imported history never does, nor
+    office time that was rejected. A returned portal row does: it is the
+    employee's own week, waiting to be corrected."""
+    return entry.source is None and (
+        entry.portal_entered or entry.status != Status.REJECTED
+    )
+
+
+def customer_of(db, customer_id, job_id):
+    """The customer named, else the one the job is for: time logged to a job
+    needs no second pick."""
+    if customer_id is None and job_id is not None:
+        job = db.get(Job, job_id)
+        return job.customer_id if job else None
+    return customer_id
 
 
 def total(entry: TimeEntry) -> Decimal:
@@ -165,8 +240,8 @@ def _public(entry):
 
 def _snapshot(entries, week):
     public = [_public(e) for e in entries]
-    # A split can change without changing total hours, so include it in the
-    # review version without exposing any pay/rate data.
+    # A split or the office's coding can change without changing total hours,
+    # so include them in the review version without exposing any pay/rate data.
     splits = [
         [
             str(e.hours_regular),
@@ -175,6 +250,10 @@ def _snapshot(entries, week):
             e.pay_run_id,
             e.job_cost_id,
             e.union_classification_id,
+            e.union_second_wage,
+            e.union_no_contribution,
+            e.union_extras_json,
+            e.cost_code_id,
         ]
         for e in entries
     ]
@@ -185,7 +264,7 @@ def _snapshot(entries, week):
     locked = any(e.pay_run_id is not None or e.job_cost_id is not None for e in entries)
     editable = not locked and all(e.status in EDITABLE for e in portal)
     totals = [
-        sum((total(e) for e in entries if e.date == d and e.source is None), ZERO)
+        sum((total(e) for e in entries if e.date == d and counts(e)), ZERO)
         for d in days(week)
     ]
     return {
@@ -200,6 +279,18 @@ def _snapshot(entries, week):
 
 def snapshot(db, employee_id, week):
     return _snapshot(_entries(db, employee_id, week), week)
+
+
+def for_employee(sheet: dict) -> dict:
+    """The week as the portal shows it: the office's notes on time it entered
+    are the office's, and an employee is not shown them."""
+    return {
+        **sheet,
+        "entries": [
+            e if e["portal_entered"] else {k: v for k, v in e.items() if k != "notes"}
+            for e in sheet["entries"]
+        ],
+    }
 
 
 def _plan(data):
@@ -223,6 +314,7 @@ def _plan(data):
 
 
 def save_week(db, emp, data: WeeklySave):
+    check_not_far_ahead(data.week)
     _lock(db, emp.id)
     entries = _entries(db, emp.id, data.week, lock=True)
     old = _snapshot(entries, data.week)
@@ -257,7 +349,7 @@ def save_week(db, emp, data: WeeklySave):
             (
                 total(e)
                 for e in entries
-                if e.date == day and not e.portal_entered and e.source is None
+                if e.date == day and not e.portal_entered and counts(e)
             ),
             ZERO,
         )
@@ -304,6 +396,22 @@ def save_week(db, emp, data: WeeklySave):
     return snapshot(db, emp.id, data.week)
 
 
+def _refuse_locked(entries):
+    """A week with paid or job-costed time stays as it is; say what frees it."""
+    if any(e.pay_run_id is not None for e in entries):
+        raise HTTPException(
+            409,
+            "Time in this week is on a pay run. Void the pay run first (or "
+            "discard it, if it is still a draft), then open the week again.",
+        )
+    if any(e.job_cost_id is not None for e in entries):
+        raise HTTPException(
+            409,
+            "Time in this week is posted to a job as labor cost. Void that job "
+            "cost entry first, then open the week again.",
+        )
+
+
 def review_week(db, data: WeeklyReview):
     emp = db.get(Employee, data.employee_id)
     if emp is None:
@@ -314,13 +422,20 @@ def review_week(db, data: WeeklyReview):
     if before["version"] != data.version:
         raise HTTPException(409, "The week changed. Reload it before reviewing.")
     portal = [e for e in entries if e.portal_entered]
-    if (
-        not portal
-        or any(e.status != Status.SUBMITTED for e in portal)
-        or any(e.pay_run_id is not None or e.job_cost_id is not None for e in entries)
-    ):
+    if not portal:
+        raise HTTPException(409, "The employee entered no time in the portal this week")
+    _refuse_locked(entries)
+    # An approved week can still be returned (a wrong hour is often seen only
+    # then); only a submitted one can be approved.
+    decidable = (Status.SUBMITTED,) if data.approve else RETURNABLE
+    if any(e.status not in decidable for e in portal):
         raise HTTPException(
-            409, "Only an unpaid, uncosted submitted week can be reviewed"
+            409,
+            (
+                "Only a submitted week can be approved"
+                if data.approve
+                else "Only a submitted or approved week can be returned"
+            ),
         )
     if not data.approve and not data.reason.strip():
         raise HTTPException(422, "Give the employee a reason for returning the week")
@@ -333,8 +448,52 @@ def review_week(db, data: WeeklyReview):
         )
         e.approved_at = datetime.now(timezone.utc) if data.approve else None
         e.return_reason = None if data.approve else data.reason.strip()
+        if not data.approve:
+            # The overtime split belonged to the approval; the next one
+            # splits the corrected week afresh.
+            e.hours_regular, e.hours_overtime, e.hours_doubletime = (
+                total(e),
+                ZERO,
+                ZERO,
+            )
     db.commit()
     return snapshot(db, emp.id, data.week)
+
+
+def delete_week(db, employee_id: int, week: date, version: str) -> int:
+    """Clear away a portal week nobody will finish: the draft or returned
+    rows of an employee who left can be neither submitted nor approved, and a
+    draft would go on counting as time waiting for approval. Time the office
+    entered that week stays. Returns how many rows went."""
+    emp = db.get(Employee, employee_id)
+    if emp is None:
+        raise HTTPException(404, "Employee not found")
+    _lock(db, emp.id)
+    entries = _entries(db, emp.id, week, lock=True)
+    if _snapshot(entries, week)["version"] != version:
+        raise HTTPException(409, "The week changed. Reload it before deleting.")
+    portal = [e for e in entries if e.portal_entered]
+    if not portal:
+        raise HTTPException(409, "The employee entered no time in the portal this week")
+    _refuse_locked(portal)
+    if any(e.status not in EDITABLE for e in portal):
+        raise HTTPException(
+            409,
+            "Only a draft or returned week can be deleted. Return this week "
+            "first, then delete it.",
+        )
+    from app.services.union_options import resplit
+
+    worked = {(e.date, e.union_classification_id) for e in portal}
+    for e in portal:
+        db.delete(e)
+    db.flush()
+    # Drafts counted toward the union week's overtime; what is left does not
+    # share it with them any more.
+    for day, classification_id in worked:
+        resplit(db, emp, day, classification_id)
+    db.commit()
+    return len(portal)
 
 
 def _split_for_review(db, emp, entries, portal, week):

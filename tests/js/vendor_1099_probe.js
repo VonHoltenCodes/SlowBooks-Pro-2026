@@ -2,16 +2,20 @@
 // 1099 vendor, and switched by the 1099 Vendor answer. Prints JSON:
 // {"new": <select tag>, "not1099": <tag>, "is1099": <tag>, "toggle": [...],
 //  "newMisc"/"not1099Misc"/"is1099Misc"/"misc1099": {tag, group, html},
-//  "miscToggle": [...]}.
+//  "miscToggle": [...], "boxesBlank"/"boxesOne"/"boxesOwnWords":
+//  [{value, selected, text}]}.
 const fs = require('fs'), vm = require('vm');
 
 let modalHtml = '';
 let construction = false;
+let ownWords = false;
 const vendors = {
   7: { id: 7, name: 'Paper Co', is_1099_vendor: false, vendor_1099_type: null, country: 'US' },
   8: { id: 8, name: 'Jo Designer', is_1099_vendor: true, vendor_1099_type: 'NEC', country: 'US' },
   9: { id: 9, name: 'Ace', vendor_type: 'sub', coi_carrier: '"><script>x</script>', country: 'US' },
   10: { id: 10, name: 'River Royalties Co', is_1099_vendor: true, vendor_1099_type: 'MISC', vendor_1099_misc_box: '2', country: 'US' },
+  11: { id: 11, name: 'Sample Rent Co', is_1099_vendor: true, vendor_1099_type: 'MISC', vendor_1099_misc_box: null, country: 'US' },
+  12: { id: 12, name: 'Sample Hall Co', is_1099_vendor: true, vendor_1099_type: 'MISC', vendor_1099_misc_box: '1', country: 'US' },
 };
 const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -21,7 +25,8 @@ const ctx = {
   escapeHtml,
   // construction mode is flipped per-scenario below
   Terms: { isConstruction: () => construction, isNonprofit: () => false },
-  T: (s) => s,
+  // set per-scenario: a company type that has its own words for things
+  T: (s) => (ownWords ? `[own word for ${s}]` : s),
   hint: (text) => `<span class="hint-pop" hidden>${text}</span>`,
   countryOptions: () => '<option>US</option>',
   openModal: (_title, html) => { modalHtml = html; },
@@ -64,6 +69,22 @@ const miscBox = () => ({
   out.is1099Misc = miscBox();
   await V.showForm(10);
   out.misc1099 = miscBox();
+
+  // The box list for a stored blank and a stored "1", and in a company
+  // type with its own words.
+  const boxOptions = () => {
+    const select = /<select name="vendor_1099_misc_box"[^>]*>([\s\S]*?)<\/select>/.exec(modalHtml)[1];
+    return [...select.matchAll(/<option value="([^"]*)" (selected)?>([^<]*)<\/option>/g)]
+      .map((m) => ({ value: m[1], selected: !!m[2], text: m[3] }));
+  };
+  await V.showForm(11);
+  out.boxesBlank = boxOptions();
+  await V.showForm(12);
+  out.boxesOne = boxOptions();
+  ownWords = true;
+  await V.showForm(12);
+  out.boxesOwnWords = boxOptions();
+  ownWords = false;
 
   // The MISC box switch: shown and enabled only for a 1099 vendor of type
   // MISC (any case); hidden and disabled otherwise.

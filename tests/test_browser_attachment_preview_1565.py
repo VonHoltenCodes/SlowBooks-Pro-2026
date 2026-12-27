@@ -1,8 +1,11 @@
+from urllib.parse import urlsplit
+
 import pytest
 
 pytest.importorskip("playwright.sync_api")
 
 from tests.test_browser_keyboard import _no_splash  # noqa: E402
+from tests.test_register_edit_entry import _entry  # noqa: E402
 from tests.test_theme_contrast import (  # noqa: E402,F401
     _open,
     _served_by,
@@ -198,5 +201,198 @@ def test_preview_replacement_and_page_navigation(browser, company):
         panel.wait_for(state="detached", timeout=4000)
         assert not page.evaluate("document.body.classList.contains('has-file-preview')")
         assert page.evaluate("url => fetch(url).then(() => false, () => true)", current)
+    finally:
+        page.close()
+
+
+PNG = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06"
+    b"\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\xff\xff\xff\x7f\x00"
+    b"\t\xfb\x03\xfd\x05CE\xca\x00\x00\x00\x00IEND\xaeB`\x82"
+)
+DRAWN = "() => document.querySelector('.file-preview img')?.naturalWidth > 0"
+
+
+def _attach(company, kind, record, *names):
+    for name in names:
+        pdf = name.endswith(".pdf")
+        file = (
+            name,
+            b"%PDF-1.4\n%%EOF" if pdf else PNG,
+            "application/pdf" if pdf else "image/png",
+        )
+        r = company.post(f"/api/attachments/{kind}/{record}", files={"file": file})
+        assert r.status_code == 201, r.text
+
+
+def _open_bill(page, handled, bill):
+    _no_splash(page)
+    _visit(page, handled, "#/bills")
+    page.evaluate("id => BillsPage.view(id)", bill)
+    settle(page, handled)
+
+
+def test_the_desktop_window_previews_images_and_hands_pdfs_to_its_viewer(
+    browser, company, books
+):
+    """The desktop window's web view takes an attachment answer without the
+    desktop header as a download, can't frame a PDF on every system, and
+    hands a new tab to a browser that can't open this page's blob:."""
+    page, handled = _open(browser, company)
+    try:
+        _attach(company, "bill", books["bill"], "Receipt.png", "Invoice.pdf")
+        _open_bill(page, handled, books["bill"])
+        page.evaluate("""() => {
+            window.viewed = [];
+            window.pywebview = {api: {
+                open_document_pdf: async (...args) => { viewed.push(args); return {}; },
+            }};
+        }""")
+
+        def download(route):
+            # the test server's stand-in drops the request's own headers
+            sent = route.request.headers.get("x-slowbooks-desktop")
+            r = company.get(
+                urlsplit(route.request.url).path,
+                headers={"X-Slowbooks-Desktop": sent} if sent else {},
+            )
+            route.fulfill(status=200, headers=dict(r.headers), body=r.content)
+
+        page.route("**/api/attachments/download/*", download)
+        panel = page.locator(".file-preview")
+        with page.expect_request("**/api/attachments/download/*") as sent:
+            page.get_by_text("Receipt.png", exact=True).click()
+        assert sent.value.headers.get("x-slowbooks-desktop") == "1"
+        page.wait_for_function(DRAWN)
+        assert panel.get_by_text("New tab").is_hidden()
+        assert panel.get_by_text("Download", exact=True).is_visible()
+        page.keyboard.press("Escape")
+
+        page.get_by_text("Invoice.pdf", exact=True).focus()
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => viewed.length === 1")
+        assert page.evaluate("viewed[0][0]") == "Invoice.pdf"
+        assert page.evaluate("viewed[0][2]") == "Documents"
+        assert panel.count() == 0
+    finally:
+        page.close()
+
+
+def test_a_pdf_frame_the_browser_refuses_says_so(browser, company, books):
+    """WebKit reports a PDF viewer and still refuses the frame. The refusal
+    here is this browser's own, by a policy added to the page."""
+    page, handled = _open(browser, company)
+    try:
+        _attach(company, "bill", books["bill"], "Invoice.pdf")
+        _open_bill(page, handled, books["bill"])
+        page.evaluate(
+            "Object.defineProperty(navigator, 'pdfViewerEnabled', {value: true})"
+        )
+        panel = page.locator(".file-preview")
+        pdf = page.get_by_text("Invoice.pdf", exact=True)
+        pdf.click()
+        frame = panel.locator("[role=status] iframe")
+        frame.wait_for(timeout=4000)
+        assert panel.locator("iframe").count() == 1  # the trial frame is gone
+        page.keyboard.press("Escape")
+
+        page.evaluate("""() => {
+            const rule = document.createElement('meta');
+            rule.httpEquiv = 'Content-Security-Policy';
+            rule.content = "frame-src 'none'";
+            document.head.append(rule);
+        }""")
+        pdf.click()
+        panel.get_by_text("PDF preview unavailable", exact=False).wait_for(timeout=4000)
+        assert panel.locator("iframe").count() == 0
+        assert panel.get_by_text("Download", exact=True).is_visible()
+    finally:
+        page.close()
+
+
+def test_a_pdf_viewer_never_keeps_the_keyboard(browser, company, books):
+    page, handled = _open(browser, company)
+    try:
+        _attach(company, "bill", books["bill"], "Invoice.pdf")
+        _open_bill(page, handled, books["bill"])
+        page.evaluate(
+            "Object.defineProperty(navigator, 'pdfViewerEnabled', {value: true})"
+        )
+        panel = page.locator(".file-preview")
+        page.get_by_text("Invoice.pdf", exact=True).click()
+        frame = panel.locator("[role=status] iframe")
+        frame.wait_for(timeout=4000)
+        # no key pressed in a PDF viewer reaches the app: Tab passes it by,
+        # and a viewer that takes the focus by itself gives it back
+        stops = page.evaluate(
+            "() => _tabStops(document.getElementById('modal'), null).map(el => el.tagName)"
+        )
+        assert "IFRAME" not in stops and "BUTTON" in stops
+        page.mouse.move(2, 2)
+        frame.evaluate("el => el.focus()")
+        page.wait_for_function(
+            "() => document.activeElement === document.querySelector('.file-preview button')"
+        )
+        page.keyboard.press("Escape")
+        assert panel.count() == 0
+    finally:
+        page.close()
+
+
+def test_deleting_the_file_on_show_closes_its_preview(browser, company, books):
+    page, handled = _open(browser, company)
+    try:
+        _attach(company, "bill", books["bill"], "Kept.png", "Other.png")
+        _open_bill(page, handled, books["bill"])
+        panel = page.locator(".file-preview")
+        page.get_by_text("Kept.png", exact=True).click()
+        page.wait_for_function(DRAWN)
+
+        def delete(name):
+            row = page.locator("#bill-attachments-list > div", has_text=name)
+            # by the keyboard's way in: the preview may lie over the row
+            row.get_by_role("button", name="Delete attachment").focus()
+            page.keyboard.press("Enter")
+            page.locator(".choice-overlay .btn-danger").click()
+            row.wait_for(state="detached", timeout=4000)
+
+        delete("Other.png")
+        assert panel.locator("strong").inner_text() == "Kept.png"
+        delete("Kept.png")
+        assert panel.count() == 0
+        assert page.locator("#modal-overlay").is_visible()
+    finally:
+        page.close()
+
+
+def test_escape_closes_an_open_list_before_the_preview(
+    browser, company, books, seed_accounts
+):
+    entry = _entry(company, seed_accounts)
+    page, handled = _open(browser, company)
+    try:
+        _attach(company, "bank_entry", entry["id"], "Receipt.png")
+        _no_splash(page)
+        _visit(page, handled, "#/banking")
+        page.evaluate(
+            "ids => BankingPage.editEntry(ids[0], ids[1])",
+            [entry["id"], books["checking"]],
+        )
+        settle(page, handled)
+        page.get_by_text("Receipt.png", exact=True).click()
+        page.wait_for_function(DRAWN)
+        panel = page.locator(".file-preview")
+        box = page.locator("#modal-body [role=combobox]:visible").first
+        box.focus()
+        page.keyboard.press("ArrowDown")
+        assert box.get_attribute("aria-expanded") == "true"
+        page.keyboard.press("Escape")
+        assert box.get_attribute("aria-expanded") == "false"
+        assert panel.count() == 1
+        page.keyboard.press("Escape")
+        assert panel.count() == 0
+        assert page.locator("#modal-overlay").is_visible()
+        page.keyboard.press("Escape")
+        assert page.locator("#modal-overlay").is_hidden()
     finally:
         page.close()

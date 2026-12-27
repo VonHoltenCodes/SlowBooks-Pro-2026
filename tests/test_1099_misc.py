@@ -8,6 +8,7 @@ Expense — card-paid and voided payments out.
 """
 
 import json
+import re
 import shutil
 import subprocess
 from decimal import Decimal
@@ -549,6 +550,27 @@ def test_1099_misc_pdf_shows_the_chosen_box(client, seed_accounts, monkeypatch):
     assert "Box 2 &mdash; Royalties" in r.text and "25.00" in r.text
 
 
+def test_1099_misc_pdf_says_any_amount_when_the_threshold_is_zero(
+    client, seed_accounts, monkeypatch
+):
+    _stub_pdf(monkeypatch)
+    paid = _vendor(client, "Sample Boat Crew", box="5")
+    unpaid = _vendor(client, "Sample Deck Crew", box="5")
+    _pay_bill(client, seed_accounts, paid["id"], "5.00")
+
+    def footer(vendor, year):
+        r = client.get(f"/api/tax-forms/1099-misc/{vendor['id']}/pdf?year={year}")
+        assert r.status_code == 200, r.text
+        return " ".join(r.text.split("Reporting status:")[1].split())
+
+    assert footer(paid, 2026).startswith(
+        "REPORTABLE (any amount in Box 5 is reportable for 2026)"
+    )
+    assert footer(unpaid, 2026).startswith("nothing to report for 2026")
+    # through 2025 Box 5 has a threshold like the others
+    assert footer(unpaid, 2025).startswith("below the $600.00 threshold for 2025")
+
+
 def test_1096_misc_pdf_counts_and_totals_only_reportable_forms(
     client, seed_accounts, monkeypatch
 ):
@@ -574,6 +596,43 @@ def test_1096_misc_pdf_counts_and_totals_only_reportable_forms(
     assert "2" in r.text and "2,525.00" in r.text
     assert "Harbor Rent LLC" in r.text and "River Royalties Co" in r.text
     assert "Dock Rent LLC" not in r.text
+    assert "boxes 12 and 15" not in r.text  # none here, so no note
+
+
+def test_1096_box_5_leaves_out_boxes_12_and_15(client, seed_accounts, monkeypatch):
+    """Form 1096's Box 5 adds up 1099-MISC boxes 1, 2, 3, 5, 6, 8, 9, 10 and
+    11. A form in box 12 or 15 is still one of the forms counted in Box 3."""
+    _stub_pdf(monkeypatch)
+    names = {"1": "Harbor Rent LLC", "12": "Blue Heron Plan", "15": "Oak Deferred"}
+    for day, (box, name) in enumerate(names.items(), 1):
+        v = _vendor(client, name, box=box)
+        _pay_bill(client, seed_accounts, v["id"], "3000.00", day=day)
+
+    assert _misc_all(client, 2026)["transmittal"] == {
+        "year": 2026,
+        "form_count": 3,
+        "total_amount": 3000.0,
+    }
+    html = client.get("/api/tax-forms/1096-misc/pdf?year=2026").text
+    count, total = re.findall(r'<div class="box-value">([\d.,$]+)</div>', html)[-2:]
+    assert (count, total) == ("3", "$3,000.00")
+    # all three are listed, and the note says why they add up to more
+    assert all(name in html for name in names.values())
+    note = " ".join(html.split())
+    assert "does not add 1099-MISC boxes 12 and 15 into its Box 5" in note
+    assert "$6,000.00 listed in them is left out" in note
+
+
+def test_1096_box_5_adds_up_every_other_box(client, seed_accounts):
+    boxes = [b for b in MISC_BOXES if b not in ("12", "15")]
+    assert boxes == ["1", "2", "3", "5", "6", "8", "9", "10", "11"]
+    for day, box in enumerate(boxes, 1):
+        # a name of its own each: vendors named alike are asked about
+        v = _vendor(client, MISC_BOXES[box]["title"], box=box)
+        _pay_bill(client, seed_accounts, v["id"], "3000.00", day=day)
+    transmittal = _misc_all(client, 2026)["transmittal"]
+    assert transmittal["form_count"] == 9
+    assert transmittal["total_amount"] == 27000.0
 
 
 # ---------------------------------------------------------------------------
@@ -701,6 +760,26 @@ def test_vendor_probe_misc_box_follows_the_type():
         {"is1099": "true", "type": "misc", "disabled": False, "display": ""},
         {"is1099": "false", "type": "MISC", "disabled": True, "display": "none"},
     ]
+    # each box once, under the IRS's name for it (the PDF's), whether the
+    # vendor has a blank or "1" stored, and in every company type
+    assert [(o["value"], o["text"]) for o in data["boxesBlank"]] == [
+        (box, f"{box} — {entry['title']}") for box, entry in MISC_BOXES.items()
+    ]
+    assert [o["value"] for o in data["boxesBlank"] if o["selected"]] == ["1"]
+    assert data["boxesOne"] == data["boxesBlank"] == data["boxesOwnWords"]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_summary_footer_names_a_threshold_only_when_there_is_one():
+    out = subprocess.run(
+        ["node", "--test", str(ROOT / "tests" / "js" / "summary_1099_1833.test.cjs")],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert out.returncode == 0, out.stdout + out.stderr
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
