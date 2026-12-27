@@ -41,7 +41,7 @@ from app.services.payment_terms import (
     retie,
 )
 from app.services.closing_date import check_closing_date
-from app.services import job_cost_billing, pending_attachments
+from app.services import cost_categories, job_cost_billing, pending_attachments
 
 from app.routes.invoices._router import router
 from app.services.contact_balances import home_amount
@@ -234,6 +234,8 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
         currency_is_home=(data.currency or home_currency(db)).upper()
         == home_currency(db),
     )
+    # the cost category of each line (#1206), and where it posts by it
+    in_category = cost_categories.settle_lines(db, data.lines)
 
     # An explicit pick of a list entry (#664): validated here, so a bad one
     # is refused before anything is written.
@@ -365,6 +367,7 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
                 line_data.is_taxable if line_data.is_taxable is not None else True
             ),
             line_order=i,
+            **in_category[i],
         )
         db.add(line)
         line_rows.append(line)
@@ -372,7 +375,12 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
         db.flush()
         job_cost_billing.write_links(db, invoice, data.lines, line_rows)
 
-    txn = _post_invoice_journal(db, invoice, data.lines, cust_name)
+    if any(in_category):
+        # their rows carry the accounts their categories post to
+        db.flush()
+        txn = _post_invoice_journal(db, invoice, line_rows, cust_name)
+    else:
+        txn = _post_invoice_journal(db, invoice, data.lines, cust_name)
     # A $0.00 invoice posts no journal, so it keeps transaction_id NULL.
     if txn is not None:
         invoice.transaction_id = txn.id
@@ -581,6 +589,7 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
             currency_is_home=currency_after == home_currency(db),
             invoice_id=invoice.id,
         )
+        in_category = cost_categories.settle_lines(db, data.lines, invoice)
     elif job_cost_billing.invoice_bills_costs(db, invoice.id):
         if currency_after != home_currency(db):
             raise HTTPException(
@@ -874,6 +883,7 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
                             else True
                         ),
                         line_order=i,
+                        **in_category[i],
                     )
                 )
             db.add_all(line_rows)
@@ -883,6 +893,9 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
             job_cost_billing.write_links(db, invoice, data.lines, line_rows)
             # Reload so invoice.lines reflects the new rows
             db.refresh(invoice)
+            if any(in_category):
+                # their rows carry the accounts their categories post to
+                effective_lines = line_rows
         invoice.subtotal = subtotal
         invoice.tax_amount = tax_amount
         invoice.total = total

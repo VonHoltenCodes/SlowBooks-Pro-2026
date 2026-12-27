@@ -826,7 +826,7 @@ python3 scripts/seed_irs_mock_data.py
 
 ## API reference
 
-Company API endpoints use `/api/`. Employee portal requests use `/portal/` and the employee’s portal cookie. Swagger docs at `/docs`, the schema at `/openapi.json`; 1188 operations on 966 paths across 111 routers. Each company API endpoint needs a signed-in session or an API token (`Authorization: Bearer sbp_…`, Settings → API Tokens; the token's role decides what it reaches, and no token is an administrator; a token works in the company it was made in only, and on a server with several companies every request names that company with `X-SlowBooks-Company: <file>.db`, the value API Tokens shows, or it is answered 401 "Not authenticated. An API token works only in the company it was made in, …", the same answer a mistyped token gets), except sign-in (`/api/auth/*`), `/health`, `/openapi.json`, the public pay page and its checkout (`/pay/{token}`, `/api/payments/{provider}/create-checkout-session`), the provider webhooks (payments, Stripe, Mercury) and the employee portal under `/portal/`. A refused field answers 422 with a `detail` list and a plain `message` per field (v2.31.1); the value sent back in an entry's `input` is cut to 200 characters with an ellipsis (#810). The tables below are a guide, not the whole list: the generated [API index](https://www.slowbookspro.com/ai/api-index.json) has every operation.
+Company API endpoints use `/api/`. Employee portal requests use `/portal/` and the employee’s portal cookie. Swagger docs at `/docs`, the schema at `/openapi.json`; 1192 operations on 968 paths across 112 routers. Each company API endpoint needs a signed-in session or an API token (`Authorization: Bearer sbp_…`, Settings → API Tokens; the token's role decides what it reaches, and no token is an administrator; a token works in the company it was made in only, and on a server with several companies every request names that company with `X-SlowBooks-Company: <file>.db`, the value API Tokens shows, or it is answered 401 "Not authenticated. An API token works only in the company it was made in, …", the same answer a mistyped token gets), except sign-in (`/api/auth/*`), `/health`, `/openapi.json`, the public pay page and its checkout (`/pay/{token}`, `/api/payments/{provider}/create-checkout-session`), the provider webhooks (payments, Stripe, Mercury) and the employee portal under `/portal/`. A refused field answers 422 with a `detail` list and a plain `message` per field (v2.31.1); the value sent back in an entry's `input` is cut to 200 characters with an ellipsis (#810). The tables below are a guide, not the whole list: the generated [API index](https://www.slowbookspro.com/ai/api-index.json) has every operation.
 
 ### Authentication
 | Endpoint | Methods | Description |
@@ -860,6 +860,8 @@ Company API endpoints use `/api/`. Employee portal requests use `/portal/` and t
 | `/api/items` | GET, POST, PUT, DELETE | Items & services |
 | `/api/invoices` | GET, POST, PUT | Invoice CRUD with line items; another customer's `job_id` on the header or a line is refused (400), a job that does not exist 404; an edit touching neither customer, job nor lines saves as it is (v2.22.0); an edit takes the bill and ship address fields and `ship_to_country`, to correct them or to go with a move to another customer, "" or null blanking a part (v2.31.1); a move to another customer is refused (409 `money_applied`) while a payment or credit memo is applied to the invoice (v2.31.1); every answer names the payment term the invoice is tied to (`payment_term_id`, null when it is tied to none, #810); `tax_exempt`, the document's Sales tax exempt switch (#864): left out, a new invoice starts as its job is, else its customer, and an edit keeps it; true untaxes every line; always true for a non-taxable customer. Every answer carries the document's own copy of its job's certificate (`exempt_certificate_number`, `exempt_certificate_state`, `exempt_certificate_kind`, `exempt_certificate_expires`; all null with no copy), taken when it is made exempt and never changed by a later job edit; they are not sent. `POST /api/sales-receipts` takes `tax_exempt` too |
 | `/api/invoices/{id}/purchase-orders/{po_id}` | POST, DELETE | Link a purchase order to the invoice, or unlink it (#986); each answers the invoice's `linked_purchase_orders` (`{id, po_number, vendor_name, status, total}`), which `GET /api/invoices/{id}` also carries. A PO already filling another invoice, or a void invoice, is refused (409) with a sentence; nothing posts |
+| `/api/cost-categories` (+`/{id}`) | GET, POST, PUT, DELETE | Cost categories (#1206): `name`, `sort_order`, `markup_pct`, `markup_own_line`, `markup_account_id`, `posting` (`item`, `cost_account` or `income_account`, the last with `income_account_id`), `is_active`; `?include_inactive=true` lists them all. Writes are an administrator's; 409 for a name already used, or to delete one in use. Items and expense accounts take a `cost_category_id` |
+| `/api/invoices` lines: `cost_category_id`, `is_category_markup` | POST, PUT | The category a line prints and posts with, and whether the line is that category's markup. Left out, a line keeps the one it has, else takes its billed cost's or its item's; `null` is none |
 | `/api/invoices` lines: `billed_costs` | POST, PUT | Bill job costs (#1206): a line's `billed_costs` is a list of `{bill_line_id` or `transaction_line_id`, `amount`, `markup_pct}`: the job costs the line bills, each at cost, for no more than the cost has left (409 naming the cost and both figures; 400 for another customer's job, a line on another job, a line on a stock item, or a foreign-currency invoice; 404 for no such cost). The line is put on the cost's job. The response's lines carry `billed_costs` to send back on an edit: a line sent without them lets its costs go, and an edit that sends lines with no `billed_costs` at all for an invoice that bills costs is refused (409, code `billed_costs_missing`) unless it sends `release_billed_costs: true` |
 | `/api/jobs/{id}/unbilled-costs` | GET | Bill job costs (#1206): the job's bill lines, expense lines and card charges marked billable that have something left to bill, oldest first: `source` (`bill`, `expense` or `cc_charge`), `bill_line_id` or `transaction_line_id`, `document_id`, `date`, `vendor_name`, `number`, `label`, `account_name`, `description`, `job_id`, `cost_code_id`, `cost_type`, `item_id`, `amount` (a bill line's with its share of the bill's tax, as posted), `billed`, `unbilled`; a bill line that bought a stock item is not listed; `include_billed=true` adds the ones billed in full, `invoice_id` counts what that invoice bills as not billed (its own editor's reading) |
 | `/api/reports/unbilled-job-costs` (+`/pdf`, `/csv`, `/print`) | GET | Unbilled Job Costs (#1206): the same costs for every job, grouped by customer and job with job totals and `total_amount`, `total_billed`, `total_unbilled`; `as_of` (costs dated by then against invoices dated by then; left out, everything), `customer_id`, `job_id`, and on the JSON `invoice_id` |
@@ -1462,6 +1464,39 @@ All read endpoints accept `?period=month|quarter|year` (or `mtd/qtd/ytd`; `year`
     costs*, *Item for markup* and *Default markup (%)*, empty until set
     (`job_cost_item_id`, `job_cost_markup_item_id`, `job_cost_markup_pct`).
     Neither item may be a stock item.
+  - **Cost categories** (v2.34.0): the kinds of cost a company passes on,
+    kept under **Settings → Sales documents → Cost Categories** by an
+    administrator. Two come with every company, *Consultant services* and
+    *Reimbursable expenses*, both inactive; until one is made active no form
+    asks for a category and nothing prints or posts differently.
+    - **A category has** a name, its order on the invoice, a default markup
+      (0 allowed), whether the markup is on its own line, an income account
+      for the markup (or none: it posts with its line), and where its costs
+      post: **the item's account**, as any invoice line; **the account the
+      cost was entered to**, so the cost and what the customer pays for it
+      cancel out; or **an income account** of the category's own. One that
+      an invoice, item or account carries can be made inactive, not deleted.
+    - **Where a cost starts.** An expense or cost of goods sold account, and
+      an item, can name a category. In **Job costs to bill** the costs stand
+      grouped by category, each group with its own **Markup %** and **Markup
+      on its own line**; a cost's **Category** can be changed there. The
+      item on a bill line decides before its account does.
+    - **Typed lines.** An invoice line on an item with a category (mileage,
+      in-house printing) prints with that category's costs. It bills no job
+      cost, so it posts to its item's account. A recurring invoice and an
+      invoice made from an estimate take the item's category too.
+    - **The printed invoice.** Your own lines come first, as ever, then each
+      category in its order: its name, its lines, a subtotal and the markup
+      where the markup has a line of its own, and its total. An invoice with
+      no line in a category prints exactly as before.
+    - **Both bases.** On the accrual basis a cost posted back to its account
+      comes off that account on the invoice's date, on the cash basis as the
+      invoice is paid. Sales by Item, Income by Customer and the other sales
+      figures count the markup and leave the cost posted back out.
+    - **An invoice keeps** the category's name and the accounts it was saved
+      with; editing its lines reads the category again. While a cost is
+      posted back to its account, that account is fixed: the bill line and
+      Reclassify refuse to move it.
   - **Not offered:** a cost with no job, a voided bill or expense, a bill in
     another currency (and no cost is billed on a foreign-currency invoice),
     a bill line that bought a stock item (its cost went into Inventory and

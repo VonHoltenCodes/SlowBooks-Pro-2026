@@ -181,6 +181,7 @@ const ItemsPage = {
         const assetAccts = pickerAccounts(accounts, ['asset'], item.asset_account_id)
             .filter(a => !refusedAsset.has(Number(a.id)) || Number(a.id) === Number(item.asset_account_id));
         const acctLabel = a => accountLabel(a);
+        if (typeof CostCategories !== 'undefined') await CostCategories.load();
 
         // Phase 11 inventory only makes sense for tangible items.
         const trackable = ['product','material'].includes(item.item_type);
@@ -218,6 +219,7 @@ const ItemsPage = {
                             <option value="">-- None --</option>
                             ${PurchaseAccounts.options(expenseAccts, item.expense_account_id)}
                         </select></div>
+                    ${typeof CostCategories === 'undefined' ? '' : CostCategories.fieldHtml('item-cost-category', item.cost_category_id, Terms.text('An invoice line on this item prints with the costs of this category: mileage or in-house printing, say. A job cost bought on it starts there too.'))}
                     <div class="form-group"><label>
                         <input type="checkbox" name="is_taxable" ${item.is_taxable?'checked':''}>
                         Taxable</label></div>
@@ -316,6 +318,8 @@ const ItemsPage = {
             asset_account_id: trackInv && form.asset_account_id && form.asset_account_id.value
                 ? parseInt(form.asset_account_id.value) : null,
         };
+        // sent only where the form asks for it (#1206)
+        if (form.cost_category_id) data.cost_category_id = form.cost_category_id.value ? parseInt(form.cost_category_id.value) : null;
         // Active/inactive is an edit (a new item is active).
         if (id && form.is_active) data.is_active = form.is_active.checked;
         // Initial quantity is only settable on create — backend recomputes

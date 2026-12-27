@@ -207,6 +207,16 @@ reserved on both tables in `f0a1b2c3d4e5` were never written and are unused. `pu
 `f0a1b2c3d4e5_add_cost_codes`, `c8e4a2f1b3d5_division_section_cost_codes`
 (#550: `level`, the four line `cost_type` columns, trade packages).
 
+`cost_categories` (#1206, migration `c1206c8d4e21`): `name` (unique),
+`sort_order`, `markup_pct`, `markup_own_line`, `markup_account_id`,
+`posting` (`item`, `cost_account`, `income_account`), `income_account_id`
+and `is_active`. `items.cost_category_id` and `accounts.cost_category_id`
+name the category a cost or a line starts in. An `invoice_lines` row in one
+keeps what it was saved with: `cost_category_id`, `cost_category_name` and
+`cost_category_order` for the printed page, `is_category_markup`, and
+`post_account_id` and `markup_account_id`, the accounts it posts to in place
+of its item's (null: its item's).
+
 ## Trade packages (#550)
 
 | table | purpose |

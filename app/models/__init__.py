@@ -73,6 +73,9 @@ from app.models.vendor_credits import (
 )
 
 # Phase 3: Productivity
+from app.models.cost_categories import (  # noqa: F401 — registers the table
+    CostCategory,
+)
 from app.models.payment_terms import PaymentTerm  # noqa: F401 — registers the table
 from app.models.recurring import RecurringInvoice, RecurringInvoiceLine
 from app.models.memorized import (  # noqa: F401 — registers the tables

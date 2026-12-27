@@ -1,0 +1,40 @@
+{#- The lines of an invoice with cost categories (#1206), inside
+   invoice_pdf.html's line table: the firm's own lines first, as they always
+   print, then each category's heading, lines, Subtotal, markup and Total.
+   The last category's figures open the group that holds the totals and the
+   footer (tbody.doc-tail), as the last line of any invoice does.
+
+   What this adds to invoice_pdf.html stands there between cc and /cc
+   comments. Take those out and what is left is the invoice every company
+   without a category prints: test_cost_categories_1206.py holds it to that,
+   so nothing here may move their page. #}
+{%- macro untaxed(line) %}{% if inv.tax_amount and not line.is_taxable and not nonprofit %} <span style="font-size:8px;color:#666;">(non-taxable)</span>{% endif %}{% endmacro %}
+{%- macro row(line, alt) %}
+        <tr{% if alt %} class="alt"{% endif %}>
+            <td>{{ (line.description or '') | desc }}{{ untaxed(line) }}</td>
+            <td class="r">{{ line.quantity | qty }}</td>
+            <td class="r">{{ line.rate | rate(cur) }}</td>
+            <td class="r">{{ line.amount | currency(cur) }}</td>
+        </tr>
+{%- endmacro %}
+{%- for line in cost_sections.own %}{{ row(line, false) }}{% endfor %}
+{%- for cat in cost_sections.categories %}
+        </tbody><tbody class="cc cc-keep">
+        <tr class="cc-name"><td colspan="4">{{ cat.name }}</td></tr>
+        {%- for line in cat.lines %}
+        {%- if loop.index == 2 %}
+        </tbody><tbody class="cc">
+        {%- endif %}
+        {{- row(line, loop.index is even) }}
+        {%- endfor %}
+        </tbody><tbody class="{{ 'cc doc-tail' if loop.last else 'cc cc-keep' }}">
+        {%- if cat.markup %}
+        {%- if cat.lines %}
+        <tr class="cc-figure"><td colspan="3">Subtotal</td><td class="r">{{ cat.subtotal | currency(cur) }}</td></tr>
+        {%- endif %}
+        {%- for line in cat.markup %}
+        <tr class="cc-figure"><td colspan="3">{{ (line.description or 'Markup') | desc }}{{ untaxed(line) }}</td><td class="r">{{ line.amount | currency(cur) }}</td></tr>
+        {%- endfor %}
+        {%- endif %}
+        <tr class="cc-total"><td colspan="3">Total {{ cat.name }}</td><td class="r">{{ cat.total | currency(cur) }}</td></tr>
+{%- endfor %}
