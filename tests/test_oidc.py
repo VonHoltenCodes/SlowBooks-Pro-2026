@@ -15,6 +15,9 @@ ID_TOKEN = secrets.token_urlsafe(24)
 
 @pytest.fixture
 def configured(monkeypatch):
+    from app.services import oidc_client
+
+    oidc_client.forget()  # nothing kept from another test's provider
     for key, value in dict(
         ENABLED="true",
         ISSUER="https://id.example",
@@ -97,6 +100,7 @@ def test_discovery(configured, monkeypatch):
     )
     monkeypatch.setattr(client, "fetch", lambda url: meta)
     assert client.discover(cfg) == meta
+    client.forget()
     meta["issuer"] = "other"
     with pytest.raises(ValueError):
         client.discover(cfg)

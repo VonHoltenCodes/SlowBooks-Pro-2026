@@ -178,3 +178,122 @@ def test_only_the_pinned_algorithms(provider):
     for token in refused:
         with pytest.raises(UnsupportedAlgorithmError):
             provider.verify(token)
+
+
+# -- what is kept from the provider, and for how long --------------------------
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    from types import SimpleNamespace
+
+    now = [1000.0]
+    monkeypatch.setattr(oidc_client, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    return now
+
+
+def test_discovery_is_kept_for_a_while(configured, monkeypatch, clock):  # noqa: F811
+    cfg = oidc.settings()
+    asked = []
+
+    def fetch(url):
+        asked.append(url)
+        return {
+            "issuer": cfg.issuer,
+            "authorization_endpoint": "https://id.example/auth",
+            "token_endpoint": "https://id.example/token",
+            "jwks_uri": Provider.KEYS,
+        }
+
+    monkeypatch.setattr(oidc_client, "fetch", fetch)
+    assert oidc_client.discover(cfg) == oidc_client.discover(cfg)
+    assert len(asked) == 1
+    clock[0] += oidc_client.KEEP_SECONDS + 1
+    oidc_client.discover(cfg)
+    assert len(asked) == 2
+
+
+def test_a_refused_discovery_is_not_kept(configured, monkeypatch):  # noqa: F811
+    asked = []
+
+    def fetch(url):
+        asked.append(url)
+        return {"issuer": "https://other.example"}
+
+    monkeypatch.setattr(oidc_client, "fetch", fetch)
+    for _ in range(2):
+        with pytest.raises(ValueError):
+            oidc_client.discover(oidc.settings())
+    assert len(asked) == 2
+
+
+def test_keys_are_kept_until_a_token_names_a_new_one(provider, clock):
+    from joserfc.errors import JoseError
+
+    provider.verify(provider.sign())
+    provider.verify(provider.sign())
+    assert len(provider.fetched) == 1
+
+    # the provider rotates its key: found by asking once more
+    provider.keys = [provider.new_key()]
+    provider.verify(provider.sign())
+    assert len(provider.fetched) == 2
+
+    # a key the provider does not have costs one request and is refused
+    with pytest.raises(JoseError):
+        provider.verify(provider.sign(key=provider.new_key()))
+    assert len(provider.fetched) == 3
+
+
+def test_a_withdrawn_key_stops_being_accepted(provider, clock):
+    from joserfc.errors import JoseError
+
+    old = provider.keys[0]
+    provider.verify(provider.sign())
+    provider.keys = [provider.new_key()]
+    clock[0] += oidc_client.KEEP_SECONDS + 1
+    with pytest.raises(JoseError):
+        provider.verify(provider.sign(key=old))
+
+
+def test_a_token_that_names_no_key_gets_fresh_ones(provider):
+    provider.verify(provider.sign())
+    provider.keys = [provider.new_key()]
+    provider.verify(provider.sign(header={"alg": "RS256"}))
+    assert len(provider.fetched) == 2
+
+
+@pytest.fixture
+def answers(monkeypatch):
+    """httpx itself, with its network replaced by the answer given."""
+    import httpx
+
+    def use(respond):
+        client = httpx.Client(transport=httpx.MockTransport(respond))
+        monkeypatch.setattr(httpx, "stream", client.stream)
+
+    return use
+
+
+def test_an_answer_has_a_size_limit_and_no_redirect(answers):
+    import httpx
+
+    url = "https://id.example/doc"
+    answers(lambda request: httpx.Response(200, json={"a": 1}))
+    assert oidc_client.fetch(url) == {"a": 1}
+
+    big = b'"' + b"x" * oidc_client.MAX_ANSWER_BYTES + b'"'
+    answers(lambda request: httpx.Response(200, content=big))
+    with pytest.raises(ValueError, match="too large"):
+        oidc_client.fetch(url)
+
+    asked = []
+
+    def elsewhere(request):
+        asked.append(str(request.url))
+        return httpx.Response(302, headers={"location": "https://other.example/"})
+
+    answers(elsewhere)
+    with pytest.raises(httpx.HTTPStatusError):
+        oidc_client.fetch(url)
+    assert asked == [url]
