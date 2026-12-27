@@ -256,6 +256,8 @@ def test_the_address_is_made_from_the_id_and_not_the_one_sent(client, both, fake
         (PNG_BYTES, "application/pdf", "not a PDF"),
         (b"", "application/pdf", "not a PDF"),
     ],
+    # named: the files are made anew in each test process
+    ids=["a page", "an image", "nothing"],
 )
 def test_a_statement_that_is_not_a_pdf_is_refused_and_said(
     client, db_session, both, fake, sent, kind, why
@@ -279,6 +281,7 @@ def test_a_statement_that_is_not_a_pdf_is_refused_and_said(
         (b"<svg xmlns='http://www.w3.org/2000/svg'/>", "image/png"),
         (b"RIFF\x00\x00\x00\x00WEBP", "image/jpeg"),
     ],
+    ids=["a PDF", "an SVG", "a WebP"],
 )
 def test_an_image_that_is_not_one_of_the_four_kinds_is_refused(
     client, db_session, both, fake, sent, kind
