@@ -17,7 +17,7 @@ books built by create_all upgrade as a no-op. Downgrade drops both; the
 recurring invoices set up from leases stay as ordinary recurring invoices.
 
 Revision ID: b7e2a4c61d90
-Revises: a1569c3e7d2b
+Revises: c2f95a3e1696
 Create Date: 2026-12-20
 """
 
@@ -27,7 +27,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision: str = "b7e2a4c61d90"
-down_revision: Union[str, None] = "a1569c3e7d2b"
+down_revision: Union[str, None] = "c2f95a3e1696"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

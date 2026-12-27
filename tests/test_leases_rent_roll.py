@@ -483,9 +483,9 @@ def test_the_migration_adds_and_drops_the_two_tables(tmp_path):
     cfg.set_main_option("script_location", str(root / "migrations"))
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == ["b7e2a4c61d90"]  # leases and the rent roll
-    assert script.get_revision("b7e2a4c61d90").down_revision == "a1569c3e7d2b"
-    command.upgrade(cfg, "a1569c3e7d2b")
+    assert len(script.get_heads()) == 1  # one chain; test_migration_chain_770 walks it
+    assert script.get_revision("b7e2a4c61d90").down_revision == "c2f95a3e1696"
+    command.upgrade(cfg, "c2f95a3e1696")
 
     def tables():
         with sqlite3.connect(db) as conn:
@@ -520,5 +520,5 @@ def test_the_migration_adds_and_drops_the_two_tables(tmp_path):
                 " VALUES (1, '2027-01-01', 20)"
             )
     command.upgrade(cfg, "b7e2a4c61d90")  # again: a no-op
-    command.downgrade(cfg, "a1569c3e7d2b")
+    command.downgrade(cfg, "c2f95a3e1696")
     assert not {"leases", "lease_rent_steps"} & tables()
