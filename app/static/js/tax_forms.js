@@ -114,7 +114,7 @@ const TaxFormsPage = {
             </div>
 
             <div class="card" style="margin-bottom:16px;padding:16px">
-                <div style="display:flex; gap:4px; align-items:center;"><h3 id="taxforms-h-1099-misc-1096-misc">1099-MISC / 1096 (Rent and other MISC)</h3>${hint('Vendors marked "1099 Vendor: Yes" with type MISC on the Vendors page, in the box chosen there (Box 1, Rents, by default). The 1096 sends them to the IRS.', '1099-MISC / 1096 (Rent and other MISC)')}</div>
+                <div style="display:flex; gap:4px; align-items:center;"><h3 id="taxforms-h-1099-misc-1096-misc">1099-MISC / 1096 (Rent and other MISC)</h3>${hint('Vendors marked "1099 Vendor: Yes" with type MISC on the Vendors page, in the box chosen there (Box 1, Rents, by default). A 1099-MISC is required for anyone paid $2,000 or more in the year from 2026 ($600 or more through 2025), with these exceptions: $10 or more in Boxes 2 and 8, $600 or more in Boxes 10 and 11, and from 2026 any amount in Box 5. The 1096 sends them to the IRS.', '1099-MISC / 1096 (Rent and other MISC)')}</div>
                 <div class="form-grid" role="group" aria-labelledby="taxforms-h-1099-misc-1096-misc">
                     <div class="form-group">
                         <label>Year</label>
