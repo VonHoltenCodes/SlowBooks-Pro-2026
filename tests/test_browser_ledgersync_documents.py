@@ -16,7 +16,6 @@ from tests.test_ledgersync import (
     ACCOUNT,
     ACCOUNTS,
     BANK,
-    CHECKS,
     DOCUMENTS,
     DOCUMENTS_BANK,
     PDF_BYTES,

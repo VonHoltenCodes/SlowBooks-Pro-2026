@@ -28,7 +28,8 @@ from app.services.settings_service import (
 from app.services.support_diagnostics import redact
 from tests.stripe_double import make_key, stripe_fixture  # noqa: F401
 from tests import test_ledgersync
-from tests.test_ledgersync import ACCOUNTS, account, connect_and_map, page
+from tests.test_ledgersync import ACCOUNTS, account, connect_and_map
+from tests.test_ledgersync import page as listed
 from tests.test_stripe_invoicing_1692 import (  # noqa: F401
     customer,
     goods,
@@ -242,10 +243,10 @@ def test_a_support_request_carries_nothing_of_a_statement_or_check_image(
 
     payee = "Private Payee " + secrets.token_hex(4)
     number = "".join(secrets.choice("0123456789") for _ in range(12))
-    fake.answers["GET", ACCOUNTS] = page(account(), documents_account(mask=number))
-    fake.answers["GET", STATEMENTS] = page(statement())
+    fake.answers["GET", ACCOUNTS] = listed(account(), documents_account(mask=number))
+    fake.answers["GET", STATEMENTS] = listed(statement())
     fake.answers["GET", statement_file()] = the_file(PDF_BYTES, "application/pdf")
-    fake.answers["GET", CHECKS] = page(
+    fake.answers["GET", CHECKS] = listed(
         check(1, pay_to=payee, check_number=number, description=f"ACCT {number}"),
         check(2, pay_to=payee, check_number=number),
     )
