@@ -185,42 +185,6 @@ const SettingsPage = {
             + 'and the company cannot go back to months. Nothing already posted changes.');
     },
 
-    // Closing a period keeps what the cash basis says of it (#1843). Money
-    // received and not applied to an invoice by the closing date, or paid
-    // and not applied to a bill, is income or expense of that period on
-    // cash-basis reports and stays there once it is closed. So a later
-    // closing date says what it would leave there before it is saved; a
-    // date that closes nothing new, and books with nothing unapplied, save
-    // with no question. A check that cannot be made does not hold up the
-    // save: closing the books never depends on it.
-    async _confirmClosingUnapplied(data) {
-        const typed = (data && data.closing_date) || '';
-        const saved = SettingsPage._savedClosingDate || '';
-        if (!typed || (saved && typed <= saved)) return true;
-        let got = null;
-        try {
-            got = await API.get(`/settings/closing-date/unapplied?through=${encodeURIComponent(typed)}`);
-        } catch (err) {
-            return true;
-        }
-        const text = SettingsPage._closingUnappliedText(got, typed);
-        return text ? await askConfirm(text) : true;
-    },
-
-    _closingUnappliedText(got, through) {
-        const received = Number(got && got.received) || 0;
-        const paid = Number(got && got.paid) || 0;
-        const parts = [];
-        if (received > 0) parts.push(`${formatCurrency(received)} received from customers is not applied to an invoice`);
-        if (paid > 0) parts.push(`${formatCurrency(paid)} paid to vendors is not applied to a bill`);
-        if (!parts.length) return '';
-        return `Dated on or before ${formatDate(through)}: ${parts.join(', and ')}. `
-            + 'On cash-basis reports that money counts in the period it is dated in, as Unapplied Cash Payment Income '
-            + 'or Unapplied Cash Bill Payment Expense, and once the period is closed it stays there, even if it is '
-            + 'applied to an invoice or a bill later. Apply it first if it belongs to documents in this period. '
-            + `Close the books through ${formatDate(through)} now?`;
-    },
-
     // After a save that set a period calendar: the fields lock where they
     // are, with the sentence that says so, as the page draws them next time.
     _lockFiscalCalendar(saved) {
@@ -3363,6 +3327,51 @@ const SettingsPage = {
     // date: every period is open." while the books stayed closed (2.18.0
     // gate, macbase1 NEW-1).
     _savedClosingDate: '',
+
+    // Closing a period keeps what the cash basis says of it (#1843). Money
+    // received and not applied to an invoice by the closing date, or paid
+    // and not applied to a bill, is income or expense of that period on
+    // cash-basis reports and stays there once it is closed. So a later
+    // closing date says what it would leave there before it is saved; a
+    // date that closes nothing new, and books with nothing unapplied, save
+    // with no question. A check that cannot be made does not hold up the
+    // save: closing the books never depends on it.
+    async _confirmClosingUnapplied(data) {
+        const typed = (data && data.closing_date) || '';
+        const saved = SettingsPage._savedClosingDate || '';
+        if (!typed || (saved && typed <= saved)) return true;
+        let got = null;
+        try {
+            got = await API.get(`/settings/closing-date/unapplied?through=${encodeURIComponent(typed)}`);
+        } catch (err) {
+            return true;
+        }
+        const text = SettingsPage._closingUnappliedText(got, typed);
+        return text ? await askConfirm(text) : true;
+    },
+
+    // The two accounts are named as this company's chart names them (the
+    // server sends the names), and the rest is in the company's own words.
+    _closingUnappliedText(got, through) {
+        const received = Number(got && got.received) || 0;
+        const paid = Number(got && got.paid) || 0;
+        const parts = [];
+        const accounts = [];
+        if (received > 0) {
+            parts.push(Terms.text(`${formatCurrency(received)} received from customers is not applied to an invoice`));
+            if (got.received_account) accounts.push(got.received_account);
+        }
+        if (paid > 0) {
+            parts.push(Terms.text(`${formatCurrency(paid)} paid to vendors is not applied to a bill`));
+            if (got.paid_account) accounts.push(got.paid_account);
+        }
+        if (!parts.length) return '';
+        const named = accounts.length ? `, as ${accounts.join(' or ')}` : '';
+        return `Dated on or before ${formatDate(through)}: ${parts.join(', and ')}. `
+            + `On cash-basis reports that money counts in the period it is dated in${named}, and once the period is closed it stays there, `
+            + Terms.text('even if it is applied to an invoice or a bill later. Apply it first if it belongs to documents in this period. ')
+            + `Close the books through ${formatDate(through)} now?`;
+    },
 
     _closingStateText(value) {
         return value

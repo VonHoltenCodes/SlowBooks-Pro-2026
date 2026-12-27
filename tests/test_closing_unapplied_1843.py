@@ -33,12 +33,8 @@ def test_books_with_nothing_unapplied_say_nothing(client, seed_accounts, seed_cu
     inv = _invoice(client, seed_customer.id, "2026-06-10", [{"rate": 400}])
     _payment(client, seed_customer.id, "2026-06-12", 400, [(inv["id"], 400)])
     got = _ask(client, "2026-06-30")
-    assert got == {
-        "through": "2026-06-30",
-        "after": None,
-        "received": "0.00",
-        "paid": "0.00",
-    }
+    assert (got["through"], got["after"]) == ("2026-06-30", None)
+    assert (got["received"], got["paid"]) == ("0.00", "0.00")
 
 
 def test_a_prepayment_and_an_overpaid_vendor_are_what_the_cash_reports_show(
@@ -52,6 +48,10 @@ def test_a_prepayment_and_an_overpaid_vendor_are_what_the_cash_reports_show(
     june = _pl(client, "2026-06-01", "2026-06-30", basis="cash")
     assert _amount(june, "4950") == D(got["received"])
     assert _amount(june, "6990") == D(got["paid"])
+    # the accounts are named as the chart names them
+    names = {a["account_number"]: a["name"] for a in client.get("/api/accounts").json()}
+    assert got["received_account"] == names["4950"]
+    assert got["paid_account"] == names["6990"]
 
 
 def test_only_what_is_dated_on_or_before_the_date_counts(

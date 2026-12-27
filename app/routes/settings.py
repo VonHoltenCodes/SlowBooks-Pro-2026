@@ -326,9 +326,11 @@ def closing_date_unapplied(through: date, db: Session = Depends(get_db)):
 
     `received` and `paid` cover the dates after the closing date in force
     (every date, when there is none) through `through`; both are "0.00" when
-    `through` closes nothing new. Reads only.
+    `through` closes nothing new. `received_account` and `paid_account` are
+    the two accounts' names in this company's chart (null for one the chart
+    has never needed). Reads only.
     """
-    from app.services import cash_basis
+    from app.services import cash_basis, system_accounts
     from app.services.closing_date import get_closing_date
 
     current = get_closing_date(db)
@@ -336,11 +338,23 @@ def closing_date_unapplied(through: date, db: Session = Depends(get_db)):
         amounts = {"received": 0, "paid": 0}
     else:
         amounts = cash_basis.unapplied_through(db, current, through)
+    names = {
+        key: (account.name if account is not None else None)
+        for key, account in (
+            (
+                "received",
+                system_accounts.find(db, system_accounts.UNAPPLIED_INCOME_ROLE),
+            ),
+            ("paid", system_accounts.find(db, system_accounts.UNAPPLIED_EXPENSE_ROLE)),
+        )
+    }
     return {
         "through": through.isoformat(),
         "after": current.isoformat() if current else None,
         "received": f"{amounts['received']:.2f}",
         "paid": f"{amounts['paid']:.2f}",
+        "received_account": names["received"],
+        "paid_account": names["paid"],
     }
 
 
