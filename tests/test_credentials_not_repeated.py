@@ -27,12 +27,18 @@ from app.services.settings_service import (
 )
 from app.services.support_diagnostics import redact
 from tests.stripe_double import make_key, stripe_fixture  # noqa: F401
+from tests import test_ledgersync
+from tests.test_ledgersync import ACCOUNTS, account, connect_and_map, page
 from tests.test_stripe_invoicing_1692 import (  # noqa: F401
     customer,
     goods,
     invoice,
     labor,
 )
+
+# LedgerSync as the feed's own tests stand it up, and a bank account to map
+fake = test_ledgersync.fake
+bank = test_ledgersync.bank
 
 
 def a_key(kind="sk", mode="live"):
@@ -212,6 +218,56 @@ def test_a_support_request_carries_no_token_pages_address():
 )
 def test_a_support_request_leaves_ordinary_lines_to_read(line):
     assert redact(line) == line
+
+
+def test_a_support_request_carries_nothing_of_a_statement_or_check_image(
+    client, bank, fake, caplog  # noqa: F811
+):
+    """The log lines a sync of statements and check images writes, which a
+    support request then carries: the kind of call and its status, never a
+    payee, a check or account number, or a file's bytes."""
+    from tests.test_ledgersync import (
+        CHECKS,
+        DOCUMENTS,
+        PDF_BYTES,
+        STATEMENTS,
+        check,
+        check_file,
+        documents_account,
+        refusal,
+        statement,
+        statement_file,
+        the_file,
+    )
+
+    payee = "Private Payee " + secrets.token_hex(4)
+    number = "".join(secrets.choice("0123456789") for _ in range(12))
+    fake.answers["GET", ACCOUNTS] = page(account(), documents_account(mask=number))
+    fake.answers["GET", STATEMENTS] = page(statement())
+    fake.answers["GET", statement_file()] = the_file(PDF_BYTES, "application/pdf")
+    fake.answers["GET", CHECKS] = page(
+        check(1, pay_to=payee, check_number=number, description=f"ACCT {number}"),
+        check(2, pay_to=payee, check_number=number),
+    )
+    # one image that is not an image, one LedgerSync refuses
+    fake.answers["GET", check_file(2)] = the_file(payee.encode(), "image/png")
+    fake.answers["GET", check_file(1)] = refusal(503)
+    connect_and_map(client, bank)
+    r = client.post(
+        "/api/ledgersync/documents/link", json={"mapping": {DOCUMENTS: bank.id}}
+    )
+    assert r.status_code == 200, r.text
+    with caplog.at_level(logging.DEBUG):
+        r = client.post("/api/ledgersync/sync", json={"since": "2026-08-01"})
+    assert r.status_code == 200, r.text
+    brought = r.json()["documents"]
+    assert brought["statements_kept"] == 1 and brought["refused"] == 1
+    said = "\n".join(rec.getMessage() + (rec.exc_text or "") for rec in caplog.records)
+    assert "LedgerSync check image download failed: HTTP 503" in said
+    for text in (said, redact(said)):
+        assert payee not in text and number not in text
+    # nor what the person is told
+    assert payee not in r.text and number not in r.text
 
 
 # ── the access log ───────────────────────────────────────────────────
