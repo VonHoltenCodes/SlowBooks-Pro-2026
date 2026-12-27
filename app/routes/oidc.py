@@ -15,6 +15,7 @@ from app.services import (
     oidc_state as state,
     served_companies,
 )
+from app.services.auth import sign_in_refusal
 from app.services.rate_limit import limiter
 
 router = APIRouter(prefix="/api/auth/oidc", tags=["auth"])
@@ -60,12 +61,25 @@ def ready_or_restoring(db):
         return None
 
 
+def may_start(request):
+    """Only a person at this app's own page, not signed in, starts a sign-in:
+    finishing one replaces the browser's session. A link on another site is
+    told by the browser's Sec-Fetch-Site header as well as by the session,
+    since the session cookie (SameSite=Strict) does not come with it."""
+    if request.headers.get("sec-fetch-site", "none") not in ("same-origin", "none"):
+        return False
+    session = request.session
+    return session.get("authenticated") is not True or bool(sign_in_refusal(session))
+
+
 @router.get("/login")
 @limiter.limit("10/minute")
 def login(request: Request, db=Depends(get_db)):
     cfg = ready_or_restoring(db)
     if cfg is None:
         return back_to_sign_in("restoring")
+    if not may_start(request):
+        return RedirectResponse("/", 303, headers=HEADERS)
     response = RedirectResponse("/", 303, headers=HEADERS)
     token = secrets.token_urlsafe(32)
     digest, nonce, verifier = state.proofs(cfg, token, state.bind(response))

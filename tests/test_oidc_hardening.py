@@ -16,7 +16,7 @@ import pytest
 
 from app.models.api_tokens import ApiToken
 from app.models.users import User
-from app.services import api_token_service, oidc, oidc_client, oidc_users
+from app.services import api_token_service, oidc, oidc_client, oidc_state, oidc_users
 from tests.test_oidc import configured  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -585,8 +585,6 @@ def test_trouble_with_the_books_is_a_server_error(visitor, monkeypatch, caplog):
     assert private not in caplog.text and private not in answer.text
 
     # the record of the outstanding sign-in cannot be read
-    from app.services import oidc_state
-
     visitor.start()
     monkeypatch.setattr(oidc_state, "consume", fail)
     with pytest.raises(OperationalError):
@@ -651,3 +649,35 @@ def test_the_sign_in_screen_says_why(search, said, replaced):
     shown = json.loads(ran.stdout)
     assert shown["replaced"] == replaced
     assert shown["said"].startswith(said) and bool(shown["said"]) == bool(said)
+
+
+def test_a_browser_already_signed_in_does_not_start_over(visitor, db_session):
+    session = _session_cookie(visitor.start().come_back())
+    again = visitor.get(LOGIN, session)
+    assert (again.status_code, again.headers["location"]) == (303, "/")
+    assert oidc_state.COOKIE not in again.headers.get("set-cookie", "")
+    assert visitor.get("/api/auth/status", session).json()["authenticated"]
+
+    # a session that has ended is no reason to refuse a new sign-in
+    db_session.query(User).filter_by(oidc_subject="subject-1").update(
+        {"session_version": User.session_version + 1}
+    )
+    db_session.commit()
+    again = visitor.get(LOGIN, session)
+    assert again.headers["location"].startswith("https://id.example/auth?")
+
+
+@pytest.mark.parametrize(
+    "site, starts",
+    [
+        ("cross-site", False),
+        ("same-site", False),
+        ("same-origin", True),
+        ("none", True),
+    ],
+)
+def test_another_site_cannot_start_a_sign_in(visitor, site, starts):
+    sent = visitor.get(LOGIN, **{"Sec-Fetch-Site": site})
+    assert sent.status_code == 303
+    assert sent.headers["location"].startswith("https://id.example/auth?") is starts
+    assert (sent.headers["location"] == "/") is not starts

@@ -294,7 +294,8 @@ def test_start(flow, monkeypatch):
 
     saved = []
     monkeypatch.setattr(flow.state, "save", lambda db, d: saved.append(d))
-    response = flow.login(request=Request({"type": "http", "headers": []}), db=None)
+    request = Request({"type": "http", "headers": [], "session": {}})
+    response = flow.login(request=request, db=None)
     assert response.headers["location"].startswith("https://id/auth?")
     assert len(saved) == 1
     monkeypatch.delenv("OIDC_ENABLED")
