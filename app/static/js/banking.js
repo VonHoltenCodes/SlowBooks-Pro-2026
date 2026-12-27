@@ -2030,7 +2030,7 @@ const BankingPage = {
             }
         }
         const filterQs = Object.entries(f).filter(([, v]) => v).map(([k, v]) => `&${k}=${encodeURIComponent(v)}`).join('');
-        const [reg, overview, classes, chartAll, vendors, customers, jobs] = await Promise.all([
+        const [reg, overview, classes, chartAll, vendors, customers, jobs, , kept] = await Promise.all([
             API.get(`/banking/check-register?account_id=${id}${filterQs}`),
             API.get('/banking/overview'),
             API.get('/classes?include_archived=true').catch(() => []),
@@ -2040,11 +2040,18 @@ const BankingPage = {
             API.get('/jobs').catch(() => []),
             // the review rows' Cost Code and Cost Type (#1501)
             BankingPage._loadCosts().catch(() => null),
+            // the statements and check images a bank feed has kept for this
+            // account, asked for with the rest; none when the answer is
+            // anything but the four lists
+            API.get(`/ledgersync/documents/register?account_id=${id}`).catch(() => null),
         ]);
-        // the statements and check images a bank feed has kept for this
-        // account; none for a sign-in that cannot read them
-        const kept = await API.get(`/ledgersync/documents/register?account_id=${id}`).catch(() => null);
-        BankingPage._documents = kept || { statements: [], lines: {}, entries: {}, unmatched: [] };
+        const had = kept && typeof kept === 'object' && !Array.isArray(kept) ? kept : {};
+        BankingPage._documents = {
+            statements: Array.isArray(had.statements) ? had.statements : [],
+            lines: had.lines && typeof had.lines === 'object' ? had.lines : {},
+            entries: had.entries && typeof had.entries === 'object' ? had.entries : {},
+            unmatched: Array.isArray(had.unmatched) ? had.unmatched : [],
+        };
         // the whole chart names a sub-account by its path; the active
         // accounts are the ones offered
         BankingPage._chartAll = chartAll;
