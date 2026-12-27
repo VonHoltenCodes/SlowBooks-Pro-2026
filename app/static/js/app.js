@@ -2295,18 +2295,25 @@ const App = {
         );
         return commands;
     },
-    showSearchCommands(dropdown, query) {
-        dropdown.replaceChildren();
+    // Each word typed starts a word of the name: "cha" is the Chart of
+    // Accounts and CC Charges, "har" is neither.
+    searchCommandMatches(label, query) {
+        const words = text => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+        const typed = words(query), name = words(label);
+        return typed.length > 0 && typed.every(t => name.some(w => w.startsWith(t)));
+    },
+    showSearchCommands(query) {
+        const list = $('#search-commands');
+        list.replaceChildren();
         let section;
-        const words = query.toLowerCase().split(/\s+/);
         for (const command of App.searchCommands()) {
-            if (!words.every(w => command.label.toLowerCase().includes(w))) continue;
+            if (!App.searchCommandMatches(command.label, query)) continue;
             if (section !== command.section) {
                 section = command.section;
                 const heading = document.createElement('div');
                 heading.className = 'search-section';
                 heading.textContent = section;
-                dropdown.append(heading);
+                list.append(heading);
             }
             const hit = document.createElement('div');
             hit.className = 'search-item';
@@ -2320,9 +2327,22 @@ const App = {
                 $('#global-search').focus();
                 current?.run();
             };
-            dropdown.append(hit);
+            list.append(hit);
         }
-        dropdown.classList.toggle('hidden', !dropdown.childElementCount);
+    },
+    // The records found, above the screens and actions. The hit the keyboard
+    // is on keeps it when it is found again; otherwise the box has it back.
+    showSearchRecords(html) {
+        const records = $('#search-records');
+        const active = document.activeElement;
+        const held = records.contains(active) ? active.getAttribute('onclick') : null;
+        records.innerHTML = html;
+        if (held) {
+            const again = $$('#search-records .search-item[tabindex]').find(hit => hit.getAttribute('onclick') === held);
+            focusFor(again || $('#global-search'), true);
+        } else if ($('#search-commands').contains(active)) {
+            active.scrollIntoView({ block: 'nearest' });  // the records pushed it down
+        }
     },
 
     async globalSearch(query) {
@@ -2332,7 +2352,15 @@ const App = {
         const version = ++App._searchVersion;
         query = (query || '').trim();
         if (query.length < 2) { dropdown.classList.add('hidden'); return; }
-        App.showSearchCommands(dropdown, query);
+        const records = $('#search-records');
+        const commands = $('#search-commands');
+        App.showSearchCommands(query);
+        // The last search's records stay up until this one's arrive; not
+        // those of a list that was closed, nor its "No results" over a
+        // screen that was found.
+        if (dropdown.classList.contains('hidden')
+            || (commands.childElementCount && !records.querySelector('[tabindex]'))) records.replaceChildren();
+        dropdown.classList.toggle('hidden', !records.childElementCount && !commands.childElementCount);
         App._searchTimeout = setTimeout(async () => {
             try {
                 const results = await API.get(`/search?q=${encodeURIComponent(query)}`);
@@ -2392,16 +2420,12 @@ const App = {
                         });
                     }
                 }
-                if (!html && !dropdown.childElementCount) html = `<div class="search-item" style="color:var(--text-muted);">No results</div>`;
-                // Keep keyboard focus on the local hit while records arrive.
-                dropdown.insertAdjacentHTML('beforeend', html);
+                if (!html && !commands.childElementCount) html = `<div class="search-item" style="color:var(--text-muted);">No results</div>`;
+                App.showSearchRecords(html);
                 dropdown.classList.remove('hidden');
             } catch (e) {
                 if (version !== App._searchVersion) return;
-                const note = document.createElement('div');
-                note.className = 'search-section';
-                note.textContent = 'Record search unavailable';
-                dropdown.append(note);
+                App.showSearchRecords('<div class="search-section">Record search unavailable</div>');
                 dropdown.classList.remove('hidden');
             }
         }, 300);
