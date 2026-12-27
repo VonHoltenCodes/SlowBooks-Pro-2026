@@ -324,51 +324,63 @@ def get_account_balance(
     }
 
 
+def _day(value: Optional[str], otherwise: date) -> date:
+    return date.fromisoformat(value) if value else otherwise
+
+
 def get_pl_summary(
     db: Session,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Get current P&L summary: total income, total expense, net income."""
-    income = db.query(Account).filter(Account.account_type == "income").all()
-    expense = db.query(Account).filter(Account.account_type == "expense").all()
-    cogs = db.query(Account).filter(Account.account_type == "cogs").all()
+    """The Profit & Loss report's own totals for a period: this fiscal year
+    to date unless dates are given, on the company's default basis."""
+    from app.routes.reports.financial import profit_loss
+    from app.services.fiscal_year import fiscal_year_start
 
-    total_income = sum(Decimal(a.balance or 0) for a in income)
-    total_expense = sum(Decimal(a.balance or 0) for a in expense)
-    total_cogs = sum(Decimal(a.balance or 0) for a in cogs)
-
-    # Income is typically negative in the GL (credit balance), so flip it
-    total_income = abs(total_income)
-    net = total_income - total_expense - total_cogs
-
+    try:
+        end = _day(end_date, date.today())
+        start = _day(start_date, fiscal_year_start(db, end))
+    except ValueError:
+        return {"error": "Dates are written YYYY-MM-DD."}
+    report = profit_loss(start, end, db)
     return {
-        "total_income": _to_float(total_income),
-        "total_expense": _to_float(total_expense),
-        "total_cogs": _to_float(total_cogs),
-        "net_income": _to_float(net),
+        "start_date": start.isoformat(),
+        "end_date": end.isoformat(),
+        "basis": report["basis"],
+        "total_income": report["total_income"],
+        "total_cogs": report["total_cogs"],
+        "gross_profit": report["gross_profit"],
+        "total_expense": report["total_expenses"],
+        "net_income": report["net_income"],
     }
 
 
 def get_balance_sheet(
     db: Session,
+    as_of_date: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Get current balance sheet: assets, liabilities, equity."""
-    assets = db.query(Account).filter(Account.account_type == "asset").all()
-    liabilities = db.query(Account).filter(Account.account_type == "liability").all()
-    equity = db.query(Account).filter(Account.account_type == "equity").all()
+    """The Balance Sheet report's own totals on a date: today unless one is
+    given, on the company's default basis."""
+    from app.routes.reports.financial import balance_sheet
 
-    total_assets = sum(Decimal(a.balance or 0) for a in assets)
-    total_liabilities = sum(Decimal(a.balance or 0) for a in liabilities)
-    total_equity = sum(Decimal(a.balance or 0) for a in equity)
-
+    try:
+        as_of = _day(as_of_date, date.today())
+    except ValueError:
+        return {"error": "Dates are written YYYY-MM-DD."}
+    report = balance_sheet(as_of, db)
+    assets, liabilities, equity = (
+        report["total_assets"],
+        report["total_liabilities"],
+        report["total_equity"],
+    )
     return {
-        "total_assets": _to_float(total_assets),
-        "total_liabilities": _to_float(total_liabilities),
-        "total_equity": _to_float(total_equity),
-        "accounting_equation_balanced": abs(
-            _to_float(total_assets)
-            - (_to_float(total_liabilities) + _to_float(total_equity))
-        )
-        < 0.01,
+        "as_of_date": as_of.isoformat(),
+        "basis": report["basis"],
+        "total_assets": assets,
+        "total_liabilities": liabilities,
+        "total_equity": equity,
+        "accounting_equation_balanced": abs(assets - (liabilities + equity)) < 0.01,
     }
 
 
@@ -831,19 +843,40 @@ TOOLS: Dict[str, Dict[str, Any]] = {
     },
     "get_pl_summary": {
         "name": "get_pl_summary",
-        "description": "Get current profit & loss summary (income, expense, net)",
+        "description": (
+            "Get the Profit & Loss report's totals for a period (income, cost "
+            "of goods sold, expenses, net income). Without dates: this fiscal "
+            "year to date."
+        ),
         "parameters": {
             "type": "object",
-            "properties": {},
+            "properties": {
+                "start_date": {
+                    "type": "string",
+                    "description": "First day of the period, YYYY-MM-DD",
+                },
+                "end_date": {
+                    "type": "string",
+                    "description": "Last day of the period, YYYY-MM-DD",
+                },
+            },
         },
         "func": get_pl_summary,
     },
     "get_balance_sheet": {
         "name": "get_balance_sheet",
-        "description": "Get current balance sheet (assets, liabilities, equity)",
+        "description": (
+            "Get the Balance Sheet report's totals (assets, liabilities, "
+            "equity) as of a date, today when left out"
+        ),
         "parameters": {
             "type": "object",
-            "properties": {},
+            "properties": {
+                "as_of_date": {
+                    "type": "string",
+                    "description": "The day the balances are as of, YYYY-MM-DD",
+                },
+            },
         },
         "func": get_balance_sheet,
     },

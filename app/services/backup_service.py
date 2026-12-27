@@ -461,6 +461,10 @@ def restore_backup(db: Session, filename: str, recovery_key: str | None = None) 
     params = _parse_db_url(DATABASE_URL)
     env = {"PGPASSWORD": params["password"]}
 
+    # PostgreSQL drops no table a view reads, and a dump from before the
+    # views (#1843) does not know to drop them first; they come back below
+    # whatever happens to the restore
+    _set_views_aside()
     try:
         result = subprocess.run(
             [
@@ -495,6 +499,29 @@ def restore_backup(db: Session, filename: str, recovery_key: str | None = None) 
         return {"success": False, "error": "Restore timed out"}
     except FileNotFoundError:
         return {"success": False, "error": "pg_restore not found"}
+    finally:
+        _put_views_back()
+
+
+def _set_views_aside() -> None:
+    import app.database as database
+    from app import db_definitions
+
+    with database.current_engine().begin() as conn:
+        db_definitions.drop(conn)
+
+
+def _put_views_back() -> None:
+    """The company's views (app/db_definitions.py), after its tables were
+    replaced. A failure is logged: the next start installs them too."""
+    import app.database as database
+    from app import db_definitions
+
+    try:
+        with database.current_engine().begin() as conn:
+            db_definitions.install_if_whole(conn)
+    except Exception:
+        logger.exception("Could not install the views on the restored books")
 
 
 # ---------------------------------------------------------------------------
@@ -1079,6 +1106,7 @@ def bring_restored_books_up_to_date() -> dict:
     try:
         cfg, script = _migration_script()
         if current == script.get_current_head():
+            _put_views_back()  # the file may carry none, or an older build's
             return {"success": True}
         from alembic import command
 

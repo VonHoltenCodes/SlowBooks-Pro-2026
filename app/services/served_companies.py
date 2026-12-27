@@ -231,6 +231,15 @@ def open_engine(filename: str):
         if isinstance(exc, CompanyFileRefused):
             raise CompanyUnavailable(str(exc)) from exc
         raise CompanyUnavailable(OTHER_VERSION) from exc
+    # the jobs the started company gets at start-up (#1843), once: the engine
+    # is kept from here on, and whoever asks for the company next waits for it
+    from sqlalchemy.orm import sessionmaker
+
+    from app.services import company_startup
+
+    company_startup.run(
+        sessionmaker(autocommit=False, autoflush=False, bind=engine), filename
+    )
     return engine
 
 

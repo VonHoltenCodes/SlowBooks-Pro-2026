@@ -625,17 +625,10 @@ def _create_missing_tables(target=None) -> None:
     Base.metadata.create_all(bind=checked)
 
 
-def _seed_payment_terms(db) -> None:
-    """A company made through company_service gets its starting payment
-    terms there (#664), and one made before 2.31.5 gets them from the
-    migration. A database that create_all built on its own (a native
-    install started without `alembic upgrade head`) has neither, and every
-    form would offer only the terms typed so far. Seeds an empty table only;
-    a list in use is never touched. Runs at startup."""
-    from app.services.payment_terms import ensure_seeded
+def _start_up_failure(name: str, exc: Exception) -> None:
+    from app.services.company_startup import log_failure
 
-    ensure_seeded(db)
-    db.commit()
+    log_failure(name, exc)
 
 
 @asynccontextmanager
@@ -652,8 +645,8 @@ async def lifespan(app: FastAPI):
         from app.services.company_service import warn_if_manifest_missing
 
         warn_if_manifest_missing()
-    except Exception:
-        pass  # a diagnostic, never a reason not to boot
+    except Exception as exc:  # a diagnostic, never a reason not to boot
+        _start_up_failure("company list", exc)
     # Local templates (#1235): on, off, or a setting naming a folder that
     # cannot be used, said once. Never raises.
     from app.services import local_templates, pdf_service
@@ -681,142 +674,15 @@ async def lifespan(app: FastAPI):
                 len(gaps),
                 ", ".join(f"{n} {name}" for n, name in gaps),
             )
-    except Exception:
-        pass  # a diagnostic, never a reason not to boot
-    # The payment terms list (#664): see _seed_payment_terms.
-    try:
-        _db = SessionLocal()
-        try:
-            _seed_payment_terms(_db)
-        finally:
-            _db.close()
-    except Exception:
-        # the forms still take typed terms; never a reason not to boot
-        logging.getLogger(__name__).warning("payment terms seed skipped", exc_info=True)
-    # At-rest upgrade: encrypt any legacy plaintext credential rows (SMTP,
-    # payment, SimpleFIN secrets) on first boot after upgrading, and drop
-    # the rows of a retired integration's settings.
-    try:
-        from app.services import startup_progress
-        from app.services.settings_service import (
-            remove_retired_settings,
-            upgrade_plaintext_secrets,
-        )
+    except Exception as exc:  # a diagnostic, never a reason not to boot
+        _start_up_failure("control accounts check", exc)
+    # What an upgrade or an older file left to bring up to date: each job on
+    # its own, a failure logged by name, none of them a reason not to boot
+    # (#1843). Server Edition's other companies get the same list when they
+    # are opened (served_companies.open_engine).
+    from app.services import company_startup
 
-        _db = SessionLocal()
-        try:
-            # Log a constant message only: interpolating anything derived
-            # from the secret-touching upgrader trips CodeQL's clear-text-
-            # logging taint (alert #38), and the count isn't worth arguing.
-            if upgrade_plaintext_secrets(_db):
-                print("Encrypted legacy plaintext secret settings at rest")
-            if remove_retired_settings(_db):
-                print("Removed the settings of a retired integration")
-            # #317: invoices the retired QuickBooks Online import counted as
-            # paid twice get their paid amount, balance and status back
-            from app.services.qbo_documents import repair_double_counted_payments
-
-            if repair_double_counted_payments(_db):
-                print(
-                    "Repaired invoices the QuickBooks Online import counted as paid twice"
-                )
-            # #490: before 2.29.0 a reclassify moved the line and left the
-            # stored balance on the old account. The totals are recomputed
-            # from the ledger once here; books that agree have nothing to do.
-            from app.services.accounting import rebuild_stored_balances
-
-            # #693: the desktop launcher waits while this note changes
-            startup_progress.report("Checking account balances against the ledger")
-            fixed = rebuild_stored_balances(_db)
-            if fixed:
-                print(
-                    f"Recomputed {len(fixed)} stored account balance(s) from the ledger"
-                )
-            # #483: a file from before ledger lines carried a basis gets its
-            # accrual tags and the cash-basis lines of its payments once.
-            from app.services.cash_basis import backfill as cash_basis_backfill
-
-            done = cash_basis_backfill(_db, on_progress=startup_progress.report)
-            if done["tagged"] or done["payments"] or done["bill_payments"]:
-                print(
-                    "Cash basis: tagged %d accrual line(s), wrote cash lines for "
-                    "%d payment(s) and %d bill payment(s)"
-                    % (done["tagged"], done["payments"], done["bill_payments"])
-                )
-            if done["failed"]:
-                # each failure is logged by payment id; it is retried next start
-                logging.getLogger("uvicorn.error").warning(
-                    "Cash basis: %d payment(s) could not be given cash lines "
-                    "and were skipped; see the log above for each",
-                    done["failed"],
-                )
-            # #778: once per company file, the cash lines of payments on a
-            # document holding or releasing retainage are rewritten to the
-            # 2.31.11 rule; those on or before the closing date are kept.
-            from app.services.cash_basis import (
-                retainage_pass_sentence as cash_basis_retainage_sentence,
-                rewrite_retainage_cash_lines,
-            )
-
-            redone = rewrite_retainage_cash_lines(
-                _db, on_progress=startup_progress.report
-            )
-            if not redone["already_done"] and (
-                redone["payments"] or redone["bill_payments"] or redone["kept_closed"]
-            ):
-                print(cash_basis_retainage_sentence(redone))
-            if redone["failed"]:
-                logging.getLogger("uvicorn.error").warning(
-                    "Cash basis and retainage: the payments on %d document(s) "
-                    "could not be rewritten and were skipped; see the log above "
-                    "for each. They are tried again at the next start",
-                    redone["failed"],
-                )
-            # #821: purchase lines saved on Undeposited Funds or Inventory
-            # before #785 refused them stay until the bookkeeper moves them;
-            # say how many, printed so it reaches launcher.log like the line
-            # above. Nothing when there are none.
-            from app.services.purchase_posting import (
-                purchase_lines_on_controls,
-                purchase_lines_sentence,
-            )
-
-            try:
-                misplaced = purchase_lines_sentence(purchase_lines_on_controls(_db))
-            except Exception:
-                _db.rollback()
-                misplaced = None
-                logging.getLogger(__name__).warning(
-                    "could not count purchase lines on control accounts",
-                    exc_info=True,
-                )
-            if misplaced:
-                print(misplaced)
-                logging.getLogger(__name__).info("%s", misplaced)
-            # #897: an accrued job cost whose Reverses on date has come gets
-            # its reversing entry, once (the reversal is claimed on the entry,
-            # so the next start posts nothing); printed for launcher.log.
-            from app.services.accrued_job_costs import (
-                reversal_sentence,
-                reverse_due_accruals,
-            )
-
-            try:
-                reversed_now = reversal_sentence(reverse_due_accruals(_db))
-            except Exception:
-                _db.rollback()
-                reversed_now = None
-                logging.getLogger(__name__).warning(
-                    "could not reverse the accrued job costs due", exc_info=True
-                )
-            if reversed_now:
-                print(reversed_now)
-                logging.getLogger(__name__).info("%s", reversed_now)
-        finally:
-            _db.close()
-            startup_progress.clear()
-    except Exception:
-        pass  # never block boot on the upgrader
+    company_startup.run(SessionLocal)
     # #605 (2.31.1 gate W-66): enter what is due when the app opens, and
     # once a day while it runs. A background task; the first request is
     # not kept waiting for a backlog, and the Memorized transactions page
