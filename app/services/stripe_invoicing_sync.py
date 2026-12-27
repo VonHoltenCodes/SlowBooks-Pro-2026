@@ -275,10 +275,48 @@ def _void_here(db: Session, row, invoice, notices: list[str]) -> None:
         void_invoice_unchecked(invoice.id, db)
     except HTTPException as exc:
         db.rollback()
+        memos = _credit_memos_in_the_way(db, row)
+        if memos:
+            # what is applied is a credit note's memo, not a payment: say
+            # which, so the person is not sent looking for a payment
+            notices.append(
+                "The invoice is void at Stripe and is still open here, because "
+                f"{_listed(memos)} from a Stripe credit note is applied to it. "
+                f"Void {'it' if len(memos) == 1 else 'them'}, then void the "
+                "invoice."
+            )
+            return
         notices.append(
             f"The invoice is void at Stripe and could not be voided here. "
             f"{si._words(exc)}"
         )
+
+
+def _credit_memos_in_the_way(db: Session, row) -> list[str]:
+    """The numbers of the credit memos made from this invoice's credit
+    notes that still stand."""
+    ids = [
+        c.credit_memo_id
+        for c in db.query(StripeInvoiceCredit).filter(
+            StripeInvoiceCredit.stripe_invoice_row_id == row.id,
+            StripeInvoiceCredit.kind == "credit_note",
+            StripeInvoiceCredit.credit_memo_id.isnot(None),
+        )
+    ]
+    if not ids:
+        return []
+    return [
+        m.memo_number
+        for m in db.query(CreditMemo)
+        .filter(CreditMemo.id.in_(ids), CreditMemo.status != CreditMemoStatus.VOID)
+        .order_by(CreditMemo.id)
+    ]
+
+
+def _listed(numbers: list[str]) -> str:
+    if len(numbers) == 1:
+        return f"credit memo {numbers[0]}"
+    return "credit memos " + ", ".join(numbers[:-1]) + " and " + numbers[-1]
 
 
 def _write_off(db: Session, row, invoice, notices: list[str]) -> None:

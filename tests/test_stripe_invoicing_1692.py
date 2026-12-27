@@ -764,6 +764,31 @@ def test_a_void_there_voids_it_here(client, db_session, stripe, invoice):
     assert balance(db_session, "1100") == 0
 
 
+def test_a_void_there_with_a_credit_note_names_the_credit_memo(
+    client, db_session, stripe, invoice
+):
+    """Found with a restricted key against the sandbox: the notice sent the
+    person looking for a payment when a credit note's memo was applied."""
+    send(client, invoice)
+    stripe.credit(stripe.only_invoice(), 5000, 0, pre=5000, taxed=[])
+    assert send(client, invoice, "check")["notices"] == []
+    memo = db_session.query(CreditMemo).one()
+    stripe.only_invoice()["status"] = "void"
+    out = send(client, invoice, "check")
+    assert out["state"] == "void"
+    assert out["notices"] == [
+        "The invoice is void at Stripe and is still open here, because credit "
+        f"memo {memo.memo_number} from a Stripe credit note is applied to it. "
+        "Void it, then void the invoice."
+    ]
+    assert look(client, invoice)["status"] == "partial"
+    # done as it says, and the next look has nothing to add
+    assert client.post(f"/api/credit-memos/{memo.id}/void").status_code == 200
+    assert client.post(f"/api/invoices/{invoice['id']}/void").status_code == 200
+    assert send(client, invoice, "check")["notices"] == []
+    assert balance(db_session, "1100") == 0 and balance(db_session, "2200") == 0
+
+
 def test_a_write_off_here_marks_it_there(client, db_session, stripe, invoice):
     send(client, invoice)
     r = client.post(
