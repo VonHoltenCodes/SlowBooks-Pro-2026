@@ -438,6 +438,7 @@ def _postgres_pending(db: Session) -> tuple[list[str], list[str]]:
         engine = sa.create_engine(
             url,
             poolclass=NullPool,
+            hide_parameters=True,
             # a server that doesn't answer doesn't hold the page up for long
             connect_args=(
                 {"connect_timeout": 10}

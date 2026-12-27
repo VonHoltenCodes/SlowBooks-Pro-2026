@@ -1104,7 +1104,7 @@ def clean_setting_value(key: str, value) -> str:
         # The box beside the secret key's. This one is stored and shown in
         # the clear, so a key of another kind typed here by mistake is
         # refused, and not said back.
-        if text and not text.startswith("pk_"):
+        if text.startswith(("sk_", "rk_", "whsec_")):
             raise SettingValueError(
                 "The Stripe publishable key starts with pk_. A secret or "
                 "restricted key (sk_ or rk_) goes in the Secret Key box."

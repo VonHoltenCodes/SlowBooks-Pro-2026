@@ -203,6 +203,9 @@ from app.services.closing_date import (
     password_from_header as _closing_password_from_header,
 )
 from app.services import api_packs as _api_packs
+from app.services.settings_service import (
+    ENCRYPTED_SETTINGS_KEYS as _ENCRYPTED_SETTINGS_KEYS,
+)
 from app.services import access_log as _access_log  # noqa: F401  (its filter)
 from app.services.api_token_service import ADMIN_TOKEN_REFUSAL
 from app.services.api_token_service import from_the_link_itself as _from_the_link
@@ -983,18 +986,23 @@ ECHO_LIMIT = 200
 # (#1654) sent beside a field that fails is answered as *** (a body-level
 # error echoes the whole body).
 _NEVER_ECHOED = frozenset({"ssn"})
-# ...and a key that is a credential by its name: a password, a token, a key,
-# a secret, a bank feed's access address.
+# ...and a key that is a credential by its name: a password, a token, a
+# secret, a bank feed's access address, a key of the kinds that are one
+# (a region's field_key and a record's id are not), and every setting that
+# is stored encrypted, whatever it is called.
 _CREDENTIAL_WORDS = ("password", "passphrase", "secret", "token", "access_url")
+_CREDENTIAL_KEYS = ("api_key", "apikey", "access_key", "private_key", "signing_key")
 
 
 def _is_credential(key) -> bool:
     if not isinstance(key, str):
         return False
     name = key.lower()
+    if name.endswith("_id") or name.endswith("_ids"):
+        return False
     return (
-        name.endswith("_key")
-        or name == "api_key"
+        name in _ENCRYPTED_SETTINGS_KEYS
+        or name.endswith(_CREDENTIAL_KEYS)
         or any(word in name for word in _CREDENTIAL_WORDS)
     )
 
@@ -1020,6 +1028,9 @@ def _takes_a_credential(request: Request) -> bool:
     """Whether the route's body has a field that is a credential. A refusal
     there repeats nothing it was sent: a misspelled field holds the
     credential all the same, and so does a body that is not an object."""
+    # Settings takes any of them, under names that are not fields of a model
+    if request.url.path.rstrip("/") == "/api/settings":
+        return True
     endpoint = request.scope.get("endpoint")
     return callable(endpoint) and _endpoint_takes_a_credential(endpoint)
 

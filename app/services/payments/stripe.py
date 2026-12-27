@@ -22,6 +22,10 @@ logger = logging.getLogger(__name__)
 # The SDK otherwise creates a persistent telemetry ID and sends it, platform
 # details, and previous-request metrics alongside operator-initiated API calls.
 stripe.enable_telemetry = False
+# Its own logger writes Stripe's sentence for an error at INFO, and that
+# sentence quotes part of a key it refuses. Warnings and up only, wherever
+# the root logger is set.
+logging.getLogger("stripe").setLevel(logging.WARNING)
 
 
 # stripe-python 8 and later name it at the top; the pin's oldest still has

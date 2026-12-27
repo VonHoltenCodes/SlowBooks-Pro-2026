@@ -160,7 +160,8 @@ def test_an_error_code_is_carried_only_if_it_reads_as_one():
     "kind", ["sk_live", "sk_test", "rk_live", "rk_test", "pk_live", "whsec", "sbp"]
 )
 def test_a_support_request_carries_no_key(kind):
-    body = secrets.token_urlsafe(24).replace("-", "a")
+    # an API token of ours is sbp_ and 43 characters
+    body = secrets.token_urlsafe(32 if kind == "sbp" else 24).replace("-", "a")
     key = f"{kind}_{body}"
     line = f"AuthenticationError: Invalid API Key provided: {key} (and so on)"
     out = redact(line)
@@ -171,18 +172,46 @@ def test_a_support_request_carries_no_key(kind):
         assert key[-4:] not in redact(f"Invalid API Key provided: {quoted}")
 
 
-def test_a_support_request_carries_no_token_or_page_address():
+def test_a_support_request_carries_no_other_credential():
+    word = secrets.token_urlsafe(32).replace("-", "a").replace("_", "b")
+    for line in (
+        f"anthropic.AuthenticationError: invalid x-api-key sk-ant-{word}",
+        f"openai: Incorrect API key provided: sk-proj-{word}",
+        f"mercury 401 for secret-token:mercury_production_{word}",
+        f"GET https://user{word}:pass{word}@bridge.example/simplefin/accounts",
+        f"POST /oauth?token={word}&client_secret={word}&state=ok",
+        f"refused: access_token={word}",
+        f"Authorization: Bearer {word}",
+    ):
+        assert word not in redact(line), line
+    assert redact(f"/oauth?token={word}&state=ok").endswith("&state=ok")
+
+
+def test_a_support_request_carries_no_token_pages_address():
     token = secrets.token_urlsafe(32)
-    assert token not in redact(f"Authorization: Bearer {token}")
     for page in ("pay", "portal", "print"):
         line = f'127.0.0.1:5 - "GET /{page}/{token}?status=success HTTP/1.1" 200'
         out = redact(line)
         assert token not in out
         assert f"/{page}/[link]?status=success" in out
-    # an ordinary address is left to read
-    assert redact('"GET /api/invoices/12 HTTP/1.1" 200') == (
-        '"GET /api/invoices/12 HTTP/1.1" 200'
-    )
+        assert token not in redact(f"opened https://books.example/{page}/{token}")
+        assert token not in redact(f"/{page}/{token}")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        '"GET /api/invoices/12 HTTP/1.1" 200',
+        "sqlite3.OperationalError: no such table: sbp_cash_ledger",
+        "DROP VIEW IF EXISTS sbp_vendor_credit_remaining",
+        "HTTPException: Invalid bearer credentials",
+        '"GET /static/portal/portal_main.js HTTP/1.1" 200',
+        "TemplateNotFound: /home/u/print/templates_local/invoice_custom.html",
+        "the key=value pairs were read",
+    ],
+)
+def test_a_support_request_leaves_ordinary_lines_to_read(line):
+    assert redact(line) == line
 
 
 # ── the access log ───────────────────────────────────────────────────
@@ -196,7 +225,15 @@ def test_the_access_log_does_not_keep_a_token_pages_address():
     )
     assert access_log.masked(f"/portal/{token}/paystubs") == "/portal/[link]/paystubs"
     assert access_log.masked(f"/print/{token}") == "/print/[link]"
-    for kept in ("/", "/api/invoices/12", "/api/checks/print/12", "/static/js/app.js"):
+    # whatever follows the token, it is not kept
+    assert access_log.masked(f"/pay/{token}/api/x") == "/pay/[link]/api/x"
+    for kept in (
+        "/",
+        "/api/invoices/12",
+        "/api/checks/print/12",
+        "/static/js/app.js",
+        "/static/portal/portal.js",
+    ):
         assert access_log.masked(kept) == kept
     record = logging.LogRecord(
         "uvicorn.access",
@@ -246,12 +283,39 @@ def test_a_credential_by_its_name_is_not_repeated_anywhere(client):
     assert r.status_code == 422 and "Dockside" in r.text
 
 
+def test_which_names_are_a_credential():
+    from app import main
+    from app.services.settings_service import ENCRYPTED_SETTINGS_KEYS
+
+    for name in (
+        "password",
+        "new_password",
+        "setup_token",
+        "payment_token",
+        "api_key",
+        "client_secret",
+        "simplefin_access_url",
+        *ENCRYPTED_SETTINGS_KEYS,
+    ):
+        assert main._is_credential(name), name
+    # a key that is a name and not a secret, and a record's id
+    for name in ("field_key", "action_key", "doc_key", "token_id", "name", "key"):
+        assert not main._is_credential(name), name
+
+
+def test_a_refused_save_of_settings_repeats_nothing(client):
+    word = secrets.token_urlsafe(24)
+    r = client.put("/api/settings", json=[{"some_setting": word}])
+    assert r.status_code == 422, r.text
+    assert word not in r.text
+
+
 # ── the publishable key's box ────────────────────────────────────────
 
 
-@pytest.mark.parametrize("kind", ["sk", "rk"])
-def test_the_publishable_key_box_takes_only_a_publishable_key(client, db_session, kind):
-    wrong = a_key(kind)
+@pytest.mark.parametrize("kind", ["sk", "rk", "whsec"])
+def test_the_publishable_key_box_refuses_a_secret_key(client, db_session, kind):
+    wrong = "whsec_" + secrets.token_hex(16) if kind == "whsec" else a_key(kind)
     r = client.put("/api/settings", json={"stripe_publishable_key": wrong})
     assert r.status_code == 422, r.text
     assert "starts with pk_" in r.text

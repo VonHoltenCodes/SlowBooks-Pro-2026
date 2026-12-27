@@ -202,7 +202,7 @@ def test_an_accountants_copy_carries_neither_address(tmp_path):
         ]
         assert conn.execute(
             "SELECT hosted_url, send_key, stripe_number FROM stripe_invoices"
-        ).fetchall() == [(None, "k" * 32, "ABCD-0001")]
+        ).fetchall() == [(None, "copy-1", "ABCD-0001")]
         log = conn.execute("SELECT new_values FROM audit_log").fetchone()[0]
     finally:
         conn.close()

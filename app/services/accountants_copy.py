@@ -242,7 +242,12 @@ def _strip_owner(plain_db: Path, copy: dict) -> None:
             if "payment_token" in cols:
                 cur.execute("UPDATE invoices SET payment_token = NULL")
         if "stripe_invoices" in tables:
-            cur.execute("UPDATE stripe_invoices SET hosted_url = NULL")
+            # the send key must be there and be the row's own; it is
+            # replaced by one that is neither Stripe's nor a secret
+            cur.execute(
+                "UPDATE stripe_invoices "
+                "SET hosted_url = NULL, send_key = 'copy-' || id"
+            )
         # an employee's full Social Security number (#1654) never goes to
         # the accountant: the copy keeps the last four, as every screen shows
         if "employees" in tables:

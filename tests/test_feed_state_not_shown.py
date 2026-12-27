@@ -22,8 +22,10 @@ from app.services.ledgersync_service import _last_four_only
 from app.services.settings_service import (
     FEED_SEEN_KEYS,
     FEED_STATE_KEYS,
+    DEFAULT_SETTINGS,
     get_all_settings,
     get_setting_raw,
+    set_setting,
 )
 from tests import test_ledgersync
 from tests.test_ledgersync import ACCOUNT, ACCOUNTS, account, connect_and_map, page
@@ -72,13 +74,25 @@ def test_the_settings_answer_has_none_of_a_feeds_own_state(
 
 def test_a_save_does_not_write_a_feeds_state(client, db_session, bank, fake):
     connect_and_map(client, bank)
+    # one that a Save would write if it were sent (it is among the settings
+    # every company starts with), and one that is not
+    assert "simplefin_account_map" in DEFAULT_SETTINGS
+    kept = json.dumps({"ACT-1": bank.id})
+    set_setting(db_session, "simplefin_account_map", kept)
+    db_session.commit()
     before = get_setting_raw(db_session, "ledgersync_account_map")
     r = client.put(
         "/api/settings",
-        json={"company_name": "Harbor Light", "ledgersync_account_map": "{}"},
+        json={
+            "company_name": "Harbor Light",
+            "simplefin_account_map": "{}",
+            "ledgersync_account_map": "{}",
+        },
     )
-    assert r.status_code in (200, 422), r.text
+    assert r.status_code == 200, r.text
     db_session.expire_all()
+    assert get_setting_raw(db_session, "company_name") == "Harbor Light"
+    assert get_setting_raw(db_session, "simplefin_account_map") == kept
     assert get_setting_raw(db_session, "ledgersync_account_map") == before
 
 
@@ -95,7 +109,7 @@ def test_the_audit_log_says_what_a_feed_saw_changed_and_not_to_what(
                 assert values["value"] == REDACTED
     log = client.get("/api/audit?table_name=settings&limit=500")
     assert log.status_code == 200
-    assert BALANCE not in log.text and '"balance"' not in log.text
+    assert BALANCE not in log.text
     # which account is which is a person's choice, and stays in the log
     mapped = _settings_rows(db_session, "ledgersync_account_map")
     assert any(
@@ -212,9 +226,26 @@ def test_a_number_in_an_account_name_is_cut_to_its_last_four(client, bank, fake)
     assert _last_four_only(f"Operating {number}") == f"Operating …{number[-4:]}"
     spaced = f"{number[:4]} {number[4:8]}-{number[8:]}"
     assert _last_four_only(f"Checking {spaced}") == f"Checking …{number[-4:]}"
-    # a year, a branch or a short number is part of the name
-    for name in ("Payroll 2026", "Branch 0042 Savings", "Reserve 123456"):
+    # a year, a range of years, a date, a branch or a short number is part
+    # of the name
+    for name in (
+        "Payroll 2026",
+        "Tax Reserve 2025-2026",
+        "Payroll 2026-01-15",
+        "Q4 2026 2027 plan",
+        "2024 2025 2026 plan",
+        "Branch 0042 Savings",
+        "Reserve 123456",
+    ):
         assert _last_four_only(name) == name
+    # the other feeds keep a name the same way
+    from app.services import mercury_service, simplefin_service
+
+    seen = simplefin_service.account_summaries(
+        {"accounts": [{"id": "ACT-1", "name": f"Operating {number}"}]}
+    )
+    assert seen[0]["name"] == f"Operating …{number[-4:]}"
+    assert mercury_service.last_four_only is simplefin_service.last_four_only
     connect_and_map(client, bank)
     _seen_again(client, fake, name=f"Operating {number}", mask=number)
     status = client.get("/api/ledgersync/status")

@@ -10,15 +10,13 @@ kind of page was asked for, and not which one.
 import logging
 import re
 
-_TOKEN_PATH = re.compile(r"(/(?:pay|portal|print)/)[^/?\s]+")
+_TOKEN_PATH = re.compile(r"^(/(?:pay|portal|print)/)[^/?\s]+")
 
 
 def masked(path: str) -> str:
-    """The address as the log keeps it."""
-    address, mark, query = path.partition("?")
-    if "/api/" in address:
-        return path
-    return _TOKEN_PATH.sub(r"\1[link]", address, count=1) + mark + query
+    """The address as the log keeps it: the three kinds of page are at the
+    top of the site, so only an address that begins with one is changed."""
+    return _TOKEN_PATH.sub(r"\1[link]", path, count=1)
 
 
 def mask_token_addresses(record):
