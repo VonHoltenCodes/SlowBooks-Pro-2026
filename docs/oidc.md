@@ -1,9 +1,20 @@
 # Sign in through OpenID Connect
 
-Use one company on an HTTPS server with FORCE_HTTPS=true. Back up the company,
-finish local setup and verify a local administrator can sign in before enabling
-SSO. Keep that account available for recovery. The host still needs its usual
-key to open an encrypted company. Desktop and multi-company SSO are unsupported.
+Single sign-on is for the server edition of SlowBooks Pro: one company on an
+HTTPS server with FORCE_HTTPS=true. It is off until you turn it on, and an
+install without it is unchanged. Multi-factor sign-in is your identity
+provider's job: SlowBooks Pro accepts the provider's answer and asks for no
+second factor of its own.
+
+Turning it on needs two Python packages, Authlib and joserfc. Both are in
+`requirements.txt`, so a normal install has them. If one is missing while
+OIDC_ENABLED=true, the server refuses to start and names it.
+
+Back up the company, finish local setup and verify a local administrator can
+sign in before enabling SSO. Keep that account available for recovery: while
+SSO is on, one administrator with a password and no end date must remain. The
+host still needs its usual key to open an encrypted company. Desktop and
+multi-company SSO are unsupported.
 
 ## Connect the identity provider
 
@@ -42,13 +53,33 @@ Choose **Sign in with SSO** and check the role under Settings → Users and secu
 an administrator. Verify an unmapped user cannot enter. Each issuer and
 subject pair gets a separate account on first mapped login. A matching
 local name or email never links accounts. Existing passwords keep working.
-Local administrators can disable SSO users or set an end date.
+Local administrators can disable SSO users or set an end date. The username is
+the provider's `preferred_username` when it is free and not one SlowBooks Pro
+uses itself (such as admin, operator or system), else a name starting `sso-`.
+A change to the company file's encryption that asks for your password needs an
+administrator who signs in with one.
+
+Start each sign-in from the SlowBooks Pro sign-in screen. A link to it from
+another site, such as a provider's app list, opens that screen instead of
+signing in.
 
 OIDC_SESSION_MAX_AGE_SECONDS defaults to 3600. Activity does not extend it.
 The normal idle timeout also applies. At expiry, sign in again for fresh
 claims. The provider may still have a session. Group changes take effect at
-the next OIDC sign-in after directory synchronization. To remove access
-immediately, deactivate the account locally. Logout ends the SlowBooks session
+the next OIDC sign-in after directory synchronization. When that sign-in is
+refused, the account becomes readonly under Users, its sessions end, and the
+AI assistant tokens it made stop working. API tokens made for other programs
+keep working until an administrator revokes them. To remove access
+immediately, deactivate the account locally. Logout ends the SlowBooks Pro session
 only. To turn off SSO, set OIDC_ENABLED=false and restart all workers.
 Use local administrator login during an outage. Retain the identity columns
 when rolling back because dropping them loses account bindings.
+
+## When a sign-in fails
+
+The sign-in screen says so in one sentence, and the server log names the step
+that stopped (discovery, token exchange, ID-token check or user lookup) and the
+kind of error. Codes, tokens and claims are never logged. The clocks of the
+server and the provider may differ by up to 60 seconds. The provider's
+discovery document and keys are kept for ten minutes, so a change there can
+take that long to be noticed; a new signing key is picked up at once.

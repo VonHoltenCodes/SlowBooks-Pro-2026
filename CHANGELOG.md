@@ -45,7 +45,7 @@ Release candidate 1 (`v2.34.0-rc.1`) is a pre-release for trying the next versio
 
 **Two messages say what they mean.** A disposal dated before depreciation already posted was refused with "This asset is depreciated through April 15" when April 15 was the date of the last depreciation entry and the asset was depreciated through April 1. It now says "This asset's last depreciation entry is dated April 15, 2026"; the date it asks for is the same. And a bank file with one line in it reads "1 transaction found" and "Import 1 Transaction".
 
-Single-company HTTPS servers can offer [OIDC login](docs/oidc.md) and map directory groups to SlowBooks roles alongside local password login.
+**Single sign-on for the server edition.** A single-company HTTPS server can offer [sign-in through OpenID Connect](docs/oidc.md) and map directory groups to SlowBooks Pro roles, alongside sign-in with a password (#1627). It is off until the server's settings turn it on, and the desktop app does not use it. Multi-factor sign-in is the identity provider's job. Turning it on needs the Authlib and joserfc packages, which are already in `requirements.txt`.
 
 ### Unreleased
 
