@@ -1,3 +1,4 @@
+import re
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal, Optional
@@ -33,6 +34,19 @@ CreditLimit = Annotated[
     Optional[Decimal],
     BeforeValidator(whole_cents("A credit limit")),
     AfterValidator(_check_credit_limit),
+]
+
+
+def _check_stripe_customer(value):
+    if value and not re.fullmatch(r"cus_[A-Za-z0-9]+", value):
+        raise ValueError("A Stripe customer id starts with cus_.")
+    return value
+
+
+StripeCustomerId = Annotated[
+    Optional[Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]],
+    BeforeValidator(_blank_to_none),
+    AfterValidator(_check_stripe_customer),
 ]
 
 
@@ -182,6 +196,8 @@ class CustomerCreate(StrictModel):
     bill_with_parent: bool = False
     invoice_reminders_enabled: bool = True
     monthly_statement: bool = False
+    # this customer in the company's own Stripe account (#1692)
+    stripe_customer_id: StripeCustomerId = None
 
 
 class CustomerUpdate(StrictModel):
@@ -215,6 +231,8 @@ class CustomerUpdate(StrictModel):
     send_year_end_statement: Optional[bool] = None
     invoice_reminders_enabled: Optional[bool] = None
     monthly_statement: Optional[bool] = None
+    # this customer in the company's own Stripe account (#1692)
+    stripe_customer_id: StripeCustomerId = None
     is_active: Optional[bool] = None
     parent_customer_id: Optional[int] = None
     bill_with_parent: Optional[bool] = None
@@ -275,6 +293,8 @@ class CustomerResponse(BaseModel):
     send_year_end_statement: bool = True
     invoice_reminders_enabled: bool = True
     monthly_statement: bool = False
+    # this customer in the company's own Stripe account (#1692)
+    stripe_customer_id: Optional[str] = None
 
     # Sub-customers (#638). full_name is "Parent: Sub" for a sub-customer
     # (the pickers' spelling) and the name itself otherwise; parent_name

@@ -35,6 +35,7 @@ const ReportsPage = {
         'item-lines':           { label: 'Item Lines',         open: (p) => ReportsPage.itemLines(p) },
         'trial-balance':        { label: 'Trial Balance',      open: (p) => ReportsPage.trialBalance(p) },
         'books-check':          { label: 'Books Check',        open: (p) => ReportsPage.booksCheck(p), asOf: true },
+        'books-check-update':   { label: 'Corrected by the update', open: () => ReportsPage.booksCheckUpdate() },
         'adjusting-entries':    { label: 'Adjusting Journal Entries', open: (p) => ReportsPage.adjustingEntries(p) },
         'closing-date-exceptions': { label: 'Closing Date Exceptions', open: (p) => ReportsPage.closingDateExceptions(p) },
         'accountants-package':  { label: "Accountant's Package", open: (p) => ReportsPage.accountantsPackage(p) },
@@ -1526,12 +1527,16 @@ const ReportsPage = {
         return ReportsPage.getDateRange(period).end;
     },
 
-    customRangeHtml(initialStart, initialEnd) {
+    // A report of one day (a balance sheet, an aging, Books Check) has one
+    // date box, named for what it is. It used to show From and To, and only
+    // To was read (#1882). The From box stays in the page, out of sight and
+    // out of the tab order, for the code that reads both.
+    customRangeHtml(initialStart, initialEnd, oneDay = false) {
         return `
             <div id="report-custom-range" style="display:none; margin:4px 0 12px 0; font-size:11px; align-items:center; gap:8px;">
-                <label for="report-custom-start">From:</label>
-                <input id="report-custom-start" type="date" value="${initialStart}">
-                <label for="report-custom-end">To:</label>
+                <label for="report-custom-start"${oneDay ? ' style="display:none;"' : ''}>From:</label>
+                <input id="report-custom-start" type="date" value="${initialStart}"${oneDay ? ' style="display:none;"' : ''}>
+                <label for="report-custom-end">${oneDay ? 'As of:' : 'To:'}</label>
                 <input id="report-custom-end" type="date" value="${initialEnd}">
             </div>`;
     },
@@ -1665,9 +1670,9 @@ const ReportsPage = {
         const fills = ReportsPage._fills();
         openModal(title, `
             ${toolbarRow}
-            ${showDates ? ReportsPage.customRangeHtml(defaultCustomStart, defaultCustomEnd) : ''}
+            ${showDates ? ReportsPage.customRangeHtml(defaultCustomStart, defaultCustomEnd, useAsOfOnly) : ''}
             <div id="report-content">
-                <div style="font-size:11px; color:var(--gray-500);">Loading report...</div>
+                <div id="report-loading" style="font-size:11px; color:var(--gray-500);">Loading report...</div>
             </div>
             <div class="form-actions">
                 <span id="report-refreshed" role="status" aria-live="polite" style="margin-right:auto; align-self:center; font-size:11px; color:var(--text-muted);"></span>
@@ -1733,7 +1738,8 @@ const ReportsPage = {
                 }
             }
             if (again) content.setAttribute('aria-busy', 'true');
-            else content.innerHTML = `<div style="font-size:11px; color:var(--gray-500);">Loading report...</div>`;
+            else content.innerHTML = `<div id="report-loading" style="font-size:11px; color:var(--gray-500);">Loading report...</div>`;
+            const calm = ReportsPage._cashNotice();
             try {
                 const period = select ? select.value : initialPeriod;
                 if (useAsOfOnly) {
@@ -1772,6 +1778,7 @@ const ReportsPage = {
             } catch (err) {
                 content.innerHTML = `<div class="empty-state"><p>${escapeHtml(err.message)}</p></div>`;
             } finally {
+                calm();
                 content.removeAttribute('aria-busy');
             }
             first = false;
@@ -1817,8 +1824,9 @@ const ReportsPage = {
         ReportsPage._live = { view, params: paramsObj, render, select, step, content, fileOnly: !!opts.fileOnly };
 
         if (select) select.addEventListener("change", () => { stepUnit = null; render(); });
-        if (startInput) startInput.addEventListener("change", () => { stepUnit = null; if (select.value === "custom" && !useAsOfOnly) render(); });
-        if (endInput) endInput.addEventListener("change", () => { stepUnit = null; if (select.value === "custom") render(); });
+        // not on a date half typed (#1866)
+        if (startInput) startInput.addEventListener("change", () => { if (dateStillTyped(startInput)) return; stepUnit = null; if (select.value === "custom" && !useAsOfOnly) render(); });
+        if (endInput) endInput.addEventListener("change", () => { if (dateStillTyped(endInput)) return; stepUnit = null; if (select.value === "custom") render(); });
 
         if (reportType) {
             const sb = $("#report-save-btn");
@@ -2202,6 +2210,36 @@ const ReportsPage = {
         const b = params && params.basis;
         return b === 'cash' || b === 'accrual' ? `&basis=${b}` : '';
     },
+    // The cash basis is worked out from the accrual entries each time the
+    // books change (#1843). On a very large company the first cash report
+    // after a change takes a few seconds, so a report still working after a
+    // moment says why. Nothing is said for a report that answers at once,
+    // or for one on the accrual basis.
+    _CASH_WORKING: 'Working out the cash basis. On a large company the first report after a change can take a few seconds.',
+    _CASH_WORKING_AFTER_MS: 1500,
+    // Whether the report in the dialog runs on the cash basis: its own
+    // Basis choice, or the company's when nothing is chosen. A report with
+    // no Basis choice has no cash reading.
+    _onCash() {
+        const pick = document.querySelector('#report-basis-select, #gl-basis, #drill-basis');
+        if (!pick) return false;
+        return (pick.value || ReportsPage._companyBasis()) === 'cash';
+    },
+    // Starts the notice for a report being drawn; the function it returns
+    // calls it off, and is called when the report has answered or failed.
+    _cashNotice() {
+        if (!ReportsPage._onCash()) return () => {};
+        const said = () => document.getElementById('report-loading') || document.getElementById('report-refreshed');
+        const timer = setTimeout(() => {
+            const line = said();
+            if (line) line.textContent = T(ReportsPage._CASH_WORKING);
+        }, ReportsPage._CASH_WORKING_AFTER_MS);
+        return () => {
+            clearTimeout(timer);
+            const line = document.getElementById('report-refreshed');
+            if (line && line.textContent === T(ReportsPage._CASH_WORKING)) line.textContent = '';
+        };
+    },
     // The company's own basis (Settings → Company → Reports), which a
     // report with no basis chosen runs on. The shell re-reads the settings
     // before each page draws (App.refreshSettings), so this is current.
@@ -2393,7 +2431,7 @@ const ReportsPage = {
                     <td>${escapeHtml(i.customer_name)}</td>
                     <td class="amount">${formatCurrency(i.subtotal)}</td>
                     <td class="amount">${formatCurrency(i.taxable)}</td>
-                    <td class="amount">${i.tax_rate == null ? '—' : SalesLines.taxPercent(i.tax_rate) + '%'}</td>
+                    <td class="amount">${i.tax_worked_out_by ? escapeHtml(i.tax_worked_out_by) : i.tax_rate == null ? '—' : SalesLines.taxPercent(i.tax_rate) + '%'}</td>
                     <td class="amount">${formatCurrency(i.tax_amount)}</td>
                 </tr>`
             ).join("");
@@ -5988,14 +6026,15 @@ ReportsPage.booksCheckBody = function (data) {
     const rows = data.rows.map(r => `<tr class="books-check-row books-check-${escapeHtml(r.status)}" data-check="${escapeHtml(r.key)}">
             <td><strong>${escapeHtml(r.name)}</strong>
                 <div style="font-size:12px; color:var(--gray-500); margin-top:2px;">${escapeHtml(r.sentence)}</div>
-                ${r.documents.length ? `<ul class="books-check-documents" style="font-size:12px; margin:4px 0 0 0; padding-left:18px;">${r.documents.map((d, i) => docRow(r, d, i)).join('')}${r.more_documents ? `<li>… and ${r.more_documents} more</li>` : ''}</ul>` : ''}</td>
+                ${r.documents.length ? `<ul class="books-check-documents" style="font-size:12px; margin:4px 0 0 0; padding-left:18px;">${r.documents.map((d, i) => docRow(r, d, i)).join('')}${r.more_documents ? `<li>… and ${r.more_documents} more</li>` : ''}</ul>` : ''}
+                ${r.key.startsWith('update_') ? `<div style="font-size:12px; margin-top:4px;">${ReportsPage._rowLink("ReportsPage.openBooksCheckDocument('#/reports/books-check-update', this)", 'Open the whole list', `books:${r.key}:all`)}</div>` : ''}</td>
             <td class="amount">${r.subledger_label ? money(r.subledger) : ''}</td>
             <td class="amount">${r.control_label ? money(r.control) : ''}</td>
             <td class="amount">${result(r)}</td>
         </tr>`).join('');
     const ok = !data.differences;
     return `${ReportsPage._exportButtons('books-check', `as_of=${data.as_of}`)}
-        <p style="margin-bottom:6px; color:var(--gray-500);">As of ${formatDate(data.as_of)} · accrual basis</p>
+        <p style="margin-bottom:6px; color:var(--gray-500);">As of ${formatDate(data.as_of)}: each row compares two figures as they stood at the end of that day. Accrual basis, except the row about the cash basis.</p>
         <p class="books-check-summary" style="margin-bottom:12px; font-weight:600; color:${ok ? 'var(--text-success)' : 'var(--text-warning)'};">${escapeHtml(data.summary)}</p>
         <div class="table-container"><table>
             <thead><tr><th scope="col">Check</th><th scope="col" class="amount">Subledger</th><th scope="col" class="amount">Control account</th><th scope="col" class="amount">Result</th></tr></thead>
@@ -6007,4 +6046,52 @@ ReportsPage.booksCheck = async function (prefill) {
         const data = await API.get(`/reports/books-check?as_of=${params.as_of_date}`);
         return ReportsPage.booksCheckBody(data);
     }, 'As Of', true, { view: 'books-check', prefill });
+};
+
+// What the update from an older version corrected (#1843): every document,
+// account and item, with what it said and what it says now. Those stored as
+// paid with no payment on record have a list of their own, first.
+ReportsPage.booksCheckUpdateRow = function (c) {
+    const href = ReportsPage.booksCheckHref({ type: c.type, id: c.document_id });
+    const name = `${c.type_label}${c.number ? ` ${c.number}` : ''}`;
+    const link = href && c.document_id !== null
+        ? ReportsPage._rowLink(`ReportsPage.openBooksCheckDocument(${JSON.stringify(href)}, this)`, name, `update:${c.id}`)
+        : escapeHtml(name);
+    const cell = (which) => c.figures.map(f => `${escapeHtml(f.label)}: ${escapeHtml(f[which])}`).join('<br>');
+    return `<tr>
+        <td>${link}</td>
+        <td style="white-space:nowrap">${c.date ? formatDate(c.date) : ''}</td>
+        <td>${cell('was')}</td>
+        <td>${cell('now')}</td>
+    </tr>`;
+};
+ReportsPage.booksCheckUpdate = async function () {
+    ReportsPage.setAddress('books-check-update', {});
+    const path = '/reports/books-check/update';
+    const done = await API.get(path);
+    const unpaid = done.paid_with_nothing_behind;
+    const read = (behind, count) => (count ? listSource(`/reports/books-check/update/changes?paid_with_nothing_behind=${behind}`) : null);
+    // both read before either is drawn: a list reads its later pages once
+    // its box is in the document
+    const [first, others] = await Promise.all([read(true, unpaid), read(false, done.changed - unpaid)]);
+    const list = (id, heading, source, count) => (source ? `<h3 id="${id}-h" style="margin:16px 0 8px;font-size:14px;">${escapeHtml(heading)} (${count.toLocaleString('en-US')})</h3>
+            ${listViewHtml({
+                id,
+                name: heading.toLowerCase(),
+                labelledBy: `${id}-h`,
+                columns: [{ label: 'Record', key: 'number' }, { label: 'Date', key: 'date' }, 'It said', 'It says now'],
+                sort: { id, column: null },
+                items: source.rows,
+                source,
+                row: ReportsPage.booksCheckUpdateRow,
+            })}` : '');
+    const body = done.changed
+        ? `<p style="margin-bottom:6px;">${escapeHtml(`The update to ${done.version} set these stored figures to what the payments, credits, entries and stock movements behind them make them. An older version had left them out of step. Nothing in the ledger changed.`)}</p>
+            ${done.items ? '<p style="margin-bottom:6px;">An item\'s count is now what its stock movements come to. Before 2.27.0 a starting quantity typed on a new item was not recorded as one: where the shelf holds more than the item says, enter it with Adjust Quantity.</p>' : ''}
+            ${list('books-update-unpaid', 'Stored as paid, with no payment on record', first, unpaid)}
+            ${list('books-update-others', 'Other figures corrected', others, done.changed - unpaid)}`
+        : '<div class="empty-state"><p>The update found every stored figure right. There is nothing to list.</p></div>';
+    openModal('Corrected by the Update', `${body}
+        <div class="form-actions">${ReportsPage._backButton('books-check', {})}
+            <button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`, { wide: true });
 };

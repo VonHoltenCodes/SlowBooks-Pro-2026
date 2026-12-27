@@ -1,10 +1,13 @@
 {
   "2.34.0": {
-    "title": "One balance wherever you read it, refunds and returned checks, a Sales Tax page, Form 1099-MISC, employee timesheets, real estate, and a bank feed from LedgerSync",
+    "title": "One balance wherever you read it, draft invoices, Stripe Invoicing with Stripe Tax, refunds and returned checks, a Sales Tax page, Form 1099-MISC, employee timesheets, real estate, and a LedgerSync bank feed with bank statements and check images",
     "items": [
       "Release candidate 2 of 2.34.0, for trying the next version: work on a copy of your company file or on the sample company. A company file this candidate has opened no longer opens in 2.33.6.",
       "One balance wherever you read it: what a customer owes and what you owe a vendor are worked out in one place inside the company file, so the list, the page, the aging and the statement agree, and Books Check holds every stored figure to it.",
       "Cash and accrual are two views of the same entries: the cash basis is worked out from the same documents and payments, and a closed period keeps the figures it was filed with.",
+      "Save As Draft keeps an invoice out of the books until you post it. Invoices that read \"Draft\" were always in your books and now read \"Open\".",
+      "Send an invoice through Stripe Invoicing, with Stripe Tax working out the sales tax. Off until you turn it on under Settings → Connections → Online Payments with a restricted key of its own.",
+      "Cost Categories, under Settings → Sales documents: costs passed on to a customer print in their own section by kind, each with its own markup.",
       "Refund a customer's credit, and record a returned check: both are on the payment, and Refund is on a credit memo with a balance.",
       "Account history on the customer page lists every invoice, payment, credit, refund and returned check in date order, with the balance after each.",
       "Sales tax has a page of its own under Accounting, and Pay Sales Tax takes a collection allowance.",
@@ -14,6 +17,9 @@
       "A form can be moved, resized and made as large as the window, and Ctrl+K (⌘K on a Mac) finds screens and actions as well as records.",
       "Automatic Emails, under Settings → Email, lists payment reminders, monthly statements and collection letters in one place, with Pause for each.",
       "A bank feed from LedgerSync: paste the one-time setup token from LedgerSync in Settings → Connections → Bank Feeds, choose the bank account each checking or savings account imports into, and Sync LedgerSync on Bank Accounts brings posted deposits and withdrawals into To review. The connection only reads.",
+      "Bank statements and check images come with a LedgerSync feed: a sync keeps each statement PDF and each image of a check or deposit in your company file, a line with an image has a Check image button, the register lists the account's statements, and Reconcile offers the statement for its period.",
+      "An item can take whole quantities only: clear Allow fractional quantities on the item, or for the whole company under Settings → Sales, and 2.5 of it is refused wherever a quantity is entered.",
+      "Import reads Excel workbooks, tab-delimited files and semicolon files as well as CSV. On Windows, a right-click in a box you can type in offers spelling suggestions and Cut, Copy and Paste.",
       "Form 941 lists the quarter's tax by month under line 12, and line 2 leaves out pre-tax deductions as W-2 box 1 does. The Cash Flow statement lists what moved no cash below the statement.",
       "A list's row buttons stay in view at every text size, and the app's questions (\"Void this bill?\") are SlowBooks Pro's own box."
     ]

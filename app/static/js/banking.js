@@ -128,6 +128,12 @@ const BankingPage = {
             cls: 'ledgersync-map', attr: 'data-ledgersync-id', key: 'ledgersyncId', cards: false,
             save: ({ mapping, ledger_mapping }) => API.post('/ledgersync/map', { mapping, ledger_mapping }),
         },
+        // which bank account a LedgerSync statements-and-images account
+        // belongs to: the same boxes, saved by a route of their own
+        ledgersyncDocs: {
+            cls: 'ledgersync-docs-map', attr: 'data-ledgersync-docs-id', key: 'ledgersyncDocsId', cards: false,
+            save: ({ mapping, ledger_mapping }) => API.post('/ledgersync/documents/link', { mapping, ledger_mapping }),
+        },
         simplefin: {
             cls: 'simplefin-map', attr: 'data-sfid', key: 'sfid', cards: true,
             save: ({ mapping, ledger_mapping }) => {
@@ -538,16 +544,104 @@ const BankingPage = {
         document.querySelectorAll('.ledgersync-notices').forEach(el => { el.innerHTML = html; });
     },
 
+    // The bank account a bank feed record is, as a list names it.
+    _feedAccountName(bankAccountId, rows, feeds) {
+        const acct = rows.find(r => r.feed && r.feed.bank_account_id === bankAccountId);
+        const rec = !acct && feeds.find(b => b.id === bankAccountId);
+        return acct ? accountLabel(acct) : rec ? escapeHtml(rec.account_name || rec.name) : '';
+    },
+
+    // A statements-and-images account's cell: which bank account its
+    // statements and check images belong to. LedgerSync has no field that
+    // says two of its accounts are one bank account, so the person chooses;
+    // an account that imports at the same bank, of the same type and with
+    // the same last four digits is offered, and never chosen for them.
+    // `asText`: Banking, and a sign-in that may not change it, read it.
+    _documentsCell(a, feed, rows, feeds, said, asText = false) {
+        const linked = (feed.document_map || {})[a.id];
+        if (asText || !BankingPage._mayMap()) {
+            const name = linked ? BankingPage._feedAccountName(linked, rows, feeds) : '';
+            return `<span class="feed-imports-into">${name ? `Statements and check images for ${name}` : 'Statements and check images: no bank account chosen'}</span>`;
+        }
+        const opts = BankingPage._importOptions(rows, feeds, linked, ['bank']).replace('— not imported —', '— not chosen —');
+        if (!/<option value="(acct|feed):/.test(opts)) {
+            return '<p class="feed-no-bank" style="margin:0;">No account in your chart is marked as a bank account yet.</p>';
+        }
+        const id = `ledgersync-docs-${escapeHtml(a.id)}`;
+        const offered = linked ? null : (feed.document_suggestions || {})[a.id];
+        const offeredRow = offered && rows.find(r => r.feed && r.feed.bank_account_id === offered);
+        const offeredName = offered ? BankingPage._feedAccountName(offered, rows, feeds) : '';
+        const suggestion = offeredName ? `<div class="form-hint" style="margin-top:4px;">Suggested: <strong>${offeredName}</strong>, where an account
+                at the same bank, of the same type and ending in the same four digits imports.
+                <button type="button" class="btn btn-secondary btn-sm" data-admin data-select="${id}"
+                    data-choice="${offeredRow ? `acct:${offeredRow.account_id}` : `feed:${offered}`}"
+                    aria-label="Use the suggestion for ${escapeHtml(said)}: ${offeredName}"
+                    onclick="BankingPage.useDocumentSuggestion(this)">Use suggestion</button></div>` : '';
+        return `<label for="${id}" style="display:block; font-size:11px;">Statements and check images for</label>
+            <select id="${id}" class="ledgersync-docs-map" data-ledgersync-docs-id="${escapeHtml(a.id)}" data-admin
+                aria-label="Statements and check images of ${escapeHtml(said)} are for" onchange="BankingPage.feedMapChosen(this)"
+                onkeydown="BankingPage.feedMapKey(event)" onpointerdown="this._keyed = false" onblur="BankingPage.feedMapLeft(this)">${opts}</select>${suggestion}`;
+    },
+
+    // "Use suggestion": the box takes the suggested bank account and is
+    // saved as a choice made in it is.
+    useDocumentSuggestion(btn) {
+        const sel = document.getElementById(btn.dataset.select);
+        if (!sel || ![...sel.options].some(o => o.value === btn.dataset.choice)) return;
+        sel.value = btn.dataset.choice;
+        BankingPage.feedMapChanged(sel);
+    },
+
+    // What a pass of statements and check images brought, in a sentence:
+    // "36 check images kept, 120 more on the next sync".
+    _documentsSummary(d) {
+        const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+        const kept = [];
+        if (d.statements_kept) kept.push(count(d.statements_kept, 'statement', 'statements'));
+        if (d.images_kept) kept.push(count(d.images_kept, 'check image', 'check images'));
+        const parts = kept.length ? [kept.join(' and ') + ' kept'] : [];
+        if (d.remaining) parts.push(`${d.remaining} more on the next sync`);
+        return parts.join(', ');
+    },
+
+    // A sync brings the first of the files and says how many are still to
+    // come. LedgerSync takes one call a second, so the rest are asked for a
+    // few at a time, each answer said on the card as it comes: no one
+    // request runs long, and the page never looks stopped. Leaving the page
+    // ends it; the next sync carries on from there.
+    async _restOfDocuments(first) {
+        const total = { statements_kept: first.statements_kept, images_kept: first.images_kept,
+            remaining: first.remaining, messages: [...first.messages] };
+        let last = first;
+        while (last.remaining > 0 && last.statements_kept + last.images_kept + last.refused > 0) {
+            const status = document.getElementById('ledgersync-documents-status');
+            if (!status) break;
+            status.textContent = `Bringing in statements and check images: ${total.statements_kept + total.images_kept} kept, ${last.remaining} to go…`;
+            try { last = await API.post('/ledgersync/documents/fetch'); }
+            catch (err) { total.messages.push(err.message); break; }
+            total.statements_kept += last.statements_kept;
+            total.images_kept += last.images_kept;
+            total.remaining = last.remaining;
+            total.messages.push(...last.messages);
+        }
+        return total;
+    },
+
     _ledgersyncCard(feed, feeds, rows) {
         // an account this version does not import is on the setup's list only
-        const tableRows = feed.accounts.filter(a => a.importable || feed.account_map[a.id]).map(a => `<tr data-ledgersync-account="${escapeHtml(a.id)}">
+        const linked = feed.document_map || {};
+        const tableRows = feed.accounts.filter(a => a.importable || feed.account_map[a.id] || linked[a.id]).map(a => `<tr data-ledgersync-account="${escapeHtml(a.id)}">
             <td>${BankingPage._ledgersyncName(a, feed)}</td>
             <td class="amount">${a.balance && !a.gone ? escapeHtml(a.balance) + ' USD' : '—'}</td>
-            <td>${BankingPage._importCell('ledgersync', a.id, a.name, rows, feeds, feed.account_map[a.id], ['bank'], true)}</td></tr>`).join('');
+            <td>${a.documents ? BankingPage._documentsCell(a, feed, rows, feeds, a.name, true)
+                : BankingPage._importCell('ledgersync', a.id, a.name, rows, feeds, feed.account_map[a.id], ['bank'], true)}</td></tr>`).join('');
         return `<div class="card" id="bank-feed-ledgersync" style="margin-top:16px;"><div class="card-header">Bank Feed (LedgerSync) ${hintList('Bank Feed (LedgerSync)', [
             { text: `A sync brings posted deposits and withdrawals into <em>To review</em>.
             Match them to payments already recorded, or review and add them to your books.
             Syncing does not mark invoices paid.` },
+            { name: 'Statements and check images', text: `After the transactions, a sync brings the bank's statements and its images of checks and deposits
+            for each account they were chosen for in Bank feed setup. Each file is brought once and kept in your company file. They take about a second
+            apiece, so a first sync with many of them goes on for a while, and says how far it has come.` },
             { name: 'Import transactions posted since', id: 'ledgersync-since-help', text: `A sync brings what LedgerSync has recorded since the last one and skips transactions already imported.
                     Choose an earlier date to bring in more history, which reads everything again. Use one feed source per bank account to avoid duplicates from other imports.` },
         ])}</div>
@@ -558,7 +652,8 @@ const BankingPage = {
                 <thead><tr><th scope="col">LedgerSync account</th><th scope="col" class="amount">Balance</th><th scope="col">Imports into</th></tr></thead>
                 <tbody>${tableRows}</tbody>
             </table></div>
-            ${BankingPage._nothingMapped(feed.account_map)}
+            ${BankingPage._nothingMapped({ ...feed.account_map, ...linked })}
+            <p id="ledgersync-documents-status" role="status" aria-live="polite" style="font-size:12px; margin:8px 0;"></p>
             <form onsubmit="BankingPage.syncLedgersync(event)" data-write>
                 <div class="form-group" style="margin-top:12px;">
                     <label for="ledgersync-since">Import transactions posted since</label>
@@ -590,15 +685,21 @@ const BankingPage = {
                 </form>`;
         } else {
             // the cells have a color of their own, so each is grayed
-            const td = (a) => a.importable ? '<td>' : '<td style="color:var(--text-muted);">';
+            const td = (a) => a.importable || a.documents ? '<td>' : '<td style="color:var(--text-muted);">';
             // the rows that have a dropdown
             const offered = feed.accounts.filter(a => a.importable || feed.account_map[a.id]);
+            // a statements-and-images account is told from the others of
+            // its name among its own kind
+            const withDocuments = feed.accounts.filter(a => a.documents && !a.gone);
+            const cell = (a) => a.documents && (!a.gone || (feed.document_map || {})[a.id])
+                ? BankingPage._documentsCell(a, feed, rows, feeds, BankingPage._rowSaid(a, withDocuments))
+                : a.importable || feed.account_map[a.id]
+                    ? BankingPage._importCell('ledgersync', a.id, a.name, rows, feeds, feed.account_map[a.id], ['bank'], false, BankingPage._rowSaid(a, offered))
+                    : '<span class="feed-imports-into">Not imported in this version</span>';
             const tableRows = feed.accounts.map(a => `<tr data-ledgersync-account="${escapeHtml(a.id)}">
                 ${td(a)}${BankingPage._ledgersyncName(a, feed)}</td>
-                ${td(a)}${BankingPage._ledgersyncType(a)}</td>
-                ${td(a)}${a.importable || feed.account_map[a.id]
-                    ? BankingPage._importCell('ledgersync', a.id, a.name, rows, feeds, feed.account_map[a.id], ['bank'], false, BankingPage._rowSaid(a, offered))
-                    : '<span class="feed-imports-into">Not imported in this version</span>'}</td></tr>`).join('');
+                ${td(a)}${BankingPage._ledgersyncType(a)}${a.documents ? '<div style="font-size:10px;">Statements and check images</div>' : ''}</td>
+                ${a.documents ? '<td>' : td(a)}${cell(a)}</td></tr>`).join('');
             body = `<p class="form-hint hidden" data-admin-note>${BankingPage._onlyAdminMaps(feed.account_map)}</p>
                 <p style="font-size:12px; margin-bottom:8px;">Connected${feed.client_name ? ` as <strong>${escapeHtml(feed.client_name)}</strong>` : ''}. Choose which bank account each LedgerSync account imports into;
                     a choice is saved as you make it. Sync from <a href="#/banking">Bank Accounts</a>.</p>
@@ -616,6 +717,10 @@ const BankingPage = {
         return `<div class="card" style="margin-top:16px;"><div class="card-header">Bank Feed (LedgerSync) ${hintList('Bank Feed (LedgerSync)', feed.connected ? [
             { text: `US dollar checking and savings accounts import, each into the bank account chosen for it. Use one feed source per bank account
             to avoid duplicates from other imports. Disconnecting keeps the transactions already imported.` },
+            { name: 'Statements and check images', text: `A bank can be shared a second time at LedgerSync for its statements and its images of checks and deposits.
+            Such an account brings no transactions: choose the bank account its files are for. They are kept in your company file, encrypted, and opened from
+            the bank account's register by people signed in to SlowBooks Pro. An API token and the AI assistant cannot read them.
+            Disconnecting keeps the files already brought in.` },
         ] : [
             { text: `SlowBooks Pro trades the setup token for a read-only one, stored encrypted on this server, and reads your
             transactions from LedgerSync directly. It cannot move money.` },
@@ -648,10 +753,16 @@ const BankingPage = {
         button.textContent = 'Syncing…';
         try {
             const r = await API.post('/ledgersync/sync', { since });
-            toast(`LedgerSync: ${r.imported} new, ${r.skipped} already imported, ${r.matched} matched`);
+            // the transactions are in; the statements and check images
+            // still to come are brought before the page is drawn again
+            const brought = r.documents ? await BankingPage._restOfDocuments(r.documents) : null;
+            const files = brought ? BankingPage._documentsSummary(brought) : '';
+            toast(`LedgerSync: ${r.imported} new, ${r.skipped} already imported, ${r.matched} matched${files ? `. ${files}` : ''}`);
+            if (!document.getElementById('ledgersync-documents-status')) return;  // the page was left
             BankingPage.go('#/banking');
-            if (r.warnings.length) openModal('LedgerSync sync — review needed',
-                r.warnings.map(w => `<p>${escapeHtml(w)}</p>`).join(''));
+            const notes = [...r.warnings, ...(brought ? brought.messages : [])];
+            if (notes.length) openModal('LedgerSync sync — review needed',
+                notes.map(w => `<p>${escapeHtml(w)}</p>`).join(''));
         } catch (err) { toast(err.message, 'error'); }
         finally { button.disabled = false; button.textContent = 'Sync LedgerSync'; }
     },
@@ -666,7 +777,7 @@ const BankingPage = {
     },
 
     async disconnectLedgersync(button) {
-        if (!(await askConfirm('Disconnect LedgerSync? Imported transactions stay in your books.', { danger: true }))) return;
+        if (!(await askConfirm('Disconnect LedgerSync? Imported transactions, statements and check images stay in your books.', { danger: true }))) return;
         button.disabled = true;
         try {
             const r = await API.post('/ledgersync/disconnect');
@@ -1919,7 +2030,7 @@ const BankingPage = {
             }
         }
         const filterQs = Object.entries(f).filter(([, v]) => v).map(([k, v]) => `&${k}=${encodeURIComponent(v)}`).join('');
-        const [reg, overview, classes, chartAll, vendors, customers, jobs] = await Promise.all([
+        const [reg, overview, classes, chartAll, vendors, customers, jobs, , kept] = await Promise.all([
             API.get(`/banking/check-register?account_id=${id}${filterQs}`),
             API.get('/banking/overview'),
             API.get('/classes?include_archived=true').catch(() => []),
@@ -1929,7 +2040,18 @@ const BankingPage = {
             API.get('/jobs').catch(() => []),
             // the review rows' Cost Code and Cost Type (#1501)
             BankingPage._loadCosts().catch(() => null),
+            // the statements and check images a bank feed has kept for this
+            // account, asked for with the rest; none when the answer is
+            // anything but the four lists
+            API.get(`/ledgersync/documents/register?account_id=${id}`).catch(() => null),
         ]);
+        const had = kept && typeof kept === 'object' && !Array.isArray(kept) ? kept : {};
+        BankingPage._documents = {
+            statements: Array.isArray(had.statements) ? had.statements : [],
+            lines: had.lines && typeof had.lines === 'object' ? had.lines : {},
+            entries: had.entries && typeof had.entries === 'object' ? had.entries : {},
+            unmatched: Array.isArray(had.unmatched) ? had.unmatched : [],
+        };
         // the whole chart names a sub-account by its path; the active
         // accounts are the ones offered
         BankingPage._chartAll = chartAll;
@@ -1971,6 +2093,7 @@ const BankingPage = {
                     ${feed ? `<button class="btn btn-secondary" onclick="BankingPage.findMatches(${feed.bank_account_id}, ${id})">Find matches</button>` : ''}
                     <button class="btn btn-secondary" onclick="BankingPage.startReconcile(${id})">Reconcile</button>
                     <button class="btn btn-secondary" onclick="BankingPage.showReconciliations(${id})">Reconciliations…</button>
+                    ${BankingPage._documents.statements.length ? `<button type="button" class="btn btn-secondary" id="reg-statements" onclick="BankingPage.showStatements()">Statements…</button>` : ''}
                 </div>
             </div>
             <div class="card-grid" style="margin-bottom:16px;">
@@ -1984,6 +2107,7 @@ const BankingPage = {
 
         if (review.length) html += BankingPage._reviewPanel(review, feed.bank_account_id, id, kind);
         if (excluded && excluded.count > 0) html += BankingPage._excludedPanel(excluded, id);
+        html += BankingPage._unmatchedImagesPanel(BankingPage._documents.unmatched);
 
         const filtered = !!(f.start_date || f.end_date || f.class_id);
         // voided entries and their reversals left out of the rows drawn
@@ -2074,7 +2198,7 @@ const BankingPage = {
                     <td class="amount">${e.deposit > 0 ? formatCurrency(e.deposit) : ''}</td>
                     <td class="amount" style="font-weight:700;">${formatCurrency(e.balance)}</td>
                     <td style="text-align:center;">${BankingPage._clearedCell(e, id)}</td>
-                    <td style="white-space:nowrap;">${BankingPage._printCheckButton(e)}${BankingPage._editButton(e, id)}${BankingPage._voidedFilesButton(e)}${e.voidable ? `<button data-destructive class="btn btn-sm btn-secondary" onclick="BankingPage.voidEntry('${e.source_type}', ${e.transaction_id}, ${id})">Void</button>` : ''}</td>
+                    <td style="white-space:nowrap;">${BankingPage._imagesButton('entries', e.transaction_id, `${e.payee || 'the entry'} of ${formatDate(e.date)}`)}${BankingPage._printCheckButton(e)}${BankingPage._editButton(e, id)}${BankingPage._voidedFilesButton(e)}${e.voidable ? `<button data-destructive class="btn btn-sm btn-secondary" onclick="BankingPage.voidEntry('${e.source_type}', ${e.transaction_id}, ${id})">Void</button>` : ''}</td>
                 </tr>`).join('');
             // oldest first, so the balance brought forward (a start date's
             // doing) opens the table (2.23.5 round 2, NEW-142); the entry
@@ -2227,7 +2351,7 @@ const BankingPage = {
             <tr data-review-line="${t.id}" data-id="${t.id}">
                 <td><input type="checkbox" class="review-tick" data-review-tick="${t.id}" data-write aria-label="Tick the line of ${formatDate(t.date)}, ${escapeHtml(t.payee || t.description || 'no payee')}, ${formatCurrency(t.amount)}" onchange="BankingPage.tickChanged()"></td>
                 <td>${formatDate(t.date)}</td>
-                <td>${escapeHtml(t.payee || '')}<div style="font-size:10px; color:var(--gray-400);">${escapeHtml(t.description || '')}</div></td>
+                <td>${escapeHtml(t.payee || '')}<div style="font-size:10px; color:var(--gray-400);">${escapeHtml(t.description || '')}</div>${BankingPage._imagesButton('lines', t.id, `the line of ${formatDate(t.date)}, ${t.payee || t.description || 'no payee'}`)}</td>
                 <td class="amount" style="${t.amount >= 0 ? 'color:var(--text-success)' : 'color:var(--text-danger)'}">${formatCurrency(t.amount)}</td>
                 <td>${AccountQuickAdd.picker(`<select id="cat-${t.id}" class="review-cat" data-write data-current="${t.category_account_id || ''}" aria-label="Category" onchange="BankingPage.setCategory(${t.id}, this)"><option value="">${t.category_name ? escapeHtml(t.category_name) : 'Pick a category…'}</option></select>`, 'review', { ctx: accountId })}</td>
                 ${BankingPage._reviewDimCells(t)}
@@ -2327,6 +2451,163 @@ const BankingPage = {
                     <tbody>${rows}</tbody></table></div>
             </div>
         </div>`;
+    },
+
+    // ------------------------------------------------------------------
+    // Statements and check images a bank feed has kept for the account
+    // (LedgerSync). They show whole account numbers and signatures: the
+    // server gives them to a signed-in person and never to an API token.
+    // ------------------------------------------------------------------
+    _imageAddress(id) { return `/api/ledgersync/documents/images/${Number(id)}/file`; },
+    _statementAddress(id) { return `/api/ledgersync/documents/statements/${Number(id)}/file`; },
+
+    // The control on a line or an entry that has images: one image or
+    // several (a deposit can have one for each check in it).
+    _imagesButton(kind, key, said) {
+        const list = ((BankingPage._documents || {})[kind] || {})[key] || [];
+        if (!list.length) return '';
+        const words = list.length === 1 ? 'Check image' : `${list.length} images`;
+        return `<button type="button" class="btn btn-sm btn-secondary" data-readonly-ok data-check-images="${list.length}"
+            data-images-of="${kind}" data-images-key="${escapeHtml(String(key))}"
+            aria-label="${escapeHtml(`${words} for ${said}`)}"
+            onclick="BankingPage.showCheckImages(this.dataset.imagesOf, this.dataset.imagesKey)">${words}</button> `;
+    },
+
+    // The images the bank has that LedgerSync matched to no line here:
+    // listed, never hidden, each to be opened.
+    _unmatchedImagesPanel(unmatched) {
+        const n = (unmatched || []).length;
+        if (!n) return '';
+        const list = listViewHtml({
+            id: 'unmatched-images-list',
+            name: 'Check images not matched to a line',
+            columns: ['Date', 'Check #', 'Bank says', { label: 'Amount', cls: 'amount' }, { label: 'Actions', cls: 'actions' }],
+            items: unmatched,
+            row: (image) => `<tr data-image="${image.id}">
+                <td>${image.transaction_date ? formatDate(image.transaction_date) : ''}</td>
+                <td>${escapeHtml(image.check_number || image.read_from_image.check_number || '')}</td>
+                <td>${escapeHtml(image.payee || image.read_from_image.payee || '')}<div style="font-size:10px; color:var(--gray-400);">${escapeHtml(image.description || '')}</div></td>
+                <td class="amount">${image.amount === null ? '' : formatCurrency(image.amount)}</td>
+                <td class="actions"><button type="button" class="btn btn-sm btn-secondary" data-readonly-ok
+                    aria-label="View the check image${image.transaction_date ? ` of ${formatDate(image.transaction_date)}` : ''}${image.check_number ? `, check ${escapeHtml(image.check_number)}` : ''}"
+                    data-images-key="${Number(image.id)}" onclick="BankingPage.showCheckImages('unmatched', this.dataset.imagesKey)">View</button></td>
+            </tr>`,
+        });
+        return `<div class="unmatched-images" style="margin-bottom:16px;">
+            <button type="button" class="btn btn-sm btn-secondary" id="unmatched-images-toggle" data-readonly-ok aria-expanded="false" aria-controls="unmatched-images" onclick="BankingPage.toggleUnmatchedImages(this)">Show check images not matched to a line (${n})</button>
+            <div id="unmatched-images" class="card" hidden style="margin-top:6px;">
+                <div class="card-header">Check images not matched to a line — ${n} ${hint('Images of checks and deposits your bank keeps that LedgerSync has not matched to a transaction in this account. When LedgerSync matches one, the next sync puts it on its line.', 'Check images not matched to a line')}</div>
+                ${list}
+            </div>
+        </div>`;
+    },
+
+    toggleUnmatchedImages(btn) {
+        const list = document.getElementById('unmatched-images');
+        if (!list) return;
+        const open = btn.getAttribute('aria-expanded') !== 'true';
+        btn.setAttribute('aria-expanded', String(open));
+        list.hidden = !open;
+        btn.textContent = btn.textContent.replace(/^(Show|Hide)/, open ? 'Hide' : 'Show');
+    },
+
+    // What the bank says of an image, and what was read off it, apart.
+    _imageFacts(image) {
+        const row = (label, value) => value ? `<div><span style="color:var(--gray-500);">${label}:</span> ${escapeHtml(value)}</div>` : '';
+        const read = image.read_from_image;
+        const bank = row('Date', image.transaction_date ? formatDate(image.transaction_date) : '') + row('Check #', image.check_number)
+            + row('Payee', image.payee) + row('Amount', image.amount === null ? '' : formatCurrency(image.amount)) + row('Description', image.description);
+        const seen = row('Date', read.check_date ? formatDate(read.check_date) : '') + row('Check #', read.check_number)
+            + row('Payee', read.payee) + row('Amount', read.amount === null ? '' : formatCurrency(read.amount)) + row('Bank', read.bank_name);
+        return `<div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; font-size:12px;">
+            <div><strong>The bank says</strong>${bank || '<div>Nothing</div>'}</div>
+            <div><strong>Read from the image</strong>${seen || '<div>Nothing was read</div>'}</div>
+        </div>`;
+    },
+
+    // Every image of a line, an entry or one unmatched image, in a dialog.
+    // The files are read as the app reads everything else, under this
+    // sign-in, and shown from memory: nothing of them is cached or kept by
+    // the browser.
+    async showCheckImages(kind, key) {
+        const kept = BankingPage._documents || {};
+        const list = kind === 'unmatched'
+            ? (kept.unmatched || []).filter(i => String(i.id) === String(key))
+            : (kept[kind] || {})[key] || [];
+        if (!list.length) return;
+        (BankingPage._imageUrls || []).forEach(u => URL.revokeObjectURL(u));
+        BankingPage._imageUrls = [];
+        const many = list.length > 1;
+        openModal(many ? `${list.length} check images` : 'Check image', `
+            ${list.map((image, n) => `<section class="check-image" data-image="${image.id}" aria-label="${many ? `Image ${n + 1} of ${list.length}` : 'Check image'}" style="margin-bottom:16px;">
+                ${many ? `<h3 style="font-size:13px; margin:0 0 6px;">Image ${n + 1} of ${list.length}</h3>` : ''}
+                <div role="status" class="check-image-view" style="min-height:40px; margin-bottom:8px;">Loading the image…</div>
+                ${BankingPage._imageFacts(image)}
+                <div style="margin-top:6px;"><a class="btn btn-sm btn-secondary" href="${BankingPage._imageAddress(image.id)}" target="_blank" rel="noopener">Download</a></div>
+            </section>`).join('')}
+            <div class="form-actions"><button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`);
+        for (const image of list) {
+            const box = document.querySelector(`#modal .check-image[data-image="${image.id}"] .check-image-view`);
+            if (!box) return;
+            try {
+                // without the header the desktop window's web view takes the
+                // answer as a download and the fetch fails (desktop_shim.js)
+                const response = await API.fetch(BankingPage._imageAddress(image.id), { headers: { 'X-Slowbooks-Desktop': '1' } });
+                if (!response.ok) throw new Error();
+                const blob = await response.blob();
+                if (!box.isConnected) return;
+                if (!await AttachmentPreview.matches(blob)) {
+                    box.textContent = 'This image is in a format this window cannot show. Download it to view it.';
+                    continue;
+                }
+                const url = URL.createObjectURL(blob);
+                BankingPage._imageUrls.push(url);
+                const view = document.createElement('img');
+                view.alt = `Image of the ${image.amount !== null && Number(image.amount) > 0 ? 'check or deposit' : 'check'}${image.check_number ? ` numbered ${image.check_number}` : ''}${image.payee ? `, ${image.payee}` : ''}`;
+                view.style.cssText = 'max-width:100%; height:auto; border:1px solid var(--gray-300); background:#fff;';
+                view.src = url;
+                box.replaceChildren(view);
+            } catch (err) {
+                if (box.isConnected) box.textContent = 'The image could not be opened. Try Download.';
+            }
+        }
+    },
+
+    // The bank's statements kept for the account, the newest first.
+    showStatements() {
+        const rows = (BankingPage._documents || {}).statements || [];
+        const said = (s) => s.statement_date ? `Statement of ${formatDate(s.statement_date)}` : 'Undated statement';
+        const body = rows.length ? `<div class="table-container"><table>
+            <thead><tr><th scope="col">Statement date</th><th scope="col" class="actions">Actions</th></tr></thead>
+            <tbody>${rows.map(s => `<tr data-statement="${s.id}">
+                <td>${s.statement_date ? formatDate(s.statement_date) : 'Undated'}</td>
+                <td class="actions">${BankingPage._statementLink(s, 'View', 'btn btn-sm btn-secondary')}
+                    <a class="btn btn-sm btn-secondary" href="${BankingPage._statementAddress(s.id)}" target="_blank" rel="noopener" aria-label="Download the ${escapeHtml(said(s).toLowerCase())}">Download</a></td>
+            </tr>`).join('')}</tbody></table></div>` : '<p>No statements kept for this account yet.</p>';
+        openModal('Statements', body + `<div class="form-actions"><button class="btn btn-secondary" onclick="closeModal()">Close</button></div>`);
+    },
+
+    // A link that opens a statement beside the page (the attachments'
+    // preview), with Download in it.
+    _statementLink(s, words, cls) {
+        const name = s.statement_date ? `Statement of ${formatDate(s.statement_date)}` : 'Undated statement';
+        return `<a class="${cls}" href="${BankingPage._statementAddress(s.id)}" target="_blank" rel="noopener" data-preview-file="application/pdf"
+            data-preview-name="${escapeHtml(name)}" aria-label="${escapeHtml(`${words === 'View' ? 'View the' : words + ':'} ${name.toLowerCase()}`)}">${words}</a>`;
+    },
+
+    // The statement kept for a reconciliation's period, asked once for each
+    // statement date (the view is drawn again at every tick).
+    async _reconStatementFor(accountId, statementDate) {
+        const key = `${accountId}|${statementDate}`;
+        const held = BankingPage._reconStatement;
+        if (held && held.key === key) return held.row;
+        let row = null;
+        try {
+            const r = await API.get(`/ledgersync/documents/statements?account_id=${accountId}&near=${encodeURIComponent(statementDate)}`);
+            row = r.statements[0] || null;
+        } catch (err) { /* none to offer */ }
+        BankingPage._reconStatement = { key, row };
+        return row;
     },
 
     toggleExcluded(btn) {
@@ -4778,6 +5059,8 @@ const BankingPage = {
         const focusedId = again && document.activeElement ? document.activeElement.id : '';
         const keyboard = typeof App !== 'undefined' && typeof App.keyboardFocus === 'function' && App.keyboardFocus();
         const sort = BankingPage._reconSortFor(data.account_id);
+        // the bank's own statement for this period, when a feed has kept it
+        const statement = await BankingPage._reconStatementFor(data.account_id, data.statement_date);
         const through = BankingPage._reconThrough[reconId] || '';
         const day = through || BankingPage._reconDay[reconId] || data.statement_date;
         const inReach = through ? data.transactions.filter(t => t.date <= through) : data.transactions;
@@ -4803,6 +5086,7 @@ const BankingPage = {
             <div class="page-header">
                 <h2>Reconcile — statement of ${formatDate(data.statement_date)}</h2>
                 <div class="btn-group">
+                    ${statement ? BankingPage._statementLink(statement, 'View statement', 'btn btn-secondary') : ''}
                     <button class="btn btn-secondary" onclick="BankingPage.go(BankingPage._regUrl(${data.account_id}))">Later</button>
                     <button class="btn btn-secondary" onclick="BankingPage.abandonReconcile(${reconId}, ${data.account_id})">Abandon</button>
                     <button class="btn btn-primary" id="recon-finish-btn" onclick="BankingPage.finishReconcile(${reconId}, ${data.account_id})">Finish Reconciliation</button>

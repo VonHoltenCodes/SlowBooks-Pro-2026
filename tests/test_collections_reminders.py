@@ -339,7 +339,12 @@ def test_opt_out_inactive_and_no_email_skipped(client, db_session, rules, mail):
 
 def test_only_open_invoices_are_considered(client, db_session, rules, mail):
     cust = _customer(db_session)
-    for status in (InvoiceStatus.DRAFT, InvoiceStatus.VOID, InvoiceStatus.PAID):
+    for status in (
+        InvoiceStatus.DRAFT,
+        InvoiceStatus.OPEN,
+        InvoiceStatus.VOID,
+        InvoiceStatus.PAID,
+    ):
         _invoice(db_session, cust, due_in=-30, status=status)
     _invoice(db_session, cust, due_in=-30, is_sales_receipt=True)
     _invoice(db_session, cust, due_in=-30, balance=0)

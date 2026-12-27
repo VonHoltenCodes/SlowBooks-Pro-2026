@@ -38,6 +38,7 @@ from app.services.state_tax.employer_share import (
 from app.services.email_pause import PAUSE_SETTINGS
 from app.services.settings_service import (
     ENCRYPTED_SETTINGS_KEYS,
+    FEED_STATE_KEYS,
     SECRET_PLACEHOLDER,
     TEST_ADDRESS_KEY,
     TEST_MODE_KEY,
@@ -143,9 +144,12 @@ ENUM_SETTINGS = {
     "warn_duplicate_check_number": frozenset({"true", "false"}),
     "warn_edit_transaction": frozenset({"true", "false"}),
     "inventory_refuse_oversell": frozenset({"true", "false"}),
+    "allow_fractional_quantities": frozenset({"true", "false"}),
+    "new_items_allow_fractional_quantities": frozenset({"true", "false"}),
     # SlowBooks Pro puts a Sub's bill on payment hold from the paperwork
     # facts (#1569, app/services/program_holds.py); off, it only suggests.
     "program_payment_holds": frozenset({"true", "false"}),
+    "stripe_invoicing_enabled": frozenset({"true", "false"}),
     "auto_enter_on_open": frozenset({"true", "false"}),
     "email_safe_mode_enabled": frozenset({"true", "false"}),
     # A kind of automatic email paused for the whole company (#1680).
@@ -309,6 +313,53 @@ def get_payroll_accounts(db: Session = Depends(get_db)):
     from app.services import payroll_accounts
 
     return payroll_accounts.describe(db)
+
+
+@router.get("/closing-date/unapplied")
+def closing_date_unapplied(through: date, db: Session = Depends(get_db)):
+    """What closing the books through `through` would leave on the cash
+    basis's two unapplied accounts (#1843).
+
+    A period is filed, on the cash basis, as it reads on the day it is
+    closed. Money received from a customer and not applied to an invoice by
+    then is income of that period (Unapplied Cash Payment Income), money paid
+    to a vendor and not applied to a bill is expense of it (Unapplied Cash
+    Bill Payment Expense), and both stay there once the period is closed,
+    even if the payment is applied to a document later. The Settings page
+    asks this before it saves a later closing date, and says so.
+
+    `received` and `paid` cover the dates after the closing date in force
+    (every date, when there is none) through `through`; both are "0.00" when
+    `through` closes nothing new. `received_account` and `paid_account` are
+    the two accounts' names in this company's chart (null for one the chart
+    has never needed). Reads only.
+    """
+    from app.services import cash_basis, system_accounts
+    from app.services.closing_date import get_closing_date
+
+    current = get_closing_date(db)
+    if current is not None and through <= current:
+        amounts = {"received": 0, "paid": 0}
+    else:
+        amounts = cash_basis.unapplied_through(db, current, through)
+    names = {
+        key: (account.name if account is not None else None)
+        for key, account in (
+            (
+                "received",
+                system_accounts.find(db, system_accounts.UNAPPLIED_INCOME_ROLE),
+            ),
+            ("paid", system_accounts.find(db, system_accounts.UNAPPLIED_EXPENSE_ROLE)),
+        )
+    }
+    return {
+        "through": through.isoformat(),
+        "after": current.isoformat() if current else None,
+        "received": f"{amounts['received']:.2f}",
+        "paid": f"{amounts['paid']:.2f}",
+        "received_account": names["received"],
+        "paid_account": names["paid"],
+    }
 
 
 def _guard_closing_period(request: Request, db: Session, fields: dict):
@@ -945,6 +996,9 @@ def update_settings(
             continue
         if key in _OAUTH_MANAGED_KEYS:
             # set only by the sign-in routes above, never by a Save
+            continue
+        if key in FEED_STATE_KEYS:
+            # a bank feed's own state, written only by the feed's routes
             continue
         if key == "email_auth":
             # any capitalization of a known method; anything else is refused

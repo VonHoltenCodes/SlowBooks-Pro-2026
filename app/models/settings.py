@@ -273,6 +273,10 @@ DEFAULT_SETTINGS = {
     "stripe_publishable_key": "",
     "stripe_secret_key": "",
     "stripe_webhook_secret": "",
+    # Send an invoice through Stripe Invoicing (#1692): off until a company
+    # turns it on. A restricted key of its own, listed in SECRET_KEYS.
+    "stripe_invoicing_enabled": "false",
+    "stripe_invoicing_key": "",
     # PayPal Online Payments
     "paypal_enabled": "false",
     "paypal_environment": "sandbox",  # sandbox | live
@@ -381,6 +385,14 @@ DEFAULT_SETTINGS = {
     # show; the count goes below zero until the receiving bill is entered).
     # "true" refuses it with a 422 naming the item and how many short.
     "inventory_refuse_oversell": "false",
+    # Whole quantities (#1885). "true" (as always): a line takes a decimal
+    # quantity of any item whose own box allows it. "false": no item takes
+    # a fraction anywhere, services and hours billed included, and the
+    # item's own box is not shown. The second key is what a new item's box
+    # starts as; it is asked only while the first is "true". The rule is
+    # services/whole_quantities.py.
+    "allow_fractional_quantities": "true",
+    "new_items_allow_fractional_quantities": "true",
     # Payment holds from the paperwork (#1569): "true" lets SlowBooks Pro put
     # a Sub's open bill on payment hold when its certificate of insurance has
     # expired, its W-9 is not on file, or an earlier paid bill of the job has

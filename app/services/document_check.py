@@ -35,7 +35,7 @@ from app.services.payroll_documents import (
     employer_block_from,
 )
 from app.services.settings_service import get_all_settings
-from app.services.tax_forms.form_940 import compute_940
+from app.services.tax_forms.form_940 import compute_940, without_lines_4_to_6
 from app.services.tax_forms.form_941 import (
     compute_941,
     without_line_1,
@@ -222,6 +222,20 @@ def _lines_3_4_since(then: dict, now: dict) -> str:
     )
 
 
+def _lines_4_to_6_since(now: dict) -> str:
+    """What a 940 says now that lines 4 and 5 are figured apart. Empty when
+    both are zero, as the form then reads as it did."""
+    if not now["exempt_payments"]:
+        return ""
+    return (
+        "The form now has lines 4, 5 and 6 apart and names the boxes to check on "
+        "line 4. It was generated with lines 4 and 5 as one figure on line 4: "
+        f"re-figured today, line 4 is ${now['line_4_exempt_payments']:,.2f} and "
+        f"line 5 is ${now['line_5_over_wage_base']:,.2f}. No tax on the form "
+        "changes."
+    )
+
+
 def _generated_without(doc_type: str, form: str, figures: dict, before: dict) -> list:
     """Today's figures as earlier releases had them, newest first: each with
     what the form has gained since left out, and the sentence that says so.
@@ -247,9 +261,12 @@ def _generated_without(doc_type: str, form: str, figures: dict, before: dict) ->
             ),
         ]
     if doc_type == "940":
-        if before == figures:
-            return []
-        return [(before, _lines_3_4_since(before, figures))]
+        one_line = without_lines_4_to_6(figures)
+        lines = _lines_4_to_6_since(figures)
+        out = [(one_line, lines)]
+        if before != one_line:
+            out.append((before, f"{_lines_3_4_since(before, figures)} {lines}"))
+        return out
     no_box12 = without_box12(figures)
     if no_box12 is None:
         return []
@@ -311,7 +328,8 @@ def recheck(db: Session, audit: DocumentAudit) -> dict:
     # A 941 generated before it had the tax by month (#1753), or before line
     # 1 had its own count (#1752), matches the same way, with them left out.
     # So does one generated before line 2 followed box 1 of the W-2, and a
-    # 940 generated before lines 3 and 4 had the employer's benefit payments.
+    # 940 generated before lines 3 and 4 had the employer's benefit payments,
+    # or before lines 4 and 5 were figured apart.
     earlier = []
     if not matches:
         before = figures
@@ -400,6 +418,8 @@ def recheck(db: Session, audit: DocumentAudit) -> dict:
             if earlier and audit.doc_type in ("w2", "w3")
             else ""
         )
+        if audit.doc_type == "940" and figures["line_4_boxes"]:
+            letters = ", or a benefit code's name or settings,"
         out["message"] = (
             f"No longer matches: re-figured today, the {form} for {subject} comes "
             f"out differently from when it was generated{by} — the pay runs "

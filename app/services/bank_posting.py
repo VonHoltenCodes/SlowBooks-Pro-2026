@@ -502,6 +502,7 @@ def replace_bank_entry(
     from app.models.transactions import TransactionLine
     from app.routes.invoices.helpers import _reverse_and_delete_journal
     from app.services.classes_service import default_function_of
+    from app.services.ledger_applications import carried_to_new_lines
 
     description, lines = bank_entry_lines(
         account, amount, category, payee, memo, splits, customer_id, costs
@@ -578,22 +579,23 @@ def replace_bank_entry(
     for bt in links.values():
         bt.transaction_line_id = None
     db.flush()
-    _reverse_and_delete_journal(db, txn.id)
-    db.expire(txn, ["lines"])
-    create_journal_entry(
-        db,
-        txn_date,
-        description,
-        lines,
-        source_type="bank_entry",
-        source_id=txn.source_id,
-        reference=reference or "",
-        class_id=class_id,
-        job_id=job_id,
-        existing_transaction=txn,
-        posted_by=txn.posted_by,
-    )
-    db.flush()
+    with carried_to_new_lines(db, txn.id):
+        _reverse_and_delete_journal(db, txn.id)
+        db.expire(txn, ["lines"])
+        create_journal_entry(
+            db,
+            txn_date,
+            description,
+            lines,
+            source_type="bank_entry",
+            source_id=txn.source_id,
+            reference=reference or "",
+            class_id=class_id,
+            job_id=job_id,
+            existing_transaction=txn,
+            posted_by=txn.posted_by,
+        )
+        db.flush()
     new_rows = (
         db.query(TransactionLine)
         .filter(TransactionLine.transaction_id == txn.id)
@@ -655,6 +657,7 @@ def replace_journal_lines(
     from app.models.transactions import TransactionLine
     from app.routes.invoices.helpers import _reverse_and_delete_journal
     from app.services.classes_service import default_function_of
+    from app.services.ledger_applications import carried_to_new_lines
 
     old_lines = all_lines(db, txn.id)
     pairs = _pair_lines(old_lines, lines)
@@ -750,23 +753,24 @@ def replace_journal_lines(
     for bt in links.values():
         bt.transaction_line_id = None
     db.flush()
-    _reverse_and_delete_journal(db, txn.id)
-    db.expire(txn, ["lines"])
-    create_journal_entry(
-        db,
-        txn_date,
-        description,
-        lines,
-        source_type=source_type,
-        source_id=txn.source_id,
-        reference=reference or "",
-        class_id=class_id,
-        job_id=job_id,
-        existing_transaction=txn,
-        is_adjusting=bool(is_adjusting),
-        posted_by=posted_by if posted_by is not None else txn.posted_by,
-    )
-    db.flush()
+    with carried_to_new_lines(db, txn.id):
+        _reverse_and_delete_journal(db, txn.id)
+        db.expire(txn, ["lines"])
+        create_journal_entry(
+            db,
+            txn_date,
+            description,
+            lines,
+            source_type=source_type,
+            source_id=txn.source_id,
+            reference=reference or "",
+            class_id=class_id,
+            job_id=job_id,
+            existing_transaction=txn,
+            is_adjusting=bool(is_adjusting),
+            posted_by=posted_by if posted_by is not None else txn.posted_by,
+        )
+        db.flush()
     new_rows = (
         db.query(TransactionLine)
         .filter(TransactionLine.transaction_id == txn.id)

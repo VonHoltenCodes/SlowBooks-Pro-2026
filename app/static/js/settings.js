@@ -522,6 +522,7 @@ const SettingsPage = {
         email_oauth_pending: 'a sign-in that was under way, under Email (SMTP): start it again',
         stripe_secret_key: 'the Stripe secret key, under Online Payments',
         stripe_webhook_secret: 'the Stripe webhook secret, under Online Payments',
+        stripe_invoicing_key: 'the Stripe Invoicing restricted key, under Online Payments',
         paypal_client_secret: 'the PayPal client secret, under Online Payments',
         square_access_token: 'the Square access token, under Online Payments',
         square_webhook_signature_key: 'the Square webhook signature key, under Online Payments',
@@ -831,6 +832,13 @@ const SettingsPage = {
         }
     },
 
+    // "New items allow fractional quantities" is asked only while "Allow
+    // fractional quantities" is on (#1885); hidden, it keeps what it was.
+    syncFractionalQuantities(box) {
+        const group = document.getElementById('new-items-fractional-group');
+        if (group) group.hidden = !box.checked;
+    },
+
     // A Transaction Warnings checkbox (#481): sent as "true" or "false"
     // (data-bool), off unless the setting says "true". `extra` is the
     // days box that finishes its sentence.
@@ -896,6 +904,7 @@ const SettingsPage = {
             SettingsPage.loadInvoiceMessages();
             if (Terms.isNonprofit()) SettingsPage.loadInvoiceMessages('giving_statement');
             SettingsPage.loadPaymentTerms();
+            SettingsPage.loadCostCategories();
             SettingsPage.loadAiConfig();
             SettingsPage.loadCheckBankDetails();
             SettingsPage.loadClasses();
@@ -915,6 +924,7 @@ const SettingsPage = {
             SettingsPage.loadInstallApp();
             SettingsPage.loadMyPreferences();
             SettingsPage.loadUnreadableSecrets();
+            if (typeof StripeInvoicing !== 'undefined') StripeInvoicing.showMode();
             SettingsPage.loadEmailLog(true);
             if (typeof EmailSignIn !== 'undefined') EmailSignIn.mount(s);
             SettingsPage.loadFeatures();
@@ -1079,6 +1089,8 @@ const SettingsPage = {
                     <div class="settings-h-row"><h3 id="settings-h-invoice-defaults">${T('Invoice')} Defaults</h3>${hintList(`${T('Invoice')} Defaults`, [
                         { name: 'New lines and items are taxable', id: 'new-lines-taxable-help', text: `For a company that charges no sales tax. A line still takes its item's own setting, you can tick Tax on any line, and a tax-exempt ${T('customer')} is never charged.` },
                         { name: 'Refuse a sale of more than is on hand', id: 'inventory-refuse-oversell-help', text: `Off, ${Terms.text('an invoice or sales receipt')} that sells more of a stock item than is on hand is saved and the form says so; the count goes below zero until the receiving bill is entered. On, the sale is refused, naming the item and how many short.` },
+                        { name: 'Allow fractional quantities', id: 'allow-fractional-quantities-help', text: 'On, a line can carry part of an item, such as 2.5, unless the item itself says whole quantities only. Off, every quantity of every item is a whole number wherever it is entered. This includes services and hours billed, so 1.5 hours can no longer be entered. Quantities already saved are left as they are.' },
+                        { name: 'New items allow fractional quantities', id: 'new-items-fractional-help', text: 'What the Allow fractional quantities box on a new item starts as. Each item can be changed on its own form.' },
                     ])}</div>
                     <div class="form-grid">
                         <div class="form-group"><label>Default Terms</label>
@@ -1104,6 +1116,18 @@ const SettingsPage = {
                             <label for="inventory-refuse-oversell" style="font-weight:normal;">
                                 <input type="checkbox" id="inventory-refuse-oversell" name="inventory_refuse_oversell" value="true" data-bool aria-describedby="inventory-refuse-oversell-help" style="width:auto; vertical-align:middle; margin-right:6px;" ${s.inventory_refuse_oversell === 'true' ? 'checked' : ''}>
                                 Refuse a sale of more than is on hand
+                            </label>
+                        </div>
+                        <div class="form-group full-width">
+                            <label for="allow-fractional-quantities" style="font-weight:normal;">
+                                <input type="checkbox" id="allow-fractional-quantities" name="allow_fractional_quantities" value="true" data-bool aria-describedby="allow-fractional-quantities-help" aria-controls="new-items-fractional-group" style="width:auto; vertical-align:middle; margin-right:6px;" ${s.allow_fractional_quantities !== 'false' ? 'checked' : ''} onchange="SettingsPage.syncFractionalQuantities(this)">
+                                Allow fractional quantities
+                            </label>
+                        </div>
+                        <div class="form-group full-width" id="new-items-fractional-group" ${s.allow_fractional_quantities !== 'false' ? '' : 'hidden'}>
+                            <label for="new-items-fractional" style="font-weight:normal;">
+                                <input type="checkbox" id="new-items-fractional" name="new_items_allow_fractional_quantities" value="true" data-bool aria-describedby="new-items-fractional-help" style="width:auto; vertical-align:middle; margin-right:6px;" ${s.new_items_allow_fractional_quantities !== 'false' ? 'checked' : ''}>
+                                New items allow fractional quantities
                             </label>
                         </div>
                         <div class="form-group"><label>${`${T('Invoice')} Prefix`}</label>
@@ -1395,6 +1419,8 @@ const SettingsPage = {
                         providers — the customer pay page shows one button per enabled provider.` },
                         SettingsPage._secretEntry(s.stripe_secret_key, 'Stripe Secret Key', 'stripe-secret-key-help'),
                         SettingsPage._secretEntry(s.stripe_webhook_secret, 'Stripe Webhook Secret', 'stripe-webhook-secret-help'),
+                        { name: 'Stripe Invoicing', id: 'settings-stripe-invoicing-help', text: 'Send an invoice through Stripe from its own window: Stripe Tax works out the sales tax, Stripe emails the invoice, and its total, tax, payments and refunds are recorded here. It takes a restricted key of its own, not the Secret Key above, and Stripe Tax set up in your Stripe account. Stripe may charge you for both. The guide Stripe Invoicing lists the permissions the key needs.' },
+                        SettingsPage._secretEntry(s.stripe_invoicing_key, 'Stripe Invoicing Restricted Key', 'stripe-invoicing-key-help'),
                         SettingsPage._secretEntry(s.paypal_client_secret, 'PayPal Client Secret', 'paypal-client-secret-help'),
                         SettingsPage._secretEntry(s.square_access_token, 'Square Access Token', 'square-access-token-help'),
                         SettingsPage._secretEntry(s.square_webhook_signature_key, 'Square Webhook Signature Key', 'square-webhook-signature-key-help'),
@@ -1415,6 +1441,19 @@ const SettingsPage = {
                             <input name="stripe_webhook_secret" type="password"${SettingsPage._secretDescribed(s.stripe_webhook_secret, 'stripe-webhook-secret-help')} value="${escapeHtml(s.stripe_webhook_secret || '')}" placeholder="whsec_..."></div>
                     </div>
                     ${SettingsPage._clearingHtml('stripe', 'Stripe', s, accounts)}
+                    <h4 id="settings-h-stripe-invoicing" style="margin:12px 0 4px; font-size:12px;">Stripe Invoicing</h4>
+                    <div class="form-grid" role="group" aria-labelledby="settings-h-stripe-invoicing">
+                        <div class="form-group"><label>Send invoices through Stripe</label>
+                            <select name="stripe_invoicing_enabled" aria-describedby="settings-stripe-invoicing-help">
+                                <option value="false" ${s.stripe_invoicing_enabled !== 'true' ? 'selected' : ''}>Disabled</option>
+                                <option value="true" ${s.stripe_invoicing_enabled === 'true' ? 'selected' : ''}>Enabled</option>
+                            </select></div>
+                        <div class="form-group"><label>Restricted Key <span id="stripe-invoicing-mode"></span></label>
+                            <input name="stripe_invoicing_key" type="password" autocomplete="off"${SettingsPage._secretDescribed(s.stripe_invoicing_key, 'stripe-invoicing-key-help')} value="${escapeHtml(s.stripe_invoicing_key || '')}" placeholder="rk_..."></div>
+                        ${s.stripe_invoicing_key === SettingsPage._SECRET_PLACEHOLDER ? `<div class="form-group full-width">
+                            <button type="button" class="btn btn-sm btn-secondary" data-admin data-write style="align-self:flex-start;" onclick="StripeInvoicing.checkConnection()">Check connection</button>
+                            <div id="stripe-invoicing-check" role="status" style="margin-top:6px;"></div></div>` : ''}
+                    </div>
                     <h4 id="settings-h-paypal" style="margin:12px 0 4px; font-size:12px;">PayPal</h4>
                     <div class="form-grid" role="group" aria-labelledby="settings-h-paypal">
                         <div class="form-group"><label>PayPal Payments</label>
@@ -1619,6 +1658,18 @@ const SettingsPage = {
                         <div class="form-group"><label for="job-cost-markup">Default markup (%)</label>
                             <input id="job-cost-markup" name="job_cost_markup_pct" aria-describedby="job-cost-markup-help" type="number" step="0.0001" min="0" max="999.9999" value="${escapeHtml(s.job_cost_markup_pct || '')}"></div>
                     </div>
+                </div>
+
+                <div class="settings-section" data-group="sales" id="settings-cost-categories" role="group" aria-labelledby="settings-h-cost-categories">
+                    <div class="settings-h-row"><h3 id="settings-h-cost-categories">Cost Categories</h3>${hintList('Cost Categories', [
+                        { id: 'settings-cost-categories-help', text: Terms.text("The kinds of cost you pass on to customers. An invoice with a line in one prints your own lines first, then each category under its name, with its markup and its total. An invoice with none prints as it always has, and until a category here is active no form asks for one.") },
+                        { text: Terms.text('<strong>Where a cost starts.</strong> An expense account or an item can name a category; a job cost entered to it starts there, and can be moved when it is picked.') },
+                        { text: "<strong>Posts to</strong> is where the cost billed is posted: to the account of the item it is billed on, back to the account it was entered to, so the two cancel out, or to an income account of the category's own. An invoice keeps the accounts it was saved with." },
+                    ])}</div>
+                    <div style="display:flex; gap:8px; margin-bottom:12px;" data-admin data-write>
+                        <button type="button" class="btn btn-sm btn-secondary" onclick="SettingsPage.editCostCategory()">+ Add Category</button>
+                    </div>
+                    <div id="cost-category-list"></div>
                 </div>
 
                 <div class="settings-section" data-group="sales" id="settings-collections" data-feature="email_reminders"${SettingsPage._featureHidden(s, 'email_reminders')} role="group" aria-labelledby="settings-h-collections">
@@ -3266,6 +3317,8 @@ const SettingsPage = {
         }
         // a period calendar is for good (#1504): say so before it is saved
         if (!(await SettingsPage._confirmFiscalCalendar(data))) return;
+        // a later closing date: what it leaves on the cash basis (#1843)
+        if (!(await SettingsPage._confirmClosingUnapplied(data))) return;
         const btn = document.getElementById('settings-save-btn');
         if (btn) btn.disabled = true;
         try {
@@ -3325,6 +3378,51 @@ const SettingsPage = {
     // date: every period is open." while the books stayed closed (2.18.0
     // gate, macbase1 NEW-1).
     _savedClosingDate: '',
+
+    // Closing a period keeps what the cash basis says of it (#1843). Money
+    // received and not applied to an invoice by the closing date, or paid
+    // and not applied to a bill, is income or expense of that period on
+    // cash-basis reports and stays there once it is closed. So a later
+    // closing date says what it would leave there before it is saved; a
+    // date that closes nothing new, and books with nothing unapplied, save
+    // with no question. A check that cannot be made does not hold up the
+    // save: closing the books never depends on it.
+    async _confirmClosingUnapplied(data) {
+        const typed = (data && data.closing_date) || '';
+        const saved = SettingsPage._savedClosingDate || '';
+        if (!typed || (saved && typed <= saved)) return true;
+        let got = null;
+        try {
+            got = await API.get(`/settings/closing-date/unapplied?through=${encodeURIComponent(typed)}`);
+        } catch (err) {
+            return true;
+        }
+        const text = SettingsPage._closingUnappliedText(got, typed);
+        return text ? await askConfirm(text) : true;
+    },
+
+    // The two accounts are named as this company's chart names them (the
+    // server sends the names), and the rest is in the company's own words.
+    _closingUnappliedText(got, through) {
+        const received = Number(got && got.received) || 0;
+        const paid = Number(got && got.paid) || 0;
+        const parts = [];
+        const accounts = [];
+        if (received > 0) {
+            parts.push(Terms.text(`${formatCurrency(received)} received from customers is not applied to an invoice`));
+            if (got.received_account) accounts.push(got.received_account);
+        }
+        if (paid > 0) {
+            parts.push(Terms.text(`${formatCurrency(paid)} paid to vendors is not applied to a bill`));
+            if (got.paid_account) accounts.push(got.paid_account);
+        }
+        if (!parts.length) return '';
+        const named = accounts.length ? `, as ${accounts.join(' or ')}` : '';
+        return `Dated on or before ${formatDate(through)}: ${parts.join(', and ')}. `
+            + `On cash-basis reports that money counts in the period it is dated in${named}, and once the period is closed it stays there, `
+            + Terms.text('even if it is applied to an invoice or a bill later. Apply it first if it belongs to documents in this period. ')
+            + `Close the books through ${formatDate(through)} now?`;
+    },
 
     _closingStateText(value) {
         return value
@@ -5122,6 +5220,121 @@ const SettingsPage = {
             await API.del(`/invoice-messages/${id}`);
             toast('Message deleted');
             SettingsPage.loadInvoiceMessages(kind);
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    // ==== Cost Categories (#1206) ====
+    async loadCostCategories() {
+        const el = $('#cost-category-list');
+        if (!el) return;
+        let rows;
+        try { rows = await API.get('/cost-categories?include_inactive=true'); } catch (e) { return; }
+        if (!Array.isArray(rows)) return;
+        SettingsPage._costCategories = rows;
+        if (rows.length === 0) {
+            el.innerHTML = `<div style="font-size:11px; color:var(--text-muted);">No cost categories yet.</div>`;
+            return;
+        }
+        el.innerHTML = `<div class="table-container"><table>
+            <thead><tr><th scope="col">Name</th><th scope="col">Markup</th><th scope="col">Posts to</th>
+                <th scope="col">Markup posts to</th><th scope="col" class="actions">Actions</th></tr></thead>
+            <tbody>${rows.map(c => `<tr${c.is_active ? '' : ' style="color:var(--text-muted);"'}>
+                <td><strong>${escapeHtml(c.name)}</strong>${c.is_active ? '' : ' (inactive)'}</td>
+                <td>${Number(c.markup_pct)}%${Number(c.markup_pct) ? (c.markup_own_line ? ', on its own line' : ', in the rate') : ''}</td>
+                <td>${escapeHtml(CostCategories.postsText(c))}</td>
+                <td>${escapeHtml(c.markup_account_name || (c.posting === 'income_account' ? c.income_account_name : "The item's account"))}</td>
+                <td class="actions">
+                    <button type="button" class="btn btn-sm btn-secondary" data-admin data-write aria-label="Edit ${escapeHtml(c.name)}" onclick="SettingsPage.editCostCategory(${c.id})">Edit</button>
+                    <button type="button" class="btn btn-sm btn-secondary" data-admin data-write aria-label="Make ${escapeHtml(c.name)} ${c.is_active ? 'inactive' : 'active'}" onclick="SettingsPage.setCostCategoryActive(${c.id}, ${!c.is_active})">${c.is_active ? 'Make Inactive' : 'Make Active'}</button>
+                    ${c.in_use ? '' : `<button type="button" class="btn btn-sm btn-secondary" data-destructive data-admin data-write aria-label="Delete ${escapeHtml(c.name)}" onclick="SettingsPage.deleteCostCategory(${c.id})">Delete</button>`}
+                </td>
+            </tr>`).join('')}</tbody>
+        </table></div>`;
+    },
+
+    async editCostCategory(id = null) {
+        const rows = SettingsPage._costCategories || [];
+        const c = id ? rows.find(x => x.id === id) : null;
+        const last = rows.reduce((most, x) => Math.max(most, x.sort_order), 0);
+        const v = c || { name: '', sort_order: last + 1, markup_pct: '0', markup_own_line: true, posting: 'item' };
+        const accounts = await API.get('/accounts').catch(() => []);
+        const income = (picked, blank) => `<option value="">${blank}</option>`
+            + pickerAccounts(accounts, ['income'], picked).map(a => `<option value="${a.id}" ${a.id === picked ? 'selected' : ''}>${accountLabel(a)}</option>`).join('');
+        openModal(c ? `Edit ${c.name}` : 'New Cost Category', `
+            <form id="cost-category-editor" onsubmit="SettingsPage.saveCostCategory(event, ${id})">
+                <div class="form-grid">
+                    <div class="form-group"><label for="cat-name">Name</label>
+                        <input id="cat-name" name="name" required maxlength="100" value="${escapeHtml(v.name)}" placeholder="e.g. Permits and fees"></div>
+                    <div class="form-group"><label for="cat-order">Order on the invoice ${hint('The category with the lowest number prints first, after your own lines.', 'Order on the invoice', 'cat-order-hint')}</label>
+                        <input id="cat-order" name="sort_order" type="number" min="0" max="9999" step="1" required aria-describedby="cat-order-hint" value="${v.sort_order}"></div>
+                    <div class="form-group"><label for="cat-markup">Default markup (%)</label>
+                        <input id="cat-markup" name="markup_pct" type="number" min="0" max="999.9999" step="0.0001" required value="${Number(v.markup_pct)}"></div>
+                    <div class="form-group"><label style="font-weight:normal;"><input type="checkbox" name="markup_own_line" ${v.markup_own_line ? 'checked' : ''}> Markup on its own line ${hint("Off, the markup is in each line's rate and the invoice does not show it.", 'Markup on its own line')}</label></div>
+                    <div class="form-group"><label for="cat-posting">Costs post to ${hint("The item's account is where any invoice line posts. The cost's own account is credited with what is billed, so the cost and what the customer pays for it cancel out. A line that bills no job cost posts to its item's account.", 'Costs post to', 'cat-posting-hint')}</label>
+                        <select id="cat-posting" name="posting" data-no-search aria-describedby="cat-posting-hint" onchange="SettingsPage.costCategoryPosting(this.value)">
+                            <option value="item" ${v.posting === 'item' ? 'selected' : ''}>The item's account</option>
+                            <option value="cost_account" ${v.posting === 'cost_account' ? 'selected' : ''}>The account the cost was entered to</option>
+                            <option value="income_account" ${v.posting === 'income_account' ? 'selected' : ''}>An income account</option>
+                        </select></div>
+                    <div class="form-group" id="cat-income-group"><label for="cat-income">${T('Income')} account for the costs</label>
+                        <select id="cat-income" name="income_account_id">${income(v.income_account_id, 'Select...')}</select></div>
+                    <div class="form-group"><label for="cat-markup-account">${T('Income')} account for the markup</label>
+                        <select id="cat-markup-account" name="markup_account_id">${income(v.markup_account_id, 'Same as the line')}</select></div>
+                </div>
+                <div class="form-actions">
+                    <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Category</button>
+                </div>
+            </form>`);
+        SettingsPage.costCategoryPosting(v.posting);
+    },
+
+    // The costs' income account is asked for only when they post to one.
+    costCategoryPosting(posting) {
+        const group = $('#cat-income-group');
+        if (group) group.hidden = posting !== 'income_account';
+    },
+
+    async saveCostCategory(e, id) {
+        e.preventDefault();
+        const form = e.target;
+        const account = name => (form[name].value ? Number(form[name].value) : null);
+        const data = {
+            name: form.name.value.trim(),
+            sort_order: Number(form.sort_order.value),
+            markup_pct: form.markup_pct.value,
+            markup_own_line: form.markup_own_line.checked,
+            posting: form.posting.value,
+            income_account_id: form.posting.value === 'income_account' ? account('income_account_id') : null,
+            markup_account_id: account('markup_account_id'),
+        };
+        try {
+            if (id) await API.put(`/cost-categories/${id}`, data);
+            else await API.post('/cost-categories', data);
+            toast('Cost category saved');
+            closeModal();
+            await CostCategories.load(true);
+            SettingsPage.loadCostCategories();
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async setCostCategoryActive(id, active) {
+        try {
+            await API.put(`/cost-categories/${id}`, { is_active: active });
+            toast(active ? 'Category made active' : 'Category made inactive; invoices that carry it keep it');
+            await CostCategories.load(true);
+            SettingsPage.loadCostCategories();
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async deleteCostCategory(id) {
+        const c = (SettingsPage._costCategories || []).find(x => x.id === id);
+        if (!(await askConfirm(`Delete the cost category "${c ? c.name : ''}"? No invoice, item or account carries it.`, { danger: true }))) return;
+        try {
+            await API.del(`/cost-categories/${id}`);
+            toast('Cost category deleted');
+            await CostCategories.load(true);
+            SettingsPage.loadCostCategories();
         } catch (err) { toast(err.message, 'error'); }
     },
 

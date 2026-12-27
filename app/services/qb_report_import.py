@@ -675,8 +675,11 @@ def import_sales_receipt_report(db: Session, csv_text: str) -> dict:
 
             db.flush()
             db.refresh(invoice)
+            from app.services import whole_quantities
             from app.services.inventory_hooks import post_sale_for_invoice
 
+            # another program's history comes in as it was kept (#1885)
+            whole_quantities.quantities_stand(db)
             post_sale_for_invoice(db, invoice, txn_date=invoice.date)
 
             sp.commit()
@@ -1048,8 +1051,11 @@ def import_invoice_report(db: Session, csv_text: str) -> dict:
 
             db.flush()
             db.refresh(invoice)
+            from app.services import whole_quantities
             from app.services.inventory_hooks import post_sale_for_invoice
 
+            # another program's history comes in as it was kept (#1885)
+            whole_quantities.quantities_stand(db)
             post_sale_for_invoice(db, invoice, txn_date=invoice.date)
 
             sp.commit()

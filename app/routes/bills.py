@@ -4,6 +4,7 @@
 # ============================================================================
 
 from app.services.terminology import said
+from app.services import whole_quantities
 from app.routes._print import print_html
 from decimal import Decimal
 
@@ -570,6 +571,8 @@ def enter_bill(data: BillCreate, db: Session) -> Bill:
     entry, all or nothing (#1696)."""
     check_closing_date(db, data.date)
     _reject_po_line_links(data.lines)
+    # a whole-only item's quantity (#1885)
+    whole_quantities.refuse_fractional_lines(db, data.lines)
     # files attached on the form before this save (#796): checked before
     # anything is written, attached with the bill below
     pending = pending_attachments.take(db, data.pending_attachments)
@@ -742,6 +745,9 @@ def update_bill(
     # A converted bill's lines keep their link to the commitment line they
     # draw on (#553); an edit may carry those links, never invent a new one.
     old_links = _linked_amounts(bill.lines, from_request=False)
+    # a whole-only item's quantity (#1885): a line sent back as it was
+    # saved stands, and so do the bill's own lines when none are sent
+    whole_quantities.refuse_fractional_lines(db, data.lines or (), bill.lines)
     if data.lines is not None:
         stray = {
             ln.purchase_order_line_id

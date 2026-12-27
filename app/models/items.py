@@ -22,6 +22,7 @@ from sqlalchemy import (
     Text,
     ForeignKey,
     func,
+    true,
 )
 from sqlalchemy.orm import relationship
 
@@ -69,6 +70,11 @@ class Item(Base):
     income_account_id = Column(Integer, ForeignKey("accounts.id"), nullable=True)
     expense_account_id = Column(Integer, ForeignKey("accounts.id"), nullable=True)
     is_taxable = Column(Boolean, default=True)
+    # On an invoice sent through Stripe Invoicing (#1692): the code Stripe Tax
+    # decides the tax by (none: by the item's type), and the product there,
+    # for a company that keeps its items at Stripe.
+    stripe_tax_code = Column(String(20), nullable=True)
+    stripe_product_id = Column(String(100), nullable=True)
     is_active = Column(Boolean, default=True)
     # A discount or concession item (#639): a line on it may carry a
     # negative price, which comes off the item's income account. The item a
@@ -76,6 +82,13 @@ class Item(Base):
     # migration that added the column (d2f7a9c4e6b1), so one rule covers
     # both: services/discount_items.py.
     allows_negative_price = Column(Boolean, default=False, nullable=False)
+    # Whether a line may carry a fraction of this item (#1885). Off, the
+    # item takes whole quantities only; so does every item while the
+    # company's "Allow fractional quantities" setting is off. The rule is
+    # services/whole_quantities.py, takes_whole_only.
+    allows_fractional_quantity = Column(
+        Boolean, default=True, nullable=False, server_default=true()
+    )
 
     # ---- Phase 11: inventory tracking ----
     # Only items with track_inventory=True hit the inventory ledger; the rest
@@ -89,6 +102,9 @@ class Item(Base):
     asset_account_id = Column(
         Integer, ForeignKey("accounts.id"), nullable=True
     )  # defaults to Inventory (1300)
+
+    # the cost category a line on this item starts in (#1206)
+    cost_category_id = Column(Integer, ForeignKey("cost_categories.id"), nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(

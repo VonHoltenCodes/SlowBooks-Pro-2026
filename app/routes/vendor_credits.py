@@ -21,6 +21,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.database import get_db
 from app.models.bills import Bill, BillStatus
+from app.services import whole_quantities
 from app.services.bill_holds import refuse_if_draft, refuse_if_held
 from app.models.contacts import Vendor
 from app.models.items import Item
@@ -123,6 +124,8 @@ def create_vendor_credit(data: VendorCreditCreate, db: Session = Depends(get_db)
                 detail="That bill belongs to a different vendor.",
             )
 
+    # a whole-only item's quantity (#1885)
+    whole_quantities.refuse_fractional_lines(db, data.lines)
     subtotal, tax_amount, total = compute_line_totals(data.lines, data.tax_rate)
     # lines that fit can still come past the column once tax is added
     refuse_total_past_column(subtotal, tax_amount, total)

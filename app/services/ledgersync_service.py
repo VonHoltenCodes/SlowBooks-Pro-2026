@@ -11,12 +11,14 @@ import logging
 import re
 import threading
 import time
+from contextlib import contextmanager
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
 import httpx
 
 from app import config
+from app.services.feed_names import last_four_only as _last_four_only
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +38,23 @@ NO_TRANSACTIONS_SOURCE = "FDE"
 # and still be found by a sync that does not read every page.
 LATE_DAYS = 30
 
+# What a statement or an image may be, by its own first bytes, and the most
+# bytes of one that are read. A statement is a PDF; a real check image was a
+# PNG of about 25 KB, and LedgerSync says most are JPEGs.
+PDF = "application/pdf"
+IMAGE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/tiff")
+STATEMENT_MAX_BYTES = 25 * 1024 * 1024
+IMAGE_MAX_BYTES = 10 * 1024 * 1024
+_MAGIC = (
+    (b"%PDF-", PDF),
+    (b"\x89PNG\r\n\x1a\n", "image/png"),
+    (b"\xff\xd8\xff", "image/jpeg"),
+    (b"GIF87a", "image/gif"),
+    (b"GIF89a", "image/gif"),
+    (b"II*\x00", "image/tiff"),
+    (b"MM\x00*", "image/tiff"),
+)
+
 # What this version imports. Every other account the bank shared is listed
 # and cannot be mapped.
 IMPORTED_TYPES = ("checking", "savings")
@@ -53,15 +72,25 @@ _US_DATE = re.compile(r"(\d{2})/(\d{2})/(\d{4})")
 
 class LedgerSyncError(Exception):
     """A message safe to show: a sentence of ours, or the one LedgerSync
-    writes for its customer. `code` is LedgerSync's error code, if any."""
+    writes for its customer. `code` is LedgerSync's error code, if any, and
+    `status` the HTTP status of its answer (0 when there was none)."""
 
-    def __init__(self, message: str, code: str = ""):
+    def __init__(self, message: str, code: str = "", status: int = 0):
         super().__init__(message)
         self.code = code
+        self.status = status
+
+
+NO_ANSWER = -1  # the `status` of a call LedgerSync did not answer
 
 
 class UnreadableTransaction(LedgerSyncError):
     """One account's transactions cannot be imported as LedgerSync sent them."""
+
+
+class RefusedDocument(LedgerSyncError):
+    """A statement or an image that is not kept as it was sent: not the kind
+    of file it was asked for as, or too large."""
 
 
 # Errors that say the whole connection is off, in LedgerSync's own words.
@@ -83,18 +112,24 @@ def _url(path: str) -> str:
     return f"{config.LEDGERSYNC_API_URL.rstrip('/')}/{path}"
 
 
-def _send(client, method: str, path: str, **kwargs):
-    """One call, never two at once and never sooner than MIN_INTERVAL after
-    the one before, whichever company or person asked."""
+@contextmanager
+def _turn():
+    """One call at a time, and never sooner than MIN_INTERVAL after the one
+    before, whichever company or person asked."""
     global _last_call
     with _one_at_a_time:
         wait = _last_call + MIN_INTERVAL - time.monotonic()
         if wait > 0:
             time.sleep(wait)
         try:
-            return client.request(method, _url(path), **kwargs)
+            yield
         finally:
             _last_call = time.monotonic()
+
+
+def _send(client, method: str, path: str, **kwargs):
+    with _turn():
+        return client.request(method, _url(path), **kwargs)
 
 
 def _retry_after(response) -> int | None:
@@ -133,29 +168,35 @@ def _raise_for(response, what: str, token: str) -> None:
     code, message = _error(response, what, token)
     if (response.status_code, code) == (401, REVOKED):
         raise LedgerSyncError(
-            message or "This connection was removed. Reconnect at LedgerSync.", code
+            message or "This connection was removed. Reconnect at LedgerSync.",
+            code,
+            401,
         )
     if (response.status_code, code) == (403, NOT_ACTIVE):
-        raise LedgerSyncError(message or "Your LedgerSync account is not active.", code)
+        raise LedgerSyncError(
+            message or "Your LedgerSync account is not active.", code, 403
+        )
     if response.status_code == 429:
         seconds = _retry_after(response)
         when = f"in {seconds} seconds" if seconds else "later"
         raise LedgerSyncError(
-            f"LedgerSync's request limit is reached. Try again {when}.", code
+            f"LedgerSync's request limit is reached. Try again {when}.", code, 429
         )
     if response.status_code in (401, 403):
         raise LedgerSyncError(
             "LedgerSync refused the saved token. Disconnect, then connect with a "
             "new setup token from LedgerSync.",
             code,
+            response.status_code,
         )
     if response.status_code == 404:
         raise LedgerSyncError(
             "LedgerSync no longer has what was asked for. Refresh accounts and "
             "check where each one imports.",
             code,
+            404,
         )
-    raise LedgerSyncError(UNAVAILABLE, code)
+    raise LedgerSyncError(UNAVAILABLE, code, response.status_code)
 
 
 def _json(response) -> dict:
@@ -180,7 +221,7 @@ def _get(client, token: str, path: str, what: str, params=None) -> dict:
     except httpx.RequestError as exc:
         logger.warning("LedgerSync %s got no answer: %s", what, type(exc).__name__)
         raise LedgerSyncError(
-            "Could not reach LedgerSync right now. Try again later."
+            "Could not reach LedgerSync right now. Try again later.", status=NO_ANSWER
         ) from None
     _raise_for(response, what, token)
     return _json(response)
@@ -321,13 +362,15 @@ def fetch_accounts(token: str) -> list[dict]:
         accounts.append(
             {
                 "id": _id(row["id"]),
-                "name": _text(row.get("name"))[:200] or "Account",
+                "name": _last_four_only(_text(row.get("name")))[:200] or "Account",
                 "last_four": _text(row.get("mask"))[-4:],
                 "type": kind[:50],
                 "currency": currency[:3],
                 "balance": balance,
                 "connection_id": _id(connection) if connection else "",
                 "source": source,
+                # its statements and check images come, and no transactions
+                "documents": source.upper() == NO_TRANSACTIONS_SOURCE,
                 "importable": kind in IMPORTED_TYPES
                 and currency == IMPORTED_CURRENCY
                 and source.upper() != NO_TRANSACTIONS_SOURCE,
@@ -487,3 +530,166 @@ def to_import_rows(transactions: list[dict], account_id: str) -> list[dict]:
             }
         )
     return rows
+
+
+# ---- statements and check images --------------------------------------------
+
+
+def _date_or_none(value) -> date | None:
+    try:
+        return _posted(value)
+    except UnreadableTransaction:
+        return None
+
+
+def _money_or_none(value) -> Decimal | None:
+    if value is None:
+        return None
+    try:
+        return _money(value)
+    except LedgerSyncError:
+        return None
+
+
+def _words(value, limit: int) -> str | None:
+    return _text(value)[:limit] or None
+
+
+def fetch_statements(token: str, account_id: str) -> list[dict]:
+    """The statements LedgerSync lists for an account that have a PDF,
+    newest first by their own date. LedgerSync lists at most the 50 most
+    recent and orders them by id as text, so the order is made here. An
+    account with no statement feed lists none."""
+    out = []
+    path = f"accounts/{_id(account_id)}/statements"
+    for row in _pages(token, path, "statement list", {}):
+        if not row.get("download_url"):
+            continue  # listed, with no file to bring
+        external_id = _id(row["id"])
+        if len(external_id) > 100:
+            continue
+        out.append(
+            {"id": external_id, "date": _date_or_none(row.get("statement_date"))}
+        )
+    out.sort(key=lambda s: (s["date"] or date.min, s["id"]), reverse=True)
+    return out
+
+
+def fetch_checks(token: str, account_id: str) -> list[dict]:
+    """Every check and deposit image LedgerSync lists for an account, in its
+    order (the one captured last first). The bank's own fields and what was
+    read off the image are kept apart, as LedgerSync sends them."""
+    out = []
+    path = f"accounts/{_id(account_id)}/checks"
+    for row in _pages(token, path, "check image list", {}):
+        if row.get("account_id") != account_id:
+            raise LedgerSyncError(
+                "LedgerSync sent a check image of a different account."
+            )
+        external_id = _id(row["id"])
+        matched = row.get("transaction_id")
+        if len(external_id) > 100 or not row.get("download_url"):
+            continue
+        ocr = row.get("ocr") if isinstance(row.get("ocr"), dict) else {}
+        out.append(
+            {
+                "id": external_id,
+                "check_number": _words(row.get("check_number"), 50),
+                "amount": _money_or_none(row.get("amount")),
+                "payee": _words(row.get("pay_to"), 200),
+                "description": _words(row.get("description"), 500),
+                "transaction_date": _date_or_none(row.get("transaction_date")),
+                # the transaction LedgerSync matched it to, which can change
+                "transaction_id": (
+                    matched
+                    if isinstance(matched, str)
+                    and _ID.fullmatch(matched)
+                    and len(matched) <= 100
+                    else None
+                ),
+                "ocr_payee": _words(ocr.get("pay_to"), 200),
+                "ocr_amount": _money_or_none(ocr.get("amount")),
+                "ocr_check_number": _words(ocr.get("check_number"), 50),
+                "ocr_bank_name": _words(ocr.get("bank_name"), 200),
+                "ocr_check_date": _date_or_none(ocr.get("check_date")),
+            }
+        )
+    return out
+
+
+def file_type(data: bytes) -> str:
+    """What a file is by its own first bytes, or "" for none of the kinds
+    kept. What the sender calls it is not asked."""
+    for magic, kind in _MAGIC:
+        if data.startswith(magic):
+            return kind
+    return ""
+
+
+def _read_capped(client, path: str, most: int):
+    """One download: (the response, its bytes or None when it is not a 200
+    or runs past `most`)."""
+    with _turn():
+        with client.stream("GET", _url(path), headers={"Accept": "*/*"}) as response:
+            if response.status_code != 200:
+                response.read()
+                return response, None
+            parts, size = [], 0
+            for part in response.iter_bytes():
+                size += len(part)
+                if size > most:
+                    return response, None
+                parts.append(part)
+            return response, b"".join(parts)
+
+
+def _download(token: str, path: str, what: str, kinds: tuple, most: int):
+    try:
+        with _client(token, timeout=60) as client:
+            response, data = _read_capped(client, path, most)
+            if response.status_code == 429:
+                seconds = _retry_after(response)
+                if seconds is not None and seconds <= LONGEST_WAIT:
+                    time.sleep(seconds)
+                    response, data = _read_capped(client, path, most)
+    except httpx.RequestError as exc:
+        logger.warning("LedgerSync %s got no answer: %s", what, type(exc).__name__)
+        raise LedgerSyncError(
+            "Could not reach LedgerSync right now. Try again later.", status=NO_ANSWER
+        ) from None
+    _raise_for(response, what, token)
+    if data is None:
+        raise RefusedDocument(
+            f"larger than the {most // (1024 * 1024)} MB kept for one file"
+        )
+    kind = file_type(data)
+    if kind not in kinds:
+        raise RefusedDocument(
+            "not a PDF" if kinds == (PDF,) else "not a PNG, JPEG, GIF or TIFF image"
+        )
+    return kind, data
+
+
+def download_statement(token: str, statement_id: str) -> tuple[str, bytes]:
+    """A statement's PDF: (its type, its bytes). The address is made here
+    from the id; the one LedgerSync sends with the row is not followed."""
+    return _download(
+        token,
+        f"statements/{_id(statement_id)}/download",
+        "statement download",
+        (PDF,),
+        STATEMENT_MAX_BYTES,
+    )
+
+
+def download_check_image(
+    token: str, account_id: str, check_id: str
+) -> tuple[str, bytes]:
+    """A check or deposit image: (its type by its own bytes, its bytes)."""
+    return _download(
+        token,
+        f"accounts/{_id(account_id)}/checks/{_id(check_id)}/download",
+        "check image download",
+        IMAGE_TYPES,
+        IMAGE_MAX_BYTES,
+    )

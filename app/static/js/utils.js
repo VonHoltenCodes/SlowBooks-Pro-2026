@@ -177,6 +177,49 @@ function reversedRangeRefused(start, end, kept) {
     return true;
 }
 
+// A date being typed into a date box (#1866). A browser reports every
+// keystroke's result as the box's date: typing 12/31/2027 over 09/30/2026
+// reads 01/30/2026 after the first digit, and the year reads 0002, 0020
+// and 0202 before it is 2027. A page that took each of those as the date
+// asked for refused the ones before From and put the old date back under
+// the typing. A page asks here first and leaves its range alone while the
+// answer is true: until the year's last digit goes in, Enter is pressed or
+// the focus leaves the box, when the box says "change" once more. A date
+// picked from the calendar, or stepped with the arrow keys, is not typing
+// and is taken at once, as before.
+function dateStillTyped(el) {
+    // (not document.activeElement: as the typing moves from the month to
+    // the day the browser reports the page's body there for a moment)
+    if (!el || !el._typing) return false;
+    const v = el.value || '';
+    if (/^[1-9]\d{3}-/.test(v) && el._halfYear) {
+        el._typing = el._halfYear = el._held = false;
+        return false;
+    }
+    if (/^0\d{3}-/.test(v)) el._halfYear = true;
+    el._held = true;
+    return true;
+}
+(function () {
+    const box = (e) => (e.target && e.target.matches && e.target.matches('input[type="date"]') ? e.target : null);
+    const said = (el) => {
+        const held = el._held;
+        el._typing = el._halfYear = el._held = false;
+        // only a box whose page was waiting says it again
+        if (held) el.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    document.addEventListener('keydown', (e) => {
+        const el = box(e);
+        if (!el) return;
+        if (/^\d$/.test(e.key)) el._typing = true;
+        else if (e.key === 'Enter' && el._typing) said(el);
+    }, true);
+    document.addEventListener('focusout', (e) => {
+        const el = box(e);
+        if (el && el._typing) said(el);
+    }, true);
+})();
+
 // Whether the company uses account numbers (Settings → Company, #567):
 // on unless the setting says "false". Off, every label, picker, report
 // and the chart print the name alone; an account keeps whatever number
@@ -5133,7 +5176,9 @@ const AttachmentPreview = {
         </header><div role="status">Loading preview…</div>`;
         const current = { host, panel, link, controller: new AbortController() };
         this.active = current;
-        panel.querySelector('strong').textContent = link.textContent;
+        // a link whose words are an action ("View") names its file apart
+        const name = link.dataset.previewName || link.textContent;
+        panel.querySelector('strong').textContent = name;
         const [tab, download] = panel.querySelectorAll('a');
         download.href = link.href;
         const close = panel.querySelector('button');
@@ -5173,11 +5218,11 @@ const AttachmentPreview = {
             }
             if (this.active !== current) return;
             const view = document.createElement(pdf ? 'iframe' : 'img');
-            view.title = link.textContent;
+            view.title = name;
             // No key pressed inside a PDF viewer reaches the app, Escape
             // included, so Tab passes it by; New tab gives it the keyboard.
             if (pdf) view.tabIndex = -1;
-            else view.alt = link.textContent;
+            else view.alt = name;
             view.onerror = () => { status.textContent = 'Preview unavailable. Try downloading the file.'; };
             view.src = current.url;
             status.replaceChildren(view);
@@ -5194,7 +5239,9 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
         const link = e.target.closest?.('a[data-preview-file]');
         // a PDF in the desktop window opens in the app's own viewer window
         if (link?.dataset.previewFile === 'application/pdf' && AttachmentPreview.inDesktop()) return;
-        if (!link || link.origin !== location.origin || !/^\/api\/attachments\/download\/\d+$/.test(link.pathname)) return;
+        // an attachment, or a bank's statement a bank feed has kept
+        if (!link || link.origin !== location.origin
+            || !/^\/api\/(attachments\/download\/\d+|ledgersync\/documents\/statements\/\d+\/file)$/.test(link.pathname)) return;
         if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.defaultPrevented) return;
         e.preventDefault();
         e.stopPropagation();

@@ -7,7 +7,14 @@ and tested in SlowBooks Switchboard's private source repository, package
 `sbplive`; the relay server (`relay/`) is not copied.
 
 - Source: SlowBooks Switchboard's source repository, `sbplive/`
-- Commit: 37cd40cafcf51378347b64302b7bcc63c23ddb3f (main, 2026-12-08): every
+- Commit: 007e7066331e8cc9c0b27a3791571c2fe57afc26 (main, 2026-12-27): the
+  source holds the pay-from default that was made in these copies first
+  (2.33.1: Enter Expense and a bill payment follow the company's default
+  pay-from account, and a bill payment that named none says so), so the
+  copies are the source again; and `create_invoice` says an invoice is in
+  the books as soon as it is made, and how status "draft" keeps one out
+  (only `server.py` changed here). Before it:
+  37cd40cafcf51378347b64302b7bcc63c23ddb3f (main, 2026-12-08): every
   tool parameter states its type (the request body of `post_operation` and
   `update_operation` is an object or a list), and on POSIX the log file is
   readable by its owner only. Before it: 247e20bb (branch multi-company,

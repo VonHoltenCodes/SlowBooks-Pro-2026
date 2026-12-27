@@ -4,7 +4,9 @@ LedgerSync ([ledgersync.com](https://ledgersync.com)) is a bank-data service:
 you connect your banks there, and it reads their accounts and transactions.
 With this feed, SlowBooks Pro brings the posted deposits and withdrawals of
 your checking and savings accounts into each bank account's **To review**
-list. The connection only reads; it cannot move money.
+list, and, where you share them at LedgerSync, the bank's statements and its
+images of checks and deposits. The connection only reads; it cannot move money.
+LedgerSync is a paid service billed by LedgerSync.
 
 ## Connect
 
@@ -23,11 +25,15 @@ list. The connection only reads; it cannot move money.
    **+ New bank account** and **Use an account I already have…**. Each
    LedgerSync account needs a bank account of its own, and the company books
    must use US dollars.
-4. Open **Bank Accounts** (in the sidebar's Banking section). In its **Bank
+4. If a bank is also shared for its statements and check images, its account is
+   on the list a second time, marked **Statements and check images**. Choose
+   the bank account its files are for under **Statements and check images for**
+   (see [Statements and check images](#statements-and-check-images) below).
+5. Open **Bank Accounts** (in the sidebar's Banking section). In its **Bank
    Feed (LedgerSync)** card, choose **Import transactions posted since** and
    click **Sync LedgerSync**. The date starts as the first of the current month.
    Choose an earlier one for older history, as far back as LedgerSync has it.
-5. Open the bank account's **To review** list. Match each line to what you have
+6. Open the bank account's **To review** list. Match each line to what you have
    already recorded, or choose its category and add it to the books. Importing
    a deposit does not mark an invoice paid.
 
@@ -39,9 +45,10 @@ the first may already have been used.
 
 **Checking and savings accounts in US dollars.** A bank sign-in often shares more
 than that. Credit cards, loans, investment accounts and accounts in another
-currency are listed, grayed, as "Not imported in this version". So is an account
-LedgerSync holds only statements and check images for: it has no transactions to
-give.
+currency are listed, grayed, as "Not imported in this version". An account
+LedgerSync holds only statements and check images for has no transactions to
+give; its files are brought instead (see
+[Statements and check images](#statements-and-check-images)).
 
 **Posted transactions.** A pending one waits until the bank posts it.
 
@@ -78,6 +85,78 @@ If LedgerSync lists the same bank account twice, from two of its data sources,
 import only one of them. The register balance comes from your own ledger; connecting
 does not create an opening balance.
 
+## Statements and check images
+
+LedgerSync can hold a bank's own statement PDFs and its images of checks and
+deposits. They come on a connection of their own, so the same bank account can
+be on the list twice: once for its transactions, and once marked **Statements
+and check images**.
+
+**Choosing the bank account.** Nothing at LedgerSync says for certain that the
+two are the same account, so you choose: under **Statements and check images
+for**, pick the bank account the files belong to. When an account that imports
+is at the same bank, of the same type and ends in the same four digits, its bank
+account is shown as **Suggested** with a **Use suggestion** button. It is never
+chosen for you. Choosing is an administrator's, like the rest of the setup.
+
+**What a sync brings.** After the transactions, **Sync LedgerSync** brings:
+
+- each statement LedgerSync lists for the account, as a PDF. LedgerSync lists
+  the 50 most recent. An account that imports transactions brings its own
+  statements too, when its bank's feed has them.
+- each image the bank keeps of a check you wrote or a deposit you made.
+
+How far back the statements and the images go is set on your LedgerSync
+account, not here.
+
+Each file is brought once and kept in your company file, so a backup carries
+it. It is not asked for again while that copy is kept. LedgerSync takes one
+request a second, so a first sync with many files goes on for a while. The card
+says how many are in and how many are to come, about fifteen at a time; if you
+leave the page, the next sync carries on from there, and the message says how
+many are left ("36 check images kept, 120 more on the next sync").
+
+A file that is not what it should be (a statement that is not a PDF, an image
+that is not a PNG, JPEG, GIF or TIFF, a statement over 25 MB or an image over
+10 MB) is not kept, and the sync says so once. If LedgerSync cannot be reached
+part way, the transactions already imported and the files already brought stay,
+and the next sync brings the rest.
+
+**Where they show.**
+
+- **A line with an image.** LedgerSync matches an image to a bank transaction.
+  When that transaction is a line here, in **To review** or in the register, the
+  line has a **Check image** button. A deposit of several checks says how many
+  images it has and shows all of them. Each image is shown with what the bank
+  says of it (date, check number, payee, amount) beside what was read off the
+  image itself, which can differ. If LedgerSync later matches an image to
+  another transaction, the next sync moves it. SlowBooks Pro does no matching
+  of its own.
+- **Check images not matched to a line.** Images LedgerSync has matched to
+  nothing in this account are listed on the bank account's register under that
+  name, each with **View**.
+- **Statements.** The register's **Statements…** button lists the account's
+  statements by date, with **View** and **Download**.
+- **Reconcile.** A reconciliation whose statement date is within a week of a
+  kept statement's date has **View statement** at the top.
+
+Nothing here changes a printed page.
+
+**Who can see them.** A statement or a check image shows full account and
+routing numbers and signatures.
+
+- Anyone signed in to SlowBooks Pro whose role reads the bank register can
+  open them: administrators, bookkeepers, accountants and read-only users.
+- An API token cannot, whatever its role, and so the AI assistant cannot:
+  neither the files nor the lists of payees and check numbers that go with
+  them.
+- They are not in an accountant's copy, not in the audit log, and not in a
+  support request.
+- The files are encrypted in the company file with the settings encryption
+  key, which is kept outside it. A backup restored on another computer that
+  does not have that key holds files that cannot be opened there; the next sync
+  brings them in again from LedgerSync.
+
 ## When a bank needs a new sign-in
 
 Banks ask for a new sign-in from time to time. The feed then shows a line naming
@@ -94,18 +173,27 @@ connect again.
 ## Disconnect
 
 **Disconnect** tells LedgerSync to end the token, then forgets the token and the
-account choices here. Imported transactions stay. If LedgerSync cannot be
+account choices here. Imported transactions stay, and so do the statements and
+check images already brought in: they remain on their lines and in the bank
+account's lists. Nothing is removed. If LedgerSync cannot be
 reached, SlowBooks Pro still forgets the token and says it may still be active at
 LedgerSync, where you can remove it. To continue later, connect with a new setup
-token and choose the same bank accounts; nothing already imported comes in twice.
+token and choose the same bank accounts; nothing already imported comes in twice,
+and a file already kept is not brought again.
+
+**Before you cancel LedgerSync, sync once more.** The statements and check
+images already brought in are in your company file and stay there. LedgerSync
+removes a cancelled account's files, so one that was not brought in before then
+cannot be brought in afterwards.
 
 ## Credentials and connectivity
 
 The token is encrypted with the company's settings encryption key and is never
 shown again, in Settings or anywhere else. It reads one LedgerSync customer's
 accounts and nothing more. Connecting, disconnecting and choosing where accounts
-import require an administrator; bookkeepers can sync and refresh accounts, and
-read-only users can view the feed.
+import, or which bank account statements and check images are for, require an
+administrator; bookkeepers can sync and refresh accounts, and read-only users
+can view the feed.
 
 SlowBooks Pro talks to `https://api.ledgersyncappv2.com` directly from the
 computer it runs on (the server, on a Server Edition host). No other server is

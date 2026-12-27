@@ -753,7 +753,9 @@ def _post_installment(
     if invoice is None:
         return None
 
-    for rline, cline in zip(lines, copied):
+    from app.services.cost_categories import item_fields
+
+    for rline, cline, in_category in zip(lines, copied, item_fields(db, lines)):
         db.add(
             InvoiceLine(
                 invoice_id=invoice.id,
@@ -764,6 +766,7 @@ def _post_installment(
                 is_taxable=cline.is_taxable,
                 amount=_q(Decimal(str(rline.quantity)) * Decimal(str(rline.rate))),
                 line_order=rline.line_order,
+                **in_category,
             )
         )
 
@@ -822,8 +825,11 @@ def _post_installment(
     # and must hit the inventory ledger.
     db.flush()
     db.refresh(invoice)
+    from app.services import whole_quantities
     from app.services.inventory_hooks import post_sale_for_invoice
 
+    # the invoice carries the schedule's quantities as saved (#1885)
+    whole_quantities.quantities_stand(db)
     post_sale_for_invoice(db, invoice, txn_date=on)
 
     # the claim moved the schedule on; past its end date, it stops

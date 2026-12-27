@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session
 from app.models.accounts import Account, AccountType
 from app.models.bills import Bill, BillStatus
 from app.models.contacts import Customer
-from app.models.invoices import Invoice, InvoiceStatus
+from app.models.invoices import INVOICE_OPEN, Invoice, InvoiceStatus
 from app.models.transactions import Transaction, TransactionLine
 
 
@@ -398,11 +398,7 @@ class AnalyticsEngine:
         # home currency: a EUR invoice brings in what it is booked at
         ar_rows = (
             self.db.query(Invoice.due_date, Invoice.balance_due, Invoice.exchange_rate)
-            .filter(
-                Invoice.status.in_(
-                    [InvoiceStatus.DRAFT, InvoiceStatus.SENT, InvoiceStatus.PARTIAL]
-                )
-            )
+            .filter(Invoice.status.in_(INVOICE_OPEN))
             .filter(Invoice.due_date.isnot(None))
             .all()
         )

@@ -51,6 +51,19 @@ class Books:
         with self.engine.begin() as conn:
             conn.execute(sa.delete(t).where(t.c.id == row_id))
 
+    def invoice_owed(self, row_id):
+        """What the definition says the invoice owes."""
+        with self.engine.connect() as conn:
+            return D(
+                conn.execute(
+                    sa.text(
+                        "SELECT balance_due FROM sbp_invoice_settlement "
+                        "WHERE invoice_id = :i"
+                    ),
+                    {"i": row_id},
+                ).scalar()
+            )
+
     def row(self, model, row_id):
         """The stored figures, and that every one in the books is its
         definition."""
@@ -166,10 +179,19 @@ def test_an_invoice_follows_what_is_applied_to_it(books):
     books.set(Invoice, inv, status="SENT")
     books.remove(CreditApplication, credit)
     assert books.row(Invoice, inv) == (D(0), D(100), "SENT")
-    # a draft is a person's word
-    draft = invoice("1003", total=10, status="DRAFT")
-    books.set(Invoice, draft, total=12)
-    assert books.row(Invoice, draft) == (D(0), D(12), "DRAFT")
+    # not marked sent is a person's word, and is owed as a sent one is
+    unsent = invoice("1003", total=10, status="OPEN")
+    books.set(Invoice, unsent, total=12)
+    assert books.row(Invoice, unsent) == (D(0), D(12), "OPEN")
+    # a draft owes nothing yet; its balance says what it will come to
+    draft = invoice("1004", total=10, status="DRAFT")
+    assert books.row(Invoice, draft) == (D(0), D(10), "DRAFT")
+    books.set(Invoice, draft, total=12, retainage_held=2)
+    assert books.row(Invoice, draft) == (D(0), D(10), "DRAFT")
+    assert books.invoice_owed(draft) == D(0)
+    books.set(Invoice, draft, status="OPEN")
+    assert books.row(Invoice, draft) == (D(0), D(10), "OPEN")
+    assert books.invoice_owed(draft) == D(10)
 
 
 def test_a_credit_memo_paid_back(books):

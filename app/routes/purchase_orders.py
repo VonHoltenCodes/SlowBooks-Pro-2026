@@ -32,6 +32,7 @@ from app.schemas.purchase_orders import (
 )
 from app.schemas.common import StrictModel
 from app.schemas.pay_applications import ReleaseRetainageRequest
+from app.services import whole_quantities
 from app.services.accounting import _q, compute_line_totals, refuse_total_past_column
 from app.services.field_tickets import (
     delivery_tickets_on,
@@ -180,6 +181,8 @@ def create_po(data: POCreate, db: Session = Depends(get_db)):
     vendor_id = vendor.id
     # the invoice it fills (#986), checked before anything is written
     invoice_id = invoice_to_fill(db, data.invoice_id).id if data.invoice_id else None
+    # a whole-only item's quantity (#1885)
+    whole_quantities.refuse_fractional_lines(db, data.lines)
     subtotal, tax_amount, total = compute_line_totals(data.lines, data.tax_rate)
     refuse_total_past_column(subtotal, tax_amount, total)
 
@@ -268,6 +271,10 @@ def update_po(po_id: int, data: POUpdate, db: Session = Depends(get_db)):
     if vendor_after is None:
         raise HTTPException(status_code=404, detail="Vendor not found")
     attention.check_edit(db, po, vendor_after, update_data)
+    if data.lines is not None:
+        # a whole-only item's quantity (#1885): a line sent back as it was
+        # saved stands
+        whole_quantities.refuse_fractional_lines(db, data.lines, po.lines)
     # A new invoice to fill (#986) must be one a link can be made to; the
     # one it already fills, or none, is always allowed.
     if update_data.get("invoice_id") not in (None, po.invoice_id):
@@ -1175,6 +1182,8 @@ def convert_to_bill(
         bill.transaction_id = txn.id
 
     # Write inventory movement rows for tracked receipts
+    # the bill carries the order's quantities as saved (#1885)
+    whole_quantities.quantities_stand(db)
     for item, qty, unit_cost in inv_receipts:
         record_purchase(
             db,

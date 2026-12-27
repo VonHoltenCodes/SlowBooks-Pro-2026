@@ -15,6 +15,7 @@ from app.services.settings_service import get_all_settings as get_settings
 from app.services.request_utils import content_disposition
 from app.services.terminology import AsWritten, said, terms_for, terms_from_db
 from app.services.donor_documents import invoice_doc_kind, invoice_name
+from app.services.draft_invoices import refuse_if_draft
 
 from app.routes.invoices._router import router
 
@@ -117,10 +118,16 @@ def email_invoice(
     request: Request,
     db: Session = Depends(get_db),
 ):
-    """Email invoice as PDF attachment — Feature 8"""
+    """Email invoice as PDF attachment — Feature 8. A draft is posted
+    first: it is not an invoice the customer owes yet."""
     inv = db.query(Invoice).filter(Invoice.id == invoice_id).first()
     if not inv:
         raise HTTPException(status_code=404, detail="Invoice not found")
+    refuse_if_draft(db, inv, "be emailed")
+    # Stripe emailed it, or is about to (#1692): one invoice, one email
+    from app.services.stripe_invoicing import refuse_if_held
+
+    refuse_if_held(db, inv, "emailed")
     # Settle the recipient before anything is logged: the typed address, else
     # the customer's email on file. EmailLog.recipient is NOT NULL, so an
     # empty recipient would crash send_email() on its own log row — and the

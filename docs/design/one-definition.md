@@ -26,7 +26,9 @@ says otherwise. Each has one row per record, keyed by its id.
 | `sbp_vendor_credit_remaining` | `vendor_credit_id` | Total, applied, `balance_remaining` |
 | `sbp_payment_remaining` | `payment_id` | Amount, applied, refunded, `unapplied` and `home_unapplied` |
 | `sbp_bill_payment_remaining` | `bill_payment_id` | The same for a bill payment |
-| `sbp_customer_balance` | `customer_id` | Open invoices, less credits left, less unapplied payments, plus journal lines on Accounts Receivable naming the customer: `balance` |
+| `sbp_receivable_line` | `transaction_line_id` | A standing journal line on Accounts Receivable that names a customer: `amount`, what standing payments applied to it (#1288), `remaining` |
+| `sbp_payable_line` | `transaction_line_id` | The same on Accounts Payable, for a vendor |
+| `sbp_customer_balance` | `customer_id` | Open invoices, less credits left, less unapplied payments, plus what remains of the journal lines on Accounts Receivable naming the customer: `balance` |
 | `sbp_vendor_balance` | `vendor_id` | The same on Accounts Payable |
 | `sbp_account_balance` | `account_id` | Debits, credits and `balance`, on the account's normal side |
 | `sbp_item_on_hand` | `item_id` | The sum of the item's movements |
@@ -156,9 +158,45 @@ To add a table to a view a stored figure comes from, add a rule for it:
 
 ### Books an older version wrote
 
-Nothing rewrites their documents. A figure that is off stays until something
-it depends on is touched, and Books Check names it. Accounts are brought to
-their definition at every start, as before.
+The triggers act on the rows touched from then on, so what an older version
+left out of step is set once (`app/services/realign.py`): every figure and
+status in the table above, every account's balance, and the count of every item
+whose stock is tracked. The ledger, the payments and the movements are read and
+not written, in an open period and in a closed one.
+
+- **Where it runs.** It is a start-up job (`company_startup.PASSES`), before
+  the others that touch balances, so each company gets it when it is first
+  opened, and a restore runs it on the books it put in place. It cannot be a
+  migration: the views are out of the way while a schema changes and come back
+  when it is at its newest.
+- **Once.** A row in the books' own settings, `stored_figures_aligned`, says
+  that it ran. It is claimed first and written with the changes in one
+  transaction: a failure leaves the books as they were, is named in the log and
+  is tried again at the next start, and a second server waits and finds it
+  done. A backup from before it has no such row and gets it again.
+- **What counts as off.** What `db_triggers.settle(..., whole=True)` would
+  write. Unlike a trigger it looks at the status too: an invoice stored as paid
+  with its whole balance still due is off, though its amounts agree. A draft
+  with nothing paid on it stays a draft.
+- **On record.** Each row that moved is an audit-log entry with the old and new
+  figures, by the system, from `update:<version>`. Books Check reads its list
+  from those entries: documents stored as paid with nothing paid or credited on
+  them, then the rest. An empty amount that became 0.00 reads the same, so it is
+  in the audit log and not on the list.
+- **Said once.** An administrator sees a notice until they open the list or
+  dismiss it. Books where nothing moved get no notice and no list.
+
+A document stored as paid with no payment gets no rule of its own: its
+definition says it is owed. The QuickBooks Online connector that 2.23.2 removed
+took an invoice's paid amount from QuickBooks Online and its payments in a
+separate step, so an invoice whose payment did not come across was left so.
+
+An item made with a starting quantity before 2.27.0 has no movement for it, and
+none is made up here: its count goes to what its movements come to, and Books
+Check says to enter what is on the shelf with Adjust Quantity. The ledger's
+Inventory never had that stock.
+
+Accounts are also brought to their definition at every start, as before.
 
 A build from before the triggers must not write to books that have them: it
 would add each line to an account the database has added it to already. The
@@ -197,7 +235,7 @@ a document any more, except as a closed period's record (below).
 | View | What it says |
 |---|---|
 | `sbp_cash_settlement` | What settled each invoice and bill, entry by entry: payments, returned payments (negative), early-payment discounts |
-| `sbp_cash_unapplied` | Money received or paid on no document yet |
+| `sbp_cash_unapplied` | Money received or paid on no document yet. Money applied to a journal line (#1288) is not here when its entry posts an account besides Accounts Receivable and Payable on both bases: the entry counts on its own date. When it does not (a balance moved between names, an opening balance on the accrual basis only) the money is still here |
 | `sbp_cash_release` | Whose held retainage each release gives back |
 | `sbp_cash_own_line`, `sbp_cash_document_line` | What a document has to recognize, line by line |
 | `sbp_cash_recognized` | What each settlement recognized, line by line |
@@ -269,6 +307,8 @@ to settle has no later entry to bring it right, so its filed income stands.
 
 Cash lines older versions wrote are not deleted. Outside a closed period
 nothing reads them. Books Check names the entries they say something else for,
-as information, for someone comparing with an older report. A later release can
-delete exactly these: lines with `basis = 'cash'` whose entry's source type is
-in `CASH_DERIVED_SOURCES` and whose `cash_lines_filed` is empty.
+as information, for someone comparing with an older report. They are kept for
+good (the owner's decision, 2026-12-27): they are the only record of what an
+older version reported, they cost a little space, and deleting them cannot be
+undone. They are the lines with `basis = 'cash'` whose entry's source type is in
+`CASH_DERIVED_SOURCES` and whose `cash_lines_filed` is empty.

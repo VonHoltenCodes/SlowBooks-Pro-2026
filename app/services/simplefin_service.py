@@ -31,6 +31,7 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 from sqlalchemy.orm import Session
 
+from app.services.feed_names import last_four_only
 from app.services.ofx_import import import_transactions
 
 logger = logging.getLogger(__name__)
@@ -560,7 +561,7 @@ def account_summaries(data: dict) -> list[dict]:
         out.append(
             {
                 "id": str(acct.get("id", "")),
-                "name": str(acct.get("name", "")),
+                "name": last_four_only(str(acct.get("name", ""))),
                 "org": str(org.get("name") or org.get("domain") or ""),
                 "currency": str(acct.get("currency", "")),
                 "balance": str(acct.get("balance", "")),

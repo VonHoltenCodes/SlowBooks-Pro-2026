@@ -22,6 +22,8 @@ from app.models.credit_memos import (
     CreditApplication,
 )
 from app.models.invoices import Invoice, InvoiceStatus
+from app.services import whole_quantities
+from app.services.draft_invoices import refuse_if_draft
 from app.models.contacts import Customer
 from app.models.items import Item
 from app.schemas.credit_memos import (
@@ -179,6 +181,8 @@ def create_credit_memo(data: CreditMemoCreate, db: Session = Depends(get_db)):
     from app.services.job_costing import refuse_unknown_line_costs
 
     refuse_unknown_line_costs(db, data.lines)
+    # a whole-only item's quantity (#1885)
+    whole_quantities.refuse_fractional_lines(db, data.lines)
 
     # A memo that credits an invoice takes that invoice's tax rate unless
     # it states its own: the tax goes back the way it was charged. It
@@ -191,6 +195,7 @@ def create_credit_memo(data: CreditMemoCreate, db: Session = Depends(get_db)):
         original = db.get(Invoice, data.original_invoice_id)
         if original is None:
             raise HTTPException(status_code=404, detail="Invoice not found")
+        refuse_if_draft(db, original)
         # The customer's own invoice, or one of a sub-customer billed with
         # it (#638): a credit is routed the way a payment is.
         refuse_unless_pays_for(db, data.customer_id, original, "credit memo")
@@ -389,6 +394,7 @@ def apply_credit(
 
     # the document by its own name: a nonprofit's pledge is a Pledge
     doc = invoice_name(invoice, terms_from_db(db))
+    refuse_if_draft(db, invoice)
     if invoice.status == InvoiceStatus.VOID:
         raise HTTPException(
             status_code=400,
@@ -402,6 +408,10 @@ def apply_credit(
     # only (the payment-side rule, #189), and those of a sub-customer billed
     # with it (#638), as a payment does.
     refuse_unless_pays_for(db, cm.customer_id, invoice, "credit memo")
+    # Stripe would still ask for the whole of an invoice it sent (#1692)
+    from app.services.stripe_invoicing import refuse_payment
+
+    refuse_payment(db, invoice)
 
     # A credit memo is in the home currency (it has no currency of its
     # own), so it can pay a home-currency invoice only — the payment-side

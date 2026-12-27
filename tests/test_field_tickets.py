@@ -1887,3 +1887,68 @@ def test_a_file_for_a_ticket_not_yet_made_is_refused_and_the_next_ticket_has_non
     nxt = _ticket(con, job["id"], [LABOR])
     assert nxt["id"] == t["id"] + 1
     assert con.get(f"/api/attachments/field_ticket/{nxt['id']}").json() == []
+
+
+# ── whole quantities (#1885) ────────────────────────────────────────
+
+
+def test_a_slip_line_of_a_whole_only_item_is_whole(
+    con, seed_customer, stock, db_session
+):
+    """A material slip's quantity of an item that takes whole quantities
+    only is a whole number. A slip saved before the item's box was turned
+    off keeps its line, posts and voids as it was saved; a changed quantity
+    must be whole."""
+    job = _job(con, seed_customer.id)
+    older = _slip_on(con, job["id"], stock.id, 2.5, date="2026-06-05")
+    stock.allows_fractional_quantity = False
+    db_session.commit()
+    sentence = "Line 1: Rebar #4 takes whole quantities, and 2.5 is not one."
+    r = _slip(con, job["id"], stock.id, 2.5, status=422)
+    assert [e["message"] for e in r["detail"]] == [sentence]
+    assert _slip(con, job["id"], stock.id, 3)["lines"][0]["quantity"] == 3.0
+    # a return is a whole number too, and may be negative as before
+    assert _slip(con, job["id"], stock.id, -2)["lines"][0]["quantity"] == -2.0
+
+    path = f"/api/field-tickets/{older['id']}"
+    line = {"line_type": "material", "item_id": stock.id}
+    r = con.put(path, json={"lines": [{**line, "quantity": 2.5}]})
+    assert r.status_code == 200, r.text
+    r = con.put(path, json={"lines": [{**line, "quantity": 1.5}]})
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"][0]["message"] == (
+        "Line 1: Rebar #4 takes whole quantities, and 1.5 is not one."
+    )
+    r = con.post(f"{path}/post", json={"date": "2026-06-05"})
+    assert r.status_code == 200, r.text
+    db_session.expire_all()
+    assert float(stock.quantity_on_hand) == 97.5
+    r = con.post(f"{path}/void")
+    assert r.status_code == 200, r.text
+    db_session.expire_all()
+    assert float(stock.quantity_on_hand) == 100.0
+
+
+def test_a_delivery_of_a_whole_only_item_is_received_whole(
+    con, seed_customer, seed_accounts, stock, db_session
+):
+    """A delivery ticket's line is its purchase order line's item."""
+    job = _job(con, seed_customer.id)
+    v = _vendor(
+        con, name="Steel Yard", default_expense_account_id=seed_accounts["5100"].id
+    )
+    order = _sent_po(
+        con,
+        v["id"],
+        job["id"],
+        [{"item_id": stock.id, "description": "Rebar", "quantity": 100, "rate": 4}],
+    )
+    line_id = order["lines"][0]["id"]
+    stock.allows_fractional_quantity = False
+    db_session.commit()
+    r = _deliver(con, job["id"], order["id"], {line_id: 12.5}, status=422)
+    assert [e["message"] for e in r["detail"]] == [
+        "Line 1: Rebar #4 takes whole quantities, and 12.5 is not one."
+    ]
+    t = _deliver(con, job["id"], order["id"], {line_id: 12})
+    assert t["lines"][0]["received_qty"] == 12.0

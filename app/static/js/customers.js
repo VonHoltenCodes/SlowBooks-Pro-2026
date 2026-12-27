@@ -579,6 +579,7 @@ const CustomersPage = {
                     <div class="form-group"><label>Sales Tax</label>
                         <label style="font-weight:normal;"><input type="checkbox" name="tax_exempt" ${c.is_taxable === false ? 'checked' : ''}>
                             Tax exempt: no sales tax on anything sold to them (a reseller, a church, a school)</label></div>
+                    ${typeof StripeInvoicing === 'undefined' ? '' : StripeInvoicing.customerFieldHtml(c)}
                     ${id ? `<div class="form-group"><label>Status</label>
                         <label style="font-weight:normal;"><input type="checkbox" name="is_active" ${c.is_active === false ? '' : 'checked'}>
                             Active (an inactive one is left out of the lists you pick from)</label></div>` : ''}

@@ -55,9 +55,10 @@ Details, known gaps and how to report a barrier:
 
 ## What's New
 
-**v2.34.0 release candidate 2 — one balance wherever you read it, refunds and
-returned checks, a Sales Tax page, Form 1099-MISC, employee timesheets, real
-estate, and a bank feed from LedgerSync.** A pre-release for trying the next
+**v2.34.0 release candidate 2 — one balance wherever you read it, draft
+invoices, Stripe Invoicing with Stripe Tax, refunds and returned checks, a
+Sales Tax page, Form 1099-MISC, employee timesheets, real estate, and a
+LedgerSync bank feed with bank statements and check images.** A pre-release for trying the next
 version, published from the `release-candidate` branch as `v2.34.0-rc.2`;
 SlowBooks Pro's update check does not offer it. It changes how a company file
 is stored, so a file it has opened no longer opens in 2.33.6 or in release
@@ -67,13 +68,18 @@ vendor, what is left of a credit, an account's balance and an item's quantity
 on hand each have one definition inside the company file, which every screen
 reads and the file itself keeps the stored figures to; the cash basis is
 worked out from the same entries as the accrual basis, and a closed period
-keeps the figures it was filed with (#1843). A customer's credit can be
-refunded (#1840) and a returned check recorded (#1841). Sales tax has its own
+keeps the figures it was filed with (#1843). An invoice can be saved as a
+draft that stays out of the books until it is posted, and sent through Stripe
+Invoicing with Stripe Tax working out the sales tax (#1692). Costs passed on
+to a customer print by category, each with its own markup (#1206). A
+customer's credit can be refunded (#1840) and a returned check recorded (#1841). Sales tax has its own
 page with a collection allowance (#1830). Form 1099-MISC and its 1096 are
 generated with a box per vendor (#1833). Employees can keep weekly timesheets
 in their portal (#1805). A Real Estate company type brings Brokerage (#1696)
 and Property Management with leases and a rent roll (#1631). A form can be
-moved and resized (#1835). API packs, tokens limited to a pack and a developer
+moved and resized (#1835). A LedgerSync feed brings each bank statement and
+each image of a check or deposit into the company file, on the line it belongs
+to. API packs, tokens limited to a pack and a developer
 sandbox are there for people who build on SlowBooks Pro (#1792), and the server
 edition can sign in through OpenID Connect (#1627). The notes are in
 [docs/release-notes/2.34.0-rc.2.md](docs/release-notes/2.34.0-rc.2.md).
@@ -146,7 +152,7 @@ against any of eight providers (Anthropic Claude and xAI Grok first, then
 Groq, Cloudflare Workers AI, OpenAI, Google Gemini, a Cloudflare Worker you
 host yourself, or any OpenAI-compatible endpoint you name) — keys encrypted at rest with versioned, rotatable ciphertext.
 And the whole app is agent-operable: every install serves a
-self-documenting local REST API (1187 operations) — built for Claude
+self-documenting local REST API (1211 operations) — built for Claude
 Code and Grok first, and any agentic CLI works; the
 [AI setup guide](https://www.slowbookspro.com/ai/) has the paste-prompt.
 Settings → Connections → **Connect to AI assistant** connects Claude or
@@ -329,7 +335,7 @@ Production checklist: **[docs/release-checklist.md](docs/release-checklist.md)**
 | [docs/setup-bank-feeds.md](docs/setup-bank-feeds.md) | SimpleFIN bank feeds |
 | [docs/setup-ledgersync.md](docs/setup-ledgersync.md) | LedgerSync read-only bank feed |
 | [docs/setup-mercury.md](docs/setup-mercury.md) | Mercury read-only bank feed and signed balance webhooks |
-| [Stripe](docs/setup-stripe.md) · [PayPal](docs/setup-paypal.md) · [Square](docs/setup-square.md) | Payment integrations |
+| [Stripe](docs/setup-stripe.md) · [Stripe Invoicing](docs/stripe-invoicing.md) · [PayPal](docs/setup-paypal.md) · [Square](docs/setup-square.md) | Payment integrations |
 | [docs/migrate-from-myob.md](docs/migrate-from-myob.md) | MYOB migration walkthrough |
 | [docs/community-tools.md](docs/community-tools.md) | Tools written and published by people who use SlowBooks Pro: the list, and how to get one listed |
 | [docs/api-packs.md](docs/api-packs.md) | API packs: the operations a tax preparer's, a payroll service's or a receipt-capture program needs, in the order the job uses them, and the token each one takes |

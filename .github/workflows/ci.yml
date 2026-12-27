@@ -912,7 +912,22 @@ jobs:
           # test_stored_figure_triggers_1843.py (6) and
           # test_restore_triggers_1843.py (2) (#1843)
           # 643 with the PostgreSQL step of test_cash_reading_1843.py (#1843)
-          MAX_SKIPS: "643"
+          # 644 with the PostgreSQL step of test_utc_naive_columns.py
+          # 646 with the PostgreSQL steps of
+          # test_ledger_applications_1288.py (2) (#1288)
+          # 647 with the PostgreSQL step of
+          # test_migration_cost_categories_1206.py (#1206)
+          # 648 with the PostgreSQL step of test_migration_draft_invoices.py
+          # 655 with test_realign_at_upgrade_1843.py: its PostgreSQL side (6)
+          # and the test that ends by making the Books Check PDF (1) (#1843)
+          # 657 with test_browser_stripe_invoicing_1692.py and the PostgreSQL
+          # step of test_migration_stripe_invoicing_1692.py (#1692)
+          # 659 with LedgerSync's statements and check images: the browser
+          # module test_browser_ledgersync_documents.py and the PostgreSQL
+          # step of test_migration_bank_feed_documents.py
+          # 660 with the PostgreSQL step of
+          # test_migration_whole_quantities_1885.py (#1885)
+          MAX_SKIPS: "660"
         run: |
           total=0
           for f in shards/*/skips.txt; do

@@ -1309,7 +1309,7 @@ def sales_tax_csv(data: dict, company: str) -> str:
                 i["customer_name"],
                 _money(i["subtotal"]),
                 _money(i["taxable"]),
-                rate(i["tax_rate"]),
+                i.get("tax_worked_out_by") or rate(i["tax_rate"]),
                 _money(i["tax_amount"]),
             ]
         )

@@ -19,6 +19,7 @@ and job-cost tables are described in their own sections below the table.
 | `estimate_lines` | Estimate line items |
 | `payments` | Payment records |
 | `payment_allocations` | Maps payments to invoices (many-to-many) |
+| `payment_ledger_applications` | What a payment settled of a journal line on Accounts Receivable (#1288, migration `d1288a5c0b31`): `payment_id` (ON DELETE CASCADE), `transaction_line_id` (ON DELETE RESTRICT), `amount`. A void payment's rows stay, and count for nothing |
 | `transactions` | Journal entry headers: `date`, `reference`, `description`, `memo`, `source_type`/`source_id` (the document that posted it), `class_id`, `job_id`, `vendor_id`, `is_adjusting`, `posted_by`; from an imported ledger (2.31.2) `source_ref` (QuickBooks' Num), `source_kind` (its Type) and `source_difference` (what posted to 3950 Import Differences) |
 | `transaction_lines` | Journal entry splits (debit OR credit); `cleared` / `reconciliation_id` on bank-account lines |
 | `accounts.bank_kind` | `bank` / `credit_card` — which chart accounts the register, pickers and transfers use |
@@ -33,6 +34,7 @@ and job-cost tables are described in their own sections below the table.
 | `bill_lines` | Bill line items with expense account tracking |
 | `bill_payments` | Bill payment records |
 | `bill_payment_allocations` | Maps bill payments to bills |
+| `bill_payment_ledger_applications` | The same as `payment_ledger_applications`, for a bill payment (`bill_payment_id`) and a line on Accounts Payable |
 | `credit_memos` | Customer credit memos |
 | `credit_memo_lines` | Credit memo line items |
 | `vendor_credits` | Supplier credits against Accounts Payable |
@@ -204,6 +206,16 @@ reserved on both tables in `f0a1b2c3d4e5` were never written and are unused. `pu
 `purchase_order_lines.job_id` feed committed cost. Migrations
 `f0a1b2c3d4e5_add_cost_codes`, `c8e4a2f1b3d5_division_section_cost_codes`
 (#550: `level`, the four line `cost_type` columns, trade packages).
+
+`cost_categories` (#1206, migration `c1206c8d4e21`): `name` (unique),
+`sort_order`, `markup_pct`, `markup_own_line`, `markup_account_id`,
+`posting` (`item`, `cost_account`, `income_account`), `income_account_id`
+and `is_active`. `items.cost_category_id` and `accounts.cost_category_id`
+name the category a cost or a line starts in. An `invoice_lines` row in one
+keeps what it was saved with: `cost_category_id`, `cost_category_name` and
+`cost_category_order` for the printed page, `is_category_markup`, and
+`post_account_id` and `markup_account_id`, the accounts it posts to in place
+of its item's (null: its item's).
 
 ## Trade packages (#550)
 

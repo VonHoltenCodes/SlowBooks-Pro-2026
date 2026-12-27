@@ -80,7 +80,7 @@ def test_a_foreign_invoice_is_copied_in_its_currency_with_its_dimensions(
     assert r.status_code == 201, r.text
     copy = r.json()
     assert copy["invoice_number"] != original["invoice_number"]
-    assert copy["status"] == "draft" and copy["date"] == date.today().isoformat()
+    assert copy["status"] == "open" and copy["date"] == date.today().isoformat()
     assert copy["due_date"] == (date.today() + timedelta(days=15)).isoformat()
     assert copy["currency"] == "EUR"
     assert Decimal(copy["exchange_rate"]) == Decimal("1.10")

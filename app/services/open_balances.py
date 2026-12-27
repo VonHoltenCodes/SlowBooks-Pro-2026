@@ -37,7 +37,7 @@ from app.models.bills import (
     BillStatus,
 )
 from app.models.credit_memos import CreditApplication, CreditMemo, CreditMemoStatus
-from app.models.invoices import Invoice, InvoiceStatus
+from app.models.invoices import INVOICE_NOT_POSTED, Invoice, InvoiceStatus
 from app.models.payments import Payment, PaymentAllocation
 from app.models.transactions import Transaction, TransactionLine
 from app.models.vendor_credits import (
@@ -193,7 +193,7 @@ def open_invoices_home_as_of(
     voided_later = _void_after(db, "invoice_void", Invoice, as_of)
 
     live = and_(
-        Invoice.status != InvoiceStatus.VOID,
+        Invoice.status.notin_(INVOICE_NOT_POSTED),
         or_(
             defs.invoice_settlement.c.balance_due != 0,
             defs.invoice_settlement.c.home_balance_due != 0,
@@ -349,7 +349,7 @@ def unapplied_credit_memos_as_of(
             CreditApplication.credit_memo_id, func.sum(CreditApplication.amount)
         )
         .join(Invoice, CreditApplication.invoice_id == Invoice.id)
-        .filter(Invoice.date > as_of, Invoice.status != InvoiceStatus.VOID)
+        .filter(Invoice.date > as_of, Invoice.status.notin_(INVOICE_NOT_POSTED))
         .group_by(CreditApplication.credit_memo_id)
         .all()
     }
@@ -375,8 +375,10 @@ def unapplied_payments_as_of(
     db: Session, as_of: date, customer_ids=None
 ) -> list[tuple[Payment, Decimal]]:
     """Payments dated on or before `as_of` with the part not applied to an
-    invoice then, nor refunded by then (#1840), in the payment's currency.
-    One the bank returned by then (#1841) is no credit."""
+    invoice or a journal line (#1288) then, nor refunded by then (#1840), in
+    the payment's currency. One the bank returned by then (#1841) is no
+    credit."""
+    from app.services import ledger_applications as la
     from app.services.customer_refunds import PAYMENT_REFUND, refunded
     from app.services.returned_checks import return_dates, returned_ids
 
@@ -390,13 +392,14 @@ def unapplied_payments_as_of(
         .filter(
             Invoice.date <= as_of,
             or_(
-                Invoice.status != InvoiceStatus.VOID,
+                Invoice.status.notin_(INVOICE_NOT_POSTED),
                 PaymentAllocation.payment_id.notin_(returned_ids()),
             ),
         )
         .group_by(PaymentAllocation.payment_id)
         .all()
     }
+    on_ledger = la.paid_by_payment(db, la.RECEIVABLE, as_of)
     returned = return_dates(db)
     given_back = refunded(db, PAYMENT_REFUND, until=as_of)
     out = []
@@ -408,7 +411,8 @@ def unapplied_payments_as_of(
             continue
         # one applied for more than it came to has nothing left, as
         # sbp_payment_remaining reads it
-        left = max(_dec(p.amount) - applied.get(p.id, ZERO), ZERO)
+        spent = applied.get(p.id, ZERO) + on_ledger.get(p.id, ZERO)
+        left = max(_dec(p.amount) - spent, ZERO)
         left = _q(left - given_back.get(p.id, ZERO))
         if left != 0:
             out.append((p, left))
@@ -454,7 +458,10 @@ def unapplied_bill_payments_as_of(
     db: Session, as_of: date, vendor_ids=None
 ) -> list[tuple[BillPayment, Decimal]]:
     """Bill payments dated on or before `as_of` with the part not applied to
-    a bill then."""
+    a bill or a journal line (#1288) then."""
+    from app.services import ledger_applications as la
+
+    on_ledger = la.paid_by_payment(db, la.PAYABLE, as_of)
     applied = {
         pid: _dec(amt)
         for pid, amt in db.query(
@@ -473,7 +480,7 @@ def unapplied_bill_payments_as_of(
     if vendor_ids is not None:
         q = q.filter(BillPayment.vendor_id.in_(list(vendor_ids)))
     for p in q:
-        left = _q(_dec(p.amount) - applied.get(p.id, ZERO))
+        left = _q(_dec(p.amount) - applied.get(p.id, ZERO) - on_ledger.get(p.id, ZERO))
         if left > 0:
             out.append((p, left))
     return out

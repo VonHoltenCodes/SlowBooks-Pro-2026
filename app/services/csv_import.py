@@ -541,6 +541,11 @@ def import_items(db: Session, csv_text: str) -> dict:
     # (True/False) or as a spreadsheet says yes: the item is a discount or
     # concession, and a line on it may carry a negative price.
     yes = {"true", "yes", "y", "1", "x"}
+    # a new item's "Allow fractional quantities" box, as the form starts
+    # it (#1885)
+    from app.services.whole_quantities import new_items_allow_fractions
+
+    new_items_fractional = new_items_allow_fractions(db)
 
     for i, row in enumerate(_read_rows(reader, headers), start=2):
         try:
@@ -606,6 +611,7 @@ def import_items(db: Session, csv_text: str) -> dict:
                     .strip()
                     .lower()
                     in yes,
+                    allows_fractional_quantity=new_items_fractional,
                 )
             )
             taken.add(item_name_key(name))

@@ -316,7 +316,11 @@ def build_registry(client) -> Registry:
         ("create_item", "Create an item", tools.create_item,
          "Create an item. Required: name and item_type.", "An item"),
         ("create_invoice", "Create an invoice", tools.create_invoice,
-         "Create an invoice. Required: customer_id, date and lines.",
+         ("Create an invoice. Required: customer_id, date and lines. It is in "
+          "the books as soon as it is made. With status \"draft\" (SlowBooks "
+          "Pro 2.34.0 and later) it is kept out of the books, owed by nobody, "
+          "until it is posted with post_operation on "
+          "/api/invoices/{id}/post."),
          "An invoice"),
         ("create_bill", "Enter a bill", tools.create_bill,
          "Enter a vendor's bill. Required: vendor_id, date and lines.",

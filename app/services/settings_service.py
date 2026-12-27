@@ -29,6 +29,44 @@ _SENSITIVE_KEYS = frozenset(
     }
 )
 
+# What a bank feed keeps for itself between syncs: the accounts it last saw
+# at the bank (their names, last four digits and balances), which of them is
+# which bank account here, and where each left off. These are no one's
+# setting. The feed's own routes read them and answer what its page shows;
+# the settings answer leaves them out (it goes to every role, to API tokens
+# and to email templates), a Save never writes them, and an accountant's
+# copy does not carry them.
+FEED_STATE_KEYS = frozenset(
+    {
+        "simplefin_accounts_cache",
+        "simplefin_account_map",
+        "simplefin_reversed",
+        "simplefin_feed_last_sync",
+        "mercury_accounts_cache",
+        "mercury_account_map",
+        "ledgersync_accounts_cache",
+        "ledgersync_account_map",
+        "ledgersync_sync_marks",
+        "ledgersync_document_map",
+        "ledgersync_client_id",
+        "ledgersync_client_name",
+    }
+)
+
+# Of those, what came from the bank: account names, last four digits and
+# balances, and the id LedgerSync knows this company by. The audit log says
+# one of these changed and never to what. (Which account is mapped to which
+# stays in the log in full: that is a person's choice, and who made it is
+# what the log is for.)
+FEED_SEEN_KEYS = frozenset(
+    {
+        "simplefin_accounts_cache",
+        "mercury_accounts_cache",
+        "ledgersync_accounts_cache",
+        "ledgersync_client_id",
+    }
+)
+
 # Credentials that must be Fernet-encrypted at rest (fernet:v1: prefix).
 # Redaction-on-read (routes/settings SECRET_KEYS) hides these from the
 # API; this set hides them from the database file itself. AI provider
@@ -40,6 +78,7 @@ ENCRYPTED_SETTINGS_KEYS = frozenset(
         "smtp_password",
         "stripe_secret_key",
         "stripe_webhook_secret",
+        "stripe_invoicing_key",
         "paypal_client_secret",
         "square_access_token",
         "square_webhook_signature_key",
@@ -137,6 +176,8 @@ def get_all_settings(db: Session) -> dict:
     Sensitive keys (password hashes, secrets) are excluded from the result,
     and so are the records of the accounts the app posts to on its own
     (system_accounts.py, #1432): ids of this company's own, no one's setting.
+    What a bank feed keeps for itself (FEED_STATE_KEYS) is left out too:
+    read it with `get_setting_raw`.
     """
     from app.services.system_accounts import SETTING_PREFIX
 
@@ -145,6 +186,8 @@ def get_all_settings(db: Session) -> dict:
     for row in rows:
         if row.key not in _SENSITIVE_KEYS and not row.key.startswith(SETTING_PREFIX):
             result[row.key] = _maybe_decrypt(row.key, row.value)
+    for key in FEED_STATE_KEYS:
+        result.pop(key, None)
     result["company_type"] = _company_type(result.get("company_type"))
     return result
 
@@ -1051,6 +1094,23 @@ def clean_setting_value(key: str, value) -> str:
         if text.lower() not in ("password", "google", "microsoft"):
             raise SettingValueError("Sign-in method is Password, Google or Microsoft.")
         return text.lower()
+    if key == "stripe_invoicing_key":
+        from app.services.payments.stripe_api import key_problem
+
+        problem = key_problem(text)
+        if problem:
+            raise SettingValueError(problem)
+        return text
+    if key == "stripe_publishable_key":
+        # The box beside the secret key's. This one is stored and shown in
+        # the clear, so a key of another kind typed here by mistake is
+        # refused, and not said back.
+        if text.startswith(("sk_", "rk_", "whsec_")):
+            raise SettingValueError(
+                "The Stripe publishable key starts with pk_. A secret or "
+                "restricted key (sk_ or rk_) goes in the Secret Key box."
+            )
+        return text
     if key == "deposit_account_ids":
         return _clean_deposit_account_ids(value, text)
     if key == "customer_deposit_account_ids":

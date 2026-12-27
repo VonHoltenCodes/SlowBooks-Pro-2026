@@ -104,6 +104,10 @@ const ClassesPage = {
         if (custom) custom.style.display = period === 'custom' ? 'inline-flex' : 'none';
         const startEl = $(`#${idPrefix}-start`);
         const endEl = $(`#${idPrefix}-end`);
+        // a date half typed is not a date yet (#1866)
+        if (period === 'custom' && (dateStillTyped(startEl) || dateStillTyped(endEl))) {
+            return { period: state.period, start: state.start, end: state.end, kept: true };
+        }
         const start = startEl?.value || state.start;
         const end = endEl?.value || state.end;
         if (period === 'custom' && reversedRangeRefused(start, end, state)) {

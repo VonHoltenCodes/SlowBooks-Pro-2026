@@ -26,6 +26,7 @@ from decimal import Decimal, InvalidOperation
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.services import whole_quantities
 from app.services.csv_import import (
     UnguardedDictReader,
     _cell,
@@ -165,6 +166,11 @@ class _Lookups:
         self.item_codes = {item_code_key(i.code): i for i in items if i.code}
         self.item_names = {item_name_key(i.name): i for i in items}
         self._code_key, self._name_key = item_code_key, item_name_key
+        # whether an item takes whole quantities only (#1885)
+        fractions = whole_quantities.fractions_allowed(db)
+        self.whole_only = lambda item: whole_quantities.takes_whole_only(
+            db, item, fractions
+        )
         # A file's class is one in use: an archived class is refused, as the
         # forms do not offer it. With Classes turned off (#1648) every class
         # but Uncategorized is archived and no screen can bring one back, so
@@ -240,6 +246,8 @@ def _read_line(row: dict, n: int, look: _Lookups, problems: list[str]):
             f"Row {n}: quantity {raw_qty} is negative. A return or a refund "
             "belongs on a credit memo."
         )
+    elif look.whole_only(item) and not whole_quantities.is_whole(quantity):
+        problems.append(f"Row {n}: " + whole_quantities.sentence(item.name, quantity))
 
     raw_rate = _cell(row, "rate")
     if raw_rate is None:
