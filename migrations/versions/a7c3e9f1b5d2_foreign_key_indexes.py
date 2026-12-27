@@ -30,25 +30,43 @@ depends_on: Union[str, Sequence[str], None] = None
 # table -> foreign-key columns to index
 FK_INDEXES: dict[str, list[str]] = {
     "transaction_lines": [
-        "job_id", "class_id", "cost_code_id", "reconciliation_id",
+        "job_id",
+        "class_id",
+        "cost_code_id",
+        "reconciliation_id",
         "billed_invoice_line_id",
     ],
     "invoice_lines": ["job_id", "class_id", "cost_code_id", "item_id"],
     "transactions": ["job_id", "class_id"],
     "invoices": [
-        "customer_id", "job_id", "class_id", "transaction_id",
+        "customer_id",
+        "job_id",
+        "class_id",
+        "transaction_id",
         "pay_application_id",
     ],
     "bill_lines": [
-        "bill_id", "account_id", "job_id", "class_id", "cost_code_id",
-        "item_id", "billed_invoice_line_id", "purchase_order_line_id",
+        "bill_id",
+        "account_id",
+        "job_id",
+        "class_id",
+        "cost_code_id",
+        "item_id",
+        "billed_invoice_line_id",
+        "purchase_order_line_id",
     ],
     "payments": [
-        "customer_id", "deposit_to_account_id", "class_id", "transaction_id",
+        "customer_id",
+        "deposit_to_account_id",
+        "class_id",
+        "transaction_id",
     ],
     "bills": ["job_id", "class_id", "po_id", "transaction_id"],
     "bill_payments": [
-        "vendor_id", "pay_from_account_id", "class_id", "transaction_id",
+        "vendor_id",
+        "pay_from_account_id",
+        "class_id",
+        "transaction_id",
     ],
 }
 
@@ -100,8 +118,11 @@ def upgrade() -> None:
                 if name in invalid:
                     op.execute(f'DROP INDEX CONCURRENTLY IF EXISTS "{name}"')
                 op.create_index(
-                    name, table, [col],
-                    postgresql_concurrently=True, if_not_exists=True,
+                    name,
+                    table,
+                    [col],
+                    postgresql_concurrently=True,
+                    if_not_exists=True,
                 )
     else:
         for table, col in todo:
@@ -127,8 +148,10 @@ def downgrade() -> None:
         with op.get_context().autocommit_block():
             for table, col in drops:
                 op.drop_index(
-                    _name(table, col), table_name=table,
-                    postgresql_concurrently=True, if_exists=True,
+                    _name(table, col),
+                    table_name=table,
+                    postgresql_concurrently=True,
+                    if_exists=True,
                 )
     else:
         for table, col in drops:

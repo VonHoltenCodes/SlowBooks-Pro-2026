@@ -30,7 +30,9 @@ def _set_kind(new: sa.String, old: sa.String) -> None:
     if "sov_lines" not in sa.inspect(op.get_bind()).get_table_names():
         return
     with op.batch_alter_table("sov_lines") as batch:
-        batch.alter_column("kind", existing_type=old, type_=new, existing_nullable=False)
+        batch.alter_column(
+            "kind", existing_type=old, type_=new, existing_nullable=False
+        )
 
 
 def upgrade() -> None:

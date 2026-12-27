@@ -21,6 +21,7 @@
 # ============================================================================
 
 import base64
+import hashlib
 import logging
 import os
 
@@ -190,6 +191,35 @@ def rewrap_all(db, dry_run: bool = False) -> dict:
                 if not dry_run:
                     row.account_number_enc = rewrapped
                 summary["rewrapped"] += 1
+
+        # a bank feed's statements and check images, and the digest kept
+        # beside each, under the same key
+        from app.models.bank_feed_documents import (
+            BankFeedCheckImage,
+            BankFeedStatement,
+        )
+        from app.models.stored_files import StoredFile
+
+        for model in (BankFeedStatement, BankFeedCheckImage):
+            for row in db.query(model).filter(model.stored_file_id.isnot(None)):
+                summary["checked"] += 1
+                stored = db.get(StoredFile, row.stored_file_id)
+                sealed = crypto.rewrap_value(row.sealed_sha256 or "")
+                data = crypto.rewrap_bytes(stored.data) if stored else None
+                if not sealed or data is None:
+                    summary["failed"] += 1
+                    logger.error(
+                        "rewrap: %s #%s did not decrypt", model.__tablename__, row.id
+                    )
+                elif sealed == row.sealed_sha256 and data == stored.data:
+                    summary["already_current"] += 1
+                else:
+                    if not dry_run:
+                        row.sealed_sha256 = sealed
+                        stored.data = data
+                        stored.size = len(data)
+                        stored.sha256 = hashlib.sha256(data).hexdigest()
+                    summary["rewrapped"] += 1
 
     # an employee's full Social Security number (#1654), under this key
     from app.models.payroll import Employee

@@ -92,6 +92,13 @@ _SKIP_TABLES = {
     "document_audits",  # hash-chain document audit
     "request_keys",  # retry-safe request identities (#292): the payment is the event
     "email_log",  # outbound email send log
+    # A bank feed's statements and check images: a row holds a payee and a
+    # check number read off a file no API token may see, and the audit log
+    # is read by tokens and carried in an accountant's copy. The sync that
+    # brought them is the event; which account they belong to is a setting,
+    # and that choice is logged.
+    "bank_feed_statements",
+    "bank_feed_check_images",
 }
 
 # Column values that must never be snapshotted into audit JSON — the users

@@ -39,6 +39,11 @@ KIND_RECEIPT_SCAN = "receipt_scan"
 # (#796). It becomes that document's attachment when the form saves, and is
 # swept after a day when the form is abandoned.
 KIND_PENDING_ATTACHMENT = "pending_attachment"
+# A bank's statement PDF and its image of a check or a deposit, brought by a
+# bank feed (app/models/bank_feed_documents.py). Their bytes are stored
+# encrypted, and only the feed's own routes read them.
+KIND_BANK_STATEMENT = "bank_statement"
+KIND_CHECK_IMAGE = "check_image"
 
 
 def _utcnow() -> datetime:

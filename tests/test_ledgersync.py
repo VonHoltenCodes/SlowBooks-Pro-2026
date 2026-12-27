@@ -65,6 +65,70 @@ def transaction(**changes):
     }
 
 
+# A bank's second connection, for its statements and check images: its
+# accounts have no transactions.
+DOCUMENTS = "acc_FDE_1"
+DOCUMENTS_CONNECTION = "con_FDE_1"
+DOCUMENTS_BANK = f"/v3/connections/{DOCUMENTS_CONNECTION}"
+STATEMENTS = f"/v3/accounts/{DOCUMENTS}/statements"
+CHECKS = f"/v3/accounts/{DOCUMENTS}/checks"
+PDF_BYTES = b"%PDF-1.7\n" + secrets.token_bytes(64) + b"\n%%EOF\n"
+PNG_BYTES = b"\x89PNG\r\n\x1a\n" + secrets.token_bytes(64)
+JPEG_BYTES = b"\xff\xd8\xff\xe0" + secrets.token_bytes(64)
+
+
+def documents_account(**changes):
+    return account(
+        **{
+            "id": DOCUMENTS,
+            "connection_id": DOCUMENTS_CONNECTION,
+            "source": "FDE",
+            "current_balance": None,
+            **changes,
+        }
+    )
+
+
+def statement(n=1, day="2026-08-31", **changes):
+    return {
+        "id": f"stmt_FDE_{n}",
+        "account_id": DOCUMENTS,
+        "source": "FDE",
+        "statement_date": day,
+        "download_url": f"/v3/statements/stmt_FDE_{n}/download",
+        "exported_to": None,
+        **changes,
+    }
+
+
+def check(n=1, **changes):
+    return {
+        "id": f"chk_FDE_{n}",
+        "account_id": DOCUMENTS,
+        "source": "FDE",
+        "check_number": str(1000 + n),
+        "amount": -424.87,
+        "pay_to": "Example Supplier",
+        "description": None,
+        "transaction_date": "2026-08-10",
+        "transaction_id": None,
+        "download_url": f"/v3/accounts/{DOCUMENTS}/checks/chk_FDE_{n}/download",
+        **changes,
+    }
+
+
+def statement_file(n=1):
+    return f"/v3/statements/stmt_FDE_{n}/download"
+
+
+def check_file(n=1):
+    return f"/v3/accounts/{DOCUMENTS}/checks/chk_FDE_{n}/download"
+
+
+def the_file(data, kind):
+    return httpx.Response(200, content=data, headers={"Content-Type": kind})
+
+
 def page(*rows, cursor=None):
     return {"data": list(rows), "next_cursor": cursor, "has_more": cursor is not None}
 
@@ -95,6 +159,7 @@ class Fake:
             ("GET", ACCOUNTS): page(account()),
             ("GET", TRANSACTIONS): page(transaction()),
             ("GET", BANK): {"id": CONNECTION, "status": "active"},
+            ("GET", DOCUMENTS_BANK): {"id": DOCUMENTS_CONNECTION, "status": "active"},
         }
 
     def __call__(self, request):
@@ -105,7 +170,13 @@ class Fake:
         trade = (request.method, request.url.path) == ("POST", TRADE)
         sent = SETUP_TOKEN if trade else TOKEN
         assert request.headers["Authorization"] == f"Bearer {sent}"
-        answer = self.answers[request.method, request.url.path]
+        asked = (request.method, request.url.path)
+        if asked not in self.answers and request.url.path.endswith(
+            ("/statements", "/checks")
+        ):
+            # an account with no statement feed and no images lists none
+            self.answers[asked] = page()
+        answer = self.answers[asked]
         if callable(answer):
             answer = answer(request)
         if isinstance(answer, Exception):

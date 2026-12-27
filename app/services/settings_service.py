@@ -47,6 +47,7 @@ FEED_STATE_KEYS = frozenset(
         "ledgersync_accounts_cache",
         "ledgersync_account_map",
         "ledgersync_sync_marks",
+        "ledgersync_document_map",
         "ledgersync_client_id",
         "ledgersync_client_name",
     }
