@@ -295,6 +295,7 @@ const JobsPage = {
     async setPeriod() {
         const startEl = $('#job-period-start');
         const endEl = $('#job-period-end');
+        if (dateStillTyped(startEl) || dateStillTyped(endEl)) return;  // #1866
         const start = startEl?.value || '';
         const end = endEl?.value || '';
         if (reversedRangeRefused(start, end, JobsPage._period)) {
