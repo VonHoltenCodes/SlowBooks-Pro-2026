@@ -276,3 +276,39 @@ def test_a_changed_unit_is_said_on_the_bill(client, building, db_session):
     made = _run(db_session, D(2027, 1, 1))
     assert made[0].lines[0].description == "Rent — Bay 2"
     assert made[0].notes == "Lease — Bay 2"
+
+
+# -- a tenant holding over --------------------------------------------------
+
+
+def test_a_tenant_past_the_term_is_billed_until_somebody_ends_it(
+    client, building, db_session
+):
+    le = _billed(client, building, end_date="2027-02-28")
+    months = [D(2027, m, 1) for m in range(1, 6)]
+    assert [i.date for i in _run(db_session, D(2027, 5, 1))] == months
+    roll = _ok(client.get("/api/leases/rent-roll", params={"as_of": "2027-05-15"}))
+    row = roll["properties"][0]["leases"][0]
+    assert (row["status"], row["status_label"]) == ("holdover", "Holding over")
+    assert row["billing_active"] and row["billing_next_due"] == "2027-06-01"
+    assert roll["totals"]["holding_over"] == 1
+    # said on the CSV too
+    csv = client.get(
+        "/api/leases/rent-roll", params={"as_of": "2027-05-15", "format": "csv"}
+    )
+    assert "Holding over" in csv.text
+    _put(client, le, move_out_date="2027-05-31")
+    assert _run(db_session, D(2027, 12, 1)) == []
+
+
+def test_billing_can_be_set_up_for_a_tenant_already_holding_over(
+    client, building, db_session
+):
+    _billed(
+        client,
+        building,
+        first_due="2027-06-01",
+        start_date="2026-01-01",
+        end_date="2026-12-31",
+    )
+    assert [i.date for i in _run(db_session, D(2027, 6, 1))] == [D(2027, 6, 1)]

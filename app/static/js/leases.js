@@ -16,7 +16,7 @@ const LEASE_TYPES = [
 const LEASE_STATUSES = [
     ['active', 'Active'],
     ['month_to_month', 'Month to month'],
-    ['holdover', 'Holdover'],
+    ['holdover', 'Holding over'],
     ['upcoming', 'Upcoming'],
     ['ended', 'Moved out'],
 ];
@@ -56,7 +56,7 @@ const LeasesPage = {
                     <td>${escapeHtml(l.lease_type_label)}</td>
                     <td>${formatDate(l.start_date)}</td>
                     <td>${l.end_date ? formatDate(l.end_date) : (l.status === 'ended' ? '' : '<span class="lease-hint">Month to month</span>')}</td>
-                    <td>${escapeHtml(l.status_label)}</td>
+                    <td>${LeasesPage._status(l)}</td>
                     <td class="amount">${formatCurrency(l.current_rent)}</td>
                     <td class="amount">${formatCurrency(l.balance)}</td>
                     <td>${LeasesPage._billingCell(l)}</td>
@@ -65,6 +65,13 @@ const LeasesPage = {
                     </td>
                 </tr>`,
         });
+    },
+
+    // A tenant past the end of the term is marked, not left to be noticed.
+    _status(l) {
+        if (l.status !== 'holdover') return escapeHtml(l.status_label);
+        return `<span class="badge badge-partial">${escapeHtml(l.status_label)}</span>
+            <div class="lease-hint">Term ended ${formatDate(l.end_date)}; billed month to month until a move-out date is entered.</div>`;
     },
 
     _billingCell(l) {
@@ -261,6 +268,7 @@ const RentRollPage = {
                 ${RentRollPage._card('Leased SF', Number(t.square_feet).toLocaleString())}
                 ${RentRollPage._card('WALT', t.walt_years === null ? '—' : `${t.walt_years} yrs`)}
                 ${RentRollPage._card('Month to month', `${t.month_to_month} of ${t.leases_in_place}`)}
+                ${RentRollPage._card('Holding over', String(t.holding_over))}
                 ${RentRollPage._card('Tenants owe', formatCurrency(t.balance))}
             </div>
             ${rr.properties.length === 0 ? '<div class="empty-state"><p>No leases on this rent roll.</p></div>' : `
@@ -283,7 +291,7 @@ const RentRollPage = {
             <td>${escapeHtml(r.unit || '')}</td>
             <td><a href="#/leases" onclick="event.preventDefault(); LeasesPage.showForm(${r.id})">${escapeHtml(r.tenant_name || '')}</a></td>
             <td>${escapeHtml(r.lease_type_label)}</td>
-            <td>${escapeHtml(r.status_label)}</td>
+            <td>${LeasesPage._status(r)}</td>
             <td class="amount">${r.square_feet === null ? '' : Number(r.square_feet).toLocaleString()}</td>
             <td>${formatDate(r.start_date)}</td>
             <td>${r.end_date ? formatDate(r.end_date) : 'MTM'}</td>

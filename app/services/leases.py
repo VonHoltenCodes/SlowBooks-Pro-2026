@@ -10,8 +10,8 @@ and the tenants' balances, as of a date, and nothing is stored:
   rent, or the latest rent step on or before the date.
 * ``status_on`` names where the lease stands on a date: upcoming (signed,
   not started), active (inside its term), month to month (no end date),
-  holdover (the term ended and the tenant is still in, billed month to
-  month) or moved out.
+  holding over (the term ended and the tenant is still in, so the lease is
+  billed month to month until a move-out date ends it) or moved out.
 * ``rent_roll`` is the report: one row a lease, grouped by property, with
   the in-place totals, the weighted average lease term remaining (WALT) and
   each tenant's balance as of the date.
@@ -57,7 +57,7 @@ STATUS_LABELS = {
     "upcoming": "Upcoming",
     "active": "Active",
     "month_to_month": "Month to month",
-    "holdover": "Holdover",
+    "holdover": "Holding over",
     "ended": "Moved out",
 }
 # The statuses a tenant is in the space and paying: the rent roll's in-place
@@ -348,6 +348,7 @@ def _totals(rows: list[dict]) -> dict:
     out["balance"] = sum((r["balance"] or ZERO for r in rows), ZERO)
     out["leases_in_place"] = len(in_place)
     out["leases_upcoming"] = sum(1 for r in rows if r["status"] == "upcoming")
+    out["holding_over"] = sum(1 for r in in_place if r["status"] == "holdover")
     out["month_to_month"] = sum(
         1 for r in in_place if r["status"] in ("month_to_month", "holdover")
     )
@@ -501,10 +502,10 @@ def set_up_billing(
     terms: str = "Due on receipt",
 ) -> RecurringInvoice:
     """Bill the lease every month: a recurring invoice to the tenant, a rent
-    line on the rent item and, with recoveries, a recoveries line, ending
-    with the term (none for month to month). A lease already billed has its
-    schedule brought in step instead: its lines, its end date and its
-    active flag. Rent is billed without sales tax; a company that must tax
+    line on the rent item and, with recoveries, a recoveries line, until the
+    tenant's move-out. The end of the term does not stop it: a tenant still
+    in is holding over and still owes rent. A lease already billed has its
+    schedule brought in step instead. Rent is billed without sales tax; a company that must tax
     rent ticks the line on the schedule. `first_due` defaults to the later
     of the lease start and the first of next month."""
     from app.services.payment_terms import picked_term_id
@@ -530,22 +531,11 @@ def set_up_billing(
     if rec is None:
         if first_due is None:
             first_due = max(lease.start_date, _first_of_next_month(date.today()))
-        if lease.end_date is not None and first_due > lease.end_date:
-            raise HTTPException(
-                status_code=422,
-                detail=(
-                    f"The first bill ({first_due.isoformat()}) would fall after "
-                    f"the term ends ({lease.end_date.isoformat()}). For a tenant "
-                    "still in, enter the renewal's end date, or clear the end "
-                    "date to bill month to month."
-                ),
-            )
         rec = RecurringInvoice(
             customer_id=lease.customer_id,
             frequency="monthly",
             start_date=first_due,
             next_due=first_due,
-            end_date=lease.end_date,
             terms=terms,
             payment_term_id=picked_term_id(db, terms, None),
             tax_rate=0,
@@ -554,11 +544,20 @@ def set_up_billing(
         )
         db.add(rec)
         lease.recurring_invoice = rec
-    else:
-        rec.end_date = lease.end_date
-        rec.customer_id = lease.customer_id
-    _set_lines(rec, lease, rec.next_due)
+    sync_billing(lease)
     return rec
+
+
+def sync_billing(lease: Lease) -> None:
+    """Bring a billed lease's schedule in step with it: its tenant, its lines
+    at the rent in effect on its next bill, and its end. Only the move-out
+    ends it, never the end of the term."""
+    rec = lease.recurring_invoice
+    if rec is None:
+        return
+    rec.customer_id = lease.customer_id
+    rec.end_date = lease.move_out_date
+    _set_lines(rec, lease, rec.next_due)
 
 
 def _billing_note(unit: Optional[str]) -> str:

@@ -229,6 +229,7 @@ def test_the_rent_roll_groups_by_property_and_totals_the_tenants_in_place(
     assert whole["leases_in_place"] == 3
     assert whole["current_rent"] == "15500.00"
     assert whole["month_to_month"] == 2  # Bluejay and the holdover
+    assert whole["holding_over"] == 1
 
     # the leases ending within 400 days: Bay 1 only (Bay 3's term ends later)
     soon = client.get(
@@ -306,7 +307,7 @@ def test_billing_bills_the_rent_in_effect_on_each_bills_date(
     out = r.json()
     assert out["billing_active"] and out["billing_next_due"] == "2026-12-01"
     rec = db_session.get(RecurringInvoice, out["recurring_invoice_id"])
-    assert rec.end_date == date(2027, 10, 31)
+    assert rec.end_date is None  # the term does not end it, a move-out does
     assert [(ln.description, Decimal(str(ln.rate))) for ln in rec.lines] == [
         ("Rent — Bay 1", Decimal("1000.0000")),
         ("Recoveries (CAM, taxes, insurance)", Decimal("200.0000")),

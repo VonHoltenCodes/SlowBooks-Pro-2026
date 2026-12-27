@@ -53,8 +53,8 @@ class Lease(Base):
     square_feet = Column(Numeric(12, 2), nullable=True)
     lease_type = Column(String(20), nullable=False, default="gross")
     start_date = Column(Date, nullable=False)
-    # NULL: month to month. A date past with the tenant still in is a
-    # holdover, read as month to month on the rent roll.
+    # NULL: month to month. A date past with no move-out date is a tenant
+    # holding over: billed month to month until one is entered.
     end_date = Column(Date, nullable=True)
     # The base rent a month from the start date; rent steps change it later
     monthly_rent = Column(Numeric(15, 2), nullable=False, default=0)
@@ -74,7 +74,8 @@ class Lease(Base):
     # The last day the lease's bills have covered, so no day is billed twice
     # (NULL: billing not set up)
     billed_through = Column(Date, nullable=True)
-    # The day the tenant left: the lease is off the rent roll from then on
+    # The day the tenant left: the lease is off the rent roll from then on,
+    # and its billing ends. Nothing else ends it.
     move_out_date = Column(Date, nullable=True)
     notes = Column(Text, nullable=True)
 

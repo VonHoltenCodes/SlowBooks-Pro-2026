@@ -80,19 +80,6 @@ def _refuse_status(status: Optional[str]) -> None:
         )
 
 
-def _sync_billing(db: Session, le: Lease) -> None:
-    """A billed lease's schedule follows the lease: its lines (rent in effect
-    on its next bill, recoveries), and its end, the term's end or the
-    move-out, whichever is first."""
-    rec = le.recurring_invoice
-    if rec is None:
-        return
-    ends = [d for d in (le.end_date, le.move_out_date) if d is not None]
-    rec.end_date = min(ends) if ends else None
-    rec.customer_id = le.customer_id
-    svc._set_lines(rec, le, rec.next_due)
-
-
 @router.get(
     "/rent-roll",
     response_model=RentRollOut,
@@ -113,7 +100,7 @@ def rent_roll(
     in effect that day, the annual rent and rent per square foot, the
     recoveries billed, the deposit held, the next rent step, the months left
     in the term and what the tenant owed. Totals count the tenants in place
-    (active, month to month and holdover), with the weighted average lease
+    (active, month to month and holding over), with the weighted average lease
     term remaining (WALT). `format=csv` downloads it."""
     if format not in ("json", "csv"):
         raise HTTPException(status_code=422, detail="Format must be json or csv.")
@@ -211,7 +198,9 @@ def create_lease(data: LeaseCreate, db: Session = Depends(get_db)):
 @router.put("/{lease_id}", response_model=LeaseOut)
 def update_lease(lease_id: int, data: LeaseUpdate, db: Session = Depends(get_db)):
     """Change what was sent. A billed lease's monthly bill follows: its rent
-    and recoveries lines, and its end (the term's end or the move-out)."""
+    and recoveries lines, and its end, the move-out. The end of the term does
+    not stop it: a tenant still in is holding over and is billed month to
+    month until a move-out date is entered."""
     le = _get(db, lease_id)
     unit_before = le.unit
     sent = data.model_dump(exclude_unset=True)
@@ -232,7 +221,7 @@ def update_lease(lease_id: int, data: LeaseUpdate, db: Session = Depends(get_db)
         else:
             # the steps the lease has still have to fall after its start
             svc.check_steps(le)
-        _sync_billing(db, le)
+        svc.sync_billing(le)
         if le.unit != unit_before:
             svc.rename_unit(le, unit_before)
     db.commit()
@@ -266,13 +255,12 @@ def set_up_billing(
 ):
     """Bill the lease every month: a recurring invoice to the tenant with a
     rent line (on the rent item, at the rent in effect on each bill's date,
-    so rent steps take effect on their own) and a recoveries line, ending
-    with the term or the move-out. A lease already billed has its schedule
+    so rent steps take effect on their own) and a recoveries line, until the
+    move-out date. A lease already billed has its schedule
     brought in step with it."""
     le = _get(db, lease_id)
     data = data or BillingIn()
     svc.set_up_billing(db, le, data.first_due, data.terms or "Due on receipt")
-    _sync_billing(db, le)
     db.commit()
     db.refresh(le)
     return _out(db, le)

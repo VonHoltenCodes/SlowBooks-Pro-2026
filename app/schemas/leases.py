@@ -57,7 +57,8 @@ class _LeaseFields(StrictModel):
     end_date: Optional[dt_date] = Field(
         None,
         description="The last day of the term. Left out: month to month. A "
-        "date past with the tenant still in is a holdover.",
+        "date past with no move-out date is a tenant holding over, billed "
+        "month to month until one is entered.",
     )
     monthly_recoveries: Optional[WholeCents("Monthly recoveries")] = Field(
         None,
@@ -74,7 +75,9 @@ class _LeaseFields(StrictModel):
         None, ge=1, description="The item the recoveries line uses."
     )
     move_out_date: Optional[dt_date] = Field(
-        None, description="The day the tenant left: off the rent roll from then."
+        None,
+        description="The day the tenant left: off the rent roll from then, and "
+        "the one thing that ends its billing.",
     )
     notes: Optional[str] = None
     steps: Optional[List[RentStepIn]] = Field(
@@ -204,6 +207,9 @@ class RentRollTotals(BaseModel):
     leases_in_place: int
     leases_upcoming: int
     month_to_month: int
+    holding_over: int = Field(
+        description="How many of those are past the end of their term."
+    )
     walt_years: Optional[Decimal] = Field(
         None,
         description="Weighted average lease term remaining, in years, weighted "
