@@ -820,3 +820,16 @@ def test_the_item_form_has_the_box_for_every_item_type():
     # the item's type: it sits outside the product-only groups
     assert "${ItemsPage.companyAllowsFractions() ? `<div" in js
     assert "An inventory adjustment can make it one." in js
+
+
+def test_the_sentence_keeps_the_items_name_as_the_company_wrote_it():
+    """The item's name is data: the vocabulary swap rewords the prose around
+    it and never the name, also when sentences are joined."""
+    from app.services import whole_quantities as wq
+
+    one = wq.sentence("Customer Deposit Slip", "2.5")
+    assert one == "Customer Deposit Slip takes whole quantities, and 2.5 is not one."
+    assert ("Customer Deposit Slip", True) in one.parts
+    lined = wq.line_sentence(2, "Customer Deposit Slip", "2.5")
+    assert lined.startswith("Line 2: ")
+    assert ("Customer Deposit Slip", True) in lined.parts

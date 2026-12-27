@@ -247,7 +247,7 @@ def _read_line(row: dict, n: int, look: _Lookups, problems: list[str]):
             "belongs on a credit memo."
         )
     elif look.whole_only(item) and not whole_quantities.is_whole(quantity):
-        problems.append(f"Row {n}: {whole_quantities.sentence(item.name, quantity)}")
+        problems.append(f"Row {n}: " + whole_quantities.sentence(item.name, quantity))
 
     raw_rate = _cell(row, "rate")
     if raw_rate is None:

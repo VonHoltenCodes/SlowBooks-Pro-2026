@@ -36,6 +36,7 @@ from sqlalchemy.orm import Session
 
 from app.models.items import Item, MovementType
 from app.services.settings_service import get_setting_raw
+from app.services.terminology import Sentence, said
 
 ALLOW_SETTING = "allow_fractional_quantities"
 NEW_ITEMS_SETTING = "new_items_allow_fractional_quantities"
@@ -106,14 +107,18 @@ def plain(quantity) -> str:
     return "0" if text in ("0", "-0") else text
 
 
-def sentence(item_name: str, quantity) -> str:
-    """'Widget takes whole quantities, and 2.5 is not one.'"""
-    return f"{item_name} takes whole quantities, and {plain(quantity)} is not one."
+def sentence(item_name: str, quantity) -> Sentence:
+    """'Widget takes whole quantities, and 2.5 is not one.' The item's name
+    is the company's own word: built with said(), so a company that calls
+    its customers something else does not have the name reworded."""
+    return said(
+        "{} takes whole quantities, and {} is not one.", item_name, plain(quantity)
+    )
 
 
-def line_sentence(line_no: int, item_name: str, quantity) -> str:
+def line_sentence(line_no: int, item_name: str, quantity) -> Sentence:
     """'Line 2: Widget takes whole quantities, and 2.5 is not one.'"""
-    return f"Line {line_no}: {sentence(item_name, quantity)}"
+    return f"Line {line_no}: " + sentence(item_name, quantity)
 
 
 def _field(line: Any, name: str):
@@ -246,7 +251,7 @@ def fractional_line_sentence(
     if not found:
         quantities_stand(db)
         return None
-    return " ".join(
+    return Sentence(" ").join(
         line_sentence(index + 1, row.name, qty) for index, row, qty in found
     )
 

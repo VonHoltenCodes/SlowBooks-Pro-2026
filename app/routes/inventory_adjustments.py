@@ -131,7 +131,7 @@ def _problems(db: Session, lines: list) -> tuple[list[str], list]:
         else:
             fraction = whole_quantities.change_sentence(db, item, delta, on_hand)
         if fraction:
-            problems.append(f"Line {n}: {fraction}")
+            problems.append(f"Line {n}: " + fraction)
             continue
         memo = (ln.memo or "").strip() or None
         resolved.append((item, delta, ln.unit_cost, memo))
