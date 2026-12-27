@@ -258,7 +258,10 @@ def blockers(db: Session, invoice) -> list[str]:
     if key_mode(db) is None:
         return [f"No Stripe restricted key is saved. Enter one under {SETUP}."]
     if key_mode(db) == "live" and is_sandbox(db):
-        return ["This is a practice company. Save a Stripe test key, not a live one."]
+        return [
+            "This company is a developer sandbox, with made-up books. Save a Stripe "
+            "test key here, not a live one."
+        ]
     if invoice.status == InvoiceStatus.VOID:
         return ["This invoice is void."]
     if invoice.is_sales_receipt:
@@ -357,7 +360,7 @@ def remarks(db: Session, invoice) -> list[str]:
         out.append(
             "The saved key is a test key: no money moves and the customer gets "
             "no invoice, but the invoice and its test payments are recorded in "
-            "these books. Use it only in a practice company."
+            "these books. Use it only in a developer sandbox company."
         )
     if any(line.is_taxable is False for line in invoice.lines) and (
         not invoice.tax_exempt

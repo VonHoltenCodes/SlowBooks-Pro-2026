@@ -213,7 +213,7 @@ def test_no_api_pack_reaches_it():
             assert path != "/api/settings", p.key
 
 
-def test_a_practice_company_takes_no_live_key(
+def test_a_developer_sandbox_takes_no_live_key(
     client, db_session, stripe, invoice  # noqa: F811
 ):
     from app.seed.sandbox_books import SANDBOX_KEY
@@ -223,5 +223,5 @@ def test_a_practice_company_takes_no_live_key(
     db_session.commit()
     assert save(client, make_key("live")).status_code == 200
     r = client.post(f"/api/stripe-invoicing/invoices/{invoice['id']}/send")
-    assert r.status_code == 422 and "practice company" in r.text
+    assert r.status_code == 422 and "developer sandbox" in r.text
     assert stripe.requests == []
