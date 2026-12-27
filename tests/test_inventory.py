@@ -313,3 +313,42 @@ def test_valuation_sums_across_tracked_items(client, db_session, seed_accounts):
     assert body["item_count"] >= 1
     # 5 * 10.00 = 50.00 (may be more if other tests in the same txn leaked)
     assert body["total_value"] >= 50.0
+
+
+def test_tracking_turned_on_starts_from_the_movements(
+    client, db_session, seed_accounts
+):
+    """A quantity typed while the item was not tracked has no movement behind
+    it; once tracking is on, the quantity on hand is what the movements come
+    to, and nothing is posted for the typed figure (#1843)."""
+    from app.models.items import Item
+    from app.models.transactions import Transaction
+    from app.services.books_check import books_check
+
+    made = client.post(
+        "/api/items",
+        json={
+            "name": "Shelf bracket",
+            "item_type": "product",
+            "rate": "9.00",
+            "cost": "4.00",
+            "track_inventory": False,
+            "quantity_on_hand": "10",
+        },
+    )
+    assert made.status_code == 201, made.text
+    item_id = made.json()["id"]
+    entries = db_session.query(Transaction).count()
+
+    on = client.put(f"/api/items/{item_id}", json={"track_inventory": True})
+    assert on.status_code == 200, on.text
+    assert float(on.json()["quantity_on_hand"]) == 0
+    db_session.expire_all()
+    assert db_session.get(Item, item_id).quantity_on_hand == 0
+    assert db_session.query(Transaction).count() == entries
+
+    from datetime import date
+
+    report = books_check(db_session, date.today())
+    (stock,) = [r for r in report["rows"] if r["key"] == "items_on_hand"]
+    assert stock["status"] == "pass", stock

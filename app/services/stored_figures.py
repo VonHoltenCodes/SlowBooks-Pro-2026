@@ -104,6 +104,22 @@ def align(db: Session, model, rows=None) -> None:
             db.expire(row, FIGURES[model])
 
 
+def on_hand_from_movements(db: Session, item: Item) -> None:
+    """Set an item's quantity on hand to what its stock movements come to:
+    for an item whose tracking is being turned on, whose stored figure was
+    typed and never moved by one."""
+    db.flush()
+    defs.before_reading(db)
+    db.execute(
+        text(
+            "UPDATE items SET quantity_on_hand = (SELECT v.quantity FROM "
+            "sbp_item_on_hand v WHERE v.item_id = items.id) WHERE id = :id"
+        ),
+        {"id": item.id},
+    )
+    settled(db, item)
+
+
 def _d(value) -> Decimal:
     return Decimal(str(value or 0))
 
