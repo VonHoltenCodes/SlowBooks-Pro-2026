@@ -411,6 +411,9 @@ DEFAULT_SETTINGS = {
     # Employee Timesheets (#1805), off until turned on: the employee portal's
     # Timesheets tab shows each employee the active customers and jobs.
     "feature_portal_timesheets": "false",
+    # A real estate company's brokerage (#1696), off until it is turned on;
+    # no other company type is offered it
+    "feature_brokerage": "false",
     # Online Payments and Email Reminders (#1648): on, as every company
     # had them before.
     "feature_online_payments": "true",

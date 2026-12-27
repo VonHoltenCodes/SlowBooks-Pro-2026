@@ -91,6 +91,32 @@ def test_a_company_made_as_a_type_is_one_switched_to_it(client, data_dir, kind):
     assert len(made["accounts"]) > len(before["accounts"])
 
 
+def test_a_company_made_as_real_estate_is_one_switched_to_it(client, data_dir):
+    """Real Estate (#1696) sets up nothing of its own: the type is saved, the
+    chart is the business one, and Brokerage waits under Features."""
+    r = client.post(
+        "/api/companies",
+        json={"name": "Lantern Hill Homes", "company_type": "real_estate"},
+    )
+    assert r.status_code == 201, r.text
+    made = _books(data_dir, r.json()["file"])
+    other = company_service.manifest_create_company("Juniper Row Homes")
+    before = _books(data_dir, other["file"])
+
+    def switch(db):
+        settings_routes.update_settings(
+            settings_routes.SettingsUpdate(company_type="real_estate"),
+            SimpleNamespace(state=SimpleNamespace()),
+            db,
+        )
+
+    switched = _books(data_dir, other["file"], switch)
+    assert made["settings"]["company_type"] == "real_estate"
+    assert made == switched
+    assert made["accounts"] == before["accounts"]
+    assert "feature_brokerage" not in made["settings"]
+
+
 def test_the_picker_makes_a_company_of_the_type_chosen(data_dir):
     made = dl.PickerApi(port=0).create_company("Lantern Hill Arts", "nonprofit")
     assert made["success"], made
@@ -116,7 +142,7 @@ def test_an_unknown_type_makes_no_company(client, data_dir):
     )
     assert r.status_code == 400
     assert r.json()["detail"] == (
-        "company_type must be one of: business, construction, nonprofit"
+        "company_type must be one of: business, construction, nonprofit, real_estate"
     )
     assert company_service.manifest_list_companies() == []
 

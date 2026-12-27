@@ -87,7 +87,7 @@ function sourceWord(type, kind, doc) {
         expense: 'Expense', deposit: 'Deposit', cc_charge: 'Card charge', transfer: 'Transfer',
         bank_entry: 'Bank entry', opening_balance: 'Opening balance', item_opening: 'Opening inventory', check: 'Check',
         job_cost: () => `${T('Job')} cost`, job_cost_reversal: () => `${T('Job')} cost reversal`,
-        job_deposit: () => `${T('Job')} deposit`, payroll: 'Pay run', pto: 'Time off accrual',
+        job_deposit: () => `${T('Job')} deposit`, commission_closing: 'Commission closing', trust_receipt: 'Trust receipt', trust_payment: 'Trust payment', trust_commission: 'Commission from trust', trust_own_in: 'Own funds put in trust', trust_own_fee: 'Trust service charge', trust_own_out: 'Own funds out of trust', payroll: 'Pay run', pto: 'Time off accrual',
         in_kind_gift: 'In-kind gift', restriction_release: 'Release from restriction',
         functional_allocation: 'Functional allocation', late_fee: 'Late fee',
         adjustment: 'Inventory adjustment', inventory_adjustment: 'Inventory adjustment', sales_tax_payment: 'Sales tax payment',
@@ -2203,7 +2203,10 @@ function listViewHtml(opts) {
         ...opts, id, sort,
         items: opts.items || [],
         page: kept && samePath ? kept.page : 0,
-        filterValue: opts.filter ? (kept ? kept.filterValue : '') || '' : '',
+        // a list never opened starts on its filter's `initial` choice (the
+        // onboarding list's, #1828); after that, whatever was last chosen,
+        // "all" included
+        filterValue: opts.filter ? (kept ? kept.filterValue || '' : opts.filter.initial || '') : '',
         loading: !!source,
         likelyMore: !!source && !source.ended && (opts.items || []).length >= source.asked,
         seq: typeof App !== 'undefined' ? App._navSeq : 0,
@@ -2225,12 +2228,12 @@ function _listFilterHtml(filter, value) {
                 <option value="">${filter.all || 'All Statuses'}</option>${opts}</select>`;
 }
 
-function renderListPage({ title, headerHtml = '', filter = null, empty, columns, items, row, sort = null, source = null, id = null }) {
+function renderListPage({ title, headerHtml = '', filter = null, empty, columns, items, row, sort = null, source = null, id = null, noneText = null }) {
     const listId = id || (sort && sort.id);
     if (filter) filter = { ...filter, listId };
     const kept = _listSortState[listId];
     const filterHtml = filter && items.length
-        ? `<div class="page-header__filters">${_listFilterHtml(filter, kept ? kept.filterValue || '' : '')}</div>` : '';
+        ? `<div class="page-header__filters">${_listFilterHtml(filter, kept ? kept.filterValue || '' : filter.initial || '')}</div>` : '';
     const html = `
         <div class="page-header${filterHtml ? ' page-header--filters' : ''}">
             <h2>${title}</h2>
@@ -2241,7 +2244,7 @@ function renderListPage({ title, headerHtml = '', filter = null, empty, columns,
         delete _listSortState[listId];
         return html + `<div class="empty-state">${empty}</div>`;
     }
-    return html + listViewHtml({ id: listId, columns, items, row, sort, filter, source });
+    return html + listViewHtml({ id: listId, columns, items, row, sort, filter, source, noneText });
 }
 
 // The first rows of a paged list endpoint (newest first), for the list to

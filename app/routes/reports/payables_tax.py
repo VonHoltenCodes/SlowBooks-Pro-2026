@@ -11,7 +11,7 @@ from sqlalchemy import func as sqlfunc
 
 from app.database import get_db
 from app.services.accounting import _q, taxable_subtotal
-from app.models.accounts import Account
+from app.models.accounts import Account, AccountType
 from app.models.invoices import Invoice, InvoiceStatus
 from app.models.contacts import Vendor
 from app.routes.reports._router import router
@@ -35,6 +35,11 @@ class SalesTaxPaymentRequest(StrictModel):
     pay_from_account_id: int
     check_number: Optional[str] = ""
     reference: Optional[str] = None
+    # The part of the tax an agency lets the seller keep for collecting it
+    # (#1830): it clears from Sales Tax Payable with the payment and lands in
+    # the income account named, so the payable does not keep it forever.
+    collection_allowance: Optional[WholeCents("A collection allowance")] = None
+    allowance_account_id: Optional[int] = None
 
 
 @router.get("/sales-tax")
@@ -427,11 +432,32 @@ def _sales_tax_ledger(
     purchase = Transaction.source_type.in_(
         ("bill", "bill_void", "vendor_credit", "vendor_credit_void")
     )
+    # A payment clears what was sent and the collection allowance kept
+    # (#1830) from the account together; the two are told apart here.
+    cleared = -owed(*in_period, payment)
+    allowance = _q(
+        Decimal(
+            str(
+                db.query(sqlfunc.coalesce(sqlfunc.sum(TransactionLine.credit), 0))
+                .join(Transaction, TransactionLine.transaction_id == Transaction.id)
+                .join(Account, TransactionLine.account_id == Account.id)
+                .filter(
+                    payment,
+                    *in_period,
+                    TransactionLine.account_id != tax_id,
+                    Account.bank_kind.is_(None),
+                )
+                .execution_options(**cash_basis.reading(basis))
+                .scalar()
+            )
+        )
+    )
     return {
         "account_number": account.account_number,
         "account_name": account.name,
         "tax_posted": float(posted),
-        "payments": float(-owed(*in_period, payment)),
+        "payments": float(_q(cleared - allowance)),
+        "collection_allowance": float(allowance),
         "balance": float(owed(Transaction.date <= end_date)),
         "difference": float(_q(total_tax - posted)),
         "purchase_tax": float(-owed(*in_period, purchase)),
@@ -663,6 +689,20 @@ def _sales_tax_sections(data: dict, t) -> list[dict]:
         rows.append(
             {"cells": ["Paid this period", *blank[:5], _money(ledger["payments"])]}
         )
+        # only a period with an allowance has the row: every other page
+        # prints as it did
+        if abs(Decimal(str(ledger.get("collection_allowance") or 0))) >= Decimal(
+            "0.005"
+        ):
+            rows.append(
+                {
+                    "cells": [
+                        "Collection allowance kept",
+                        *blank[:5],
+                        _money(ledger["collection_allowance"]),
+                    ]
+                }
+            )
         rows.append(
             {
                 "cells": [
@@ -841,10 +881,42 @@ def pay_sales_tax(data: SalesTaxPaymentRequest, db: Session = Depends(get_db)):
             status_code=400, detail="Sales Tax Payable account (2200) not found"
         )
 
+    # The collection allowance (#1830): tax collected that the agency lets
+    # the seller keep. It leaves Sales Tax Payable with the payment and is
+    # income, so the payable is not left holding it.
+    allowance = _q(data.collection_allowance or 0)
+    if allowance < 0:
+        raise HTTPException(
+            status_code=400, detail="A collection allowance can't be negative"
+        )
+    allowance_account = None
+    if allowance > 0:
+        if not data.allowance_account_id:
+            raise HTTPException(
+                status_code=400,
+                detail="Pick the income account the collection allowance goes to.",
+            )
+        allowance_account = (
+            db.query(Account).filter(Account.id == data.allowance_account_id).first()
+        )
+        if not allowance_account:
+            raise HTTPException(
+                status_code=404, detail="Collection allowance account not found"
+            )
+        if allowance_account.account_type != AccountType.INCOME:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"{allowance_account.name} is not an income account. A "
+                    "collection allowance is income: pick an income or other "
+                    "income account."
+                ),
+            )
+
     journal_lines = [
         {
             "account_id": tax_account_id,
-            "debit": amount,
+            "debit": _q(amount + allowance),
             "credit": Decimal("0"),
             "description": "Sales tax payment",
         },
@@ -855,6 +927,15 @@ def pay_sales_tax(data: SalesTaxPaymentRequest, db: Session = Depends(get_db)):
             "description": "Sales tax payment",
         },
     ]
+    if allowance_account is not None:
+        journal_lines.append(
+            {
+                "account_id": allowance_account.id,
+                "debit": Decimal("0"),
+                "credit": allowance,
+                "description": "Sales tax collection allowance",
+            }
+        )
 
     reference = data.reference if data.reference is not None else data.check_number
 
@@ -867,7 +948,12 @@ def pay_sales_tax(data: SalesTaxPaymentRequest, db: Session = Depends(get_db)):
         reference=reference,
     )
     db.commit()
-    return {"status": "ok", "transaction_id": txn.id, "amount": float(amount)}
+    return {
+        "status": "ok",
+        "transaction_id": txn.id,
+        "amount": float(amount),
+        "collection_allowance": float(allowance),
+    }
 
 
 def ap_aging_report(db: Session, as_of_date: date) -> dict:

@@ -1121,6 +1121,7 @@ PICKER_HTML = """<!DOCTYPE html>
       <option value="business" selected>Business</option>
       <option value="nonprofit">Nonprofit</option>
       <option value="construction">Construction</option>
+      <option value="real_estate">Real Estate</option>
     </select>
     <button id="createbtn" onclick="createCompany()">+ Create New Company</button>
     <button id="backupbtn" class="alt" onclick="openBackup('')">Open a backup…</button>

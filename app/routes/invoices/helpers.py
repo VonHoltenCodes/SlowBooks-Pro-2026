@@ -726,6 +726,15 @@ def _reverse_and_delete_journal(db: Session, transaction_id: int):
         .execution_options(**everything)
         .all()
     )
+    if old_lines:
+        # a trust account's entries (#1696) are not rewritten
+        from app.services.trust import refuse_outside_a_deal
+
+        refuse_outside_a_deal(
+            db,
+            [ol.account_id for ol in old_lines],
+            old_lines[0].transaction.source_type,
+        )
     # Aggregate the reversal per account and apply atomically, the same way
     # the posting path does, so this can't lose a concurrent update.
     balance_deltas: dict = {}
