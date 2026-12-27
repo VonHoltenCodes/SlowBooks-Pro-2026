@@ -414,6 +414,7 @@ DEFAULT_SETTINGS = {
     # A real estate company's brokerage (#1696), off until it is turned on;
     # no other company type is offered it
     "feature_brokerage": "false",
+    "feature_property_management": "false",
     # Online Payments and Email Reminders (#1648): on, as every company
     # had them before.
     "feature_online_payments": "true",

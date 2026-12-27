@@ -25,24 +25,31 @@ from app.schemas.leases import (
 from app.services import leases as svc
 
 
-def _property_management_only(db: Session = Depends(get_db)) -> None:
-    """Leases and the rent roll belong to a property management company
-    (Settings, Company, Company Type); every other company never has them."""
+def _only_while_on(db: Session = Depends(get_db)) -> None:
+    """Leases and the rent roll are a Real Estate company's, once it turns on
+    Property Management; refused everywhere else, reads included."""
+    from app.services.features import area_on
     from app.services.terminology import terms_from_db
 
-    if not terms_from_db(db).is_property_management:
-        raise HTTPException(
-            status_code=409,
-            detail="Leases and the rent roll are for property management "
-            "companies. Set Company Type to Property management under "
-            "Settings → Company to use them.",
-        )
+    if area_on(db, "property_management"):
+        return
+    raise HTTPException(
+        status_code=409,
+        detail=(
+            "Property Management is turned off for this company. An "
+            "administrator can turn it on under Settings → Company → Features."
+            if terms_from_db(db).is_real_estate
+            else "Leases and the rent roll are for real estate companies. Set "
+            "Company Type to Real Estate under Settings → Company, then turn on "
+            "Property Management under Features."
+        ),
+    )
 
 
 router = APIRouter(
     prefix="/api/leases",
     tags=["leases"],
-    dependencies=[Depends(_property_management_only)],
+    dependencies=[Depends(_only_while_on)],
 )
 
 STILL_BILLED = (

@@ -20,6 +20,8 @@ from app.models.recurring import RecurringInvoice
 from app.services import leases as svc
 from app.services.recurring_service import generate_due_invoices
 
+ON = {"company_type": "real_estate", "feature_property_management": "true"}
+
 
 def _customer(client, name, **extra):
     r = client.post("/api/customers", json={"name": name, **extra})
@@ -44,8 +46,8 @@ def _lease(client, **body):
 @pytest.fixture
 def building(client, seed_accounts):
     """Elm Street (the property) with three tenants under it, and the rent
-    and recoveries items, in a property management company."""
-    r = client.put("/api/settings", json={"company_type": "property_management"})
+    and recoveries items, in a real estate company with Property Management on."""
+    r = client.put("/api/settings", json=ON)
     assert r.status_code == 200, r.text
     prop = _customer(client, "Elm Street")
     t = {
@@ -428,45 +430,89 @@ def test_the_pages_are_wired_into_the_window():
     assert 'data-page="leases"' in index
     # a read-only sign-in is not offered billing or delete
     assert "'LeasesPage.setUpBilling', 'LeasesPage.remove'" in app_js
+    # a real estate company's pages, under their own switch
+    assert app_js.count("realEstate: true, render: () => LeasesPage.render()") == 1
+    assert app_js.count("realEstate: true, render: () => RentRollPage.render()") == 1
+    assert "pages: ['leases', 'rent-roll'], rack: ['new_lease']" in app_js
 
 
-def test_only_a_property_management_company_has_leases(client, building):
+def test_only_a_real_estate_company_with_the_area_on_has_leases(client, building):
+    """Property Management (#1631), beside Brokerage and apart from it."""
     _lease(
         client,
         customer_id=building["tenants"]["Acme Fence"]["id"],
         start_date="2026-01-01",
         monthly_rent="1000.00",
     )
-    # every other company type is refused, reads included, and keeps its data
+
+    def refused(words):
+        for path in ("/api/leases", "/api/leases/rent-roll", "/api/leases/1"):
+            r = client.get(path)
+            assert r.status_code == 409, (path, r.text)
+            assert words in r.json()["detail"]
+        assert client.post("/api/leases", json={}).status_code == 409
+
+    # every other company type is refused, whatever is stored, reads included
     for other in ("business", "nonprofit", "construction"):
         r = client.put("/api/settings", json={"company_type": other})
         assert r.status_code == 200, r.text
-        for path in ("/api/leases", "/api/leases/rent-roll"):
-            r = client.get(path)
-            assert r.status_code == 409, (other, path, r.text)
-            assert "property management" in r.json()["detail"]
-    r = client.put("/api/settings", json={"company_type": "property_management"})
+        refused("for real estate companies")
+        keys = {
+            f["key"] for f in client.get("/api/settings/features").json()["features"]
+        }
+        assert "property_management" not in keys
+    # and a real estate company until it is turned on; Brokerage is apart
+    r = client.put(
+        "/api/settings",
+        json={
+            **ON,
+            "feature_property_management": "false",
+            "feature_brokerage": "true",
+        },
+    )
     assert r.status_code == 200, r.text
+    refused("turned off for this company")
+    r = client.put("/api/settings", json=ON)
     assert len(client.get("/api/leases").json()) == 1
-    # an unknown type is still refused
-    r = client.put("/api/settings", json={"company_type": "landlord"})
-    assert r.status_code in (400, 422), r.text
+    r = client.put("/api/settings", json={"feature_property_management": "false"})
+    assert r.json()["feature_notes"] == [
+        "1 lease stays as entered and shows again when Property Management is "
+        "turned back on."
+    ]
 
 
-def test_the_pages_are_property_management_only():
-    from pathlib import Path
+def test_there_is_no_company_type_of_its_own(client, db_session):
+    """The type the work first came with is not offered; a setting that holds
+    the word reads as real estate, so its leases are where they belong."""
+    from app.models.settings import Settings
+    from app.services.company_type import COMPANY_TYPES
+    from app.services.terminology import terms_from_db
 
-    root = Path(__file__).resolve().parents[1]
-    app_js = (root / "app/static/js/app.js").read_text(encoding="utf-8")
-    index = (root / "index.html").read_text(encoding="utf-8")
-    terms = (root / "app/static/js/terms.js").read_text(encoding="utf-8")
-    assert "LeasesPage.render(), property: true }" in app_js
-    assert "RentRollPage.render(), property: true }" in app_js
-    assert "route.property && !Terms.isPropertyManagement()" in app_js
-    assert '<li data-property-management><a href="#/leases"' in index
-    assert "'property_management'" in terms
-    # not one of the Features switches: the company type decides
-    assert "feature_leases" not in app_js
+    assert "property_management" not in COMPANY_TYPES
+    r = client.put("/api/settings", json={"company_type": "property_management"})
+    assert r.status_code == 422, r.text
+    r = client.put("/api/settings", json=ON)
+    row = db_session.query(Settings).filter(Settings.key == "company_type").one()
+    row.value = "property_management"
+    db_session.commit()
+    assert client.get("/api/settings").json()["company_type"] == "real_estate"
+    assert terms_from_db(db_session).is_real_estate
+    assert client.get("/api/leases").status_code == 200
+
+
+def test_the_note_names_the_bills_that_keep_running(client, building):
+    le = _lease(
+        client,
+        customer_id=building["tenants"]["Acme Fence"]["id"],
+        start_date="2026-01-01",
+        monthly_rent="1000.00",
+        rent_item_id=building["rent"]["id"],
+    )
+    r = client.post(f"/api/leases/{le['id']}/billing", json={})
+    assert r.status_code == 200, r.text
+    feats = client.get("/api/settings/features").json()["features"]
+    note = {f["key"]: f["note"] for f in feats}["property_management"]
+    assert "1 monthly bill still runs" in note and "Recurring Invoices" in note
 
 
 def test_the_migration_adds_and_drops_the_two_tables(tmp_path):

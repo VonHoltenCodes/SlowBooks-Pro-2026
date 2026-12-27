@@ -147,7 +147,7 @@ const LeasesPage = {
     // A fixed increase every year on the start date's anniversary, through
     // the end of the term: replaces the steps on the form (nothing is saved
     // until Save Lease).
-    fillAnnualSteps() {
+    async fillAnnualSteps() {
         const form = $('#lease-steps').closest('form');
         const start = form.start_date.value, end = form.end_date.value;
         const rent = parseFloat(form.monthly_rent.value);
@@ -155,7 +155,7 @@ const LeasesPage = {
             toast('Enter the start, the end and the monthly rent first.', 'error');
             return;
         }
-        const pct = parseFloat(prompt('Increase each year, in percent', '3'));
+        const pct = parseFloat(await askText('Increase each year, in percent', '3'));
         if (!(pct > 0)) return;
         const rows = [];
         let current = rent;
@@ -211,7 +211,7 @@ const LeasesPage = {
     },
 
     async remove(id) {
-        if (!confirm('Delete this lease? A tenant who left gets a move-out date instead, which keeps the lease on past rent rolls.')) return;
+        if (!(await askConfirm('Delete this lease? A tenant who left gets a move-out date instead, which keeps the lease on past rent rolls.', { danger: true }))) return;
         try {
             await API.del(`/leases/${id}`);
             toast('Lease deleted');

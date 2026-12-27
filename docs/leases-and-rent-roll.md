@@ -2,15 +2,15 @@
 
 For a landlord, or a property manager keeping a property's books: each
 tenant's lease, what it pays and for how long, the monthly bill, and the
-rent roll a lender or a buyer asks for. A company set to the Property
-management company type has them; no other company sees them.
+rent roll a lender or a buyer asks for. They are the **Property Management**
+area of the Real Estate company type, off until a company turns it on.
 
 ## How it fits the books
 
 - **A property is a customer, each tenant a sub-customer under it** (#638).
   A tenant with no parent is read as its own property (a single-tenant
   building).
-- **A lease** (Customers & Sales → Leases) is the agreement with one tenant:
+- **A lease** (Property Management → Leases) is the agreement with one tenant:
   the unit or suite, its square feet, the lease type (gross, modified gross,
   triple net), the term (no end date: month to month), the starting monthly
   rent and the **rent steps** after it, the monthly **recoveries** billed on
@@ -39,7 +39,7 @@ date instead, which keeps the lease on past rent rolls.
 
 ## The rent roll
 
-Leases → Rent Roll, as of any date, grouped by property:
+Property Management → Rent Roll, as of any date, grouped by property:
 
 | Column | What it is |
 |---|---|
@@ -65,12 +65,14 @@ keeps the leases whose term ends in the window. **Export CSV** downloads it.
 - `GET /api/leases/rent-roll` (`as_of`, `property_id`, `include_ended`,
   `expiring_within_days`, `format=json|csv`)
 
-Leases and the rent roll belong to a **Property management** company
-(Settings → Company → Company Type, beside Business, Nonprofit and
-Construction). Every other company type never shows them, and the API
-answers 409. A company switched away from Property management keeps its
-leases as entered, and a lease's monthly bill, an ordinary recurring
-invoice, keeps running.
+Leases and the rent roll are for a **Real Estate** company (Settings →
+Company → Company Type) that ticks **Property Management** under Settings →
+Company → Features. The other Real Estate area there, Brokerage, is a switch
+of its own: turn on either, both or neither. Anywhere else, and while the
+switch is off, the pages are hidden and the API answers 409. Turning it off
+keeps the leases as entered, and a lease's monthly bill, an ordinary
+recurring invoice, keeps running until it is paused under Recurring
+Invoices.
 
 ## Not yet
 
