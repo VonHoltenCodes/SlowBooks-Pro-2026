@@ -79,7 +79,7 @@ const CustomerRefunds = {
         if (!refunds.length) return '';
         return `<h4 style="margin:12px 0 8px;">Refunds</h4>
             <div class="table-container"><table><thead><tr>
-                <th scope="col">Date</th><th scope="col">Paid From</th><th scope="col">Check # or Reference</th><th scope="col" class="amount">Amount</th><th scope="col">Actions</th></tr></thead><tbody>
+                <th scope="col">Date</th><th scope="col">Paid From</th><th scope="col">Check # or Reference</th><th scope="col" class="amount">Amount</th><th scope="col" class="actions">Actions</th></tr></thead><tbody>
                 ${refunds.map(r => `<tr><td>${formatDate(r.date)}</td><td>${escapeHtml(r.account_name)}</td><td>${escapeHtml(r.reference)}</td>
                     <td class="amount">${formatCurrency(r.amount)}</td>
                     <td class="actions">${r.printable ? `<button type="button" class="btn btn-sm btn-secondary" onclick="window.open('/api/checks/print?transaction_id=${Number(r.id)}','_blank')">Print Check</button> ` : ''}<button type="button" data-destructive class="btn btn-sm btn-danger" onclick="CustomerRefunds.void('${kind}', ${Number(doc.id)}, ${Number(r.id)})">Void</button></td></tr>`).join('')}

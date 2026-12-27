@@ -59,7 +59,7 @@ const ReturnedChecks = {
             customer_fee_account_id: customerFee ? parseInt(form.customer_fee_account_id.value) || null : null,
         };
         try {
-            await API.post(`/payments/${Number(id)}/return`, body, '', { 'Idempotency-Key': ReturnedChecks._key });
+            await API.post(`/payments/${Number(id)}/return`, body, null, { 'Idempotency-Key': ReturnedChecks._key });
             toastPosted('Returned check recorded');
             PaymentsPage.view(id);
         } catch (err) {

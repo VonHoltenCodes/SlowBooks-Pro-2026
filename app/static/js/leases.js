@@ -156,7 +156,7 @@ const LeasesPage = {
                         <input name="move_out_date" type="date" value="${v(l.move_out_date)}">
                         <div class="lease-hint">Off the rent roll from this day; its last bill is through this day.</div></div>
                     <div class="form-group full-width"><label>Rent steps</label>
-                        <table id="lease-steps"><thead><tr><th scope="col">From</th><th scope="col" class="amount">Rent / mo</th><th scope="col"></th></tr></thead>
+                        <table id="lease-steps"><thead><tr><th scope="col">From</th><th scope="col" class="amount">Rent / mo</th><th scope="col" class="actions">Actions</th></tr></thead>
                             <tbody>${(l.steps || []).map(s => LeasesPage._stepRow(s.effective_date, s.monthly_rent)).join('')}</tbody></table>
                         <div class="btn-group" style="margin-top:6px;">
                             <button type="button" class="btn btn-sm btn-secondary" onclick="LeasesPage.addStep()">Add step</button>
@@ -219,7 +219,7 @@ const LeasesPage = {
     _stepRow(date, rent) {
         return `<tr><td><input type="date" name="step_date" value="${escapeHtml(date || '')}"></td>
             <td class="amount"><input type="number" class="money" step="any" name="step_rent" value="${escapeHtml(rent === undefined || rent === null ? '' : String(rent))}"></td>
-            <td><button type="button" class="btn btn-sm btn-secondary" onclick="this.closest('tr').remove(); LeasesPage.preview()" aria-label="Remove step">&times;</button></td></tr>`;
+            <td class="actions"><button type="button" class="btn btn-sm btn-secondary" onclick="this.closest('tr').remove(); LeasesPage.preview()" aria-label="Remove step">&times;</button></td></tr>`;
     },
 
     addStep() {
