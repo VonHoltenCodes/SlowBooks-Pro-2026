@@ -778,3 +778,28 @@ def test_an_upgraded_file_keeps_its_closed_period(tmp_path):
 
 def test_the_same_on_postgresql(postgres_url):  # noqa: F811
     _walk(postgres_url)
+
+
+def test_a_statement_that_writes_is_never_pointed_at_the_reading(db_session):
+    from app.services.cash_basis import reading
+
+    """Only what reads is given the reading. A write that names the ledger's
+    table goes to the table, whatever options ride on it."""
+    seen = []
+
+    @sa.event.listens_for(db_session.get_bind(), "before_cursor_execute")
+    def _note(conn, cursor, statement, parameters, context, executemany):
+        seen.append(statement)
+
+    try:
+        db_session.execute(
+            sa.text(
+                "UPDATE transaction_lines SET description = description WHERE 1 = 0"
+            ),
+            execution_options=reading(READ_CASH),
+        )
+    finally:
+        sa.event.remove(db_session.get_bind(), "before_cursor_execute", _note)
+    written = [s for s in seen if s.lstrip().upper().startswith("UPDATE")]
+    assert written and all("transaction_lines" in s for s in written)
+    assert not any("sbp_cash" in s for s in written)

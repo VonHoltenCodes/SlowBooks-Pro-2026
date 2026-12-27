@@ -28,6 +28,7 @@ _TABLE = re.compile(r"\btransaction_lines\b")
 _READS = re.compile(
     r"\s*(SELECT|WITH|PRAGMA|EXPLAIN|SHOW|SET|SAVEPOINT|RELEASE)\b", re.IGNORECASE
 )
+_ASKS = re.compile(r"\s*(SELECT|WITH)\b", re.IGNORECASE)
 _KEPT = "cash_reading"  # Connection.info: the temporary table that is current
 _NUMBER = "cash_reading_number"
 
@@ -76,7 +77,9 @@ def register(option: str, cash: str) -> None:
     @event.listens_for(Engine, "before_cursor_execute", retval=True)
     def _read(conn, cursor, statement, parameters, context, executemany):
         if context is not None and context.execution_options.get(option) == cash:
-            if _TABLE.search(statement):
+            # only what reads: a statement that writes ledger lines is
+            # never pointed at the reading, whatever options it carries
+            if _ASKS.match(statement) and _TABLE.search(statement):
                 statement = _TABLE.sub(_kept(conn, cursor), statement)
         elif _KEPT in conn.info and not _READS.match(statement):
             _forget(conn)
