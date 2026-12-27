@@ -840,7 +840,10 @@ def test_the_customer_pages_invoice_rows_open_from_the_keyboard(
         page.wait_for_function(MODAL_SHOWN)
         settle(page, handled)
         links = page.evaluate(
+            # the rows of the invoice list; Account history (#1391) names the
+            # same invoices in a list of its own, above
             """() => [...document.querySelectorAll('#modal a[href^="#/invoices/"]')]
+                .filter(a => !a.closest('.cust-history'))
                 .map(a => [a.getAttribute('href'), a.textContent.trim()])"""
         )
         assert len(links) >= 3, links
@@ -848,7 +851,7 @@ def test_the_customer_pages_invoice_rows_open_from_the_keyboard(
         inv = company.get(f"/api/invoices/{href.rsplit('/', 1)[1]}").json()
         assert text == inv["invoice_number"]  # named by the number
         # Enter on the link opens the invoice at its address; Back returns
-        page.focus(f'#modal a[href="{href}"]')
+        page.focus(f'#modal a[href="{href}"]:not(.cust-history a)')
         page.keyboard.press("Enter")
         page.wait_for_function(AT, arg=href)
         page.wait_for_function(
@@ -859,7 +862,9 @@ def test_the_customer_pages_invoice_rows_open_from_the_keyboard(
         page.wait_for_function(AT, arg=f"#/customers/{books['customer']}")
         page.wait_for_function(MODAL_SHOWN)
         settle(page, handled)
-        assert page.locator(f'#modal a[href="{href}"]').count() == 1
+        assert (
+            page.locator(f'#modal a[href="{href}"]:not(.cust-history a)').count() == 1
+        )
         # and the link left has the focus back (review: as a report's row)
         assert (
             page.evaluate("() => document.activeElement.dataset.rowKey")

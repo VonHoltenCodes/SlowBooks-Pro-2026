@@ -84,7 +84,7 @@ test('saving sends the fees that were entered, once, with the key', async () => 
     assert.deepEqual(plain(seen.posts), [['/payments/5/return', {
         date: '2026-03-20', bank_account_id: null, bank_fee: 12, bank_fee_account_id: 3,
         customer_fee: null, customer_fee_account_id: null,
-    }, '', { 'Idempotency-Key': 'key-1' }]]);
+    }, null, { 'Idempotency-Key': 'key-1' }]]);
     assert.deepEqual(seen.viewed, [5]);
 });
 
