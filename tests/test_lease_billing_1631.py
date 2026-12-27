@@ -614,3 +614,65 @@ def test_the_form_shows_the_first_and_the_last_bill(client, building):
     r = client.post(url, json={**body, "end_date": "2026-12-31"})
     assert r.status_code == 422
     assert client.get("/api/leases").json() == []
+
+
+# -- nothing after the lease ends -------------------------------------------
+
+
+def test_no_month_is_billed_for_a_move_out_on_its_first_day(
+    client, building, db_session
+):
+    """A whole month was billed on the move-out day."""
+    by_day = _billed(client, building, move_out_date="2027-03-01")
+    made = _run(db_session, D(2027, 6, 1))
+    assert _amounts(made)[2:] == [("2027-03-01", "32.26")]  # that one day
+    assert by_day["id"]
+    whole = _billed(
+        client,
+        building,
+        tenant="Corner Auto",
+        prorate=False,
+        move_out_date="2027-03-01",
+    )
+    assert _amounts(_run(db_session, D(2027, 6, 1))) == [
+        ("2027-01-01", "1000.00"),
+        ("2027-02-01", "1000.00"),
+    ]
+    p = _ok(
+        client.post(
+            "/api/leases/billing-preview",
+            json={
+                "start_date": "2027-01-01",
+                "move_out_date": "2027-03-01",
+                "monthly_rent": "1000.00",
+                "prorate": False,
+            },
+        )
+    )
+    assert p["last"]["last_day"] == "2027-02-28"
+    now = _ok(client.get(f"/api/leases/{whole['id']}"))
+    assert now["billing_state"] == "ended"
+
+
+def test_a_move_out_entered_after_the_months_bill_is_not_billed_on_and_says_so(
+    client, building, db_session
+):
+    le = _billed(client, building)
+    _run(db_session, D(2027, 3, 1))
+    out = _put(client, le, move_out_date="2027-03-10")
+    assert out["billing_state"] == "ended"
+    assert "Enter a credit memo" in out["billing_notes"][0]
+    assert _run(db_session, D(2027, 6, 1)) == []
+    # and it can't be set up for a day after the tenant left
+    gone = _lease(
+        client,
+        customer_id=building["tenants"]["Corner Auto"]["id"],
+        start_date="2027-01-01",
+        monthly_rent="1000.00",
+        rent_item_id=building["rent"]["id"],
+        move_out_date="2027-03-10",
+    )
+    r = client.post(
+        f"/api/leases/{gone['id']}/billing", json={"first_due": "2027-03-11"}
+    )
+    assert r.status_code == 409 and "nothing to bill" in r.json()["detail"]

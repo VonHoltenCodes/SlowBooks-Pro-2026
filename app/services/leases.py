@@ -595,6 +595,19 @@ def bill_on(lease: Lease, on: date) -> Bill:
     )
 
 
+def last_day_owed(lease: Lease) -> Optional[date]:
+    """The last day a lease with a move-out date is billed for; None while
+    the tenant is in. By the day it is the move-out day. A lease that owes
+    whole months owes the one it moves out in, but not a month that only
+    begins on the move-out day."""
+    out = lease.move_out_date
+    if out is None or lease.prorate:
+        return out
+    if out.day == 1 and out > lease.start_date:
+        return out - timedelta(days=1)
+    return _month_end(out)
+
+
 def _charge(lease: Lease, first: date, last: date, monthly) -> Decimal:
     """What `first` to `last`, inside one month, come to at `monthly(day)` a
     month. Counted from the tenant's first day in the month, less what the
@@ -657,7 +670,7 @@ def preview(lease: Lease) -> dict:
     """The first and the last bill of a lease as it stands on the form, for
     the person to read before it is saved. The last is the one with the
     move-out day, or the term's last day; None for month to month."""
-    end = lease.move_out_date or lease.end_date
+    end = last_day_owed(lease) or lease.end_date
     first = bill_on(lease, lease.start_date)
     last = None
     if end is not None and end >= lease.start_date:
@@ -714,7 +727,8 @@ def set_up_billing(
                 detail=f"The first bill ({_day(first_due)}) can't be dated before "
                 f"the lease starts ({_day(lease.start_date)}).",
             )
-        if lease.move_out_date is not None and first_due > lease.move_out_date:
+        owed_to = last_day_owed(lease)
+        if owed_to is not None and first_due > owed_to:
             raise HTTPException(
                 status_code=409,
                 detail=f"The tenant moved out on {_day(lease.move_out_date)}, before "
@@ -760,7 +774,7 @@ def sync_billing(lease: Lease, start_before: Optional[date] = None) -> None:
             rec.start_date = lease.start_date.replace(day=1)
             lease.billed_through = None
     rec.customer_id = lease.customer_id
-    rec.end_date = lease.move_out_date
+    rec.end_date = last_day_owed(lease)
     if ended and billing_state(lease) != "ended":
         rec.is_active = True
     _set_lines(rec, lease, rec.next_due)
@@ -870,15 +884,13 @@ def billed_so_far(lease: Lease) -> Optional[Decimal]:
     rec = lease.recurring_invoice
     if rec is None or not rec.invoices_created or lease.billed_through is None:
         return None
-    owed = ZERO
+    owed, owed_to = ZERO, last_day_owed(lease)
     month = rec.start_date.replace(day=1)
     while month <= lease.billed_through:
         first = max(month, lease.start_date)
         last = min(_month_end(month), lease.billed_through)
-        if lease.move_out_date is not None and (
-            lease.prorate or lease.move_out_date < first
-        ):
-            last = min(last, lease.move_out_date)
+        if owed_to is not None:
+            last = min(last, owed_to)
         if first <= last:
             owed += _charge(lease, first, last, lambda day: rent_on(lease, day))
             owed += _charge(

@@ -252,14 +252,14 @@ const LeasesPage = {
             toast(id ? 'Lease saved' : 'Lease created');
             closeModal();
             App.navigate('#/leases');
-            LeasesPage._say(saved);
+            await LeasesPage._say(saved);
         } catch (err) { toast(err.message, 'error'); }
     },
 
     // What a save means for the billing, in a box that waits to be read.
-    _say(lease) {
+    async _say(lease) {
         const notes = lease.billing_notes || [];
-        if (notes.length) sayNotice(notes.join(' '));
+        if (notes.length) await sayNotice(notes.join(' '));
     },
 
     // Asks for the first bill's date: a tenant already in was billed some
