@@ -10,6 +10,7 @@ tests/test_browser_keyboard.py.
 """
 
 import re
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1285,3 +1286,20 @@ def test_the_search_shortcut_is_inert_over_a_dialog():
     block = block[: block.index("search.focus()")]
     assert "if (overlay && !overlay.classList.contains('hidden'))" in block
     assert "return; }" in block
+
+
+def test_a_covering_layer_keeps_focus_whatever_the_browser_tabs_to():
+    """#1736: with Full Keyboard Access off, as macOS ships, WebKit's Tab
+    passes over buttons and links, and left first-run Setup and the splash
+    for the search box under them. One guard, in utils.js, for both."""
+    assert "keepFocusOn(() => {" in _src("bootstrap.js")
+    assert "keepFocusOn(function () {" in _src("auth.js")
+    for name in ("auth.js", "bootstrap.js"):
+        assert not re.search(r"key !== ['\"]Tab['\"]", _src(name)), name
+    r = subprocess.run(
+        ["node", "--test", str(ROOT / "tests" / "js" / "keep_focus_on_1736.test.cjs")],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert r.returncode == 0, r.stdout + r.stderr

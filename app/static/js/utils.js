@@ -1942,6 +1942,65 @@ function modalKeydown(e) {
 }
 document.addEventListener('keydown', modalKeydown);
 
+// Whether `el` is behind something: the point at its middle belongs to
+// another part of the page. One out of the window's view counts as behind.
+function _isCovered(el) {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return !hit || !el.contains(hit);
+}
+
+// Keeps the keyboard on a layer that covers the page and is not a dialog:
+// the splash (bootstrap.js), sign-in and first-run Setup (auth.js).
+// `layer()` answers with its element while it is up and on top, else null.
+//
+// The browser's own Tab walks the layer, and is turned round at its first
+// and last stop. That alone left a hole on a Mac (#1736): with Full
+// Keyboard Access off, as macOS ships, WebKit's Tab passes over buttons and
+// links, so it never stopped on a first or last stop that is one, and went
+// on to the search box under the layer. So focus that lands on something
+// the layer covers is sent back as it lands: after a Tab to the stop next
+// along from where it was (a button takes focus from a script whatever the
+// setting), else to where it was. What opens over the layer keeps its focus.
+function keepFocusOn(layer) {
+    let tab = null;  // the Tab now down: which way, and where it was pressed
+    document.addEventListener('keydown', (e) => {
+        tab = e.key === 'Tab' ? { back: e.shiftKey, from: document.activeElement } : null;
+    }, true);
+    document.addEventListener('keyup', () => { tab = null; }, true);
+    document.addEventListener('keydown', (e) => {
+        const el = e.key === 'Tab' ? layer() : null;
+        if (!el) return;
+        const at = document.activeElement;
+        // a dialog open under the layer took this Tab (modalKeydown), and
+        // the focus it moved has been sent back already, below
+        if (e.defaultPrevented && el.contains(at)) return;
+        const stops = _tabStops(el, null);
+        if (!stops.length) return;
+        const first = stops[0], last = stops[stops.length - 1];
+        if (el.contains(at) && at !== (e.shiftKey ? first : last)) return;
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+    });
+    document.addEventListener('focusin', (e) => {
+        const el = layer();
+        if (!el || el.contains(e.target) || !_isCovered(e.target)) return;
+        const from = [tab && tab.from, e.relatedTarget].find(n => n && el.contains(n));
+        const stops = _tabStops(el, from);
+        if (!tab) {
+            const to = from || stops[0];
+            if (to) to.focus({ preventScroll: true });
+            return;
+        }
+        const after = (s) => from && s !== from
+            && !!(from.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING);
+        const to = tab.back
+            ? (from && stops.filter(s => s !== from && !after(s)).pop()) || stops[stops.length - 1]
+            : stops.find(after) || stops[0];
+        if (to) _tabTo(to);
+    }, true);
+}
+
 function statusBadge(status) {
     return `<span class="badge badge-${status}">${status}</span>`;
 }

@@ -893,7 +893,9 @@ jobs:
           # test_migration_trust_rules_1696.py).
           # 628 with the browser module
           # test_browser_picker_finds_older_1848.py.
-          MAX_SKIPS: "628"
+          # 629 with the browser module
+          # test_browser_tab_covering_layer_1736.py.
+          MAX_SKIPS: "629"
         run: |
           total=0
           for f in shards/*/skips.txt; do
