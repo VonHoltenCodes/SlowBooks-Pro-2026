@@ -7,6 +7,8 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+**Windows: the PDF libraries come from MSYS2's UCRT64 set.** The Windows app takes Pango and the libraries under it from MSYS2, which removed Pango from its older MINGW64 set on 2026-12-27, so the build could no longer be made. They now come from the UCRT64 set, built on the same C runtime as the Python the app runs on. GLib stays at 2.90.2. Nothing changes in how a PDF is made or printed.
+
 ### v2.33.6 — An expense entered for a 1099 vendor counts on the 1099
 
 **An expense entered for a 1099 vendor counts on the 1099 (#1814, @mseanbonner).** The 1099-NEC, the 1096 and the 1099 Summary added up a vendor's bill payments and register entries, and left out what was entered with Enter Expense. So a contractor paid $2,600 from Checking that way showed $0 and got no form. An expense now counts by its expense and cost-of-goods lines, as a register entry does, unless it was paid from a credit card account, which the card processor reports on a 1099-K. A voided one is left out. **Before you file for 2026**, look at the 1099 Summary again if you enter 1099 vendors' payments with Enter Expense; if you filed an earlier year from these forms, ask your accountant whether a correction is needed.
