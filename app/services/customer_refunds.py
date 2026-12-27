@@ -37,12 +37,9 @@ from app.models.credit_memos import CreditMemo, CreditMemoStatus
 from app.models.payments import Payment
 from app.models.transactions import (
     BASIS_BOTH,
-    BASIS_CASH,
-    READ_ALL,
     Transaction,
     TransactionLine,
 )
-from app.services import cash_basis
 from app.services.accounting import (
     _q,
     all_lines,
@@ -256,71 +253,6 @@ def refuse_foreign(db: Session, doc, doing: str) -> None:
         )
 
 
-def _cash_lines(db: Session, kind: str, doc, amount: Decimal, ar_id: int, memo: str):
-    """The refund as the cash basis reads it."""
-    if kind == PAYMENT_REFUND:
-        # Only what this payment still holds as Unapplied Cash Payment Income
-        # is taken back: one that came in through an import's entry never
-        # counted there, and its credit to A/R reads the same on both bases.
-        counted = min(amount, _unapplied_income_of(db, doc))
-        shares = (
-            [{"account_id": cash_basis.unapplied_income_id(db), "amount": -counted}]
-            if counted > 0
-            else []
-        )
-    else:
-        lines = cash_basis.document_lines(db, ("credit_memo",), doc.id, ar_id)
-        total = sum((ln["amount"] for ln in lines), ZERO)
-        if total:
-            # by running total, so refunds in parts add up to the memo's own
-            # lines to the cent
-            prior = _recognized(db, live_refunds(db, kind, [doc.id]), ar_id)
-            shares = cash_basis.settle(lines, total, prior, -amount)
-        else:
-            shares = [
-                {"account_id": cash_basis.unapplied_income_id(db), "amount": -amount}
-            ]
-    return cash_basis._balanced_on(
-        [cash_basis._cash_line(s, memo) for s in shares], ar_id, memo
-    )
-
-
-def _unapplied_income_of(db: Session, payment: Payment) -> Decimal:
-    """The Unapplied Cash Payment Income this payment stands for now: what
-    its own entry holds there, less what its refunds took back."""
-    if not payment.transaction_id:
-        return ZERO
-    income_id = cash_basis.unapplied_income_id(db)
-    entries = [payment.transaction_id]
-    entries += [r.id for r in live_refunds(db, PAYMENT_REFUND, [payment.id])]
-    rows = (
-        db.query(TransactionLine.debit, TransactionLine.credit)
-        .filter(
-            TransactionLine.transaction_id.in_(entries),
-            TransactionLine.account_id == income_id,
-            TransactionLine.basis == BASIS_CASH,
-        )
-        .execution_options(**cash_basis.reading(READ_ALL))
-    )
-    return _q(sum((Decimal(str(c)) - Decimal(str(d)) for d, c in rows), ZERO))
-
-
-def _recognized(db: Session, refunds: list[Refund], ar_id: int) -> list[dict]:
-    """What earlier refunds of a credit memo took back on the cash basis,
-    netted by account and dimensions, credit-positive."""
-    netted: dict[tuple, dict] = {}
-    for r in refunds:
-        for ln in all_lines(db, r.id):
-            if ln.basis != BASIS_CASH or ln.account_id == ar_id:
-                continue
-            line = {k: getattr(ln, k) for k in cash_basis.DIMENSIONS}
-            entry = netted.setdefault(tuple(line.values()), {**line, "amount": ZERO})
-            entry["amount"] += Decimal(str(ln.credit or 0)) - Decimal(
-                str(ln.debit or 0)
-            )
-    return [e for e in netted.values() if e["amount"] != 0]
-
-
 def post_refund(
     db: Session, kind: str, document_id: int, data, allow_duplicate: bool = False
 ) -> Transaction:
@@ -399,7 +331,6 @@ def post_refund(
             "class_id": line_class,
         },
     ]
-    lines += _cash_lines(db, kind, doc, amount, ar_id, memo)
     txn = create_journal_entry(
         db,
         data.date,

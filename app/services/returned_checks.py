@@ -36,7 +36,7 @@ from app.models.invoices import Invoice, InvoiceStatus
 from app.models.items import Item, ItemType
 from app.models.payments import Payment
 from app.models.transactions import BASIS_BOTH, BASIS_CASH, Transaction
-from app.services import cash_basis, customer_refunds
+from app.services import customer_refunds
 from app.services.accounting import (
     _q,
     all_lines,
@@ -255,17 +255,15 @@ def _bank_account(
 
 def _taken_back(db: Session, payment: Payment) -> list[dict]:
     """The payment's entry reversed, its bank side aside: what it took off
-    Accounts Receivable, and its cash-basis lines with the invoice each one
-    recognized. A processing fee kept out of it (#1689) stays spent."""
+    Accounts Receivable. A processing fee kept out of it (#1689) stays
+    spent."""
     out = []
     for line in all_lines(db, payment.transaction_id):
-        if line.basis != BASIS_CASH and line.debit > 0:
-            continue  # the money, or the processing fee
+        if line.basis == BASIS_CASH or line.debit > 0:
+            continue  # an older version's cash line, the money, or the fee
         (back,) = reversing_lines([line])
-        if line.recognizes_invoice_id is not None:
-            back["recognizes_invoice_id"] = line.recognizes_invoice_id
         out.append(back)
-    owed = sum((back["debit"] for back in out if back["basis"] != BASIS_CASH), ZERO)
+    owed = sum((back["debit"] for back in out), ZERO)
     if _q(owed) != _q(payment.amount):
         # not the entry a payment posts: don't guess at the difference
         raise HTTPException(
@@ -537,10 +535,6 @@ def void_return(db: Session, payment_id: int) -> Optional[str]:
     for invoice, amount in applied:
         _set_balance(invoice, -amount)
     db.flush()
-    # The invoices may have been edited while the payment was off them, when
-    # its cash-basis lines were not rewritten as a paid invoice's are.
-    for invoice, _amount in applied:
-        cash_basis.recompute_invoice_cash_lines(db, invoice)
     fee = _fee_invoice(db, txn)
     if fee is None or fee.status == InvoiceStatus.VOID:
         return None

@@ -20,12 +20,6 @@ from app import db_definitions as defs
 from app.models.contacts import Customer, Vendor
 from app.models.invoices import Invoice
 from app.models.payments import Payment, PaymentAllocation
-from app.models.transactions import (
-    BASIS_CASH,
-    LEDGER_BASIS_OPTION,
-    READ_ALL,
-    TransactionLine,
-)
 from app.routes.reports.receivables import statement_activity
 from app.services import pdf_service, stored_figures
 from app.services.accounting import create_journal_entry, rebuild_stored_balances
@@ -322,9 +316,19 @@ def test_rows_a_program_wrote_read_the_same_everywhere(
     ]
     assert "Its balance due is $100.00" in named[0]["why"]
     assert "the payments and credits applied to it come to $100.00" in named[0]["why"]
-    # and the cash basis does not have the payment
-    cash = rows["cash_basis_lines"]["documents"]
-    assert [(d["type"], d["id"]) for d in cash] == [("payment", payment.id)]
+    # and the cash basis has the payment, though no line of ours says so
+    assert rows["cash_basis_lines"]["status"] == "pass"
+    cash = _ok(
+        client.get(
+            "/api/reports/profit-loss",
+            params={
+                "start_date": "2026-01-01",
+                "end_date": "2027-12-31",
+                "basis": "cash",
+            },
+        )
+    )
+    assert D(str(cash["total_income"])) == 100
 
 
 @pytest.mark.parametrize("stored", ["0", "-25"])
@@ -444,84 +448,36 @@ def test_a_past_day_leaves_the_stored_figures_out(client, db_session, seed_accou
         assert rows[key]["status"] == "not_checked", rows[key]
 
 
-# ── the cash-basis lines ─────────────────────────────────────────────────
+# ── the cash basis ────────────────────────────────────────────────────────
 
 
-def _cash_check(db):
-    row = _rows(db)["cash_basis_lines"]
-    return [(d["type"], d["id"], d["amount"]) for d in row["documents"]]
-
-
-def _cash_lines(db, payment_id):
-    txn_id = db.get(Payment, payment_id).transaction_id
-    return (
-        db.query(TransactionLine)
-        .filter(
-            TransactionLine.transaction_id == txn_id,
-            TransactionLine.basis == BASIS_CASH,
-        )
-        .execution_options(**{LEDGER_BASIS_OPTION: READ_ALL})
-        .all()
-    )
-
-
-def test_the_cash_basis_row(client, db_session, seed_accounts, seed_customer):
-    cid = seed_customer.id
-    inv = _invoice(client, cid, "2026-03-01", [{"rate": 100}], tax_rate=0.1)
-    p = _pay(client, cid, 60, [(inv["id"], 60)])
-    assert _cash_check(db_session) == []
-
-    # an application changed behind the payment: what it recognizes is stale
-    db_session.execute(text("UPDATE payment_allocations SET amount = 50"))
-    db_session.commit()
-    assert _cash_check(db_session) == [("payment", p["id"], 10.0)]
-    db_session.execute(text("UPDATE payment_allocations SET amount = 60"))
-
-    # the invoice's own entry counted on both bases: the income is there
-    # when billed and again when paid
-    entry = db_session.get(Invoice, inv["id"]).transaction_id
-    db_session.execute(
-        text("UPDATE transaction_lines SET basis = 'both' WHERE transaction_id = :t"),
-        {"t": entry},
-    )
-    db_session.commit()
-    assert [(k, i) for k, i, _ in _cash_check(db_session)] == [("invoice", inv["id"])]
-
-
-def test_an_invoice_a_program_posted_counted_twice_is_named(
+def test_an_invoice_a_program_posted_counts_once(
     client, db_session, seed_accounts, seed_customer
 ):
     """An invoice whose entry a program wrote under a source of its own keeps
-    its income on both bases, and the payment recognizes it on the cash
-    basis as well: cash income came out double with every other row clean."""
+    its income on both bases: the cash basis has it when it is paid, once."""
     cid = seed_customer.id
     inv = _invoice(client, cid, "2026-03-01", [{"rate": 100}])
     entry = db_session.get(Invoice, inv["id"]).transaction_id
-    db_session.execute(
-        text("UPDATE transactions SET source_type = 'import' WHERE id = :t"),
-        {"t": entry},
-    )
-    db_session.execute(
-        text("UPDATE transaction_lines SET basis = 'both' WHERE transaction_id = :t"),
-        {"t": entry},
-    )
+    for statement in (
+        "UPDATE transactions SET source_type = 'import' WHERE id = :t",
+        "UPDATE transaction_lines SET basis = 'both' WHERE transaction_id = :t",
+    ):
+        db_session.execute(text(statement), {"t": entry})
     db_session.commit()
     _pay(client, cid, 100, [(inv["id"], 100)])
-    named = _rows(db_session)["cash_basis_lines"]["documents"]
-    assert ("invoice", inv["id"]) in [(d["type"], d["id"]) for d in named], named
-    assert any("counted twice" in d["why"] for d in named)
-
-
-def test_a_payment_with_no_cash_lines_is_named(
-    client, db_session, seed_accounts, seed_customer
-):
-    cid = seed_customer.id
-    inv = _invoice(client, cid, "2026-03-01", [{"rate": 100}])
-    p = _pay(client, cid, 100, [(inv["id"], 100)])
-    for line in _cash_lines(db_session, p["id"]):
-        db_session.delete(line)
-    db_session.commit()
-    assert _cash_check(db_session) == [("payment", p["id"], 100.0)]
+    income = _ok(
+        client.get(
+            "/api/reports/profit-loss",
+            params={
+                "start_date": "2026-01-01",
+                "end_date": "2027-12-31",
+                "basis": "cash",
+            },
+        )
+    )["total_income"]
+    assert D(str(income)) == 100
+    assert _rows(db_session)["cash_basis_lines"]["status"] == "pass"
 
 
 # ── the pages ────────────────────────────────────────────────────────────

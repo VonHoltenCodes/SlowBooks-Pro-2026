@@ -1713,10 +1713,4 @@ def _import_qb_report(
             notes["unbalanced"] += " " + long_period_note(period)
         else:
             base["warnings"].append(long_period_note(period))
-    if not dry_run:
-        # the payments it created get their cash-basis lines now (#483); a
-        # dry run keeps no payments, and this pass is not part of its answer
-        from app.services.cash_basis import backfill_after_import
-
-        backfill_after_import(db)
     return base

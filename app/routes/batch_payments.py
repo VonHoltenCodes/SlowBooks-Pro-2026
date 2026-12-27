@@ -22,7 +22,6 @@ from app.services.accounting import (
     get_ar_account_id,
     get_undeposited_funds_id,
 )
-from app.services import cash_basis
 from app.services.closing_date import check_closing_date
 from app.services.undeposited_funds import refuse_inactive_deposit_account
 
@@ -209,14 +208,6 @@ def create_batch_payment(data: BatchPaymentCreate, db: Session = Depends(get_db)
                     "description": f"Batch payment from {customer.name}",
                 },
             ]
-            # the cash-basis reading of the payment (#483)
-            journal_lines += cash_basis.customer_payment_cash_lines(
-                db,
-                ar_id,
-                applied_home,
-                Decimal("0"),
-                f"Batch payment from {customer.name}",
-            )
             txn = create_journal_entry(
                 db,
                 txn_date,

@@ -11,7 +11,7 @@ import pytest
 from decimal import Decimal
 
 # every figure stored is its definition at the end of each test (#1843)
-pytestmark = pytest.mark.usefixtures("imported_figures_agree")
+pytestmark = pytest.mark.usefixtures("figures_agree")
 
 INVOICE_IIF = (
     "!TRNS\tTRNSID\tTRNSTYPE\tDATE\tACCNT\tNAME\tAMOUNT\tDOCNUM\tTERMS\n"

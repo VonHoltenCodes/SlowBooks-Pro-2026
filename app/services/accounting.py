@@ -192,16 +192,24 @@ def reversing_lines(lines) -> list[dict]:
 
 
 def all_lines(db: Session, transaction_id: int) -> list[TransactionLine]:
-    """Every line of an entry, whatever its basis (#483). The session reads
-    the accrual lines by default; a void that copies the entry it reverses,
-    or a repair, must see the cash lines too."""
-    return (
+    """Every line posted in an entry, whatever its basis (#483). The session
+    reads the accrual lines by default; a void that copies the entry it
+    reverses, or a repair, must see a journal entry's cash lines too. The
+    cash lines an older version wrote in a payment's entry are not its
+    postings: what the payment recognizes is worked out (#1843), and what a
+    closed period was filed with, cash_filing reverses."""
+    from app.db_definitions import CASH_DERIVED_SOURCES
+
+    lines = (
         db.query(TransactionLine)
         .filter(TransactionLine.transaction_id == transaction_id)
         .order_by(TransactionLine.id)
         .execution_options(**{LEDGER_BASIS_OPTION: READ_ALL})
         .all()
     )
+    if lines and lines[0].transaction.source_type in CASH_DERIVED_SOURCES:
+        return [ln for ln in lines if ln.basis != BASIS_CASH]
+    return lines
 
 
 def apply_balance_deltas(db: Session, deltas: dict) -> None:

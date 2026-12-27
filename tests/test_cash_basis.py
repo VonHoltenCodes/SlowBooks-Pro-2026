@@ -1,8 +1,8 @@
 """Reports on a cash basis, step 1 (#483, docs/design/cash-basis.md).
 
-Every ledger line carries a basis; a payment writes the cash recognition
-of what it collected into its own entry; the P&L and Balance Sheet read
-one basis. The invariant every scenario proves, in the cash view:
+Every ledger line carries a basis; what a payment recognizes is worked out
+from the documents it paid (#1843); the P&L and Balance Sheet read one
+basis. The invariant every scenario proves, in the cash view:
 
     net income = change in cash + change in other assets
                  − change in liabilities − change in equity (ex net income)
@@ -13,7 +13,7 @@ with A/R and A/P at zero, and the accrual reading unchanged from before.
 from decimal import Decimal
 from pathlib import Path
 
-from sqlalchemy import text
+import pytest
 
 from app.models.transactions import (
     BASIS_ACCRUAL,
@@ -21,9 +21,12 @@ from app.models.transactions import (
     BASIS_CASH,
     LEDGER_BASIS_OPTION,
     READ_ALL,
+    READ_CASH,
     Transaction,
     TransactionLine,
 )
+
+pytestmark = pytest.mark.usefixtures("cash_reading_agrees")
 
 ROOT = Path(__file__).resolve().parents[1]
 D = Decimal
@@ -224,12 +227,14 @@ def _assert_cash_invariant(client, start, end):
 
 def _each_entry_balances_on_every_basis(db_session):
     for txn in db_session.query(Transaction).all():
-        lines = (
-            db_session.query(TransactionLine)
+        lines = [
+            ln
+            for basis in (READ_ALL, READ_CASH)
+            for ln in db_session.query(TransactionLine)
             .filter(TransactionLine.transaction_id == txn.id)
-            .execution_options(**{LEDGER_BASIS_OPTION: READ_ALL})
+            .execution_options(**{LEDGER_BASIS_OPTION: basis})
             .all()
-        )
+        ]
         for basis in (None, BASIS_ACCRUAL, BASIS_CASH):
             chosen = [ln for ln in lines if basis is None or ln.basis == basis]
             out = sum((D(str(ln.debit)) - D(str(ln.credit)) for ln in chosen), D("0"))
@@ -293,7 +298,7 @@ def test_invoice_paid_in_two_parts_recognizes_each_part_when_it_lands(
         ln
         for ln in db_session.query(TransactionLine)
         .filter(TransactionLine.transaction_id == pay_txn.id)
-        .execution_options(**{LEDGER_BASIS_OPTION: READ_ALL})
+        .execution_options(**{LEDGER_BASIS_OPTION: READ_CASH})
         .all()
         if ln.basis == BASIS_CASH
     ]
@@ -306,12 +311,12 @@ def test_invoice_paid_in_two_parts_recognizes_each_part_when_it_lands(
     assert by_account[seed_accounts["1100"].id] == D("-810.00")
     db_session.expire_all()
     assert D(str(seed_accounts["4000"].balance)) == D("1000.00")
-    # the default reading of the payment's entry hides the cash lines
+    # nothing of it is written: the payment's entry holds its own two lines
     assert all(
         ln.basis == BASIS_BOTH
-        for ln in db_session.query(TransactionLine).filter(
-            TransactionLine.transaction_id == pay_txn.id
-        )
+        for ln in db_session.query(TransactionLine)
+        .filter(TransactionLine.transaction_id == pay_txn.id)
+        .execution_options(**{LEDGER_BASIS_OPTION: READ_ALL})
     )
 
 
@@ -330,9 +335,6 @@ def test_a_discount_line_is_prorated_as_a_debit():
     by = {s["account_id"]: s["amount"] for s in shares}
     assert by[2] < 0 and by[1] > 0
     assert cash_basis.prorate(lines, D("0"), D("150.03")) == []
-    debit = cash_basis._cash_line({"account_id": 2, "amount": D("-25.00")}, "m")
-    assert debit["debit"] == D("25.00") and debit["credit"] == 0
-    assert debit["basis"] == "cash"
 
 
 # ---------------------------------------------------------------------------
@@ -408,19 +410,21 @@ def test_voiding_the_payment_takes_the_cash_income_back(
     assert D(str(_pl(client, "2026-07-01", "2026-07-31")["net_income"])) == 0
     assert D(str(_pl(client, "2026-07-01", "2026-07-31", "cash")["net_income"])) == 0
     _each_entry_balances_on_every_basis(db_session)
-    # the void copied every line of the payment's entry, basis and all
+    # the void turned the payment's two lines round; neither it nor the
+    # payment recognizes anything
     void_txn = (
         db_session.query(Transaction)
         .filter(Transaction.source_type == "payment_void")
         .one()
     )
-    bases = sorted(
-        ln.basis
-        for ln in db_session.query(TransactionLine)
-        .filter(TransactionLine.transaction_id == void_txn.id)
-        .execution_options(**{LEDGER_BASIS_OPTION: READ_ALL})
-    )
-    assert bases == ["both", "both", "cash", "cash"]
+    for basis in (READ_ALL, READ_CASH):
+        bases = [
+            ln.basis
+            for ln in db_session.query(TransactionLine)
+            .filter(TransactionLine.transaction_id == void_txn.id)
+            .execution_options(**{LEDGER_BASIS_OPTION: basis})
+        ]
+        assert bases == ["both", "both"]
 
 
 # ---------------------------------------------------------------------------
@@ -554,63 +558,6 @@ def test_the_month_columns_follow_the_basis(client, seed_accounts, seed_customer
 # ---------------------------------------------------------------------------
 
 
-def test_the_backfill_tags_and_writes_once(
-    client, db_session, seed_accounts, seed_customer
-):
-    from app.services import cash_basis
-
-    cust = seed_customer.id
-    vendor = _vendor(client)
-    labor = _item(client, "Labor", "4100")
-    inv = _invoice(
-        client,
-        cust,
-        "2026-03-01",
-        [{"rate": 1000}, {"rate": 500, "item_id": labor["id"]}],
-        0.08,
-    )
-    _payment(client, cust, "2026-03-10", 810, [(inv["id"], 810)])
-    _payment(client, cust, "2026-03-12", 100)  # a prepayment
-    other = _invoice(client, cust, "2026-03-15", [{"rate": 50}])
-    voided = _payment(client, cust, "2026-03-16", 50, [(other["id"], 50)])
-    client.post(f"/api/payments/{voided['id']}/void")
-    bill = _bill(
-        client,
-        vendor["id"],
-        "2026-03-05",
-        [{"rate": 175, "account_id": _account_id(client, "6000")}],
-    )
-    _bill_payment(client, vendor["id"], "2026-03-20", 75, [(bill["id"], 75)])
-
-    expected_pl = _pl(client, "2026-03-01", "2026-03-31", "cash")
-    expected_bs = _bs(client, "2026-03-31", "cash")
-    assert cash_basis.pending_backfill(db_session) is False
-
-    # the file as a build before #483 left it: no cash lines, every line both
-    db_session.execute(text("DELETE FROM transaction_lines WHERE basis = 'cash'"))
-    db_session.execute(text("UPDATE transaction_lines SET basis = 'both'"))
-    db_session.commit()
-    assert cash_basis.pending_backfill(db_session) is True
-    assert _pl(client, "2026-03-01", "2026-03-31", "cash") != expected_pl
-
-    done = cash_basis.backfill(db_session)
-    assert done["payments"] == 2 and done["bill_payments"] == 1 and done["tagged"] > 0
-    assert cash_basis.pending_backfill(db_session) is False
-    assert _pl(client, "2026-03-01", "2026-03-31", "cash") == expected_pl
-    assert _bs(client, "2026-03-31", "cash") == expected_bs
-    _assert_cash_invariant(client, "2026-03-01", "2026-03-31")
-    _each_entry_balances_on_every_basis(db_session)
-
-    # a second run writes nothing
-    assert cash_basis.backfill(db_session) == {
-        "tagged": 0,
-        "payments": 0,
-        "bill_payments": 0,
-        "failed": 0,
-    }
-    assert _pl(client, "2026-03-01", "2026-03-31", "cash") == expected_pl
-
-
 def test_the_migration_adds_the_column_and_walks_back(tmp_path):
     from alembic import command
     from alembic.config import Config
@@ -629,7 +576,7 @@ def test_the_migration_adds_the_column_and_walks_back(tmp_path):
     cols = {c["name"]: c for c in inspect(engine).get_columns("transaction_lines")}
     assert "basis" in cols and cols["basis"]["nullable"] is False
     assert "both" in str(cols["basis"]["default"])
-    # the backfill's lookup by source is indexed (review: 189 s for 8,000)
+    # the lookup by source is indexed (189 s for 8,000 payments without)
     assert script.get_revision(INDEX_REVISION).down_revision == REVISION
     indexes = {i["name"]: i for i in inspect(engine).get_indexes("transactions")}
     assert indexes["ix_transactions_source"]["column_names"] == [
@@ -666,94 +613,17 @@ def test_the_books_invariants_scenario_holds_on_the_cash_basis(
 
 
 # ---------------------------------------------------------------------------
-# review (Trent, #572): backfill isolation and batching, delete guards, the
-# A/R note, the accountant's package, importers
+# delete guards, the A/R note, the accountant's package, importers (#572)
 # ---------------------------------------------------------------------------
-
-
-def _strip_cash_lines(db_session):
-    """The file as a build before #483 left it."""
-    db_session.execute(text("DELETE FROM transaction_lines WHERE basis = 'cash'"))
-    db_session.execute(text("UPDATE transaction_lines SET basis = 'both'"))
-    db_session.commit()
-
-
-def test_a_broken_payment_is_skipped_and_named_not_fatal(
-    client, db_session, seed_accounts, seed_customer, monkeypatch, caplog
-):
-    from app.models.payments import Payment
-    from app.services import cash_basis
-
-    cust = seed_customer.id
-    ids = []
-    for day in ("2026-03-10", "2026-03-11", "2026-03-12"):
-        inv = _invoice(client, cust, "2026-03-01", [{"rate": 100}])
-        ids.append(_payment(client, cust, day, 100, [(inv["id"], 100)])["id"])
-    _strip_cash_lines(db_session)
-    broken = db_session.get(Payment, ids[1])
-    broken_entry = broken.transaction_id
-
-    real = cash_basis.append_cash_lines
-
-    def flaky(db, txn, lines):
-        real(db, txn, lines)  # the half-written rows must go with the savepoint
-        if txn.id == broken_entry:
-            raise RuntimeError("deliberately broken payment")
-        return len(lines)
-
-    monkeypatch.setattr(cash_basis, "append_cash_lines", flaky)
-    with caplog.at_level("ERROR", logger=cash_basis.log.name):
-        done = cash_basis.backfill(db_session)
-
-    assert done["payments"] == 2 and done["failed"] == 1
-    assert any(f"payment {broken.id}" in r.getMessage() for r in caplog.records), [
-        r.getMessage() for r in caplog.records
-    ]
-    cash_lines = (
-        db_session.query(TransactionLine.transaction_id)
-        .filter(TransactionLine.basis == BASIS_CASH)
-        .execution_options(**{LEDGER_BASIS_OPTION: READ_ALL})
-        .distinct()
-        .all()
-    )
-    assert broken_entry not in {t for (t,) in cash_lines}
-    assert len(cash_lines) == 2
-
-    # fixed, the next run picks the payment up
-    monkeypatch.setattr(cash_basis, "append_cash_lines", real)
-    again = cash_basis.backfill(db_session)
-    assert (again["payments"], again["failed"]) == (1, 0)
-    _each_entry_balances_on_every_basis(db_session)
-
-
-def test_the_backfill_commits_as_it_goes(
-    client, db_session, seed_accounts, seed_customer, monkeypatch
-):
-    from app.services import cash_basis
-
-    cust = seed_customer.id
-    for day in range(10, 15):
-        inv = _invoice(client, cust, "2026-03-01", [{"rate": 10}])
-        _payment(client, cust, f"2026-03-{day}", 10, [(inv["id"], 10)])
-    _strip_cash_lines(db_session)
-
-    commits = []
-    real_commit = db_session.commit
-    monkeypatch.setattr(
-        db_session, "commit", lambda: (commits.append(1), real_commit())[1]
-    )
-    monkeypatch.setattr(cash_basis, "BACKFILL_BATCH", 2)
-    done = cash_basis.backfill(db_session)
-    assert done["payments"] == 5
-    # the tags, two batches of two, and the closing commit
-    assert len(commits) >= 4
 
 
 def test_an_account_with_only_cash_lines_cannot_be_deleted(
     client, db_session, seed_accounts, seed_customer
 ):
     cust = seed_customer.id
-    _payment(client, cust, "2026-03-12", 80)  # a prepayment: 4950 gets cash lines only
+    _payment(
+        client, cust, "2026-03-12", 80
+    )  # a prepayment: on 4950 on the cash basis only
     unapplied = _account_id(client, "4950")
     on_accrual = (
         db_session.query(TransactionLine)
@@ -917,9 +787,8 @@ def test_the_accountants_package_follows_the_company_basis(
     assert manifest["basis"] == "cash"
 
 
-def test_an_iif_import_gives_its_payments_cash_lines(client, db_session, seed_accounts):
+def test_an_iif_import_reads_right_on_the_cash_basis(client, db_session, seed_accounts):
     from app.models.payments import Payment
-    from app.services import cash_basis
     from app.services.iif_import import import_all
 
     iif = (
@@ -937,8 +806,6 @@ def test_an_iif_import_gives_its_payments_cash_lines(client, db_session, seed_ac
     result = import_all(db_session, iif)
     assert result["errors"] == [] and result["payments"] == 1
     assert db_session.query(Payment).count() == 1
-    # no restart: the cash lines are already there
-    assert cash_basis.pending_backfill(db_session) is False
     april = _pl(client, "2026-04-01", "2026-04-30", "cash")
     assert D(str(april["total_income"])) == D("100.00"), april["income"]
     assert _pl(client, "2026-03-01", "2026-03-31", "cash")["total_income"] == 0
@@ -955,13 +822,13 @@ def _cash_credit_lines(db_session, txn_id):
         ln
         for ln in db_session.query(TransactionLine)
         .filter(TransactionLine.transaction_id == txn_id)
-        .execution_options(**{LEDGER_BASIS_OPTION: READ_ALL})
+        .execution_options(**{LEDGER_BASIS_OPTION: READ_CASH})
         .all()
         if ln.basis == BASIS_CASH and ln.credit
     ]
 
 
-def test_an_online_payment_with_clearing_on_writes_cash_lines(
+def test_an_online_payment_with_clearing_on_recognizes_its_income(
     client, db_session, seed_accounts, seed_customer
 ):
     from datetime import date
@@ -1037,7 +904,7 @@ def test_a_qbo_ledger_invoice_counts_once_on_cash(
     _each_entry_balances_on_every_basis(db_session)
 
 
-def test_an_adopted_qbo_receipt_payment_gets_cash_lines(
+def test_an_adopted_qbo_receipt_payment_recognizes_its_income(
     client, db_session, seed_accounts, seed_customer
 ):
     from app.models.invoices import Invoice

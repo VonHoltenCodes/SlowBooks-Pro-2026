@@ -4,7 +4,6 @@ staying on both bases."""
 
 from decimal import Decimal
 
-from app.services import cash_basis
 from tests.test_cash_basis import (
     _account_id,
     _amount,
@@ -16,7 +15,6 @@ from tests.test_cash_basis import (
     _invoice,
     _payment,
     _pl,
-    _strip_cash_lines,
     _vendor,
 )
 from tests.test_payroll import _create_employee
@@ -283,7 +281,7 @@ def test_retainage_is_not_expensed_until_it_is_released(
     _each_entry_balances_on_every_basis(db_session)
 
 
-def test_retainage_bill_paid_in_two_parts_and_the_backfill_is_idempotent(
+def test_retainage_bill_paid_in_two_parts(
     client, db_session, seed_accounts, seed_customer
 ):
     vendor = _vendor(client)
@@ -296,18 +294,6 @@ def test_retainage_bill_paid_in_two_parts_and_the_backfill_is_idempotent(
     assert _amount(june, "5100") == D("315.00")
     assert _bs_amount(_bs(client, "2026-07-31", "cash"), "2000") == 0
 
-    # a file from before the basis column: the backfill gives back the same
-    _strip_cash_lines(db_session)
-    assert (
-        _pl(client, "2026-06-01", "2026-06-30", "cash")["net_income"]
-        != june["net_income"]
-    )
-    first = cash_basis.backfill(db_session)
-    assert first["bill_payments"] == 2 and first["failed"] == 0
-    assert _pl(client, "2026-06-01", "2026-06-30", "cash") == june
-    assert _pl(client, "2026-07-01", "2026-07-31", "cash") == july
-    again = cash_basis.backfill(db_session)
-    assert again["bill_payments"] == 0 and again["tagged"] == 0
     _each_entry_balances_on_every_basis(db_session)
 
 
