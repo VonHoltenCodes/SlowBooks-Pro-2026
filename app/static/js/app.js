@@ -2324,7 +2324,9 @@ const App = {
             hit.onclick = () => {
                 const current = App.searchCommands().find(c => c.id === command.id);
                 closeSearchDropdown();
-                $('#global-search').focus();
+                // Focus is let go, as a record's hit lets it go: in the box
+                // the Alt letters are typing, not shortcuts.
+                document.activeElement?.blur();
                 current?.run();
             };
             list.append(hit);

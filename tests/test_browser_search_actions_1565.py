@@ -309,3 +309,29 @@ def test_the_last_records_stay_until_the_next_arrive(browser, company):
         assert results.is_hidden()
     finally:
         page.close()
+
+
+def test_shortcuts_work_after_choosing_a_screen(browser, company):
+    page, handled = _open(browser, company)
+    try:
+        _no_splash(page)
+        _visit(page, handled, "#/customers")
+        search = page.locator("#global-search")
+        search.fill("chart")
+        search.press("ArrowDown")
+        page.keyboard.press("Enter")
+        page.wait_for_url("**/#/accounts")
+        settle(page, handled)
+        assert page.evaluate("document.activeElement === document.body")
+        page.keyboard.press("Alt+h")
+        page.wait_for_url("**/#/")
+        settle(page, handled)
+
+        search.fill("vendors")
+        page.locator("#search-commands").get_by_text("Vendors", exact=True).click()
+        page.wait_for_url("**/#/vendors")
+        settle(page, handled)
+        page.keyboard.press("Alt+n")
+        page.locator("#modal-body form").wait_for(timeout=5000)
+    finally:
+        page.close()
