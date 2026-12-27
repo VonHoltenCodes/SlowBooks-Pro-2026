@@ -59,6 +59,34 @@ _AMOUNT_RE = re.compile(
 # keywords, or a "#"-prefixed number. Keeps PIDs, ports, epoch seconds and row
 # ids (bare 6-11 digit runs with no such context) readable.
 _ACCOUNT_CONTEXT_RE = re.compile(r"account|acct|routing|aba|iban|card|swift|#\d", re.I)
+# A key or token in a log line, whole or as a provider quotes it back (its
+# first characters, asterisks and its last four): Stripe's keys and signing
+# secrets, an AI provider's key, Mercury's token, and an API token of ours.
+# An API token is sbp_ and 43 characters; the database's own objects are
+# named sbp_ too (sbp_cash_ledger), and an error that names one keeps it.
+_KEY_RE = re.compile(
+    r"\b(?:(?:sk|rk|pk)_(?:live|test)_|whsec_)[A-Za-z0-9_*\-]{4,}"
+    r"|\bsbp_[A-Za-z0-9_\-]{40,}"
+    r"|\bsk-[A-Za-z0-9_\-]{20,}"
+    r"|\bsecret-token:[A-Za-z0-9_\-]{8,}"
+)
+# Whatever follows "Bearer" in a header as it is written.
+_BEARER_RE = re.compile(r"\b(Bearer)\s+[A-Za-z0-9._~+/=\-]{20,}")
+# The user and password inside an address (a SimpleFIN access URL).
+_URL_CREDENTIALS_RE = re.compile(r"(://)[^/\s:@\"']+:[^/\s@\"']+@")
+# A credential passed by name in a query string or a form body.
+_NAMED_SECRET_RE = re.compile(
+    r"\b([A-Za-z_]*(?:token|secret|password|api_key|apikey)=)[^&\s\"']{4,}",
+    re.IGNORECASE,
+)
+# The address of a page that is opened by its token alone: a customer's
+# payment page, an employee's portal, a print page. Only where the address
+# starts: after a space, a quote or a host, so a file under a folder named
+# portal or print is left to read.
+_LINK_RE = re.compile(
+    r"((?:^|[\s\"'(=]|://[^/\s\"']+)/(?:pay|portal|print)/)[A-Za-z0-9_\-]{16,}",
+    re.MULTILINE,
+)
 _LONG_DIGITS_RE = re.compile(r"(?<!\d)\d{12,17}(?!\d)")  # unconditional
 _ROUTING_RE = re.compile(r"(?<!\d)\d{9}(?!\d)")  # contextual: exactly nine
 _ACCOUNT_RE = re.compile(r"(?<!\d)\d{6,11}(?!\d)")  # contextual: the rest
@@ -129,6 +157,11 @@ def redact(text, names=None):
     if not text:
         return text or ""
     out = text
+    out = _KEY_RE.sub("[key]", out)
+    out = _BEARER_RE.sub(r"\1 [token]", out)
+    out = _URL_CREDENTIALS_RE.sub(r"\1[credentials]@", out)
+    out = _NAMED_SECRET_RE.sub(r"\1[secret]", out)
+    out = _LINK_RE.sub(r"\1[link]", out)
     out = _EMAIL_RE.sub("[email]", out)
     out = _SSN_RE.sub("[tax-id]", out)
     out = _EIN_RE.sub("[tax-id]", out)

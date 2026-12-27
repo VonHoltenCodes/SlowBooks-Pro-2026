@@ -6,6 +6,8 @@ from uuid import UUID
 
 import httpx
 
+from app.services.feed_names import last_four_only
+
 API_URL = "https://api.mercury.com/api/v1"
 PAGE_SIZE = 1000
 
@@ -106,7 +108,9 @@ def fetch_accounts(token: str) -> list[dict]:
         accounts.append(
             {
                 "id": _id(row["id"]),
-                "name": str(row.get("nickname") or row.get("name") or "Mercury")[:200],
+                "name": last_four_only(
+                    str(row.get("nickname") or row.get("name") or "Mercury")
+                )[:200],
                 "last_four": str(row.get("accountNumber") or "")[-4:],
                 "balance": str(_money(row.get("currentBalance"))),
                 "available_balance": str(_money(row.get("availableBalance"))),

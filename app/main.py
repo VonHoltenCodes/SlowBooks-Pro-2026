@@ -9,11 +9,13 @@
 # want to print invoices.
 # ============================================================================
 
+import functools
 import logging
 import math
 import os
 import re as _re
 import time as _time
+import typing
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -192,6 +194,7 @@ from app.services.audit import register_audit_hooks
 from app.services.request_context import acting_username as _acting_username
 from app.services.request_context import acting_source as _acting_source
 from app.services.request_context import import_source as _import_source
+from app.services.request_context import pay_link_hidden as _pay_link_hidden
 from app.services.request_context import (
     closing_date_password as _closing_date_password,
 )
@@ -200,6 +203,10 @@ from app.services.closing_date import (
     password_from_header as _closing_password_from_header,
 )
 from app.services import api_packs as _api_packs
+from app.services.settings_service import (
+    ENCRYPTED_SETTINGS_KEYS as _ENCRYPTED_SETTINGS_KEYS,
+)
+from app.services import access_log as _access_log  # noqa: F401  (its filter)
 from app.services.api_token_service import ADMIN_TOKEN_REFUSAL
 from app.services.api_token_service import from_the_link_itself as _from_the_link
 from app.services.api_token_service import is_link_label as _is_link_label
@@ -979,6 +986,53 @@ ECHO_LIMIT = 200
 # (#1654) sent beside a field that fails is answered as *** (a body-level
 # error echoes the whole body).
 _NEVER_ECHOED = frozenset({"ssn"})
+# ...and a key that is a credential by its name: a password, a token, a
+# secret, a bank feed's access address, a key of the kinds that are one
+# (a region's field_key and a record's id are not), and every setting that
+# is stored encrypted, whatever it is called.
+_CREDENTIAL_WORDS = ("password", "passphrase", "secret", "token", "access_url")
+_CREDENTIAL_KEYS = ("api_key", "apikey", "access_key", "private_key", "signing_key")
+
+
+def _is_credential(key) -> bool:
+    if not isinstance(key, str):
+        return False
+    name = key.lower()
+    if name.endswith("_id") or name.endswith("_ids"):
+        return False
+    return (
+        name in _ENCRYPTED_SETTINGS_KEYS
+        or name.endswith(_CREDENTIAL_KEYS)
+        or any(word in name for word in _CREDENTIAL_WORDS)
+    )
+
+
+def _never_echoed(key) -> bool:
+    return key in _NEVER_ECHOED or _is_credential(key)
+
+
+@functools.lru_cache(maxsize=None)
+def _endpoint_takes_a_credential(endpoint) -> bool:
+    try:
+        hints = typing.get_type_hints(endpoint)
+    except Exception:  # an annotation that cannot be resolved: no body model
+        return False
+    for hint in hints.values():
+        fields = getattr(hint, "model_fields", None)
+        if isinstance(fields, dict) and any(_is_credential(name) for name in fields):
+            return True
+    return False
+
+
+def _takes_a_credential(request: Request) -> bool:
+    """Whether the route's body has a field that is a credential. A refusal
+    there repeats nothing it was sent: a misspelled field holds the
+    credential all the same, and so does a body that is not an object."""
+    # Settings takes any of them, under names that are not fields of a model
+    if request.url.path.rstrip("/") == "/api/settings":
+        return True
+    endpoint = request.scope.get("endpoint")
+    return callable(endpoint) and _endpoint_takes_a_credential(endpoint)
 
 
 def _trim_echo(value):
@@ -988,7 +1042,7 @@ def _trim_echo(value):
         return value if len(value) <= ECHO_LIMIT else value[:ECHO_LIMIT] + "…"
     if isinstance(value, dict):
         return {
-            k: ("***" if k in _NEVER_ECHOED and v not in (None, "") else _trim_echo(v))
+            k: ("***" if _never_echoed(k) and v not in (None, "") else _trim_echo(v))
             for k, v in value.items()
         }
     if isinstance(value, list):
@@ -996,11 +1050,13 @@ def _trim_echo(value):
     return value
 
 
-def _echo_of(error: dict):
+def _echo_of(error: dict, nothing: bool = False):
     """What a 422 repeats of one error's input: trimmed, and *** for a
-    field that is never repeated (an unknown ``ssn`` field elsewhere)."""
+    field that is never repeated (an unknown ``ssn`` field elsewhere) and
+    for everything sent to a route that takes a credential (``nothing``)."""
     loc = error.get("loc") or ()
-    if loc and loc[-1] in _NEVER_ECHOED and error["input"] not in (None, ""):
+    held = error["input"] not in (None, "")
+    if held and (nothing or (loc and _never_echoed(loc[-1]))):
         return "***"
     return _trim_echo(error["input"])
 
@@ -1011,8 +1067,13 @@ async def _request_validation_handler(request: Request, exc: RequestValidationEr
     terms = _company_terms()
     wording = terms.text if terms.has_words else None
     errors = _json_safe(jsonable_encoder(exc.errors()))
+    nothing = _takes_a_credential(request)
     detail = [
-        ({**e, "input": _echo_of(e)} if isinstance(e, dict) and "input" in e else e)
+        (
+            {**e, "input": _echo_of(e, nothing)}
+            if isinstance(e, dict) and "input" in e
+            else e
+        )
         for e in with_messages(errors, wording)
     ]
     return JSONResponse(status_code=422, content={"detail": detail})
@@ -1331,6 +1392,8 @@ _ACCOUNTANT_WRITE_RE = _re.compile(
 # read-only or accountant sign-in or token never writes or sends, so it is
 # refused the read too; the customer's page at /pay/<token> stays public.
 _SENDING_READ_RE = _re.compile(r"^/api/payments/payment-link/[^/]+$")
+# a path of that shape, to ask the role rules about the link itself
+_PAY_LINK_PROBE = "/api/payments/payment-link/0"
 PAY_LINK_REFUSAL = "Copying a payment link is a bookkeeper's; ask one to send it."
 ACCOUNTANT_REFUSAL = (
     "An accountant's sign-in posts journal entries and reads everything "
@@ -1758,6 +1821,9 @@ async def _require_session(request: Request, call_next):
             status_code=403,
             content={"detail": "An API token has no preferences of its own to set."},
         )
+    # an invoice answer carries its payment link's token only for a reader
+    # the link itself is open to (#822)
+    _pay_link_hidden.set(not _role_allows(role, "GET", _PAY_LINK_PROBE))
     if (
         not token_grant
         and not own_preference

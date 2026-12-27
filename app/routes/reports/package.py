@@ -26,7 +26,8 @@ from app import __version__
 from app.database import get_db
 from app.models.audit import AuditLog
 from app.models.banking import Reconciliation, ReconciliationStatus
-from app.routes._roles import is_admin
+from app.models.users import ROLE_READONLY
+from app.routes._roles import current_role, is_admin
 from app.routes.reports._router import router
 from app.services.csv_export import _Identifier, _SafeWriter
 from app.services.ledger_exports import _preamble, aging_csv
@@ -114,10 +115,13 @@ def build_package(
     end_date: date,
     tz_offset: int = 0,
     hr_rows: bool = True,
+    audit_log: bool = True,
 ) -> tuple[bytes, dict]:
     """The zip and its manifest (what went in, what did not and why).
     `hr_rows` is whether the audit log carries the HR and payroll tables'
-    rows: an administrator's package does, another role's does not."""
+    rows: an administrator's package does, another role's does not.
+    `audit_log` is whether it carries the audit log at all: not for a
+    read-only sign-in, which the audit log's own route refuses."""
     from app.routes.reports.financial import (
         _bs_section,
         _company_name,
@@ -271,31 +275,42 @@ def build_package(
         )
     )
 
-    # 6. the audit log since the closing date (or the period, with none set)
+    # 6. the audit log since the closing date (or the period, with none set),
+    # for a reader the audit log itself is open to: a read-only sign-in is
+    # refused GET /api/audit (its rows hold every earlier value of every
+    # field), and its package does not hand it the same rows as a file
     closing = get_closing_date(db)
-    # from the closing date when it falls inside the period, else the
-    # period itself (a closing date after the period named an empty,
-    # reversed range: 2.24.0 gate, NEW-154)
-    since = closing if closing and start_date <= closing <= end_date else start_date
-    from app.services.closing_date_exceptions import record_names, utc_bounds
+    if audit_log:
+        # from the closing date when it falls inside the period, else the
+        # period itself (a closing date after the period named an empty,
+        # reversed range: 2.24.0 gate, NEW-154)
+        since = closing if closing and start_date <= closing <= end_date else start_date
+        from app.services.closing_date_exceptions import record_names, utc_bounds
 
-    since_utc, until_utc = utc_bounds(since, end_date, tz_offset)
-    audit_q = db.query(AuditLog).filter(
-        AuditLog.timestamp >= since_utc, AuditLog.timestamp < until_utc
-    )
-    if not hr_rows:
-        from app.services.audit_redaction import without_hr_rows
-
-        audit_q = without_hr_rows(audit_q, AuditLog.table_name)
-    rows = audit_q.order_by(AuditLog.id).all()
-    files.append(
-        (
-            f"audit-log_{since.isoformat()}_{e}.csv",
-            audit_csv(rows, company, since.isoformat(), e, record_names(db), tz_offset),
-            f"the audit log from {since.isoformat()} ({len(rows)} changes): who changed what, and when"
-            + (" (the closing date)" if closing and since == closing else ""),
+        since_utc, until_utc = utc_bounds(since, end_date, tz_offset)
+        audit_q = db.query(AuditLog).filter(
+            AuditLog.timestamp >= since_utc, AuditLog.timestamp < until_utc
         )
-    )
+        if not hr_rows:
+            from app.services.audit_redaction import without_hr_rows
+
+            audit_q = without_hr_rows(audit_q, AuditLog.table_name)
+        rows = audit_q.order_by(AuditLog.id).all()
+        files.append(
+            (
+                f"audit-log_{since.isoformat()}_{e}.csv",
+                audit_csv(
+                    rows, company, since.isoformat(), e, record_names(db), tz_offset
+                ),
+                f"the audit log from {since.isoformat()} ({len(rows)} changes): who changed what, and when"
+                + (" (the closing date)" if closing and since == closing else ""),
+            )
+        )
+    else:
+        notes.append(
+            "The audit log is not in this package: a read-only sign-in does "
+            "not read it. An administrator's or an accountant's package has it."
+        )
 
     made = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     readme = [
@@ -363,7 +378,12 @@ def accountants_package(
 
     start_date, end_date = _range_or_year(db, start_date, end_date)
     content, manifest = build_package(
-        db, start_date, end_date, tz_offset, hr_rows=is_admin(request)
+        db,
+        start_date,
+        end_date,
+        tz_offset,
+        hr_rows=is_admin(request),
+        audit_log=current_role(request) != ROLE_READONLY,
     )
     name = f"accountants-package_{_slug(_company_name(db))}_{manifest['start_date']}_{manifest['end_date']}.zip"
     disposition = "inline" if request.headers.get(_DESKTOP_HEADER) else "attachment"
@@ -391,6 +411,11 @@ def accountants_package_manifest(
 
     start_date, end_date = _range_or_year(db, start_date, end_date)
     _, manifest = build_package(
-        db, start_date, end_date, tz_offset, hr_rows=is_admin(request)
+        db,
+        start_date,
+        end_date,
+        tz_offset,
+        hr_rows=is_admin(request),
+        audit_log=current_role(request) != ROLE_READONLY,
     )
     return manifest

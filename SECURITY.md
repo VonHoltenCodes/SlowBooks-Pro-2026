@@ -94,7 +94,7 @@ release that fixed them. Thank you to the reporters.
 ## Known considerations
 
 - SlowBooks is designed to run on a **local network or single machine** — session auth provides single-user protection but is not a substitute for network-level security on the public internet. Run behind a TLS-terminating reverse proxy for external access
-- OAuth tokens (Stripe, QBO) are stored in the database — secure your database access accordingly
-- SMTP passwords are stored in the settings table — same as above
+- Keys and passwords you save in Settings (Stripe, PayPal and Square keys, a bank feed's access, the SMTP password) are stored in the settings table encrypted, under a key kept outside the database: the `SETTINGS_ENCRYPTION_KEY` environment variable, the `.slowbooks-master.key` file, or one derived from `PAYROLL_ENCRYPTION_SECRET`. A backup carries them in that encrypted form, and the install that made it can open them, so keep backups and that key as you would the database
+- A customer's payment page and an employee's portal are opened by the token in their address. The access log and a support request leave those addresses out, and neither is given to a read-only or accountant sign-in; treat one as you would a password reset link
 - The session secret is auto-generated to `.slowbooks-session.key` on first run — do not commit this file
 - Portal tokens appear in URLs; the `no-referrer` header + token expiration mitigate the main leak vectors, but treat the token URL as you would a password reset link

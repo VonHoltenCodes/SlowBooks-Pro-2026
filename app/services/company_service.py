@@ -429,7 +429,7 @@ def _init_company_db(url: str, company_name: str | None = None) -> None:
     from app.seed.chart_of_accounts import CHART_OF_ACCOUNTS
     from app.services import close_backup
 
-    engine = create_engine(url)
+    engine = create_engine(url, hide_parameters=True)
     try:
         with Session(engine) as session:
             name = (company_name or "").strip()
@@ -474,7 +474,7 @@ def _set_company_type(url: str, company_type: str | None) -> None:
 
     if not company_type or company_type == types.DEFAULT_COMPANY_TYPE:
         return
-    engine = create_engine(url)
+    engine = create_engine(url, hide_parameters=True)
     try:
         with Session(engine) as session:
             types.give(session, company_type)
@@ -776,7 +776,7 @@ def _seed_sample_db(url: str) -> dict:
     opened the way _init_company_db opens it to seed the chart."""
     from app.seed.irs_sample import apply_company_settings, seed_sample
 
-    engine = create_engine(url)
+    engine = create_engine(url, hide_parameters=True)
     try:
         with Session(engine) as session:
             try:

@@ -107,7 +107,7 @@ def repair(url: str, dry_run: bool = False) -> RepairResult:
     """
     from alembic import command
 
-    engine = create_engine(url)
+    engine = create_engine(url, hide_parameters=True)
     try:
         started = _current_revision(engine)
         result = RepairResult(ok=False, started_at=started, now_at=started)

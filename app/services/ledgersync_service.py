@@ -17,6 +17,7 @@ from decimal import Decimal, InvalidOperation
 import httpx
 
 from app import config
+from app.services.feed_names import last_four_only as _last_four_only
 
 logger = logging.getLogger(__name__)
 
@@ -321,7 +322,7 @@ def fetch_accounts(token: str) -> list[dict]:
         accounts.append(
             {
                 "id": _id(row["id"]),
-                "name": _text(row.get("name"))[:200] or "Account",
+                "name": _last_four_only(_text(row.get("name")))[:200] or "Account",
                 "last_four": _text(row.get("mask"))[-4:],
                 "type": kind[:50],
                 "currency": currency[:3],

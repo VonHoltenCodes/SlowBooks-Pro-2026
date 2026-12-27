@@ -12,6 +12,7 @@ from decimal import Decimal
 
 import pytest
 
+from tests.made_up import signing_secret, stripe_key
 from app.models.accounts import Account
 from app.models.contacts import Customer
 from app.models.invoices import Invoice, InvoiceStatus
@@ -415,7 +416,7 @@ def test_settings_save_refuses_an_inactive_clearing_account(client, seed_account
 def test_stripe_fee_from_balance_transaction(monkeypatch):
     from app.services.payments import stripe as st
 
-    settings = {"stripe_secret_key": "sk_test", "stripe_clearing_enabled": "true"}
+    settings = {"stripe_secret_key": stripe_key(), "stripe_clearing_enabled": "true"}
 
     def fake_retrieve(pi_id, expand=None):
         assert pi_id == "pi_123"
@@ -434,7 +435,7 @@ def _stripe_object(cls, payload: dict):
     """What the SDK really returns: a StripeObject, which since stripe-python
     8 indexes like a dict but is not one (no ``.get``; 2.30.0 gate W-45). A
     dict here would hide that, as it did for the webhook's 500."""
-    obj = cls.construct_from(payload, "sk_test")
+    obj = cls.construct_from(payload, stripe_key())
     return obj
 
 
@@ -744,8 +745,8 @@ def test_stripe_webhook_route_posts_fee(client, db_session, seed_accounts, monke
 
     for k, v in {
         "stripe_enabled": "true",
-        "stripe_secret_key": "sk_test",
-        "stripe_webhook_secret": "whsec_test",
+        "stripe_secret_key": stripe_key(),
+        "stripe_webhook_secret": signing_secret(),
         "stripe_clearing_enabled": "true",
     }.items():
         set_setting(db_session, k, v)
@@ -798,7 +799,7 @@ def test_stripe_check_status_route_posts_fee(
 
     for k, v in {
         "stripe_enabled": "true",
-        "stripe_secret_key": "sk_test",
+        "stripe_secret_key": stripe_key(),
         "stripe_clearing_enabled": "true",
     }.items():
         set_setting(db_session, k, v)
@@ -844,7 +845,7 @@ def test_check_status_skips_poll_when_already_recorded(
 
     for k, v in {
         "stripe_enabled": "true",
-        "stripe_secret_key": "sk_test",
+        "stripe_secret_key": stripe_key(),
         "stripe_clearing_enabled": "true",
     }.items():
         set_setting(db_session, k, v)

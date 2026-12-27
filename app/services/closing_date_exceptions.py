@@ -123,10 +123,15 @@ def _fields(row: AuditLog, names: dict | None = None) -> list[dict]:
     (NEW-148); an account's or a class's id is shown by its name."""
     from app.services.audit_redaction import redact_values
 
+    # a changed setting's snapshot has its value and not its key: the row's
+    # id says whether it is one never shown
+    secret = row.table_name == "settings" and row.record_id in (names or {}).get(
+        "secret_settings", ()
+    )
     if row.action == "UPDATE":
         fields = [f for f in (row.changed_fields or []) if f not in _QUIET_FIELDS]
-        old = redact_values(row.table_name, row.old_values) or {}
-        new = redact_values(row.table_name, row.new_values) or {}
+        old = redact_values(row.table_name, row.old_values, secret) or {}
+        new = redact_values(row.table_name, row.new_values, secret) or {}
         out = []
         for f in fields:
             shown, before = _named(f, old.get(f), names)
@@ -134,7 +139,7 @@ def _fields(row: AuditLog, names: dict | None = None) -> list[dict]:
             out.append({"field": shown, "before": before, "after": after})
         return out
     values = row.new_values if row.action == "INSERT" else (row.old_values or {})
-    values = redact_values(row.table_name, values or {}) or {}
+    values = redact_values(row.table_name, values or {}, secret) or {}
     shown = [
         f
         for f in (
@@ -175,10 +180,12 @@ label_of = _label
 
 
 def record_names(db: Session) -> dict:
-    """The names an id-field is shown by: accounts and classes."""
+    """The names an id-field is shown by: accounts and classes. With them,
+    the ids of the settings rows whose value is never shown."""
     from app.models.accounts import Account
     from app.models.classes import TxnClass
     from app.services.account_label import account_label
+    from app.services.audit_redaction import secret_setting_ids
     from app.services.settings_service import use_account_numbers
 
     numbered = use_account_numbers(db)
@@ -189,6 +196,7 @@ def record_names(db: Session) -> dict:
     return {
         "account_id": accounts,
         "class_id": {c.id: c.name for c in db.query(TxnClass).all()},
+        "secret_settings": secret_setting_ids(db),
     }
 
 

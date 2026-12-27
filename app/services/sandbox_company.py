@@ -49,7 +49,7 @@ _resetting = threading.Lock()
 
 def _fill(url: str) -> dict:
     """Enter the year into the new company at ``url``."""
-    engine = create_engine(url)
+    engine = create_engine(url, hide_parameters=True)
     if url.startswith("sqlite"):
 
         @event.listens_for(engine, "connect")
@@ -205,7 +205,9 @@ def _remove(path: Path) -> None:
 
 
 def _database_is_sandbox(database_name: str) -> bool:
-    engine = create_engine(companies.get_company_db_url(database_name))
+    engine = create_engine(
+        companies.get_company_db_url(database_name), hide_parameters=True
+    )
     try:
         with Session(engine) as session:
             return is_sandbox(session)

@@ -15,6 +15,7 @@
 #     webhooks can't reach 127.0.0.1.
 # ============================================================================
 
+import logging
 import uuid
 from datetime import date as dt_date
 from decimal import Decimal
@@ -47,6 +48,8 @@ class PayoutRequest(StrictModel):
     net: Decimal
     fee: Decimal = Decimal("0")
 
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/payments", tags=["payments"])
 
@@ -125,7 +128,19 @@ def create_checkout(
         )
 
     base_url = str(request.base_url).rstrip("/")
-    checkout = provider.create_checkout(invoice, settings, base_url)
+    try:
+        checkout = provider.create_checkout(invoice, settings, base_url)
+    except ValueError as exc:
+        # the provider's refusal in our own words (never the provider's: a
+        # refused key is quoted in part in Stripe's)
+        logger.warning("%s", exc)
+        raise HTTPException(
+            status_code=502,
+            detail=(
+                f"{provider.display_name} could not open a checkout for this "
+                "invoice. Try again in a moment."
+            ),
+        )
 
     invoice.checkout_provider = provider.name
     invoice.checkout_external_id = checkout.external_id
@@ -233,7 +248,17 @@ def check_status(provider_name: str, invoice_id: int, db: Session = Depends(get_
     if db.query(Payment).filter(Payment.reference == external_id).first():
         return {"status": "already_processed", "provider_status": "paid"}
 
-    result = provider.poll_status(external_id, settings)
+    try:
+        result = provider.poll_status(external_id, settings)
+    except ValueError as exc:
+        logger.warning("%s", exc)
+        raise HTTPException(
+            status_code=502,
+            detail=(
+                f"{provider.display_name} could not be asked about this "
+                "payment. Try again in a moment."
+            ),
+        )
     if result.status == "paid" and result.amount is not None:
         recorded = record_provider_payment(
             db,
