@@ -48,6 +48,11 @@ def _nullable_as_before_the_migration(db_session, table):
     info = conn.execute(text(f"PRAGMA table_info({table})")).fetchall()
     if not next(c for c in info if c[1] == "tax_rate")[3]:
         return
+    # the views that read the table are set aside while it is rebuilt, as a
+    # migration walk sets them aside (#1843, migrations/env.py)
+    from app import db_definitions
+
+    db_definitions.drop(conn)
     ops = Operations(MigrationContext.configure(conn))
     with ops.batch_alter_table(table) as batch:
         batch.alter_column(
@@ -56,6 +61,7 @@ def _nullable_as_before_the_migration(db_session, table):
             nullable=True,
             server_default=None,
         )
+    db_definitions.install_if_whole(conn)
 
 
 def _empty_rate(db_session, table, doc_id):
