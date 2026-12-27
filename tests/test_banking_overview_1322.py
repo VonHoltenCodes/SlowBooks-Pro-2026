@@ -791,8 +791,8 @@ def test_a_landing_below_bank_feeds_stays_put_when_the_section_fills(
 
     _checking, _savings, feed = _books(db_session)
     _connected(db_session, {"ACT-1": feed.id})
-    top = """() => Math.round(document.getElementById('settings-ai')
-        .closest('.settings-section').getBoundingClientRect().top)"""
+    top = """() => document.getElementById('settings-ai')
+        .closest('.settings-section').getBoundingClientRect().top"""
 
     def test(page, dialogs):
         page.add_style_tag(content=f"* {{ overflow-anchor: {anchoring} !important; }}")
@@ -813,7 +813,11 @@ def test_a_landing_below_bank_feeds_stays_put_when_the_section_fills(
         page.evaluate("() => SettingsPage._fillBankFeeds()")
         page.locator("#bank-feed-setup select.simplefin-map").first.wait_for()
         assert section.bounding_box()["height"] > small + 200
-        assert page.evaluate(top) == landed
+        # The page scrolls by whole pixels and the section grows by a part
+        # of one more (750.56 here), so "put" is within a pixel. Rounded and
+        # compared, the two sides fell either side of a half once another
+        # section above (Stripe Invoicing) moved the landing by a fraction.
+        assert abs(page.evaluate(top) - landed) < 1
         # in view (the fill of a section in view moves nothing)
         page.evaluate("() => { document.getElementById('content').scrollTop = 0; }")
         at_top = page.evaluate("() => document.getElementById('content').scrollTop")
