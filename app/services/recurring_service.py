@@ -675,8 +675,8 @@ def _post_installment(
     document_label,
 ):
     """The invoice for one claimed installment, dated `on`, with its `lines`
-    (the schedule's, or a lease's for the days it bills), its journal entry and its stock; None when no invoice number could be
-    had (the caller unwinds the claim). The schedule was already moved on
+    (the schedule's, or a lease's for the days it bills), its journal entry
+    and its stock; None when no invoice number could be had (the caller unwinds the claim). The schedule was already moved on
     by the claim; a schedule that has now passed its end date is marked
     inactive."""
     subtotal, tax_amount, total = totals

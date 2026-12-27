@@ -740,9 +740,9 @@ def set_up_billing(
     line on the rent item and, with recoveries, a recoveries line, until the
     tenant's move-out. The end of the term does not stop it: a tenant still
     in is holding over and still owes rent. A lease already billed has its
-    schedule brought in step instead. Rent is billed without sales tax; a company that must tax
-    rent ticks the line on the schedule. `first_due` defaults to the lease's
-    start, or the coming first of the month for a tenant already in. The bill
+    schedule brought in step instead. Rent is billed without sales tax; a
+    company that must tax rent ticks the line on the schedule. `first_due`
+    defaults to the lease's start, or the coming first of the month for a tenant already in. The bill
     is for the month it is dated in; months before it are taken as billed
     some other way."""
     from app.services.payment_terms import picked_term_id
