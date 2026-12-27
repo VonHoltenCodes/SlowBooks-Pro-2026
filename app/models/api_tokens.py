@@ -11,10 +11,11 @@
 
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, Column, DateTime, Integer, String
+from sqlalchemy import Boolean, Column, Integer, String
 from sqlalchemy import false as sa_false
 
 from app.database import Base
+from app.models.column_types import UtcNaive
 
 
 def _utcnow() -> datetime:
@@ -62,5 +63,5 @@ class ApiToken(Base):
     # alone decides for. Set when the token is made and never changed.
     pack = Column(String(50), nullable=True)
     created_by = Column(String(100), nullable=False, default="")
-    created_at = Column(DateTime, default=_utcnow, nullable=False)
-    last_used_at = Column(DateTime, nullable=True)
+    created_at = Column(UtcNaive, default=_utcnow, nullable=False)
+    last_used_at = Column(UtcNaive, nullable=True)

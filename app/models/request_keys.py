@@ -10,9 +10,10 @@
 # that response; the same key with another payload is refused.
 # ============================================================================
 
-from sqlalchemy import Column, DateTime, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import Column, Integer, String, Text, UniqueConstraint, func
 
 from app.database import Base
+from app.models.column_types import UtcNaive, utc_now_naive
 
 
 class RequestKey(Base):
@@ -28,4 +29,8 @@ class RequestKey(Base):
     status_code = Column(Integer, nullable=True)  # NULL while the first delivery runs
     response_json = Column(Text, nullable=True)
     actor = Column(String(100), nullable=True)
-    created_at = Column(DateTime, server_default=func.now(), nullable=False)
+    # The server default stays for a row written without the model; the
+    # app's own rows take UTC from here, whatever zone the server is in.
+    created_at = Column(
+        UtcNaive, default=utc_now_naive, server_default=func.now(), nullable=False
+    )
