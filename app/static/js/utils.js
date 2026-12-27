@@ -2855,6 +2855,91 @@ async function fetchAllPages(path, pageSize = 1000) {
     return all;
 }
 
+// A picker lists the newest page of a list. When that page came back full
+// there are older rows it cannot show, so the picker gets a box that asks
+// the server by number or name and puts what it finds in the list (#1848).
+// Each kind answers [{ value, label }, ...]; label is plain text, escaped here.
+const FindOlder = {
+    PAGE: 500,   // what a list endpoint sends when no limit is asked for
+    FOUND: 100,  // most matches asked for at a time
+    // looked up when the box is used, so a page's file can load in any order
+    kinds: {
+        fillsInvoice: (q) => PurchaseOrdersPage.findInvoices(q),
+        linkPO: (q) => InvoicesPage.findPOs(q),
+        assetDocument: (q) => FixedAssetsPage.findDocuments(q),
+    },
+    _first: new WeakMap(),   // each list as it was before anything was typed
+    _timers: new WeakMap(),
+    _asked: new WeakMap(),
+
+    // The box for the <select> with this id; nothing when the list is whole.
+    boxHtml(selectId, kind, cut, label) {
+        if (!cut) return '';
+        const id = escapeHtml(selectId);
+        return `<input type="search" class="find-older" id="${id}-find" data-find-for="${id}" data-find-kind="${escapeHtml(kind)}"
+                aria-label="${escapeHtml(label)}" placeholder="${escapeHtml(label)}" autocomplete="off" aria-describedby="${id}-found"
+                oninput="FindOlder.typed(this)" onkeydown="FindOlder.key(event, this)" style="margin-bottom:4px;">
+            <div id="${id}-found" class="find-older-status" role="status" style="font-size:10px; color:var(--gray-500);">The list shows the newest. Type here to find an older one.</div>`;
+    },
+
+    // Enter looks at once and must not save the form the box sits in.
+    key(e, box) {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        clearTimeout(FindOlder._timers.get(box));
+        FindOlder.run(box);
+    },
+
+    typed(box) {
+        clearTimeout(FindOlder._timers.get(box));
+        FindOlder._timers.set(box, setTimeout(() => FindOlder.run(box), 250));
+    },
+
+    async run(box) {
+        const select = document.getElementById(box.dataset.findFor);
+        const find = FindOlder.kinds[box.dataset.findKind];
+        if (!select || !find) return;
+        const status = document.getElementById(box.dataset.findFor + '-found');
+        const say = (text) => { if (status) status.textContent = text; };
+        if (!FindOlder._first.has(select)) FindOlder._first.set(select, select.innerHTML);
+        const chosen = select.value;
+        const q = box.value.trim();
+        const asked = (FindOlder._asked.get(box) || 0) + 1;
+        FindOlder._asked.set(box, asked);
+        if (!q) {
+            // the list as it opened, with what is chosen now still chosen
+            const kept = FindOlder._option(select, chosen);
+            select.innerHTML = FindOlder._first.get(select);
+            FindOlder._keep(select, chosen, kept);
+            say('The list shows the newest. Type here to find an older one.');
+            return;
+        }
+        let rows;
+        try { rows = await find(q, box); } catch (err) { say(err.message || 'Could not look that up.'); return; }
+        if (FindOlder._asked.get(box) !== asked) return;  // an answer to older typing
+        const kept = FindOlder._option(select, chosen);
+        const blank = FindOlder._option(select, '');
+        select.innerHTML = (blank || '') + rows
+            .map(r => `<option value="${escapeHtml(r.value)}">${escapeHtml(r.label)}</option>`).join('');
+        FindOlder._keep(select, chosen, kept);
+        if (!rows.length) say('None found.');
+        else say(`${rows.length} found.` + (rows.length >= FindOlder.FOUND ? ' There may be more: type more to narrow it.' : ''));
+    },
+
+    _option(select, value) {
+        const opt = Array.from(select.options).find(o => o.value === String(value));
+        return opt ? opt.outerHTML : null;
+    },
+
+    // What was chosen stays chosen, and stays in the list, whatever was found.
+    _keep(select, chosen, html) {
+        if (chosen && html && !Array.from(select.options).some(o => o.value === chosen)) {
+            select.insertAdjacentHTML('beforeend', html);
+        }
+        select.value = chosen;
+    },
+};
+
 function filterRows(selectId, rowSelector) {
     const status = $(`#${selectId}`)?.value;
     $$(rowSelector).forEach(row => {

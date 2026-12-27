@@ -12,6 +12,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.database import get_db
@@ -71,11 +72,14 @@ def list_bills(
     vendor_id: int = None,
     status: str = None,
     open_only: bool = False,
+    search: str = None,
     skip: int = 0,
     limit: int = 500,
     db: Session = Depends(get_db),
 ):
     """Newest first, a page at a time (500 by default, at most 1,000).
+    search: the bills whose number or vendor's name holds the words, so a
+    picker can reach one older than its newest page (#1848).
     open_only: the bills that can still be paid or credited (unpaid or
     partial, with a balance due), filtered here so an old unpaid bill is
     never lost behind the newest page (issue #191)."""
@@ -94,6 +98,14 @@ def list_bills(
         q = q.filter(
             Bill.status.in_((BillStatus.UNPAID, BillStatus.PARTIAL)),
             Bill.balance_due > 0,
+        )
+    if search and search.strip():
+        like = f"%{search.strip()}%"
+        q = q.filter(
+            or_(
+                Bill.bill_number.ilike(like),
+                Bill.vendor.has(Vendor.name.ilike(like)),
+            )
         )
     bills = q.order_by(Bill.date.desc(), Bill.id.desc()).offset(skip).limit(limit).all()
     results = []

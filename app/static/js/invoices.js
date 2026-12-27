@@ -1697,18 +1697,32 @@ const InvoicesPage = {
             .sort((a, b) => String(a.po_number).localeCompare(String(b.po_number), undefined, { numeric: true }));
     },
 
+    poLabel(p) {
+        return `${p.po_number} · ${p.vendor_name || ''} · ${formatCurrency(p.total)}`;
+    },
+
+    // The box that finds an order older than the list's page (#1848): by its
+    // number or its vendor's name, among the ones that can still be linked.
+    async findPOs(q) {
+        const rows = await API.get(`/purchase-orders?search=${encodeURIComponent(q)}&limit=${FindOlder.FOUND}`);
+        return InvoicesPage.linkablePOs(rows).map(p => ({ value: p.id, label: InvoicesPage.poLabel(p) }));
+    },
+
     async linkPOPicker(invId) {
         const el = $('#inv-po-picker');
         if (!el) return;
         let pos;
         try { pos = await API.get('/purchase-orders'); } catch (err) { toast(err.message, 'error'); return; }
         const open = InvoicesPage.linkablePOs(pos);
-        if (!open.length) {
+        // a full page: there are older orders it does not show (#1848)
+        const cut = pos.length >= FindOlder.PAGE;
+        if (!open.length && !cut) {
             el.innerHTML = '<span style="font-size:11px; color:var(--text-muted);">No open purchase orders to link.</span>';
             return;
         }
-        el.innerHTML = `<select id="inv-po-pick" data-write aria-label="Purchase order to link">${open.map(p =>
-            `<option value="${Number(p.id)}">${escapeHtml(p.po_number)} · ${escapeHtml(p.vendor_name || '')} · ${formatCurrency(p.total)}</option>`).join('')}</select>
+        el.innerHTML = `${FindOlder.boxHtml('inv-po-pick', 'linkPO', cut, 'Find a purchase order by number or vendor')}
+            <select id="inv-po-pick" data-write aria-label="Purchase order to link">${open.map(p =>
+            `<option value="${Number(p.id)}">${escapeHtml(InvoicesPage.poLabel(p))}</option>`).join('')}</select>
             <button type="button" data-write class="btn btn-sm btn-primary" onclick="InvoicesPage.linkPO(${Number(invId)})">Link</button>`;
     },
 

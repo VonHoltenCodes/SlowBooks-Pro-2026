@@ -12,6 +12,7 @@ from pydantic import Field
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy.exc import IntegrityError
 
@@ -119,10 +120,14 @@ def _retotal_commitment(po: PurchaseOrder) -> None:
 def list_pos(
     vendor_id: int = None,
     status: str = None,
+    search: str = None,
     skip: int = 0,
     limit: int = 500,
     db: Session = Depends(get_db),
 ):
+    """Newest first, a page at a time (500 by default, at most 1,000).
+    search: the orders whose number or vendor's name holds the words, so a
+    picker can reach one older than its newest page (#1848)."""
     skip, limit = clamp_pagination(skip, limit)
     # Eager-load to avoid N+1 on .vendor and .lines during model_validate.
     q = db.query(PurchaseOrder).options(
@@ -135,6 +140,14 @@ def list_pos(
         q = q.filter(PurchaseOrder.vendor_id == vendor_id)
     if status:
         q = q.filter(PurchaseOrder.status == status)
+    if search and search.strip():
+        like = f"%{search.strip()}%"
+        q = q.filter(
+            or_(
+                PurchaseOrder.po_number.ilike(like),
+                PurchaseOrder.vendor.has(Vendor.name.ilike(like)),
+            )
+        )
     pos = (
         q.order_by(PurchaseOrder.date.desc(), PurchaseOrder.id.desc())
         .offset(skip)
