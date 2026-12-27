@@ -8,7 +8,7 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from app.services.terminology import said, terms_from_db
-from app.schemas.common import StrictModel
+from app.schemas.common import BIGINT_MAX, BIGINT_MIN, StrictModel
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
@@ -188,8 +188,9 @@ def create_time_entry(data: TimeEntryCreate, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Employee not found")
     fields = data.model_dump()
     if data.customer_id is not None or data.work_type_id is not None or data.billable:
+        fields["customer_id"] = weekly.customer_of(db, data.customer_id, data.job_id)
         weekly.validate_dimensions(
-            db, data.customer_id, data.job_id, data.work_type_id, data.billable
+            db, fields["customer_id"], data.job_id, data.work_type_id, data.billable
         )
     extra_ids = fields.pop("union_extra_ids", None) or []
     _check_union(db, emp, fields.get("union_classification_id"), fields.get("job_id"))
@@ -215,7 +216,11 @@ def create_time_entry(data: TimeEntryCreate, db: Session = Depends(get_db)):
 
 
 @router.get("/weekly")
-def get_weekly_timesheet(employee_id: int, week: date, db: Session = Depends(get_db)):
+def get_weekly_timesheet(
+    week: date,
+    employee_id: int = Query(ge=BIGINT_MIN, le=BIGINT_MAX),
+    db: Session = Depends(get_db),
+):
     employee = db.get(Employee, employee_id)
     if employee is None:
         raise HTTPException(404, "Employee not found")
@@ -232,7 +237,10 @@ def review_weekly_timesheet(data: WeeklyReview, db: Session = Depends(get_db)):
 
 @router.delete("/weekly")
 def delete_weekly_timesheet(
-    employee_id: int, week: date, version: str, db: Session = Depends(get_db)
+    week: date,
+    version: str,
+    employee_id: int = Query(ge=BIGINT_MIN, le=BIGINT_MAX),
+    db: Session = Depends(get_db),
 ):
     """Delete the draft or returned time an employee entered for a week. The
     version is the one the week was read with."""
@@ -316,10 +324,14 @@ def update_time_entry(
             or fields.get("work_type_id") is not None
             or fields.get("billable")
         ):
+            job_id = fields.get("job_id", entry.job_id)
+            fields["customer_id"] = weekly.customer_of(
+                db, fields.get("customer_id", entry.customer_id), job_id
+            )
             weekly.validate_dimensions(
                 db,
-                fields.get("customer_id", entry.customer_id),
-                fields.get("job_id", entry.job_id),
+                fields["customer_id"],
+                job_id,
                 fields.get("work_type_id", entry.work_type_id),
                 fields.get("billable", entry.billable),
             )

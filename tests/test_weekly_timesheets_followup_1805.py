@@ -1,6 +1,8 @@
 """An administrator can always put a portal week right (#1805): return an
 approved one, code a row for pay, clear away one nobody can finish."""
 
+from datetime import date, timedelta
+from decimal import Decimal
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
@@ -336,3 +338,103 @@ def test_portal_time_weighs_an_allocation_only_once_approved(client, db_session)
     assert weights() == (10, 10)
     r = review(client, eid, r.json()["version"], False, "Wrong job")
     assert weights() == (2, 2)
+
+
+def test_the_office_notes_are_not_sent_to_the_employee(client, db_session):
+    eid, portal = employee(client, "Private")
+    _, _, work, *_ = dimensions(db_session)
+    r = client.post(
+        "/api/time-entries",
+        json={
+            "employee_id": eid,
+            "date": WEEK,
+            "hours_regular": 2,
+            "notes": "Sent home early",
+        },
+    )
+    assert r.status_code == 201, r.text
+    sheet = get_week(portal)
+    assert "Sent home early" not in str(sheet)
+    mine = {**row(work, 1), "notes": "Filing"}
+    saved = save(portal, sheet["version"], [mine])
+    assert saved.status_code == 200, saved.text
+    assert "Sent home early" not in saved.text and "Filing" in saved.text
+    office = client.get(
+        "/api/time-entries/weekly", params={"employee_id": eid, "week": WEEK}
+    )
+    assert "Sent home early" in office.text
+
+
+def test_rejected_office_time_does_not_fill_the_day(client, db_session):
+    eid, portal = employee(client, "Capped")
+    _, _, work, *_ = dimensions(db_session)
+    r = client.post(
+        "/api/time-entries",
+        json={"employee_id": eid, "date": WEEK, "hours_regular": 20},
+    )
+    assert save(portal, get_week(portal)["version"], [row(work, 8)]).status_code == 422
+    client.post(f"/api/time-entries/{r.json()['id']}/reject")
+    sheet = get_week(portal)
+    assert Decimal(sheet["total"]) == 0
+    r = save(portal, sheet["version"], [row(work, 8)], True)
+    assert r.status_code == 200, r.text
+    assert r.json()["total"] == "8.00"
+    # the employee's own returned hours are still the week to correct
+    r = review(client, eid, r.json()["version"], False, "Check")
+    assert r.json()["total"] == "8.00"
+
+
+def test_log_time_takes_the_customer_from_the_job(client, db_session):
+    eid, _ = employee(client, "Jobs")
+    a, b, work, _, _, job = dimensions(db_session)
+    body = {"employee_id": eid, "date": WEEK, "hours_regular": 2, "job_id": job}
+    for extra in ({"work_type_id": work}, {"billable": True}):
+        r = client.post("/api/time-entries", json={**body, **extra})
+        assert r.status_code == 201, r.text
+        assert r.json()["customer_id"] == a
+    r = client.post("/api/time-entries", json={**body, "customer_id": b})
+    assert r.status_code == 422
+    # and on an entry logged to the job alone, marked billable afterwards
+    r = client.post("/api/time-entries", json=body)
+    r = client.put(f"/api/time-entries/{r.json()['id']}", json={"billable": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["customer_id"] == a
+    # billable time still needs somebody to bill
+    del body["job_id"]
+    r = client.post("/api/time-entries", json={**body, "billable": True})
+    assert r.status_code == 422
+
+
+def test_an_id_past_the_database_is_refused_not_an_error(client, db_session):
+    eid, portal = employee(client, "Huge")
+    a, _, work, *_ = dimensions(db_session)
+    version = get_week(portal)["version"]
+    huge = 2**70
+    for bad in (row(huge, 8, a), row(work, 8, huge), row(work, 8, a, huge)):
+        assert save(portal, version, [bad]).status_code == 422
+    assert review(client, huge, version, True).status_code == 422
+    params = {"employee_id": huge, "week": WEEK, "version": version}
+    assert client.get("/api/time-entries/weekly", params=params).status_code == 422
+    assert client.delete("/api/time-entries/weekly", params=params).status_code == 422
+    body = {"employee_id": eid, "date": WEEK, "hours_regular": 1}
+    for name in ("employee_id", "customer_id", "work_type_id", "job_id"):
+        r = client.post("/api/time-entries", json={**body, name: huge})
+        assert r.status_code == 422, name
+
+
+def test_a_week_far_ahead_is_refused(client, db_session):
+    _, portal = employee(client, "Ahead")
+    _, _, work, *_ = dimensions(db_session)
+    this_week = date.today() - timedelta(days=date.today().weekday())
+    near = {"week": (this_week + timedelta(weeks=8)).isoformat()}
+    far = {"week": (this_week + timedelta(weeks=9)).isoformat()}
+    r = portal.get(PORTAL, params=near)
+    assert r.status_code == 200, r.text
+    body = {"version": r.json()["version"], "rows": [row(work, 8)]}
+    assert portal.post(PORTAL, json={**near, **body}, headers=HEADERS).is_success
+    for r in (
+        portal.get(PORTAL, params=far),
+        portal.post(PORTAL, json={**far, **body}, headers=HEADERS),
+    ):
+        assert r.status_code == 422
+        assert r.json()["detail"] == "Choose a week no more than 8 weeks from now"

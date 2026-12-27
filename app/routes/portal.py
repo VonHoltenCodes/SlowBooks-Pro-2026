@@ -940,8 +940,10 @@ def portal_timesheets(request: Request, db: Session = Depends(get_db)):
 @limiter.limit("30/minute")
 def portal_timesheet_data(request: Request, week: date, db: Session = Depends(get_db)):
     emp = _employee_from_cookie(request, db)
+    weekly.check_not_far_ahead(week)
+    sheet = weekly.for_employee(weekly.snapshot(db, emp.id, week))
     return JSONResponse(
-        {**weekly.snapshot(db, emp.id, week), **weekly.choices(db)},
+        {**sheet, **weekly.choices(db)},
         headers=_PORTAL_HEADERS,
     )
 
@@ -958,7 +960,8 @@ def portal_timesheet_save(
         "content-type", ""
     ).startswith("application/json"):
         raise HTTPException(403, "Use the timesheet page to save time")
-    return JSONResponse(weekly.save_week(db, emp, data), headers=_PORTAL_HEADERS)
+    sheet = weekly.for_employee(weekly.save_week(db, emp, data))
+    return JSONResponse(sheet, headers=_PORTAL_HEADERS)
 
 
 @router.post("/portal/logout")

@@ -18,6 +18,9 @@ from app.models.time_entries import TimeEntry, TimeEntryStatus as Status
 from app.schemas.weekly_timesheets import WeeklySave, WeeklyReview
 
 ZERO = Decimal("0")
+# How far past the current week an employee may enter time: a week of leave
+# booked ahead is real, a mistyped year is not.
+WEEKS_AHEAD = 8
 EDITABLE = (Status.DRAFT, Status.REJECTED)
 RETURNABLE = (Status.SUBMITTED, Status.APPROVED)
 # Why a single portal row cannot be approved, rejected or changed by itself,
@@ -75,6 +78,32 @@ def days(week: date) -> list[date]:
     if week != monday(week) or week.year < 1900 or week.year > 9998:
         raise HTTPException(422, "Choose a Monday for the week start")
     return [week + timedelta(days=i) for i in range(7)]
+
+
+def check_not_far_ahead(week: date) -> None:
+    if days(week)[0] > monday(date.today()) + timedelta(weeks=WEEKS_AHEAD):
+        raise HTTPException(
+            422,
+            f"Choose a week no more than {WEEKS_AHEAD} weeks from now",
+        )
+
+
+def counts(entry: TimeEntry) -> bool:
+    """Does the row count toward the day? Imported history never does, nor
+    office time that was rejected. A returned portal row does: it is the
+    employee's own week, waiting to be corrected."""
+    return entry.source is None and (
+        entry.portal_entered or entry.status != Status.REJECTED
+    )
+
+
+def customer_of(db, customer_id, job_id):
+    """The customer named, else the one the job is for: time logged to a job
+    needs no second pick."""
+    if customer_id is None and job_id is not None:
+        job = db.get(Job, job_id)
+        return job.customer_id if job else None
+    return customer_id
 
 
 def total(entry: TimeEntry) -> Decimal:
@@ -235,7 +264,7 @@ def _snapshot(entries, week):
     locked = any(e.pay_run_id is not None or e.job_cost_id is not None for e in entries)
     editable = not locked and all(e.status in EDITABLE for e in portal)
     totals = [
-        sum((total(e) for e in entries if e.date == d and e.source is None), ZERO)
+        sum((total(e) for e in entries if e.date == d and counts(e)), ZERO)
         for d in days(week)
     ]
     return {
@@ -250,6 +279,18 @@ def _snapshot(entries, week):
 
 def snapshot(db, employee_id, week):
     return _snapshot(_entries(db, employee_id, week), week)
+
+
+def for_employee(sheet: dict) -> dict:
+    """The week as the portal shows it: the office's notes on time it entered
+    are the office's, and an employee is not shown them."""
+    return {
+        **sheet,
+        "entries": [
+            e if e["portal_entered"] else {k: v for k, v in e.items() if k != "notes"}
+            for e in sheet["entries"]
+        ],
+    }
 
 
 def _plan(data):
@@ -273,6 +314,7 @@ def _plan(data):
 
 
 def save_week(db, emp, data: WeeklySave):
+    check_not_far_ahead(data.week)
     _lock(db, emp.id)
     entries = _entries(db, emp.id, data.week, lock=True)
     old = _snapshot(entries, data.week)
@@ -307,7 +349,7 @@ def save_week(db, emp, data: WeeklySave):
             (
                 total(e)
                 for e in entries
-                if e.date == day and not e.portal_entered and e.source is None
+                if e.date == day and not e.portal_entered and counts(e)
             ),
             ZERO,
         )
