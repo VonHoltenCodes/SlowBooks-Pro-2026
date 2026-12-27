@@ -4889,7 +4889,7 @@ const AttachmentPreview = {
         const name = escapeHtml(a.filename);
         if (a.missing) return `<span>${name}</span>`;
         const preview = ['application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(a.mime_type);
-        return `<a href="/api/attachments/download/${Number(a.id)}" target="_blank" rel="noopener"${preview ? ' data-preview-file' : ''}>${name}</a>`;
+        return `<a href="/api/attachments/download/${Number(a.id)}" target="_blank" rel="noopener"${preview ? ` data-preview-file="${a.mime_type}"` : ''}>${name}</a>`;
     },
     async matches(blob) {
         const bytes = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
@@ -4914,6 +4914,9 @@ const AttachmentPreview = {
         window.App?.syncBack?.();
         if (current.url) URL.revokeObjectURL(current.url);
         if (restore && current.link.isConnected) current.link.focus();
+    },
+    inDesktop() {
+        return !!window.SlowbooksDesktop?.inShell();
     },
     async open(link) {
         this.close(false);
@@ -4946,16 +4949,23 @@ const AttachmentPreview = {
         close.focus({ preventScroll: true });
         const status = panel.querySelector('[role=status]');
         try {
-            const response = await API.fetch(link.href, { signal: current.controller.signal });
+            const response = await API.fetch(link.href, {
+                signal: current.controller.signal,
+                // without it the desktop window's web view takes the answer
+                // as a download and the fetch fails (desktop_shim.js)
+                headers: { 'X-Slowbooks-Desktop': '1' },
+            });
             if (!response.ok) throw new Error();
             const blob = await response.blob();
             if (!await this.matches(blob)) throw new Error();
             if (this.active !== current) return;
             current.url = URL.createObjectURL(blob);
             tab.href = current.url;
-            tab.hidden = false;
+            // the desktop window sends a new tab to the system browser, which
+            // can't open a file this page holds
+            tab.hidden = this.inDesktop();
             const pdf = blob.type === 'application/pdf';
-            if (pdf && navigator.pdfViewerEnabled === false) {
+            if (pdf && (this.inDesktop() || navigator.pdfViewerEnabled === false)) {
                 status.textContent = 'PDF preview unavailable in this browser. Download the file to view it.';
                 return;
             }
@@ -4976,6 +4986,8 @@ const AttachmentPreview = {
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('click', e => {
         const link = e.target.closest?.('a[data-preview-file]');
+        // a PDF in the desktop window opens in the app's own viewer window
+        if (link?.dataset.previewFile === 'application/pdf' && AttachmentPreview.inDesktop()) return;
         if (!link || link.origin !== location.origin || !/^\/api\/attachments\/download\/\d+$/.test(link.pathname)) return;
         if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.defaultPrevented) return;
         e.preventDefault();

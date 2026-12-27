@@ -1,3 +1,5 @@
+from urllib.parse import urlsplit
+
 import pytest
 
 pytest.importorskip("playwright.sync_api")
@@ -198,5 +200,78 @@ def test_preview_replacement_and_page_navigation(browser, company):
         panel.wait_for(state="detached", timeout=4000)
         assert not page.evaluate("document.body.classList.contains('has-file-preview')")
         assert page.evaluate("url => fetch(url).then(() => false, () => true)", current)
+    finally:
+        page.close()
+
+
+PNG = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06"
+    b"\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\xff\xff\xff\x7f\x00"
+    b"\t\xfb\x03\xfd\x05CE\xca\x00\x00\x00\x00IEND\xaeB`\x82"
+)
+DRAWN = "() => document.querySelector('.file-preview img')?.naturalWidth > 0"
+
+
+def _attach(company, kind, record, *names):
+    for name in names:
+        pdf = name.endswith(".pdf")
+        file = (
+            name,
+            b"%PDF-1.4\n%%EOF" if pdf else PNG,
+            "application/pdf" if pdf else "image/png",
+        )
+        r = company.post(f"/api/attachments/{kind}/{record}", files={"file": file})
+        assert r.status_code == 201, r.text
+
+
+def _open_bill(page, handled, bill):
+    _no_splash(page)
+    _visit(page, handled, "#/bills")
+    page.evaluate("id => BillsPage.view(id)", bill)
+    settle(page, handled)
+
+
+def test_the_desktop_window_previews_images_and_hands_pdfs_to_its_viewer(
+    browser, company, books
+):
+    """The desktop window's web view takes an attachment answer without the
+    desktop header as a download, can't frame a PDF on every system, and
+    hands a new tab to a browser that can't open this page's blob:."""
+    page, handled = _open(browser, company)
+    try:
+        _attach(company, "bill", books["bill"], "Receipt.png", "Invoice.pdf")
+        _open_bill(page, handled, books["bill"])
+        page.evaluate("""() => {
+            window.viewed = [];
+            window.pywebview = {api: {
+                open_document_pdf: async (...args) => { viewed.push(args); return {}; },
+            }};
+        }""")
+
+        def download(route):
+            # the test server's stand-in drops the request's own headers
+            sent = route.request.headers.get("x-slowbooks-desktop")
+            r = company.get(
+                urlsplit(route.request.url).path,
+                headers={"X-Slowbooks-Desktop": sent} if sent else {},
+            )
+            route.fulfill(status=200, headers=dict(r.headers), body=r.content)
+
+        page.route("**/api/attachments/download/*", download)
+        panel = page.locator(".file-preview")
+        with page.expect_request("**/api/attachments/download/*") as sent:
+            page.get_by_text("Receipt.png", exact=True).click()
+        assert sent.value.headers.get("x-slowbooks-desktop") == "1"
+        page.wait_for_function(DRAWN)
+        assert panel.get_by_text("New tab").is_hidden()
+        assert panel.get_by_text("Download", exact=True).is_visible()
+        page.keyboard.press("Escape")
+
+        page.get_by_text("Invoice.pdf", exact=True).focus()
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => viewed.length === 1")
+        assert page.evaluate("viewed[0][0]") == "Invoice.pdf"
+        assert page.evaluate("viewed[0][2]") == "Documents"
+        assert panel.count() == 0
     finally:
         page.close()
