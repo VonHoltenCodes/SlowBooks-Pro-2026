@@ -15,7 +15,7 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
-from tests.test_browser_attachment_preview_1565 import DRAWN, _attach  # noqa: E402
+from tests.test_browser_payment_attachments import DRAWN, _attach  # noqa: E402
 from tests.test_browser_report_views import PL_URL  # noqa: E402
 from tests.test_browser_text_size import _open  # noqa: E402
 from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
