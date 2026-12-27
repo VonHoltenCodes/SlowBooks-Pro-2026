@@ -681,3 +681,37 @@ def test_another_site_cannot_start_a_sign_in(visitor, site, starts):
     assert sent.status_code == 303
     assert sent.headers["location"].startswith("https://id.example/auth?") is starts
     assert (sent.headers["location"] == "/") is not starts
+
+
+# -- local administrators ------------------------------------------------------
+
+
+def test_encryption_needs_an_administrator_with_a_password(mapped, client, db_session):
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from app.routes import company_file
+    from app.services.auth import hash_password
+
+    def ask(user, password):
+        request = SimpleNamespace(session={"user_id": user.id})
+        return company_file._signed_in_admin(request, db_session, password)
+
+    sso = oidc_users.sign_in(db_session, oidc.settings(), _person())
+    for password in (None, secrets.token_urlsafe(16)):
+        with pytest.raises(HTTPException) as err:
+            ask(sso, password)
+        assert err.value.status_code == 403
+        assert err.value.detail == company_file.NO_PASSWORD_MESSAGE
+
+    password = secrets.token_urlsafe(16)
+    local = User(
+        username="oak.user", password_hash=hash_password(password), role="admin"
+    )
+    db_session.add(local)
+    db_session.commit()
+    assert ask(local, password) is local
+    with pytest.raises(HTTPException) as err:
+        ask(local, secrets.token_urlsafe(16))
+    assert err.value.detail == company_file.WRONG_PASSWORD_MESSAGE
