@@ -31,6 +31,7 @@ from app.services.migration_floor import (
     MIGRATION_FLOOR,
     BelowMigrationFloor,
 )
+from tests.restored_engine import KeepTheTestConnection
 
 ROOT = Path(__file__).resolve().parents[1]
 SENTENCE = (
@@ -315,11 +316,6 @@ def test_server_edition_leaves_a_file_from_before_2_29_0_unserved(
 # ---------------------------------------------------------------------------
 
 
-class _KeepTheTestConnection:
-    def dispose(self):
-        pass
-
-
 @pytest.fixture
 def books(tmp_path, monkeypatch, client):
     import app.database as db_module
@@ -333,7 +329,7 @@ def books(tmp_path, monkeypatch, client):
     backups.mkdir()
     monkeypatch.setattr(backup_service, "DATABASE_URL", _url(live))
     monkeypatch.setattr(backup_service, "BACKUP_DIR", backups)
-    monkeypatch.setattr(db_module, "engine", _KeepTheTestConnection())
+    monkeypatch.setattr(db_module, "engine", KeepTheTestConnection())
     r = client.put("/api/settings", json={"company_name": "Harbor Light Bakery"})
     assert r.status_code == 200, r.text
     return SimpleNamespace(live=live, backups=backups)

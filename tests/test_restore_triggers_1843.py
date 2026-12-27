@@ -23,6 +23,7 @@ from app.models.payments import Payment, PaymentAllocation
 from app.models.settings import Settings
 from app.services import backup_files, backup_service, company_file, company_keyring
 from app.services import company_service
+from tests.restored_engine import KeepTheTestConnection
 from tests.test_tax_rate_not_null_1366 import postgres_url  # noqa: F401
 
 DAY = date(2026, 3, 1)
@@ -113,20 +114,6 @@ def _read(path, key=None):
         )
 
 
-class _Engine:
-    """The app's engine while the suite's own stays open: a restore disposes
-    it, and then puts the views and triggers in through it."""
-
-    def __init__(self, path):
-        self.real = sa.create_engine("sqlite:///" + path.as_posix())
-
-    def dispose(self):
-        self.real.dispose()
-
-    def begin(self):
-        return self.real.begin()
-
-
 @pytest.fixture
 def books(tmp_path, monkeypatch, client):
     import app.database as db_module
@@ -140,12 +127,10 @@ def books(tmp_path, monkeypatch, client):
     backups.mkdir()
     monkeypatch.setattr(backup_service, "DATABASE_URL", "sqlite:///" + live.as_posix())
     monkeypatch.setattr(backup_service, "BACKUP_DIR", backups)
-    engine = _Engine(live)
-    monkeypatch.setattr(db_module, "engine", engine)
+    monkeypatch.setattr(db_module, "engine", KeepTheTestConnection())
     r = client.put("/api/settings", json={"company_name": "Harbor Light Bakery"})
     assert r.status_code == 200, r.text
-    yield SimpleNamespace(live=live, backups=backups)
-    engine.dispose()
+    return SimpleNamespace(live=live, backups=backups)
 
 
 def _restore(client, name, **more):

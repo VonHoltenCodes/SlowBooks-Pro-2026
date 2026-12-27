@@ -14,6 +14,7 @@ import pytest
 
 from app.models.contacts import Customer
 from app.models.invoices import Invoice, InvoiceStatus
+from tests.older_books import paid as paid_on
 
 
 @pytest.fixture
@@ -34,12 +35,12 @@ def make_invoice(db_session, seed_accounts):
             tax_rate=Decimal("0"),
             tax_amount=Decimal("0"),
             total=total,
-            amount_paid=paid,
-            balance_due=total - paid,
             payment_token=f"tok-{number}",
             currency=currency,
         )
         db_session.add(inv)
+        if paid:
+            paid_on(db_session, inv, paid)
         db_session.commit()
         return inv
 

@@ -33,16 +33,10 @@ from app.models.backups import Backup
 from app.models.users import ROLE_BOOKKEEPER, User
 from app.services import auth as auth_service
 from app.services import backup_service, close_backup, company_file
+from tests.restored_engine import KeepTheTestConnection
 
 URL = "/api/backups/at-close"
 CLOSING = "/api/auth/company-closing"
-
-
-class _KeepTheTestConnection:
-    """The suite's engine must stay open (see test_backups_per_company)."""
-
-    def dispose(self):
-        pass
 
 
 def _make_books(path, value="original", key=None):
@@ -74,7 +68,7 @@ def books(tmp_path, monkeypatch, client):
     backups.mkdir()
     monkeypatch.setattr(backup_service, "DATABASE_URL", "sqlite:///" + live.as_posix())
     monkeypatch.setattr(backup_service, "BACKUP_DIR", backups)
-    monkeypatch.setattr(db_module, "engine", _KeepTheTestConnection())
+    monkeypatch.setattr(db_module, "engine", KeepTheTestConnection())
     return SimpleNamespace(live=live, backups=backups)
 
 
