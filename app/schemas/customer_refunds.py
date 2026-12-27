@@ -20,6 +20,39 @@ class CreditRefundCreate(StrictModel):
     reference: Optional[str] = Field(None, max_length=100)
 
 
+class PaymentReturnCreate(StrictModel):
+    """The bank returned a payment (#1841): a check with no money behind it,
+    or a transfer sent back."""
+
+    # The day the bank took the money back.
+    date: dt_date
+    # What the bank charged for it, and the expense account it goes to.
+    bank_fee: Optional[WholeCents("The bank's fee")] = Field(None, ge=0)
+    bank_fee_account_id: Optional[StrictId] = None
+    # What the customer is charged for it: a new invoice dated the same day.
+    # The income account; left out, the company's default one.
+    customer_fee: Optional[WholeCents("The customer's fee")] = Field(None, ge=0)
+    customer_fee_account_id: Optional[StrictId] = None
+    # Only for a payment in a deposit that doesn't name its payments: the
+    # bank account it went into. Any other payment's account is known.
+    bank_account_id: Optional[StrictId] = None
+
+
+class PaymentReturnOut(BaseModel):
+    """A payment's return, while it stands. `id` is its entry in the ledger."""
+
+    id: int
+    date: dt_date
+    amount: Decimal
+    account_id: int
+    account_name: str = ""
+    bank_fee: Decimal = Decimal("0")
+    fee_invoice_id: Optional[int] = None
+    fee_invoice_number: Optional[str] = None
+
+    model_config = {"from_attributes": True}
+
+
 class CreditRefundOut(BaseModel):
     """A refund that stands. `id` is its entry in the ledger."""
 

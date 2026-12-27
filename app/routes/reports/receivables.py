@@ -667,6 +667,7 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
         live_refunds,
     )
     from app.services.donor_documents import document_label
+    from app.services.returned_checks import live_returns
     from app.services.terminology import terms_from_db
 
     from app.services.sub_customers import billed_subs
@@ -784,6 +785,13 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
 
     payment_refunds = paid_back(PAYMENT_REFUND, payments)
     memo_refunds = paid_back(CREDIT_MEMO_REFUND, memos)
+    # the payments the bank had returned by then (#1841): each keeps its line,
+    # and the return is one of its own that takes it back
+    returns = {
+        pid: r
+        for pid, r in live_returns(db, [p.id for p in payments]).items()
+        if r.date <= as_of_date
+    }
 
     def numbers(docs):
         return ", ".join(f"#{d.invoice_number}" for d in docs if d is not None)
@@ -812,6 +820,8 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
         (cm, cm.applications) for cm in memos
     ]:
         if doc.customer_id in ours:
+            continue
+        if isinstance(doc, Payment) and doc.id in returns:
             continue
         for a in applications:
             if a.invoice is not None and a.invoice.customer_id in subs:
@@ -898,6 +908,7 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
             )
 
     received = Decimal(0)
+    sent_back = Decimal(0)
     for p in payments:
         code = foreign(p)
         own = p.customer_id in ours
@@ -917,6 +928,38 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
         received += relieved
         for a in here:
             pair(a)
+        if p.id in returns:
+            # what it had taken off this statement is owed again; an invoice
+            # listed beside it as a pair is owed on its own customer's
+            again = relieved - sum(
+                (
+                    relief(a)
+                    for a in here
+                    if a.invoice.customer_id not in ours
+                    and a.invoice.status != InvoiceStatus.VOID
+                ),
+                Decimal(0),
+            )
+            if again:
+                sent_back += again
+                day = p.date.strftime("%b %d, %Y")
+                events.append(
+                    (
+                        returns[p.id].date,
+                        3,
+                        returns[p.id].id,
+                        {
+                            "date": returns[p.id].date,
+                            "type": "Returned Check",
+                            "number": p.check_number or p.reference or "",
+                            "description": " · ".join(
+                                who(p) + [f"the payment of {day}, returned by the bank"]
+                            ),
+                            "amount": again,
+                            "currency": None,
+                        },
+                    )
+                )
         parts = who(p)
         if code:
             parts.append(f"{code} {Decimal(str(p.amount)):,.2f}")
@@ -931,6 +974,8 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
         if back:
             parts.append(f"${back:,.2f} refunded")
             left -= back
+        if p.id in returns:
+            left = Decimal(0)  # no credit of theirs any more
         if left > 0:
             left_text = f"{code} {left:,.2f}" if code else f"${left:,.2f}"
             parts.append(
@@ -1025,6 +1070,7 @@ def statement_activity(db: Session, customer: Customer, as_of_date: date) -> dic
         "total_payments": received,
         "total_credits": credited,
         "total_refunds": refunded,
+        "total_returned": sent_back,
         "balance_due": running,
         "retainage_held": retainage,
         "home_currency": home,

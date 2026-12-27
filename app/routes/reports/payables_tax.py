@@ -193,11 +193,14 @@ def _sales_tax_cash(db: Session, start_date, end_date):
     one paid back to the customer (#1840) takes back its sales and tax on
     the refund's date, in the proportion refunded.
     An early-payment discount is the exception (#664): it settles its share
-    as a payment does, and its cash lines take that share of the tax."""
+    as a payment does, and its cash lines take that share of the tax. A
+    payment the bank returned (#1841) takes back what it brought in, on the
+    day of the return."""
     from sqlalchemy.orm import joinedload, selectinload
 
     from app.models.payments import Payment, PaymentAllocation
     from app.services.currency import to_home
+    from app.services.returned_checks import ReturnedCheck, live_returns
 
     payments = (
         db.query(Payment)
@@ -233,6 +236,19 @@ def _sales_tax_cash(db: Session, start_date, end_date):
         for alloc in pay.allocations
     ] + [(cm, cm.original_invoice, cm.total) for cm in discounts]
     in_dates = {(type(pay).__name__, pay.id) for pay, _inv, _amount in settled}
+    returns = {
+        r.payment_id: r
+        for r in live_returns(db).values()
+        if start_date <= r.date <= end_date
+    }
+    if returns:
+        settled += [
+            (alloc.payment, alloc.invoice, alloc.amount)
+            for alloc in db.query(PaymentAllocation).filter(
+                PaymentAllocation.payment_id.in_(sorted(returns))
+            )
+        ]
+        in_dates |= {("ReturnedCheck", r.id) for r in returns.values()}
     invoices = {
         inv.id: inv
         for _pay, inv, _amount in settled
@@ -263,24 +279,33 @@ def _sales_tax_cash(db: Session, start_date, end_date):
         # Each settlement takes the rounded running total less what the
         # ones before it took (#804), as its cash lines do, so a fully
         # settled invoice reads its whole tax here and on 2200. The ones
-        # before the dates count toward the running total, unlisted.
+        # before the dates count toward the running total, unlisted. A
+        # returned payment gives back exactly what it took, and the running
+        # total goes on without it, as the next payment's cash lines do.
+        fulls = (subtotal_full, taxable_full, tax_full)
         prior = Decimal("0")
-        for pay, applied in settlements[inv.id]:
+        taken = [Decimal("0")] * 3
+        took: dict = {}
+        for moved, applied in settlements[inv.id]:
             applied = to_home(applied, fx)
             if applied == 0:
                 continue
-            if (type(pay).__name__, pay.id) in in_dates:
-                rows.append(
-                    (
-                        "invoice",
-                        pay,
-                        inv,
-                        cash_basis.running_share(subtotal_full, prior, applied, due),
-                        cash_basis.running_share(taxable_full, prior, applied, due),
-                        cash_basis.running_share(tax_full, prior, applied, due),
-                    )
-                )
-            prior += applied
+            if isinstance(moved, ReturnedCheck):
+                shares = [-share for share in took[moved.payment_id]]
+                prior -= applied
+            else:
+                prior += applied
+                shares = [
+                    cash_basis.running_share(full, Decimal("0"), prior, due) - so_far
+                    for full, so_far in zip(fulls, taken)
+                ]
+                if isinstance(moved, Payment):
+                    # one payment can settle an invoice in two parts
+                    before = took.get(moved.id, [Decimal("0")] * 3)
+                    took[moved.id] = [a + b for a, b in zip(before, shares)]
+            taken = [a + b for a, b in zip(taken, shares)]
+            if (type(moved).__name__, moved.id) in in_dates:
+                rows.append(("invoice", moved, inv, *shares))
     rows += _refunded_memo_rows(db, start_date, end_date)
     rows.sort(key=lambda r: (r[1].date, r[1].id, _document_number(r[0], r[2])))
 
@@ -410,17 +435,26 @@ class _ExemptSales:
         ]
 
 
+def _entry_id(moved) -> int:
+    """The ledger entry of what settled an invoice; a return is its own."""
+    return getattr(moved, "transaction_id", moved.id) or 0
+
+
 def _settlements_of(db: Session, invoice_ids) -> dict:
-    """{invoice id: [(payment or discount credit memo, amount)]}: what
-    settles part of each invoice and stands, in the order it was entered
+    """{invoice id: [(payment, its return or discount credit memo, amount)]}:
+    what settles part of each invoice and stands, in the order it was entered
     (date, then entry), which is the order its cash lines are settled in
-    (#804)."""
+    (#804). A returned payment (#1841) is there twice: received, and taken
+    back whole."""
     from app.models.credit_memos import CreditMemo, CreditMemoStatus
     from app.models.payments import Payment, PaymentAllocation
+    from app.services.returned_checks import live_returns
 
     out: dict = {i: [] for i in invoice_ids}
     if not out:
         return out
+    returns = live_returns(db)
+    given_back: dict = {}
     for alloc, pay in (
         db.query(PaymentAllocation, Payment)
         .join(Payment, Payment.id == PaymentAllocation.payment_id)
@@ -430,7 +464,13 @@ def _settlements_of(db: Session, invoice_ids) -> dict:
         )
         .order_by(PaymentAllocation.id)
     ):
-        out[alloc.invoice_id].append((pay, Decimal(str(alloc.amount or 0))))
+        amount = Decimal(str(alloc.amount or 0))
+        out[alloc.invoice_id].append((pay, amount))
+        if pay.id in returns:
+            key = (alloc.invoice_id, pay.id)
+            given_back[key] = given_back.get(key, Decimal("0")) + amount
+    for (invoice_id, payment_id), amount in given_back.items():
+        out[invoice_id].append((returns[payment_id], amount))
     for cm in (
         db.query(CreditMemo)
         .filter(
@@ -442,7 +482,7 @@ def _settlements_of(db: Session, invoice_ids) -> dict:
     ):
         out[cm.original_invoice_id].append((cm, Decimal(str(cm.total or 0))))
     for settlements in out.values():
-        settlements.sort(key=lambda s: (s[0].date, s[0].transaction_id or 0))
+        settlements.sort(key=lambda s: (s[0].date, _entry_id(s[0])))
     return out
 
 

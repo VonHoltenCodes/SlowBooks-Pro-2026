@@ -4,7 +4,7 @@ from typing import Optional
 
 from pydantic import BaseModel, Field, StrictBool
 from app.schemas.common import Discount, StrictId, StrictModel, WholeCents
-from app.schemas.customer_refunds import CreditRefundOut
+from app.schemas.customer_refunds import CreditRefundOut, PaymentReturnOut
 
 # Whole cents only (#747): a finer amount is refused, never rounded.
 PaymentAmount = WholeCents("A payment amount")
@@ -107,6 +107,8 @@ class PaymentResponse(BaseModel):
     # What was paid back to the customer from it, and each refund that stands.
     refunded: Decimal = Decimal("0")
     refunds: list[CreditRefundOut] = []
+    # The bank sent it back (#1841): it pays nothing while this stands.
+    returned: Optional[PaymentReturnOut] = None
     # On the single-payment read: the deposit it is in, as a sentence.
     deposited_in: Optional[str] = None
     # On a void: a caution the screen shows, e.g. the payment was already

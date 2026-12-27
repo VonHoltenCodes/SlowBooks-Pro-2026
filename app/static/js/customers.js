@@ -201,7 +201,7 @@ const CustomersPage = {
         const payRows = payments.slice(0, 10).map(p =>
             `<tr style="cursor:pointer" onclick="${hop(`#/payments/${p.id}`)}">
                 <td>${rowLink(`#/payments/${p.id}`, `payment:${p.id}`, p.date || `#${p.id}`)}</td>
-                <td>${escapeHtml(p.method || '')}${p.is_voided ? ' <span style="color:var(--text-danger)">(void)</span>' : ''}</td>
+                <td>${escapeHtml(p.method || '')}${p.is_voided ? ' <span style="color:var(--text-danger)">(void)</span>' : ''}${p.returned ? ' <span style="color:var(--text-danger)">(returned)</span>' : ''}</td>
                 <td>${escapeHtml(p.reference || p.check_number || '')}</td>
                 <td class="amount">${formatCurrency(p.amount)}</td>
             </tr>`).join('');

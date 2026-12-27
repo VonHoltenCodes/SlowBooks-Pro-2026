@@ -95,8 +95,9 @@ def unapplied_payments(
     """Every non-void customer payment dated in [start, end] whose amount is
     more than what is allocated to invoices — a prepayment, an overpayment,
     or a payment recorded without applying it — less what of it was refunded
-    (#1840). Two queries."""
+    (#1840). One the bank returned (#1841) is no credit. Two queries."""
     from app.services.customer_refunds import PAYMENT_REFUND, refunded
+    from app.services.returned_checks import returned_ids
 
     applied = (
         db.query(
@@ -117,7 +118,7 @@ def unapplied_payments(
             func.coalesce(applied.c.applied, 0),
         )
         .outerjoin(applied, applied.c.payment_id == Payment.id)
-        .filter(_not_voided(Payment.is_voided))
+        .filter(_not_voided(Payment.is_voided), Payment.id.notin_(returned_ids()))
     )
     ids = _ids(customer_ids)
     if ids is not None:

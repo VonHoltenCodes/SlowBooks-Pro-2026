@@ -60,6 +60,8 @@ TRANSACTION_KEYED_VOIDS = frozenset(
         # a customer's credit paid back (#1840): the refund is its own entry
         "payment_refund_void",
         "credit_memo_refund_void",
+        # a check the bank returned (#1841): the return is its own entry
+        "payment_return_void",
         "qbo_cogs_void",  # reverses a local cost-of-goods posting row
         # the WIP adjusting entry and its reversal (wip_posting)
         "wip_adjustment_void",

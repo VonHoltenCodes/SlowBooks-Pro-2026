@@ -295,7 +295,7 @@ def refuse_due_before_date(
         )
 
 
-def money_applied(db: Session, invoice) -> list[dict]:
+def money_applied(db: Session, invoice, history: bool = False) -> list[dict]:
     """The payments and credit memos (a write-off is one) applied to an
     invoice and still standing, oldest first, each as ``{kind, id,
     number, customer_id, customer_name, date, amount}``: ``kind`` is
@@ -303,7 +303,9 @@ def money_applied(db: Session, invoice) -> list[dict]:
     discount, #664), ``customer_name`` whose money it is ("Parent: Sub"
     for a sub-customer). A voided payment, or a
     credit memo voided (which takes its applications off), is not on the
-    invoice any more."""
+    invoice any more. Nor is one the bank returned (#1841); with `history`,
+    for the invoice's view, it is listed with a second row, "returned", that
+    takes its amount back on the day of the return."""
     from sqlalchemy import or_
 
     from app.models.credit_memos import (
@@ -312,8 +314,10 @@ def money_applied(db: Session, invoice) -> list[dict]:
         CreditMemoStatus,
     )
     from app.models.payments import Payment, PaymentAllocation
+    from app.services.returned_checks import return_dates
 
     found: dict = {}
+    returned = return_dates(db)
 
     def add(kind, doc, number, amount):
         row = found.setdefault(
@@ -338,7 +342,13 @@ def money_applied(db: Session, invoice) -> list[dict]:
             or_(Payment.is_voided.is_(False), Payment.is_voided.is_(None)),
         )
     ):
-        add("payment", payment, payment.check_number or payment.reference, amount)
+        number = payment.check_number or payment.reference
+        if payment.id in returned:
+            if not history:
+                continue
+            add("returned", payment, number, -Decimal(str(amount or 0)))
+            found[("returned", payment.id)]["date"] = returned[payment.id]
+        add("payment", payment, number, amount)
     for memo, amount in (
         db.query(CreditMemo, CreditApplication.amount)
         .join(CreditApplication, CreditApplication.credit_memo_id == CreditMemo.id)

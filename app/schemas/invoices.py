@@ -386,7 +386,9 @@ class LinkedPurchaseOrder(BaseModel):
 
 class AppliedMoney(BaseModel):
     """A payment, credit memo, write-off or early-payment discount applied
-    to an invoice (#1653): enough for the view to link to the document."""
+    to an invoice (#1653): enough for the view to link to the document. A
+    payment the bank returned (#1841) has a second row, kind "returned", with
+    its amount less than zero."""
 
     kind: str
     id: int

@@ -309,6 +309,7 @@ def receipt_money(inv, start=None, end=None) -> dict:
 
     from app.models.payments import Payment, PaymentAllocation
     from app.services.contact_balances import home_amount
+    from app.services.returned_checks import live_returns
 
     rate = getattr(inv, "exchange_rate", None)
     fair_value = home_amount(getattr(inv, "fair_value_amount", None), rate)
@@ -326,6 +327,8 @@ def receipt_money(inv, start=None, end=None) -> dict:
         if db is not None and getattr(inv, "id", None) is not None
         else []
     )
+    # a check the bank returned (#1841) is no gift
+    returned = live_returns(db, [p.id for _, p in rows]) if rows else {}
     if not rows:
         paid = _q(_dec(getattr(inv, "amount_paid", None)))
         if not in_dates(inv.date):
@@ -337,7 +340,7 @@ def receipt_money(inv, start=None, end=None) -> dict:
             "date": inv.date,
             "received": [],
         }
-    live = [(amt, p) for amt, p in rows if not p.is_voided]
+    live = [(amt, p) for amt, p in rows if not p.is_voided and p.id not in returned]
     counted = [(amt, p) for amt, p in live if in_dates(p.date)]
     paid = sum((_dec(amt) for amt, _ in counted), Decimal("0"))
     amount = sum(
@@ -460,6 +463,10 @@ def payment_gift_amount(db, payment) -> Decimal:
 def gift_from_payment(db, payment) -> dict:
     if getattr(payment, "is_voided", False):
         raise NotAGift("This payment is void")
+    from app.services.returned_checks import is_returned
+
+    if is_returned(db, payment.id):
+        raise NotAGift("The bank returned this payment")
     amount = payment_gift_amount(db, payment)
     if amount <= 0:
         from app.services.customer_refunds import PAYMENT_REFUND, refunded_amount
@@ -706,6 +713,7 @@ def collect_gifts(db, customer_id: int, year: int) -> dict:
     from app.models.in_kind import InKindGift
     from app.models.invoices import Invoice, InvoiceStatus
     from app.models.payments import Payment, PaymentAllocation
+    from app.services.returned_checks import returned_ids
 
     start, end = _date(year, 1, 1), _date(year, 12, 31)
     cash: list[dict] = []
@@ -717,6 +725,7 @@ def collect_gifts(db, customer_id: int, year: int) -> dict:
         .join(Payment, Payment.id == PaymentAllocation.payment_id)
         .filter(
             Payment.is_voided.is_(False),
+            Payment.id.notin_(returned_ids()),
             Payment.date >= start,
             Payment.date <= end,
         )
@@ -745,6 +754,7 @@ def collect_gifts(db, customer_id: int, year: int) -> dict:
         .filter(
             Payment.customer_id == customer_id,
             Payment.is_voided.is_(False),
+            Payment.id.notin_(returned_ids()),
             Payment.date >= start,
             Payment.date <= end,
         )

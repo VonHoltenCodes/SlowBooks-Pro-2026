@@ -171,7 +171,7 @@ def get_invoice(invoice_id: int, db: Session = Depends(get_db)):
     resp.release_only = invoice_is_release_only(inv)
     resp.retainage_lines = invoice_retainage_lines(inv, resp.pay_application_number)
     resp.linked_purchase_orders = linked_purchase_orders(db, inv.id)
-    resp.applied_money = money_applied(db, inv)
+    resp.applied_money = money_applied(db, inv, history=True)
     # The View names each line's item as the invoice holds it, an item made
     # inactive since included (NEW-318)
     items = {line.id: line.item for line in inv.lines}

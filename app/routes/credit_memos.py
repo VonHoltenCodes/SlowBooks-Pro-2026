@@ -34,6 +34,7 @@ from app.schemas.common import BIGINT_MAX
 from app.schemas.customer_refunds import CreditRefundCreate, CreditRefundOut
 from app.services import attention, customer_refunds, request_keys
 from app.services.audit import _actor
+from app.services.returned_checks import is_returned
 from app.services.accounting import (
     create_journal_entry,
     get_ar_account_id,
@@ -539,8 +540,11 @@ def void_credit_memo(cm_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Credit memo not found")
     if cm.status == CreditMemoStatus.VOID:
         raise HTTPException(status_code=400, detail="Credit memo is already void")
-    # A discount taken in Receive Payments goes with its payment (#664).
-    if cm.discount_payment_id is not None:
+    # A discount taken in Receive Payments goes with its payment (#664). One
+    # the bank returned (#1841) can't be voided, so its discount can be.
+    if cm.discount_payment_id is not None and not is_returned(
+        db, cm.discount_payment_id
+    ):
         raise HTTPException(
             status_code=409,
             detail=(

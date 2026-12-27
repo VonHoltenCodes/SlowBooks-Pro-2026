@@ -31,7 +31,7 @@ const PaymentsPage = {
                 return `<tr data-id="${Number(p.id)}">
                     <td>${formatDate(p.date)}</td>
                     <td>${escapeHtml(p.customer_name || '')}</td>
-                    <td>${escapeHtml(p.method || '')}${p.is_voided ? ' <span style="color:var(--danger);font-weight:700;">[VOID]</span>' : ''}</td>
+                    <td>${escapeHtml(p.method || '')}${p.is_voided ? ' <span style="color:var(--danger);font-weight:700;">[VOID]</span>' : ''}${p.returned ? ' <span style="color:var(--danger);font-weight:700;">[RETURNED]</span>' : ''}</td>
                     <td>${escapeHtml(p.reference || p.check_number || '')}</td>
                     <td class="amount">${formatCurrency(p.amount)}</td>
                     <td class="amount">${unapplied > 0 ? formatCurrency(unapplied) : ''}</td>
@@ -48,7 +48,7 @@ const PaymentsPage = {
         // Nonprofit: a pledge payment or an unapplied gift gets a letter; a
         // receipt's own payment does not (the receipt is acknowledged).
         let ack = null;
-        if (Terms.isNonprofit() && !p.is_voided) {
+        if (Terms.isNonprofit() && !p.is_voided && !p.returned) {
             try { ack = await API.get(`/donors/gifts/payment/${id}/acknowledgment/preview`); } catch (e) { ack = null; }
         }
         // Every invoice and credit memo named here opens its own document
@@ -65,7 +65,7 @@ const PaymentsPage = {
                 // a discount not taken with the payment can be taken now, but
                 // only where the server says it still can (#665); an older
                 // response without the field still offers it
-                const take = !p.is_voided && !discounted.has(a.invoice_id) && a.can_take_discount !== false
+                const take = !p.is_voided && !p.returned && !discounted.has(a.invoice_id) && a.can_take_discount !== false
                     ? ` <button type="button" class="btn btn-sm btn-secondary" data-write onclick="PaymentsPage.showTakeDiscount(${p.id}, ${a.invoice_id})">Take discount</button>` : '';
                 allocHtml += `<tr><td>${invoiceLink(a.invoice_id, a.invoice_number)}</td><td class="amount">${formatCurrency(a.amount)}${take}</td></tr>`;
             }
@@ -85,7 +85,7 @@ const PaymentsPage = {
         }
         // what was paid back to the customer from it (#1840)
         if ((p.refunds || []).length) allocHtml += CustomerRefunds.listHtml('payment', p);
-        const unapplied = p.is_voided ? 0 : (parseFloat(p.unapplied) || 0);
+        const unapplied = p.is_voided || p.returned ? 0 : (parseFloat(p.unapplied) || 0);
 
         // No "Print Check" here: this is money the customer paid US. A
         // check is printed for money going out (a bill payment).
@@ -109,13 +109,15 @@ const PaymentsPage = {
                 <button class="btn btn-sm btn-secondary" data-write onclick="CustomerRefunds.show('payment', ${p.id})">Refund</button>
             </div>` : ''}
             ${p.is_voided ? '<div style="color:var(--danger);font-weight:700;margin:12px 0;">This payment has been voided.</div>' : ''}
+            ${p.returned ? ReturnedChecks.noticeHtml(p) : ''}
             ${typeof Replace === 'undefined' ? '' : Replace.links(p, 'payment', n => `#/payments/${n}`)}
             ${typeof RecordAttachments === 'undefined' ? '' : RecordAttachments.html('payment', p.id)}
             ${typeof activityPanelHtml === 'undefined' ? '' : activityPanelHtml('payment', p.id)}
             <div class="form-actions">
                 ${ack && ack.eligible ? `<button class="btn btn-secondary" onclick="window.open('/api/donors/gifts/payment/${p.id}/acknowledgment/pdf','_blank')">Acknowledgment (PDF)</button>
                 <button class="btn btn-secondary" onclick="Donors.emailAcknowledgment('payment', ${p.id})">Email Acknowledgment</button>` : ''}
-                ${!p.is_voided ? `<button data-destructive class="btn btn-danger" onclick="PaymentsPage.void(${p.id}, ${p.has_provider_fee ? 'true' : 'false'})">Void Payment</button>` : ''}
+                ${!p.is_voided && !p.returned ? `<button class="btn btn-secondary" data-write onclick="ReturnedChecks.show(${p.id})">Returned Check</button>
+                <button data-destructive class="btn btn-danger" onclick="PaymentsPage.void(${p.id}, ${p.has_provider_fee ? 'true' : 'false'})">Void Payment</button>` : ''}
                 <button class="btn btn-secondary" onclick="closeModal()">Close</button>
             </div>`);
         if (typeof RecordAttachments !== 'undefined') RecordAttachments.load($('#modal-body'));

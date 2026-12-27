@@ -516,8 +516,9 @@ const InvoicesPage = {
         const money = (v) => SalesLines.money(v, inv.currency);
         const link = (r) => {
             const kind = r.kind || '';
-            const href = kind === 'payment' ? `#/payments/${Number(r.id)}` : `#/credit-memos/${Number(r.id)}`;
+            const href = kind === 'payment' || kind === 'returned' ? `#/payments/${Number(r.id)}` : `#/credit-memos/${Number(r.id)}`;
             const word = kind === 'payment' ? 'Payment'
+                : kind === 'returned' ? 'Returned check'
                 : kind === 'write_off' ? 'Write-off'
                     : kind === 'discount' ? 'Early-payment credit'
                         : 'Credit memo';

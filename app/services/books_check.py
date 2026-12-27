@@ -202,6 +202,7 @@ def _txn_doc(txn: Transaction, amount, why: str) -> dict:
         "bill_edit": "bill",
         "payment": "payment",
         "payment_refund": "payment",
+        "payment_return": "payment",
         "bill_payment": "bill_payment",
         "credit_memo": "credit_memo",
         "credit_memo_refund": "credit_memo",
@@ -321,10 +322,12 @@ def _invoice_drift(db: Session, as_of: date) -> list[dict]:
     """Invoices whose balance due is not their total less what was paid and
     credited on them: the aging reads the balance due, the ledger the
     postings, so a balance that drifted from its documents shows here."""
+    from app.services.returned_checks import returned_ids
+
     paid = dict(
         db.query(PaymentAllocation.invoice_id, func.sum(PaymentAllocation.amount))
         .join(Payment, PaymentAllocation.payment_id == Payment.id)
-        .filter(Payment.is_voided.isnot(True))
+        .filter(Payment.is_voided.isnot(True), Payment.id.notin_(returned_ids()))
         .group_by(PaymentAllocation.invoice_id)
         .all()
     )
@@ -494,6 +497,7 @@ _SOURCE_WORDS = {
     "payroll": "a pay run",
     "pto": "a time-off accrual",
     "payment_refund": "a refund",
+    "payment_return": "a returned check",
     "credit_memo_refund": "a refund",
     "sales_tax_payment": "a sales tax payment",
     "restriction_release": "a release from restriction",

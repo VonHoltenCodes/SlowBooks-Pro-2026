@@ -213,7 +213,9 @@ def _locked(db: Session, kind: str, document_id: int):
 def payment_credit(db: Session, payment: Payment) -> Decimal:
     """What is left of a payment as a credit: its amount less what it paid on
     invoices and what was refunded."""
-    if payment.is_voided:
+    from app.services.returned_checks import is_returned
+
+    if payment.is_voided or is_returned(db, payment.id):
         return ZERO
     applied = sum((Decimal(str(a.amount)) for a in payment.allocations), ZERO)
     left = Decimal(str(payment.amount)) - applied
@@ -227,6 +229,9 @@ def _available(db: Session, kind: str, doc) -> Decimal:
                 status_code=400,
                 detail="This payment is void, so it has nothing to refund.",
             )
+        from app.services.returned_checks import refuse_if_returned
+
+        refuse_if_returned(db, doc.id, "refunded")
         return payment_credit(db, doc)
     if doc.status == CreditMemoStatus.VOID:
         raise HTTPException(
@@ -236,7 +241,7 @@ def _available(db: Session, kind: str, doc) -> Decimal:
     return max(_q(doc.balance_remaining or 0), ZERO)
 
 
-def _refuse_foreign(db: Session, doc) -> None:
+def refuse_foreign(db: Session, doc, doing: str) -> None:
     from app.services.currency import document_currency, home_currency
 
     home = home_currency(db)
@@ -245,8 +250,8 @@ def _refuse_foreign(db: Session, doc) -> None:
         raise HTTPException(
             status_code=400,
             detail=(
-                f"This payment is in {currency}. Only a credit in {home} can be "
-                "refunded here."
+                f"This payment is in {currency}. Only a payment in {home} can be "
+                f"{doing} here."
             ),
         )
 
@@ -328,7 +333,7 @@ def post_refund(
     what = "payment" if kind == PAYMENT_REFUND else "credit memo"
     available = _available(db, kind, doc)
     if kind == PAYMENT_REFUND:
-        _refuse_foreign(db, doc)
+        refuse_foreign(db, doc, "refunded")
     if available <= 0:
         raise HTTPException(
             status_code=400,

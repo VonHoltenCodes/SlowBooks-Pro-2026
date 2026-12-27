@@ -497,6 +497,7 @@ def pay_application_payments(app_id: int, db: Session = Depends(get_db)):
     A payment split across two jobs' invoices has a waiver per job (#576)."""
     from app.models.lien_waivers import LienWaiver
     from app.models.payments import Payment, PaymentAllocation
+    from app.services.returned_checks import returned_ids
 
     app = _get(db, app_id)
     if not app.invoice_id:
@@ -505,7 +506,9 @@ def pay_application_payments(app_id: int, db: Session = Depends(get_db)):
         db.query(Payment)
         .join(PaymentAllocation, PaymentAllocation.payment_id == Payment.id)
         .filter(
-            PaymentAllocation.invoice_id == app.invoice_id, Payment.is_voided.is_(False)
+            PaymentAllocation.invoice_id == app.invoice_id,
+            Payment.is_voided.is_(False),
+            Payment.id.notin_(returned_ids()),
         )
         .order_by(Payment.date, Payment.id)
         .all()
@@ -1120,6 +1123,7 @@ def _other_payment(db, app, invoice):
     deposit payment, or None. An unrelated deposit-method payment counts, so
     matching is by id."""
     from app.models.payments import Payment, PaymentAllocation
+    from app.services.returned_checks import returned_ids
 
     own = _deposit_payment(db, app, invoice)
     own_id = own.id if own is not None else None
@@ -1129,6 +1133,7 @@ def _other_payment(db, app, invoice):
         .filter(
             PaymentAllocation.invoice_id == invoice.id,
             Payment.is_voided.is_(False),
+            Payment.id.notin_(returned_ids()),
             Payment.id != own_id,
         )
         .first()

@@ -20,6 +20,7 @@ from app.models.pay_applications import PayApplication
 from app.models.payments import Payment, PaymentAllocation
 from app.schemas.lien_waivers import LienWaiverCreate, LienWaiverOut
 from app.services.request_utils import content_disposition
+from app.services.returned_checks import refuse_if_returned
 
 router = APIRouter(prefix="/api/lien-waivers", tags=["lien-waivers"])
 
@@ -98,6 +99,7 @@ def create_lien_waiver(data: LienWaiverCreate, db: Session = Depends(get_db)):
         raise HTTPException(
             status_code=409, detail="A voided payment can't have a lien waiver."
         )
+    refuse_if_returned(db, payment.id, "given a lien waiver")
     # A waiver is for one payment and one job (#576): a payment split across
     # two jobs' invoices gets one per job, each for the part applied there.
     job_id = _waiver_job(db, payment, data.job_id)

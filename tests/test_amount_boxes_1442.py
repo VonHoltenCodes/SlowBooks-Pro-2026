@@ -934,6 +934,7 @@ AMOUNT_FORMS = {
     ],
     "batch_payments.js": ["BatchPaymentsPage.save(event)"],
     "customer_refunds.js": ["CustomerRefunds.save(event,"],
+    "returned_checks.js": ["ReturnedChecks.save(event,"],
     "benefits.js": [
         "BenefitsPage.saveCode(event,",
         "BenefitsPage.saveRate(event,",

@@ -93,6 +93,7 @@ SOURCE_LABELS = {
     "payment": "Payment",
     "payment_refund": "Refund",
     "credit_memo_refund": "Refund",
+    "payment_return": "Returned check",
     "deposit": "Deposit",
     "credit_memo": "Credit memo",
     "vendor_credit": "Vendor credit",

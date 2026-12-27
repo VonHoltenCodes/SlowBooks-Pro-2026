@@ -59,12 +59,15 @@ def installment_amount(rec: RecurringInvoice) -> Decimal:
 def _sums_for_invoices(db: Session, invoice_ids: list[int]) -> dict:
     if not invoice_ids:
         return {"received": ZERO, "written_off": ZERO}
+    from app.services.returned_checks import returned_ids
+
     received = (
         db.query(sqlfunc.coalesce(sqlfunc.sum(PaymentAllocation.amount), 0))
         .join(Payment, Payment.id == PaymentAllocation.payment_id)
         .filter(
             PaymentAllocation.invoice_id.in_(invoice_ids),
             Payment.is_voided.is_(False),
+            Payment.id.notin_(returned_ids()),
         )
         .scalar()
     )

@@ -26,7 +26,12 @@ from app.schemas.payments import (
     PaymentDiscountResponse,
     PaymentResponse,
 )
-from app.schemas.customer_refunds import CreditRefundCreate, CreditRefundOut
+from app.schemas.customer_refunds import (
+    CreditRefundCreate,
+    CreditRefundOut,
+    PaymentReturnCreate,
+    PaymentReturnOut,
+)
 from app.services.accounting import (
     _q,
     all_lines,
@@ -45,7 +50,13 @@ from app.services.payments.clearing import (
     existing_clearing_account,
     is_fee_line,
 )
-from app.services import cash_basis, customer_refunds, processing_fees, request_keys
+from app.services import (
+    cash_basis,
+    customer_refunds,
+    processing_fees,
+    request_keys,
+    returned_checks,
+)
 from app.services.audit import _actor
 from app.schemas.common import BIGINT_MAX
 
@@ -86,12 +97,13 @@ def _all_or_nothing(rows: int, what: str):
 
 
 def _response(
-    payment: Payment, customer_name: str = None, refunds: list = None
+    payment: Payment, customer_name: str = None, refunds: list = None, returned=None
 ) -> PaymentResponse:
     """The payment as the screens read it: allocations by invoice NUMBER,
     and how much of it is not applied to any invoice yet (a credit the
     customer holds). Callers eager-load .allocations and their invoices;
-    a list passes each payment's `refunds`, read for the page at once."""
+    a list passes each payment's `refunds` and its return, read for the
+    page at once."""
     from sqlalchemy.orm import object_session
 
     from app.services import early_pay_discounts
@@ -115,12 +127,18 @@ def _response(
             if db is not None
             else []
         )
+        if db is not None:
+            returned = returned_checks.live_return(db, payment.id)
+    if returned is not None:
+        resp.returned = PaymentReturnOut.model_validate(returned)
+        for a in resp.allocations:
+            a.can_take_discount = False
     resp.refunds = [CreditRefundOut.model_validate(r) for r in refunds]
     resp.refunded = sum((r.amount for r in refunds), Decimal("0"))
     applied = sum((Decimal(str(a.amount)) for a in payment.allocations), Decimal("0"))
     resp.unapplied = (
         Decimal("0")
-        if payment.is_voided
+        if payment.is_voided or returned is not None
         else max(
             _q(Decimal(str(payment.amount)) - applied - resp.refunded), Decimal("0")
         )
@@ -204,7 +222,11 @@ def list_payments(
         db, customer_refunds.PAYMENT_REFUND, [p.id for p in payments]
     ):
         refunds.setdefault(r.document_id, []).append(r)
-    return [_response(p, refunds=refunds.get(p.id, [])) for p in payments]
+    returns = returned_checks.live_returns(db, [p.id for p in payments])
+    return [
+        _response(p, refunds=refunds.get(p.id, []), returned=returns.get(p.id))
+        for p in payments
+    ]
 
 
 @router.get("/{payment_id}", response_model=PaymentResponse)
@@ -627,6 +649,7 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
                 "received, not when its remainder is applied."
             ),
         )
+    returned_checks.refuse_if_returned(db, payment.id, "applied")
     unapplied = customer_refunds.payment_credit(db, payment)
     wanted = _q(sum((Decimal(str(a.amount)) for a in data.allocations), Decimal("0")))
     if wanted > unapplied:
@@ -811,6 +834,7 @@ def add_discount(
         raise HTTPException(
             status_code=400, detail="This payment is void, so no discount goes with it."
         )
+    returned_checks.refuse_if_returned(db, payment.id, "given a discount")
     check_closing_date(db, payment.date)
     # A discount of zero or less can't be taken; say so before the account
     # check, which otherwise advised leaving out the required account (#665).
@@ -999,6 +1023,48 @@ def void_payment_refund(
     return resp
 
 
+@router.post("/{payment_id}/return", response_model=PaymentResponse, status_code=201)
+def return_payment(
+    payment_id: int = Path(ge=1, le=BIGINT_MAX),
+    data: PaymentReturnCreate = ...,
+    request: Request = None,
+    response: Response = None,
+    db: Session = Depends(get_db),
+):
+    """The bank returned a payment (#1841): the bank account it was deposited
+    to goes down by its amount on the day given, and the invoices it paid are
+    owed again. The payment and its deposit stay as they were. With `bank_fee`,
+    what the bank charged goes in the same entry; with `customer_fee`, the
+    customer gets an invoice for it."""
+    replay = request_keys.reserve(
+        db,
+        request,
+        f"POST /api/payments/{payment_id}/return",
+        data.model_dump(),
+        _actor(db),
+    )
+    if replay is not None and not isinstance(replay, request_keys.Reservation):
+        return replay
+    returned_checks.post_return(db, payment_id, data)
+    resp = _response(db.get(Payment, payment_id))
+    request_keys.finish(db, replay, 201, resp.model_dump(mode="json"), response)
+    db.commit()
+    return resp
+
+
+@router.post("/{payment_id}/return/void", response_model=PaymentResponse)
+def void_payment_return(
+    payment_id: int = Path(ge=1, le=BIGINT_MAX), db: Session = Depends(get_db)
+):
+    """Void a return recorded by mistake: its entry is reversed, the invoices
+    are paid again, and an unpaid invoice for the customer's fee is voided."""
+    notice = returned_checks.void_return(db, payment_id)
+    resp = _response(db.get(Payment, payment_id))
+    resp.notice = notice
+    db.commit()
+    return resp
+
+
 @router.post("/{payment_id}/void", response_model=PaymentResponse)
 def void_payment(
     payment_id: int, fee_refunded: bool = False, db: Session = Depends(get_db)
@@ -1055,6 +1121,7 @@ def void_payment_unchecked(
     customer_refunds.refuse_if_refunded(
         db, customer_refunds.PAYMENT_REFUND, payment.id, "voided or changed"
     )
+    returned_checks.refuse_if_returned(db, payment.id, "voided or changed")
     payer = payment.customer.name if payment.customer else None
     check_closing_date(
         db,

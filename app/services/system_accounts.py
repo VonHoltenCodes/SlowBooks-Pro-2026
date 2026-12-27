@@ -392,7 +392,13 @@ EVIDENCE: dict[str, Evidence] = {
     # services/cash_basis: a payment's unapplied remainder, and its apply
     UNAPPLIED_INCOME_ROLE: Evidence(
         "customer payments not yet applied, on the cash basis",
-        ("payment", "payment_apply", "payment_refund", "credit_memo_refund"),
+        (
+            "payment",
+            "payment_apply",
+            "payment_refund",
+            "credit_memo_refund",
+            "payment_return",
+        ),
         None,
         cash_unlinked=True,
     ),

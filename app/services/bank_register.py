@@ -152,6 +152,9 @@ _LINKS = {
     "payment_refund": "/#/payments/{id}",
     "payment_refund_void": "/#/journal/{id}",
     "credit_memo_refund": "/#/credit-memos/{id}",
+    # so is a check the bank returned (#1841)
+    "payment_return": "/#/payments/{id}",
+    "payment_return_void": "/#/journal/{id}",
     "credit_memo_refund_void": "/#/journal/{id}",
     "in_kind_gift": "/#/in-kind-gifts/{id}",
     "in_kind_gift_void": "/#/in-kind-gifts/{id}",
@@ -212,6 +215,7 @@ _WORDS = {
     "credit_memo": "Credit memo",
     "payment_refund": "Refund",
     "credit_memo_refund": "Refund",
+    "payment_return": "Returned check",
     "sales_receipt": "Sales receipt",
     "journal": "Journal entry",
     "manual_journal": "Journal entry",
@@ -397,7 +401,7 @@ def payees_for(db: Session, txns) -> dict[int, str]:
             )
         elif t.source_type == "bill_payment":
             name = bp_names.get(t.source_id, "")
-        elif t.source_type in ("payment", "payment_refund"):
+        elif t.source_type in ("payment", "payment_refund", "payment_return"):
             name = pay_names.get(t.source_id, "")
         elif t.source_type == "credit_memo_refund":
             name = memo_names.get(t.source_id, "")
@@ -419,8 +423,9 @@ def payees_for(db: Session, txns) -> dict[int, str]:
 
 
 def _refund_payees(db: Session, by_type: dict, pay_names: dict) -> tuple[dict, dict]:
-    """The customers paid back by the refunds on the page (#1840), by payment
-    and by credit memo; `pay_names` holds the payments' own already."""
+    """The customers of the refunds (#1840) and returned checks (#1841) on
+    the page, by payment and by credit memo; `pay_names` holds the payments' own already.
+    """
     from app.models.credit_memos import CreditMemo
 
     def names(model, source: str) -> dict:
@@ -434,7 +439,11 @@ def _refund_payees(db: Session, by_type: dict, pay_names: dict) -> tuple[dict, d
         )
 
     return (
-        {**names(Payment, "payment_refund"), **pay_names},
+        {
+            **names(Payment, "payment_refund"),
+            **names(Payment, "payment_return"),
+            **pay_names,
+        },
         names(CreditMemo, "credit_memo_refund"),
     )
 

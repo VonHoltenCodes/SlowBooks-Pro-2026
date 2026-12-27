@@ -118,6 +118,7 @@
             <tr><td class="label">{{ terms('Total Invoiced') }}</td><td class="r">{{ activity.total_invoiced | currency }}</td></tr>
             <tr><td class="label">Total Payments</td><td class="r">{{ activity.total_payments | currency }}</td></tr>
             {% if activity.total_credits %}<tr><td class="label">Total Credits</td><td class="r">{{ activity.total_credits | currency }}</td></tr>{% endif %}
+            {% if activity.total_returned %}<tr><td class="label">Total Returned Checks</td><td class="r">{{ activity.total_returned | currency }}</td></tr>{% endif %}
             {% if activity.total_refunds %}<tr><td class="label">Total Refunds</td><td class="r">{{ activity.total_refunds | currency }}</td></tr>{% endif %}
             <tr><td class="label grand">Balance Due</td><td class="r grand">{{ money(activity.balance_due) }}</td></tr>
             {% if activity.retainage_held %}<tr><td class="label">Retainage held, not yet due</td><td class="r">{{ money(activity.retainage_held) }}</td></tr>{% endif %}

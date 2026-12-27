@@ -90,6 +90,8 @@ _DOCUMENTS_WITH_A_VOID = frozenset(
         # credit memo
         "payment_refund",
         "credit_memo_refund",
+        # a check the bank returned (#1841), voided on its payment
+        "payment_return",
         "bill",
         "bill_edit",
         "bill_payment",

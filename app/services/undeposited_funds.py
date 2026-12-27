@@ -307,8 +307,8 @@ def refuse_void_if_deposited(db: Session, payment: Payment, money_in=None) -> No
             status_code=400,
             detail=(
                 "This payment is on a bank statement that has been reconciled, "
-                "so it can't be voided. If the check bounced, charge the "
-                "customer again with a new invoice."
+                "so it can't be voided. If the check bounced, use Returned "
+                "Check on the payment."
             ),
         )
     if kind == "deposit" and reconciled(dep):
@@ -317,8 +317,7 @@ def refuse_void_if_deposited(db: Session, payment: Payment, money_in=None) -> No
             detail=(
                 f"This payment is in {describe_deposit(db, dep)}, which has been "
                 "reconciled with a bank statement, so it can't be voided. If "
-                "the check bounced, charge the customer again with a new "
-                "invoice."
+                "the check bounced, use Returned Check on the payment."
             ),
         )
     if kind == "deposit":
