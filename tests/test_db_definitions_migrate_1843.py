@@ -1,4 +1,5 @@
-"""The views holding each figure's one definition stay out of a migration's
+"""The views holding each figure's one definition, and the triggers that
+keep the figures stored on the rows to them, stay out of a migration's
 way (#1843): alembic takes them out before it changes a schema and puts them
 back once the schema is this build's. Walked over 7e2a47052486, which on
 SQLite rebuilds invoices, bills, credit memos and vendor credits by copying,
@@ -40,8 +41,26 @@ BOOKS = (
 )
 
 
-def _views(engine) -> set[str]:
-    return {v for v in sa.inspect(engine).get_view_names() if v.startswith("sbp_")}
+def _views(engine, whole=None) -> set[str]:
+    """The sbp_ views there are; with them always comes every trigger."""
+    with engine.connect() as conn:
+        found = set(db_definitions._installed(conn))
+    every = set(whole or db_definitions._statements(engine.dialect.name))
+    assert found in (set(), every)
+    return {name for kind, name in found if kind == "view"}
+
+
+def _paid(engine, amount) -> tuple:
+    """What the invoice's row says after another payment is applied to it by
+    plain SQL, which only a trigger puts there."""
+    with engine.begin() as conn:
+        conn.execute(
+            sa.text("UPDATE payment_allocations SET amount = :a WHERE invoice_id = 1"),
+            {"a": amount},
+        )
+        return tuple(
+            conn.execute(sa.text("SELECT amount_paid, balance_due FROM invoices")).one()
+        )
 
 
 def _indexed(engine) -> set[tuple]:
@@ -76,18 +95,20 @@ def _walk(url):
             # as a build that knows them would have left the file; the cash
             # basis came with a column of its own, after them
             early = {
-                name: sql
-                for name, sql in db_definitions._statements(engine.dialect.name).items()
-                if not name.startswith("sbp_cash_")
+                key: sql
+                for key, sql in db_definitions._statements(engine.dialect.name).items()
+                if not key[1].startswith("sbp_cash_")
             }
             for sql in early.values():
                 conn.execute(sa.text(sql))
-        assert _views(engine) == set(early)
+        assert _views(engine, early) == {n for kind, n in early if kind == "view"}
         command.upgrade(_cfg(url), REBUILDS_INVOICES)
         assert _views(engine) == set()
         command.upgrade(_cfg(url), "head")
         assert _views(engine) == every
         assert _acme(engine) == (60, 20, 40)
+        assert _paid(engine, 41) == (41, 59)
+        assert _paid(engine, 40) == (40, 60)
         assert _indexed(engine) == LOOKUPS
         # nothing to do is nothing changed
         command.upgrade(_cfg(url), "head")

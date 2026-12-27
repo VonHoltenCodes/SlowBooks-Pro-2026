@@ -25,6 +25,7 @@ import pytest
 
 from app.services import backup_service
 from tests.test_sign_in_per_company import FIXTURE_PW
+from tests.restored_engine import KeepTheTestConnection
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -57,15 +58,6 @@ def _change(path, value):
         conn.commit()
 
 
-class _KeepTheTestConnection:
-    """A restore disposes the app's engine so it re-reads the file. Here the
-    'live' company is a temp file, and disposing the suite's engine would
-    drop the test's own transaction (see conftest's _suite_engine)."""
-
-    def dispose(self):
-        pass
-
-
 @pytest.fixture
 def books(tmp_path, monkeypatch, client):
     import app.database as db_module
@@ -78,7 +70,7 @@ def books(tmp_path, monkeypatch, client):
     backups.mkdir()
     monkeypatch.setattr(backup_service, "DATABASE_URL", "sqlite:///" + live.as_posix())
     monkeypatch.setattr(backup_service, "BACKUP_DIR", backups)
-    monkeypatch.setattr(db_module, "engine", _KeepTheTestConnection())
+    monkeypatch.setattr(db_module, "engine", KeepTheTestConnection())
     r = client.put("/api/settings", json={"company_name": "Harbor Light Bakery"})
     assert r.status_code == 200, r.text
     return SimpleNamespace(live=live, backups=backups)

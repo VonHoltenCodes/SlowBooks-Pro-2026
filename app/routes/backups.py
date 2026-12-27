@@ -499,6 +499,7 @@ def _put_back(
     ended; the books keep this company's id (company_id)."""
     back = restore_backup(db, safety_name)
     if back.get("success"):
+        backup_service.bring_restored_books_up_to_date()
         backup_service.put_back_backup_records(records, _actor(db))
         return
     logger.error("Could not put the books back from %s", safety_name)

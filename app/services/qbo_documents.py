@@ -29,6 +29,7 @@ from app.models.payments import Payment
 from app.models.qbo_mapping import QBOMapping
 from app.models.transactions import Transaction
 from app.services.qbo_common import CHANGED_HERE, HERE, ledger_posting
+from app.services.stored_figures import align
 
 # The QBO transaction type the ledger import posts each document kind under.
 LEDGER_TYPE = {
@@ -506,7 +507,7 @@ def repair_double_counted_payments(db: Session) -> int:
         .filter(CreditMemo.status != CreditMemoStatus.VOID)
         .group_by(CreditApplication.invoice_id)
     )
-    repaired = 0
+    twice = []
     for invoice in db.query(Invoice).filter(Invoice.id.in_(imported)):
         if invoice.status == InvoiceStatus.VOID:
             continue
@@ -516,12 +517,8 @@ def repair_double_counted_payments(db: Session) -> int:
             continue
         if Decimal(str(invoice.amount_paid or 0)) - credits != applied * 2:
             continue
-        invoice.amount_paid = applied + credits
-        invoice.balance_due = Decimal(str(invoice.total or 0)) - invoice.amount_paid
-        invoice.status = (
-            InvoiceStatus.PAID if invoice.balance_due <= 0 else InvoiceStatus.PARTIAL
-        )
-        repaired += 1
-    if repaired:
+        twice.append(invoice)
+    if twice:
+        align(db, Invoice, twice)
         db.commit()
-    return repaired
+    return len(twice)

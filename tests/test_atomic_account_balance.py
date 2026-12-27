@@ -22,6 +22,7 @@ from decimal import Decimal
 import pytest
 
 from app.models.accounts import Account, AccountType
+from app.services.accounting import create_journal_entry
 
 
 @pytest.fixture
@@ -199,13 +200,12 @@ def test_reverse_and_delete_restores_balances(db_session, seed_accounts):
 
 def test_concurrent_postings_do_not_lose_updates_on_postgres(postgres_url):
     """The regression itself: many sessions posting to one account land every
-    delta. A read-modify-write in Python loses all but one; the atomic UPDATE
-    serializes on the row lock and sums them."""
+    amount. A read-modify-write in Python loses all but one; the trigger's
+    UPDATE (#1843) waits on the row's lock and adds to what is there."""
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
 
     from app.database import Base
-    from app.services.accounting import apply_balance_deltas
 
     engine = create_engine(postgres_url)
     Base.metadata.create_all(bind=engine)
@@ -218,9 +218,14 @@ def test_concurrent_postings_do_not_lose_updates_on_postgres(postgres_url):
         account_type=AccountType("asset"),
         balance=Decimal("0"),
     )
-    setup.add(acct)
+    other = Account(
+        account_number="TEST-98",
+        name="The Other Side",
+        account_type=AccountType("income"),
+    )
+    setup.add_all([acct, other])
     setup.commit()
-    acct_id = acct.id
+    acct_id, other_id = acct.id, other.id
     setup.close()
 
     n_threads = 8
@@ -232,7 +237,15 @@ def test_concurrent_postings_do_not_lose_updates_on_postgres(postgres_url):
         s = Session()
         try:
             barrier.wait()  # all threads contend for the same row at once
-            apply_balance_deltas(s, {acct_id: per_thread})
+            create_journal_entry(
+                s,
+                date(2026, 3, 1),
+                "contended",
+                [
+                    {"account_id": acct_id, "debit": per_thread, "credit": 0},
+                    {"account_id": other_id, "debit": 0, "credit": per_thread},
+                ],
+            )
             s.commit()
         except Exception as exc:  # noqa: BLE001
             errors.append(exc)

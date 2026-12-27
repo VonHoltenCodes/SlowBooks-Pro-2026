@@ -10,6 +10,7 @@ from datetime import date
 from decimal import Decimal
 
 from scripts.repair_rounding_drift import apply_repairs, detect
+from tests.older_books import paid as paid_on
 
 
 def _seed_drifted_invoice(db_session, customer_id):
@@ -128,11 +129,8 @@ def test_apply_respects_amount_paid_for_balance_due(db_session, seed_customer):
         tax_rate=Decimal("0"),
         tax_amount=Decimal("0"),
         total=Decimal("99.99"),
-        amount_paid=Decimal("50.00"),
-        balance_due=Decimal("49.99"),
     )
-    db_session.add(inv)
-    db_session.flush()
+    paid_on(db_session, inv, Decimal("50.00"))
     for i in range(2):
         db_session.add(
             InvoiceLine(

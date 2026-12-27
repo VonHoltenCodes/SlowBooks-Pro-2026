@@ -21,6 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.accounts import Account, AccountType
+from app.services.stored_figures import settled
 
 # Where a discount can post: income (a sales discount, or purchase
 # discounts earned), expense or cost of goods. Never a balance-sheet
@@ -361,7 +362,6 @@ def post_vendor_discount(
     """The vendor credit for a discount we took on `bill` with `payment`,
     applied to the bill: DR A/P / CR the discount account. Flushed; the
     caller commits."""
-    from app.models.bills import BillStatus
     from app.models.vendor_credits import (
         VendorCredit,
         VendorCreditApplication,
@@ -392,8 +392,6 @@ def post_vendor_discount(
             tax_rate=Decimal("0"),
             tax_amount=Decimal("0"),
             total=amount,
-            amount_applied=amount,
-            balance_remaining=Decimal("0"),
             notes=memo,
             class_id=cls_id,
             job_id=bill.job_id,
@@ -457,9 +455,7 @@ def post_vendor_discount(
     db.add(
         VendorCreditApplication(vendor_credit_id=vc.id, bill_id=bill.id, amount=amount)
     )
-    bill.amount_paid = Decimal(str(bill.amount_paid or 0)) + amount
-    bill.balance_due = Decimal(str(bill.balance_due or 0)) - amount
-    bill.status = BillStatus.PAID if bill.balance_due <= 0 else BillStatus.PARTIAL
+    settled(db, bill, vc)
     return vc
 
 

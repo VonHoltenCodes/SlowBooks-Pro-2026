@@ -319,8 +319,11 @@ from app.models.brokerage import (  # noqa: E402,F401
 from app.models.leases import Lease, LeaseRentStep  # noqa: E402,F401
 
 # The one definition of each derived figure (#1843): create_all makes the
-# views after the tables, as start-up and every company opened need them.
+# views and the triggers that keep the stored figures after the tables, as
+# start-up and every company opened need them.
 from app import db_definitions as _db_definitions  # noqa: E402
+from app import db_triggers as _db_triggers  # noqa: E402
 from app.database import Base as _Base  # noqa: E402
 
 _db_definitions.register(_Base.metadata)
+_db_triggers.read_back(Invoice, Bill, CreditMemo, VendorCredit)

@@ -63,6 +63,7 @@ from app.services.purchase_posting import (
     use_tax_rate,
     use_tax_rate_warnings,
 )
+from app.services.stored_figures import settled
 
 router = APIRouter(prefix="/api/bills", tags=["bills"])
 
@@ -677,7 +678,6 @@ def enter_bill(data: BillCreate, db: Session) -> Bill:
         hold_reason=clean_reason(data.hold_reason) if data.on_hold else None,
         # a hold sent with the bill is the person's own
         hold_placed_by=None,
-        balance_due=_q(total - retainage_held),
         class_id=data.class_id,
         job_id=data.job_id,
         notes=data.notes,
@@ -1145,7 +1145,7 @@ def update_bill(
         bill.tax_rate = tax_rate
         bill.tax_amount = tax_amount
         bill.total = total
-        bill.balance_due = _q(total - retainage_held - amount_paid)
+        settled(db, bill)
 
         # What the old lines received into stock comes back out, each
         # receipt at the cost it went in at (#646), before the new lines are
@@ -1397,12 +1397,12 @@ def reverse_bill(bill: Bill, db: Session) -> list:
             )
 
     bill.status = BillStatus.VOID
-    bill.balance_due = Decimal("0")
     # a void bill is paid by no one: its payment hold ends with it (#1555)
     bill.on_hold = False
     bill.hold_reason = None
     bill.hold_placed_by = None
     bill.hold_facts = None
+    settled(db, bill)
     return stock_warnings
 
 

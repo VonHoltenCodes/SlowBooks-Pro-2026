@@ -48,6 +48,7 @@ from app.services.accounting import (
     reversing_lines,
 )
 from app.services.closing_date import check_closing_date
+from app.services.stored_figures import settled
 
 ZERO = Decimal("0")
 
@@ -342,9 +343,7 @@ def post_refund(
         **header,
     )
     if kind == CREDIT_MEMO_REFUND:
-        doc.balance_remaining = _q(doc.balance_remaining) - amount
-        if doc.balance_remaining == 0:
-            doc.status = CreditMemoStatus.APPLIED
+        settled(db, doc)
     db.flush()
     return txn
 
@@ -379,6 +378,5 @@ def void_refund(db: Session, kind: str, document_id: int, refund_id: int) -> Non
     )
     release_statement_links(db, txn)
     if kind == CREDIT_MEMO_REFUND:
-        doc.balance_remaining = _q(doc.balance_remaining or 0) + found.amount
-        doc.status = CreditMemoStatus.ISSUED
+        settled(db, doc)
     db.flush()

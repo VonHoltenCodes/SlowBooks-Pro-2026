@@ -917,9 +917,6 @@ def test_job_cost_by_vendor_prorates_a_split_bill(db_session, seed_accounts):
         date=date(2026, 3, 1),
         subtotal=Decimal("10000"),
         total=Decimal("10000"),
-        amount_paid=Decimal("5000"),
-        # what is owed: the total, less the retainage held, less the payment
-        balance_due=Decimal("4000"),
         retainage_held=Decimal("1000"),
         retainage_released=Decimal("0"),
     )
@@ -950,6 +947,7 @@ def test_job_cost_by_vendor_prorates_a_split_bill(db_session, seed_accounts):
     assert r1["bills_count"] == 0.6 and r2["bills_count"] == 0.4
     assert r1["paid_to_date"] == 3000.0 and r2["paid_to_date"] == 2000.0
     assert r1["retainage_outstanding"] == 600.0 and r2["retainage_outstanding"] == 400.0
+    # 10,000 less 1,000 held and 5,000 paid is owed now
     assert r1["open_ap"] == 2400.0 and r2["open_ap"] == 1600.0
     # the grand totals foot the whole bill
     g = data["totals"]

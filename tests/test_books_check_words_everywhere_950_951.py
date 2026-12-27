@@ -18,6 +18,7 @@ from app.models.invoices import Invoice, InvoiceStatus
 from app.routes.reports.books import _sections
 from app.services.books_check import _chart_labels, _words, books_check
 from app.services.terminology import Terms
+from tests.older_books import triggers_off
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -65,8 +66,9 @@ def test_the_pdfs_rows_name_a_nonprofits_documents_from_their_face(
         inv.status = InvoiceStatus.SENT
     pledge.is_pledge = True
     db_session.commit()
-    fee.balance_due = Decimal(str(fee.balance_due)) + Decimal("1")
-    pledge.balance_due = Decimal(str(pledge.balance_due)) + Decimal("2")
+    with triggers_off(db_session):
+        fee.balance_due = Decimal(str(fee.balance_due)) + Decimal("1")
+        pledge.balance_due = Decimal(str(pledge.balance_due)) + Decimal("2")
     db_session.commit()
     data = books_check(db_session, None)
     section = _sections(data, Terms("nonprofit"))[0]

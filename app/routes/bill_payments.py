@@ -34,6 +34,7 @@ from app.services.dimensions import require_dimensions
 from app.services import request_keys
 from app.services.audit import _actor
 from app.services.bill_holds import held_message, refuse_if_draft, refuse_if_held
+from app.services.stored_figures import settled
 from app.services import program_holds
 from app.schemas.common import BIGINT_MAX
 
@@ -392,17 +393,12 @@ def create_bill_payment(
             )
         )
 
-        bill.amount_paid += Decimal(str(alloc_data.amount))
-        bill.balance_due -= Decimal(str(alloc_data.amount))
+        settled(db, bill)
         if bill.balance_due < 0:
             raise HTTPException(
                 status_code=409,
                 detail=f"Bill {bill.bill_number} would be over-applied",
             )
-        if bill.balance_due <= 0:
-            bill.status = BillStatus.PAID
-        else:
-            bill.status = BillStatus.PARTIAL
         if discount > 0:
             early_pay_discounts.refuse_foreign(
                 bill, bill_currency, home_currency(db), bill.bill_number, "bill"
@@ -745,22 +741,20 @@ def void_bill_payment(bill_payment_id: int, db: Session = Depends(get_db)):
 
     void_vendor_discounts(db, payment)
 
-    # Reverse allocations. Lock each bill row so a concurrent create or
-    # second void can't race the read-modify-write of amount_paid /
-    # balance_due / status.
-    for alloc in payment.allocations:
-        bill = db.query(Bill).filter(Bill.id == alloc.bill_id).with_for_update().first()
-        if bill:
-            bill.amount_paid -= alloc.amount
-            bill.balance_due += alloc.amount
-            if bill.balance_due >= bill.total:
-                bill.status = BillStatus.UNPAID
-            elif bill.amount_paid > 0:
-                bill.status = BillStatus.PARTIAL
-            else:
-                bill.status = BillStatus.UNPAID
-
+    # The bills it paid are owed again. Each is locked first, so a payment
+    # being entered on one at the same moment waits and reads what this left.
+    bills = [
+        bill
+        for alloc in payment.allocations
+        if (
+            bill := db.query(Bill)
+            .filter(Bill.id == alloc.bill_id)
+            .with_for_update()
+            .first()
+        )
+    ]
     payment.is_voided = True
+    settled(db, *bills)
     db.commit()
     db.refresh(payment)
     resp = _validated(db, payment)

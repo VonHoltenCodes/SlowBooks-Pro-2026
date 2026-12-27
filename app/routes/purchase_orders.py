@@ -805,7 +805,6 @@ def release_retainage(
         tax_amount=Decimal("0"),
         total=amount,
         retainage_released=amount,
-        balance_due=amount,
         notes=f"Retainage release — {po.po_number}",
         job_id=po.job_id,
     )
@@ -1080,7 +1079,6 @@ def convert_to_bill(
         tax_amount=tax_amount,
         total=total,
         retainage_held=retainage_held,
-        balance_due=_q(total - retainage_held),
         notes=f"From {po.po_number}",
         job_id=po.job_id,
     )

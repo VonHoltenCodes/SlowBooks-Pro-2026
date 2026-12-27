@@ -38,6 +38,7 @@ from app.services import auth as auth_service
 from app.services import dashboard_widgets, pdf_service
 from app.services.accounting import rebuild_stored_balances
 from app.services.books_check import books_check
+from tests.older_books import triggers_off
 
 ROOT = Path(__file__).resolve().parents[1]
 REPORTS_JS = (ROOT / "app/static/js/reports.js").read_text(encoding="utf-8")
@@ -292,7 +293,8 @@ def test_a_journal_entry_on_accounts_receivable_is_named(
 
 def test_an_invoice_whose_balance_drifted_is_named(agreeing, db_session):
     inv = db_session.get(Invoice, agreeing["invoice2"])
-    inv.balance_due = Decimal(str(inv.balance_due)) + Decimal("50")
+    with triggers_off(db_session):
+        inv.balance_due = Decimal(str(inv.balance_due)) + Decimal("50")
     db_session.commit()
     rows = _rows(db_session)
     # the agings and the customer's balance read what was paid and credited,
@@ -310,8 +312,9 @@ def test_two_invoices_off_in_opposite_directions_are_both_named(agreeing, db_ses
         .filter(Invoice.id != a.id, Invoice.customer_id == a.customer_id)
         .first()
     ) or db_session.query(Invoice).filter(Invoice.id != a.id).first()
-    a.balance_due = Decimal(str(a.balance_due)) + Decimal("50")
-    b.balance_due = Decimal(str(b.balance_due)) - Decimal("50")
+    with triggers_off(db_session):
+        a.balance_due = Decimal(str(a.balance_due)) + Decimal("50")
+        b.balance_due = Decimal(str(b.balance_due)) - Decimal("50")
     db_session.commit()
     rows = _rows(db_session)
     _only_difference(rows, "invoice_balances")

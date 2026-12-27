@@ -28,6 +28,7 @@ from app.services.payments.clearing import (
 )
 from app.services.donor_documents import document_label
 from app.services.terminology import terms_from_db
+from app.services.stored_figures import settled
 
 
 def record_provider_payment(
@@ -89,12 +90,7 @@ def record_provider_payment(
         PaymentAllocation(payment_id=payment.id, invoice_id=invoice.id, amount=amount)
     )
 
-    invoice.amount_paid += amount
-    invoice.balance_due -= amount
-    if invoice.balance_due <= 0:
-        invoice.status = InvoiceStatus.PAID
-    else:
-        invoice.status = InvoiceStatus.PARTIAL
+    settled(db, invoice)
 
     customer_name = invoice.customer.name if invoice.customer else "Customer"
     ar_id = get_ar_account_id(db)

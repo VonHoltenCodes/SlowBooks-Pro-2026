@@ -41,6 +41,7 @@ from app.models.invoices import Invoice, InvoiceLine, InvoiceStatus
 from app.services.donor_documents import collect_gifts
 from tests.test_cash_basis import _invoice, _payment
 from tests.test_donor_documents import _nonprofit, _receipt
+from tests.older_books import triggers_off
 
 JS = Path(__file__).resolve().parents[1] / "app" / "static" / "js"
 D = Decimal
@@ -544,7 +545,7 @@ def test_a_receipt_paid_the_day_it_was_written_reads_as_before(
 def test_a_receipt_an_import_wrote_with_no_payment_record_still_counts(
     client, db_session, seed_accounts, seed_customer
 ):
-    """A receipt a report import wrote as paid, with no payment behind it,
+    """A receipt an older report import wrote as paid, with no payment behind it,
     counts at its own amount paid; one that says nothing was paid does
     not."""
     _nonprofit(client)
@@ -579,7 +580,8 @@ def test_a_receipt_an_import_wrote_with_no_payment_record_still_counts(
         db_session.commit()
         return inv.id
 
-    paid, unpaid = imported("IMP-1", True), imported("IMP-2", False)
+    with triggers_off(db_session):
+        paid, unpaid = imported("IMP-1", True), imported("IMP-2", False)
     gifts = _statement(db_session, seed_customer.id)
     assert [(g["id"], g["amount"]) for g in gifts["cash"]] == [(paid, D("80.00"))]
     assert _preview(client, "invoice", unpaid)["eligible"] is False

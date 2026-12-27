@@ -16,6 +16,7 @@ from decimal import Decimal
 from app.models.contacts import Customer, Vendor
 from app.models.invoices import Invoice, InvoiceStatus
 from app.services.books_check import books_check
+from tests.older_books import triggers_off
 
 
 def _rows(db):
@@ -160,8 +161,9 @@ def test_a_nonprofits_program_fee_invoice_keeps_its_face(
     pledge.is_pledge = True
     db_session.commit()
     # both drift by hand, so the row for them names them
-    fee.balance_due = Decimal(str(fee.balance_due)) + Decimal("1")
-    pledge.balance_due = Decimal(str(pledge.balance_due)) + Decimal("2")
+    with triggers_off(db_session):
+        fee.balance_due = Decimal(str(fee.balance_due)) + Decimal("1")
+        pledge.balance_due = Decimal(str(pledge.balance_due)) + Decimal("2")
     db_session.commit()
     row = _rows(db_session)["invoice_balances"]
     labels = {
