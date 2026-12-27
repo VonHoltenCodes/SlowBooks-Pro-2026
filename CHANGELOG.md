@@ -45,6 +45,8 @@ Release candidate 1 (`v2.34.0-rc.1`) is a pre-release for trying the next versio
 
 **Two messages say what they mean.** A disposal dated before depreciation already posted was refused with "This asset is depreciated through April 15" when April 15 was the date of the last depreciation entry and the asset was depreciated through April 1. It now says "This asset's last depreciation entry is dated April 15, 2026"; the date it asks for is the same. And a bank file with one line in it reads "1 transaction found" and "Import 1 Transaction".
 
+**Lookups by customer, vendor, job and bill use an index (migration `a7c3e9f1b5d2`).** The database did not index 36 foreign-key columns on the largest tables (`transaction_lines`, `invoice_lines`, `transactions`, `invoices`, `bill_lines`, `payments`, `bills` and `bill_payments`), among them `invoices.customer_id`, `payments.customer_id`, `bill_lines.bill_id` and the job, class and cost code on every line, so a customer's, vendor's or job's records were found by reading the whole table. They are indexed now. On PostgreSQL each is built without blocking writes, in a second or two on a company file of this size; on SQLite the migration adds them in the ordinary way. No figure changes.
+
 ### Unreleased
 
 ### v2.33.6 — An expense entered for a 1099 vendor counts on the 1099
