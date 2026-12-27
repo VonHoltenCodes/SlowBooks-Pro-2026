@@ -31,8 +31,10 @@ def test_the_dialogs_tab_is_walked_in_script_in_the_browsers_order():
     # the dialog's own stops, plus a toastAction toast's (outside the dialog),
     # so the + Entry add-payee offer is Tab-reachable from the trap (#386 review)
     assert (
-        "const stops = _tabStops(modal, active)"
-        ".concat(toasts ? _tabStops(toasts, active) : []);" in walk
+        "const stops = preview && window.matchMedia('(max-width: 899px)').matches "
+        "? _tabStops(preview, active) "
+        ": _tabStops(modal, active)"
+        ".concat(toasts ? _tabStops(toasts, active) : []);" in " ".join(walk.split())
     )
     assert "const toasts = document.getElementById('toast-container');" in walk
     # wraps at the ends, and from the dialog itself goes to its first or last

@@ -4933,7 +4933,7 @@ const AttachmentPreview = {
         close.onclick = () => this.close();
         const width = panel.querySelector('input');
         width.oninput = () => {
-            host.style.setProperty('--preview-width', width.value + 'vw');
+            host.style.setProperty('--preview-width', width.value);
             window.App?.syncBack?.();
         };
         host.classList.add('has-file-preview');
