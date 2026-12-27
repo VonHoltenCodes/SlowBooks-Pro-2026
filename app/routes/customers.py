@@ -321,6 +321,20 @@ def customer_credits(customer_id: int, db: Session = Depends(get_db)):
     }
 
 
+@router.get("/{customer_id}/account-history")
+def customer_account_history(customer_id: int, db: Session = Depends(get_db)):
+    """The customer's account in date order (#1391): each invoice, sales
+    receipt, payment, credit memo, refund and returned check, and each
+    journal line on Accounts Receivable that names the customer, with its
+    amount (what lowers the balance is negative) and the balance after it.
+    A parent's includes the sub-customers billed with it; voided documents
+    are left out. `kind` and `document_id` name the document a row opens. In
+    home currency."""
+    from app.services.customer_history import account_history
+
+    return account_history(db, get_or_404(db, Customer, customer_id))
+
+
 @router.get("/{customer_id}/contacts", response_model=list[ContactResponse])
 def list_customer_contacts(customer_id: int, db: Session = Depends(get_db)):
     """The people at the customer (#1231): active ones first, the primary

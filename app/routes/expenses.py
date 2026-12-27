@@ -203,7 +203,7 @@ def void_expense(expense_id: int, db: Session = Depends(get_db)):
     # change of the expense voids it first, so it is refused the same way.
     from app.services import job_cost_billing
 
-    billed = job_cost_billing.expense_void_blocker(db, txn)
+    billed = job_cost_billing.paid_void_blocker(db, txn)
     if billed is not None:
         raise HTTPException(status_code=409, detail=billed)
     assert_not_reconciled(txn)

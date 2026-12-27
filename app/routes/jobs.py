@@ -245,8 +245,8 @@ def get_job_unbilled_costs(
         description="Also list the costs billed in full (unbilled 0.00).",
     ),
 ):
-    """Bill job costs (#1206): the job's bill lines and expense lines marked
-    billable, oldest first, each with its cost (`amount`), what is `billed`
+    """Bill job costs (#1206): the job's bill lines, expense lines and card
+    charges marked billable, oldest first, each with its cost (`amount`), what is `billed`
     and what is left (`unbilled`); only those with something left unless
     `include_billed`. An invoice line bills one by naming its `bill_line_id`
     or `transaction_line_id` in the line's `billed_costs`, with the amount.

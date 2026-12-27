@@ -1604,6 +1604,10 @@ td.actions > .actions-set { display: inline-block; }
 @media screen {
     .list-view > .table-container.list-scroll--wide { overflow-x: scroll; }
 }
+/* the customer page's account history keeps to part of the page (#1391) */
+@media screen {
+    .cust-history > .list-view > .table-container.list-scroll { max-height: 340px; }
+}
 .list-scroll thead th {
     position: sticky;
     top: 0;

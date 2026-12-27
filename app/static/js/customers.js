@@ -115,9 +115,9 @@ const CustomersPage = {
     // payments. Avoid the "click here to see notes, click here to see
     // invoices" gated-screen pattern.
     async showDetails(id) {
-        let customer, invoices, payments, permits, jobs, credits, subs, exemption;
+        let customer, invoices, payments, permits, jobs, credits, subs, exemption, history;
         try {
-            [customer, invoices, payments, permits, jobs, credits, subs, exemption] = await Promise.all([
+            [customer, invoices, payments, permits, jobs, credits, subs, exemption, history] = await Promise.all([
                 API.get(`/customers/${id}`),
                 fetchAllPages(`/invoices?customer_id=${id}`).catch(() => []),
                 fetchAllPages(`/payments?customer_id=${id}`).catch(() => []),
@@ -128,6 +128,7 @@ const CustomersPage = {
                 // a tax-exempt customer with no certificate on file, or an
                 // expired one: said beside "Tax exempt" (never blocks a sale)
                 API.get(`/customers/${id}/exemption-warning`).catch(() => null),
+                API.get(`/customers/${id}/account-history`).catch(() => null),
             ]);
         } catch (err) {
             toast(err.message, 'error');
@@ -325,6 +326,8 @@ const CustomersPage = {
                     </table>`}
             </div>
 
+            ${CustomersPage._historyHtml(id, history)}
+
             <!-- recent invoices + payments side by side -->
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
                 <div>
@@ -349,6 +352,50 @@ const CustomersPage = {
         // report opened below returns here, a reload keeps the page.
         openModal(`${T('Customer')} — ${customer.name}`, html + (typeof activityPanelHtml === 'undefined' ? '' : activityPanelHtml('customer', customer.id)));
         App.documentAddress(`#/customers/${customer.id}`);  // after the dialog: it marks it as its own
+    },
+
+    // Where a row of the account history opens
+    HISTORY_HREF: {
+        invoice: id => `#/invoices/${id}`,
+        payment: id => `#/payments/${id}`,
+        credit_memo: id => `#/credit-memos/${id}`,
+        journal: id => `#/journal/${id}`,
+    },
+
+    // Account History (#1391): what was billed, paid, credited and refunded,
+    // in date order with the balance after each, as the server works it out
+    // (the statement's own lines). Only the date sorts: a running balance
+    // reads in one order or its reverse.
+    _historyHtml(id, history) {
+        const rows = ((history && history.rows) || []).map((r, i) => ({ ...r, id: i + 1 }));
+        if (!rows.length) return '';
+        const listId = `cust-history-${Number(id)}`;
+        const row = r => {
+            const href = CustomersPage.HISTORY_HREF[r.kind](Number(r.document_id));
+            return `<tr style="cursor:pointer" onclick="ReportsPage._leaveFrom(this);closeModal({ keepAddress: true });App.navigate('${href}')">
+                <td style="white-space:nowrap">${formatDate(r.date)}</td>
+                <td><a href="${href}" data-row-key="history:${r.id}" style="color:var(--text-link); text-decoration:none;" onclick="event.preventDefault()">${escapeHtml(r.type)}${r.number ? ` ${escapeHtml(r.number)}` : ''}</a></td>
+                <td>${escapeHtml(r.description || '')}</td>
+                <td class="amount">${formatCurrency(r.amount)}</td>
+                <td class="amount">${formatCurrency(r.balance)}</td>
+            </tr>`;
+        };
+        const off = Math.abs(history.ending_balance - history.open_balance) >= 0.005;
+        const about = Terms.text('Every invoice, sales receipt, payment, credit memo and refund in date order, with the balance after each. What lowers the balance is negative. Sub-customers billed with this customer are included, and voided documents are left out.');
+        return `<div class="cust-history" style="margin-bottom:14px;font-size:12px">
+                <div style="display:flex;gap:4px;align-items:center;margin:0 0 4px 0"><h4 id="${listId}-h" style="font-size:11px;text-transform:uppercase;color:var(--text-muted);margin:0">Account history (${rows.length})</h4>${hint(about, 'Account history')}</div>
+                ${listViewHtml({
+                    id: listId,
+                    name: 'account history',
+                    labelledBy: `${listId}-h`,
+                    columns: [{ label: 'Date', key: 'id' }, 'Document', 'Description',
+                        { label: 'Amount', cls: 'amount' }, { label: 'Balance', cls: 'amount' }],
+                    sort: { id: listId, column: 'id' },
+                    items: rows,
+                    row,
+                })}
+                ${off ? `<div class="hint" style="margin-top:4px">These documents come to ${formatCurrency(history.ending_balance)} and the balance above is ${formatCurrency(history.open_balance)}. An imported document that was partly paid before it came in can leave the two apart.</div>` : ''}
+            </div>`;
     },
 
     // Reports for this customer (#238): each opens through the report's

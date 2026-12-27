@@ -1252,9 +1252,10 @@ def _job_cost_words(words: _Words, values: dict) -> str:
     line = _row(words.db, "transaction_lines", values.get("transaction_line_id"))
     txn = _row(words.db, "transactions", line.get("transaction_id")) if line else {}
     if not txn:
-        return f"an expense line, {amount}"
+        return f"an expense or card charge line, {amount}"
     ref = f" {words.data(txn['reference'])}" if txn.get("reference") else ""
-    return f"Expense{ref} of {txn.get('date')}, {amount}"
+    what = "Card charge" if txn.get("source_type") == "cc_charge" else "Expense"
+    return f"{what}{ref} of {txn.get('date')}, {amount}"
 
 
 def _job_cost_details(words: _Words, group: list[AuditLog], kinds: dict) -> list[str]:
