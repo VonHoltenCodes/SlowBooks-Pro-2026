@@ -123,6 +123,12 @@ Release candidate 1 (`v2.34.0-rc.1`) is a pre-release for trying the next versio
 
 **An API token's "Last used" on a PostgreSQL server outside UTC.** Where the database server's time zone is not UTC, a token's last-used time was stored in the server's local time and read back as UTC, so it showed hours off and was written again on every request the token made, not once every few minutes. It is stored the same way everywhere now. Company files, and servers in UTC, which is how the Docker setup runs, were not affected.
 
+**A payment applied to a journal line (#1288, @yisraelk).** A customer can owe you money that is not on an invoice: a journal entry on Accounts Receivable in their name, such as an opening balance. When $100.00 came in for an $80.00 invoice and $20.00 of such an entry, only the $80.00 could be recorded as applied, and the $20.00 was offered again as a credit. A payment can now be applied to the journal line as well, and a bill payment to one on Accounts Payable that names the vendor. The credit left, the balance, both agings, the statement, the cash basis and Books Check all count it once, and voiding the payment, or recording that the bank returned the check, opens the invoice and the entry again for what each was paid.
+
+- **Where it is.** Through the API, for a program or an importer that has those rows: `ledger_applications` when a payment or a bill payment is recorded, and on Apply for a payment already there. The payment's page, the statement and a bill payment's check stub name the journal entry; choosing one on Receive Payment or Pay Bills is not there yet.
+- **The entry stays while a payment is on it.** Voiding it, or changing the amount, account or name the payment settled, is refused until the payment is voided. Its other lines can be edited.
+- **Not for a payment in a foreign currency**, nor for an entry whose income or cost counts on one accounting basis only. Each is refused with the reason.
+
 ### Unreleased
 
 ### v2.33.6 — An expense entered for a 1099 vendor counts on the 1099
