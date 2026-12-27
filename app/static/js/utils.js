@@ -5041,6 +5041,12 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
             panel.querySelector('button').focus({ preventScroll: true });
         }
     }, 0));
+    // The file on show was deleted from its record's list: nothing to show.
+    window.addEventListener('slowbooks:books-changed', e => {
+        const gone = /^\/attachments\/(\d+)$/.exec(e.detail?.path || '');
+        const shown = AttachmentPreview.active?.link;
+        if (gone && shown?.pathname.endsWith(`/download/${gone[1]}`)) AttachmentPreview.close(false);
+    });
     window.addEventListener('hashchange', () => AttachmentPreview.close(false));
 }
 

@@ -336,3 +336,29 @@ def test_a_pdf_viewer_never_keeps_the_keyboard(browser, company, books):
         assert panel.count() == 0
     finally:
         page.close()
+
+
+def test_deleting_the_file_on_show_closes_its_preview(browser, company, books):
+    page, handled = _open(browser, company)
+    try:
+        _attach(company, "bill", books["bill"], "Kept.png", "Other.png")
+        _open_bill(page, handled, books["bill"])
+        panel = page.locator(".file-preview")
+        page.get_by_text("Kept.png", exact=True).click()
+        page.wait_for_function(DRAWN)
+
+        def delete(name):
+            row = page.locator("#bill-attachments-list > div", has_text=name)
+            # by the keyboard's way in: the preview may lie over the row
+            row.get_by_role("button", name="Delete attachment").focus()
+            page.keyboard.press("Enter")
+            page.locator(".choice-overlay .btn-danger").click()
+            row.wait_for(state="detached", timeout=4000)
+
+        delete("Other.png")
+        assert panel.locator("strong").inner_text() == "Kept.png"
+        delete("Kept.png")
+        assert panel.count() == 0
+        assert page.locator("#modal-overlay").is_visible()
+    finally:
+        page.close()
