@@ -1055,12 +1055,17 @@ def lease_for_schedule(db: Session, rec: RecurringInvoice) -> Optional[Lease]:
     # as it is now, not as this session read it earlier
     lease = db.get(Lease, rec.lease_id, populate_existing=True)
     if lease is None or lease.customer_id != rec.customer_id:
-        raise NotItsLease(
-            "It was set up from a lease that is no longer this customer's. Set "
-            "up billing on the tenant's own lease, and delete or pause this "
-            "schedule."
-        )
+        raise NotItsLease(NOT_ITS_LEASE)
     return lease
+
+
+# What a person is told when a schedule's lease is another customer's. The
+# sentence is fixed here: what is shown never comes out of an exception.
+NOT_ITS_LEASE = (
+    "It was set up from a lease that is no longer this customer's. Set "
+    "up billing on the tenant's own lease, and delete or pause this "
+    "schedule."
+)
 
 
 class NotItsLease(Exception):

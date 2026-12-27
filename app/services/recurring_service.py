@@ -450,8 +450,8 @@ def generate_due_invoices(
             waits = leases.cannot_bill(lease) if lease is not None else None
             if lease is not None and on < lease.start_date:
                 waits = "A lease is billed from its start, not before."
-        except leases.NotItsLease as e:
-            waits = str(e)
+        except leases.NotItsLease:
+            waits = leases.NOT_ITS_LEASE
         if waits:
             skipped.append(
                 {
