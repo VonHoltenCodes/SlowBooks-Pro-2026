@@ -1,5 +1,16 @@
+import secrets
+
 import pytest
 from app.services import oidc
+
+# made for this run: no literal secret in the repo, not even a pretend one
+SECRET = secrets.token_urlsafe(24)
+VERIFIER = secrets.token_urlsafe(48)
+NONCE = secrets.token_urlsafe(24)
+STATE = secrets.token_urlsafe(24)
+CODE = secrets.token_urlsafe(24)
+ACCESS_TOKEN = secrets.token_urlsafe(24)
+ID_TOKEN = secrets.token_urlsafe(24)
 
 
 @pytest.fixture
@@ -8,7 +19,7 @@ def configured(monkeypatch):
         ENABLED="true",
         ISSUER="https://id.example",
         CLIENT_ID="books",
-        CLIENT_SECRET="dummy-value",
+        CLIENT_SECRET=SECRET,
         REDIRECT_URI="https://books.example/api/auth/oidc/callback",
         GROUP_ROLE_MAP='{"staff":"bookkeeper"}',
     ).items():
@@ -18,7 +29,7 @@ def configured(monkeypatch):
 
 def test_settings(configured, monkeypatch):
     assert oidc.settings().lifetime == 3600
-    assert "dummy-value" not in repr(oidc.settings())
+    assert SECRET not in repr(oidc.settings())
     monkeypatch.setenv("OIDC_SESSION_MAX_AGE_SECONDS", "900")
     assert oidc.settings().lifetime == 900
     monkeypatch.delenv("OIDC_ENABLED")
@@ -135,38 +146,46 @@ def test_authorize(configured):
 
     cfg = oidc.settings()
     url = authorize(
-        cfg, dict(authorization_endpoint="https://id/auth"), "state", "nonce", "v" * 64
+        cfg, dict(authorization_endpoint="https://id/auth"), STATE, NONCE, VERIFIER
     )
     params = parse_qs(urlsplit(url).query)
     assert params["code_challenge_method"] == ["S256"]
-    assert params["nonce"] == ["nonce"]
-    assert params["state"] == ["state"]
+    assert params["nonce"] == [NONCE]
+    assert params["state"] == [STATE]
     assert params["redirect_uri"] == [cfg.redirect]
-    assert cfg.secret not in url and "v" * 64 not in url
+    assert cfg.secret not in url and VERIFIER not in url
 
 
 def test_exchange(configured, monkeypatch):
     from app.services.oidc_client import exchange
-    import httpx
     from urllib.parse import parse_qs
+
+    # Authlib uses httpx2 where it is installed, and httpx where it is not
+    try:
+        import httpx2 as httpx
+    except ImportError:
+        import httpx
 
     cfg = oidc.settings()
 
     def send(self, request, **kwargs):
         assert str(request.url) == "https://id/token"
         body = parse_qs(request.content.decode())
-        assert body["code_verifier"] == ["proof"]
+        assert body["code"] == [CODE]
+        assert body["code_verifier"] == [VERIFIER]
         assert body["redirect_uri"] == [cfg.redirect]
         return httpx.Response(
-            200, request=request, json={"access_token": "dummy", "id_token": "signed"}
+            200,
+            request=request,
+            json={"access_token": ACCESS_TOKEN, "id_token": ID_TOKEN},
         )
 
     monkeypatch.setattr(httpx.Client, "send", send)
     assert (
-        exchange(cfg, dict(token_endpoint="https://id/token"), "code", "proof")[
+        exchange(cfg, dict(token_endpoint="https://id/token"), CODE, VERIFIER)[
             "id_token"
         ]
-        == "signed"
+        == ID_TOKEN
     )
 
 
@@ -189,7 +208,7 @@ def test_signed_claims(configured, monkeypatch):
             iss=cfg.issuer,
             sub="alice",
             aud=cfg.client_id,
-            nonce="expected",
+            nonce=NONCE,
             iat=now,
             exp=now + 60,
         )
@@ -198,8 +217,8 @@ def test_signed_claims(configured, monkeypatch):
         return client.verify(
             cfg,
             {"jwks_uri": "keys"},
-            dict(id_token=token, access_token="dummy"),
-            "expected",
+            dict(id_token=token, access_token=ACCESS_TOKEN),
+            NONCE,
         )
 
     assert verify()["sub"] == "alice"
@@ -207,7 +226,7 @@ def test_signed_claims(configured, monkeypatch):
         dict(iss="bad"),
         dict(aud="bad"),
         dict(exp=now - 60),
-        dict(nonce="bad"),
+        dict(nonce=secrets.token_urlsafe(24)),
         dict(signer=RSAKey.generate_key()),
     ]:
         with pytest.raises(JoseError):
@@ -284,8 +303,8 @@ def test_callback(flow, monkeypatch):
     from app.services import auth
 
     request = SimpleNamespace(
-        query_params=dict(state="s", code="c"),
-        cookies={flow.state.COOKIE: "browser"},
+        query_params=dict(state=STATE, code=CODE),
+        cookies={flow.state.COOKIE: secrets.token_urlsafe(48)},
         session={},
     )
     remaining = [True, False]
@@ -313,7 +332,7 @@ def test_log_redaction(flow):
     from types import SimpleNamespace
 
     record = SimpleNamespace(
-        args=("local", "GET", "/api/auth/oidc/callback?code=secret", "1.1", 303)
+        args=("local", "GET", "/api/auth/oidc/callback?code=" + CODE, "1.1", 303)
     )
     assert flow.redact_callback(record)
     assert record.args[2] == "/api/auth/oidc/callback"

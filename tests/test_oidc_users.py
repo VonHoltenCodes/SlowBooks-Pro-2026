@@ -1,3 +1,5 @@
+import secrets
+
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
@@ -43,10 +45,11 @@ def test_only_local_passwords(books):
     from app.services.auth import is_multi_user, authenticate, hash_password
 
     assert not is_multi_user(books)
-    books.get(User, 2).password_hash = hash_password("test-secret")
+    password = secrets.token_urlsafe(16)
+    books.get(User, 2).password_hash = hash_password(password)
     books.get(User, 1).is_active = False
     books.commit()
-    assert authenticate(books, "test-secret", "remote") is None
+    assert authenticate(books, password, "remote") is None
 
 
 def reject_update(books, uid, **changes):
@@ -68,7 +71,7 @@ def test_recovery(books):
     from app.routes.auth import _active_admins
 
     assert [u.id for u in _active_admins(books)] == [1]
-    reject_update(books, 2, password="replacement")
+    reject_update(books, 2, password=secrets.token_urlsafe(16))
 
 
 def test_external_role(books):
