@@ -29,6 +29,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     Date,
+    and_,
     bindparam,
     event,
     exists,
@@ -234,7 +235,7 @@ def _make_accounts(db: Session, entries) -> None:
     or one on a document that has no lines of its own to recognize."""
     from app.models.bills import BillPayment, BillPaymentAllocation
     from app.models.payments import Payment, PaymentAllocation
-    from app.services import cash_basis, system_accounts
+    from app.services import cash_basis, ledger_applications, system_accounts
 
     kinds = (
         (
@@ -244,6 +245,7 @@ def _make_accounts(db: Session, entries) -> None:
             PaymentAllocation.payment_id,
             PaymentAllocation.invoice_id,
             cash_basis.INVOICE_SOURCE_TYPES,
+            ledger_applications.RECEIVABLE,
         ),
         (
             system_accounts.UNAPPLIED_EXPENSE_ROLE,
@@ -252,9 +254,10 @@ def _make_accounts(db: Session, entries) -> None:
             BillPaymentAllocation.bill_payment_id,
             BillPaymentAllocation.bill_id,
             cash_basis.BILL_SOURCE_TYPES,
+            ledger_applications.PAYABLE,
         ),
     )
-    for role, payment, allocation, paid_by, document_id, sources in kinds:
+    for role, payment, allocation, paid_by, document_id, sources, side in kinds:
         if system_accounts.find(db, role) is not None:
             continue
         applied = (
@@ -270,14 +273,32 @@ def _make_accounts(db: Session, entries) -> None:
                 Transaction.source_id == document_id,
             ),
         )
+        # one with a part on a journal line (#1288): the definition says
+        # whether anything of it is on no document
+        on_ledger = exists().where(side.paid_by == payment.id)
         for chunk in _chunks(entries):
+            settles_lines = db.scalars(
+                select(payment.transaction_id).where(
+                    payment.transaction_id.in_(chunk), on_ledger
+                )
+            ).all()
             if db.scalar(
                 select(payment.id)
                 .where(
                     payment.transaction_id.in_(chunk),
-                    or_(payment.amount - applied > Decimal("0.004"), bare),
+                    or_(
+                        and_(payment.amount - applied > Decimal("0.004"), ~on_ledger),
+                        bare,
+                    ),
                 )
                 .limit(1)
+            ) or (
+                settles_lines
+                and db.scalar(
+                    select(defs.cash_unapplied.c.entry_id)
+                    .where(defs.cash_unapplied.c.entry_id.in_(settles_lines))
+                    .limit(1)
+                )
             ):
                 system_accounts.ensure(db, role)
                 break

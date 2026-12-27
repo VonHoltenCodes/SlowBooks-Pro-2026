@@ -228,6 +228,16 @@ def bill_payment_check_data(db: Session, bp: BillPayment) -> dict:
     # The stub adds up to the check: a part paid ahead of any bill is
     # listed as such rather than left out.
     applied = sum((a.amount for a in bp.allocations), Decimal("0"))
+    for a in bp.ledger_applications:  # the journal lines it settles (#1288)
+        check_data["details"].append(
+            {
+                "description": (
+                    f"Journal entry {a.reference}" if a.reference else "Journal entry"
+                ),
+                "amount": a.amount,
+            }
+        )
+        applied += a.amount
     if bp.amount - applied > 0:
         check_data["details"].append(
             {

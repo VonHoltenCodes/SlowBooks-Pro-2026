@@ -12,7 +12,7 @@ made from today's models has them already). SQLite adds a column with its
 REFERENCES clause in one ALTER TABLE, so no table is rebuilt.
 
 Revision ID: c1206c8d4e21
-Revises: c1843e7a4b20
+Revises: d1288a5c0b31
 Create Date: 2026-12-27
 """
 
@@ -22,7 +22,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision: str = "c1206c8d4e21"
-down_revision: Union[str, None] = "c1843e7a4b20"
+down_revision: Union[str, None] = "d1288a5c0b31"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

@@ -1667,7 +1667,7 @@ const ReportsPage = {
             ${toolbarRow}
             ${showDates ? ReportsPage.customRangeHtml(defaultCustomStart, defaultCustomEnd) : ''}
             <div id="report-content">
-                <div style="font-size:11px; color:var(--gray-500);">Loading report...</div>
+                <div id="report-loading" style="font-size:11px; color:var(--gray-500);">Loading report...</div>
             </div>
             <div class="form-actions">
                 <span id="report-refreshed" role="status" aria-live="polite" style="margin-right:auto; align-self:center; font-size:11px; color:var(--text-muted);"></span>
@@ -1733,7 +1733,8 @@ const ReportsPage = {
                 }
             }
             if (again) content.setAttribute('aria-busy', 'true');
-            else content.innerHTML = `<div style="font-size:11px; color:var(--gray-500);">Loading report...</div>`;
+            else content.innerHTML = `<div id="report-loading" style="font-size:11px; color:var(--gray-500);">Loading report...</div>`;
+            const calm = ReportsPage._cashNotice();
             try {
                 const period = select ? select.value : initialPeriod;
                 if (useAsOfOnly) {
@@ -1772,6 +1773,7 @@ const ReportsPage = {
             } catch (err) {
                 content.innerHTML = `<div class="empty-state"><p>${escapeHtml(err.message)}</p></div>`;
             } finally {
+                calm();
                 content.removeAttribute('aria-busy');
             }
             first = false;
@@ -2201,6 +2203,36 @@ const ReportsPage = {
     _basisQs(params) {
         const b = params && params.basis;
         return b === 'cash' || b === 'accrual' ? `&basis=${b}` : '';
+    },
+    // The cash basis is worked out from the accrual entries each time the
+    // books change (#1843). On a very large company the first cash report
+    // after a change takes a few seconds, so a report still working after a
+    // moment says why. Nothing is said for a report that answers at once,
+    // or for one on the accrual basis.
+    _CASH_WORKING: 'Working out the cash basis. On a large company the first report after a change can take a few seconds.',
+    _CASH_WORKING_AFTER_MS: 1500,
+    // Whether the report in the dialog runs on the cash basis: its own
+    // Basis choice, or the company's when nothing is chosen. A report with
+    // no Basis choice has no cash reading.
+    _onCash() {
+        const pick = document.querySelector('#report-basis-select, #gl-basis, #drill-basis');
+        if (!pick) return false;
+        return (pick.value || ReportsPage._companyBasis()) === 'cash';
+    },
+    // Starts the notice for a report being drawn; the function it returns
+    // calls it off, and is called when the report has answered or failed.
+    _cashNotice() {
+        if (!ReportsPage._onCash()) return () => {};
+        const said = () => document.getElementById('report-loading') || document.getElementById('report-refreshed');
+        const timer = setTimeout(() => {
+            const line = said();
+            if (line) line.textContent = T(ReportsPage._CASH_WORKING);
+        }, ReportsPage._CASH_WORKING_AFTER_MS);
+        return () => {
+            clearTimeout(timer);
+            const line = document.getElementById('report-refreshed');
+            if (line && line.textContent === T(ReportsPage._CASH_WORKING)) line.textContent = '';
+        };
     },
     // The company's own basis (Settings → Company → Reports), which a
     // report with no basis chosen runs on. The shell re-reads the settings
