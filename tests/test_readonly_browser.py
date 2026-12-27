@@ -608,6 +608,12 @@ def _check_weekly_access(admin, restricted):
     return {**admin, page: [c for c in admin[page] if c["text"] not in controls]}
 
 
+# What an administrator's page says to anyone else. The books swept are a
+# Business company's, where the brokerage pages (#1696) are nobody's: they
+# say whose company type they are for before they say whose sign-in.
+WHOSE_PAGE = ("is for administrators", "is for real estate companies")
+
+
 def _lost_reads(admin, reader):
     """The reads the admin is offered that the read-only user is not."""
     out = {}
@@ -669,7 +675,7 @@ def test_no_page_offers_a_read_only_sign_in_a_write(
     assert {
         route: ro_run["headings"][route]
         for route in hr
-        if not ro_run["headings"][route].endswith("is for administrators")
+        if not ro_run["headings"][route].endswith(WHOSE_PAGE)
     } == {}
     assert all(admin_run["headings"][r] for r in hr)
     # the audit log is a read the server refuses it, and the page says so
@@ -813,7 +819,7 @@ def test_no_page_offers_a_bookkeeper_an_administrators_control(
     assert {
         route: keeper_run["headings"][route]
         for route in only
-        if not keeper_run["headings"][route].endswith("is for administrators")
+        if not keeper_run["headings"][route].endswith(WHOSE_PAGE)
     } == {}
     # everything else stays: Settings' lists, every other page's reads and
     # writes

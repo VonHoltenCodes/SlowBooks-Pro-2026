@@ -14,6 +14,8 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+from unittest.mock import patch
+
 import pytest
 from sqlalchemy import func as sqlfunc
 
@@ -892,6 +894,10 @@ def _columns_of_later_steps(engine, *models):
                 )
 
 
+# These books are kept at steps from before a company could have a trust
+# account (#1696), so the question every posting asks, whether an account
+# is one, is answered here: none is.
+@patch("app.services.trust.trust_account_ids", lambda db: set())
 def _walk(url):
     """Books with activity and mappings made at the step below; the report
     before (as 2.32 drew it) and after the upgrade, the same on all four
