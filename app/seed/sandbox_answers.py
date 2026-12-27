@@ -196,11 +196,19 @@ def _form_941(every: list[Stub], quarter: int) -> dict:
 def _form_940(every: list[Stub]) -> dict:
     # line 3 is every payment, the exempt ones too: the shareholder's
     # premium and the company's 401(k) match, which line 4 takes off again
-    paid = _sum(every, lambda s: s.check.gross + s.check.premium + s.check.match)
+    # (box 4a, a health benefit, and box 4c, a retirement contribution)
+    premium = _sum(every, lambda s: s.check.premium)
+    match = _sum(every, lambda s: s.check.match)
+    gross = _sum(every, lambda s: s.check.gross)
+    paid = gross + premium + match
     taxable = _sum(every, lambda s: s.futa_wages)
     return {
         "total_payments": paid,
         "exempt_payments": paid - taxable,
+        "line_4_exempt_payments": premium + match,
+        "line_4_boxes": {"4a": premium, "4c": match},
+        "line_5_over_wage_base": gross - taxable,
+        "line_6_subtotal": premium + match + gross - taxable,
         "futa_taxable_wages": taxable,
         "total_futa_tax": _sum(every, lambda s: s.futa),
     }
@@ -409,6 +417,7 @@ def app_figures(db) -> dict:
     trial = call(trial_balance, db, **year)
     by_class = call(profit_loss_by_class, db, **year)
     w2s = call(tax_forms.get_all_w2, db, year=YEAR)
+    f940 = call(tax_forms.get_940, db, year=YEAR)
 
     def w2(form: dict) -> dict:
         one_state = {
@@ -429,7 +438,10 @@ def app_figures(db) -> dict:
             f"quarter_{q}": call(tax_forms.get_941, db, year=YEAR, quarter=q)
             for q in (1, 2, 3, 4)
         },
-        "form_940": call(tax_forms.get_940, db, year=YEAR),
+        "form_940": {
+            **f940,
+            "line_4_boxes": {b["box"]: b["amount"] for b in f940["line_4_boxes"]},
+        },
         "w2": {form["employee"]["name"]: w2(form) for form in w2s["w2"]},
         "w3": w2s["w3"],
         "form_1099_nec": {v["name"]: v for v in nec["vendors"]},
@@ -637,7 +649,9 @@ LINES_941 = (
 )
 LINES_940 = (
     ("total_payments", "Line 3, total payments"),
-    ("exempt_payments", "Lines 4 and 5, exempt and over $7,000"),
+    ("line_4_exempt_payments", "Line 4, exempt payments (boxes 4a and 4c)"),
+    ("line_5_over_wage_base", "Line 5, over $7,000 to each employee"),
+    ("line_6_subtotal", "Line 6, lines 4 and 5"),
     ("futa_taxable_wages", "Line 7, taxable FUTA wages"),
     ("total_futa_tax", "Line 8, FUTA tax"),
 )
