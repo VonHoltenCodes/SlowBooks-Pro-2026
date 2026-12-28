@@ -134,3 +134,68 @@ def test_a_period_with_no_allowance_has_no_allowance_row(client, seed_accounts):
         "Collection allowance"
         not in client.get(f"/api/reports/sales-tax/csv?{period}").text
     )
+
+
+def _taxed_invoice(client, db_session, seed_accounts):
+    from app.models.contacts import Customer
+
+    customer = Customer(name="Allowance Test Customer")
+    db_session.add(customer)
+    db_session.commit()
+    r = client.post(
+        "/api/invoices",
+        json={
+            "customer_id": customer.id,
+            "date": "2026-07-10",
+            "tax_rate": 0.07,
+            "lines": [{"description": "Counter sale", "quantity": 1, "rate": 3500}],
+        },
+    )
+    assert r.status_code in (200, 201), r.text
+    return r.json()
+
+
+def _sales_tax_row(client, as_of="2026-07-31"):
+    rows = client.get(f"/api/reports/books-check?as_of={as_of}").json()["rows"]
+    return next(r for r in rows if r["key"] == "sales_tax")
+
+
+def test_books_check_counts_the_allowance_as_tax_no_longer_owed(
+    client, db_session, seed_accounts
+):
+    """Charged 245.00, sent 200.00 and kept 10.00: Sales Tax Payable is 35.00
+    and so is the tax charged less what was sent and what was kept. The row
+    took off only what was sent, and read 10.00 apart for good."""
+    invoice = _taxed_invoice(client, db_session, seed_accounts)
+    assert Decimal(str(invoice["tax_amount"])) == Decimal("245.00")
+    r = _pay(
+        client,
+        amount=200,
+        pay_from_account_id=seed_accounts["1000"].id,
+        collection_allowance=10,
+        allowance_account_id=seed_accounts["4000"].id,
+    )
+    assert r.status_code == 200, r.text
+
+    row = _sales_tax_row(client)
+    assert row["status"] == "pass", row
+    assert Decimal(str(row["subledger"])) == Decimal("35.00")
+    assert Decimal(str(row["control"])) == Decimal("35.00")
+    assert "the tax paid and the collection allowance kept" in row["sentence"]
+    # the day before the payment it tied out too, on the whole 245.00
+    before = _sales_tax_row(client, "2026-07-19")
+    assert before["status"] == "pass", before
+    assert Decimal(str(before["subledger"])) == Decimal("245.00")
+
+
+def test_books_check_reads_as_it_did_where_no_allowance_was_kept(
+    client, db_session, seed_accounts
+):
+    _taxed_invoice(client, db_session, seed_accounts)
+    r = _pay(client, amount=200, pay_from_account_id=seed_accounts["1000"].id)
+    assert r.status_code == 200, r.text
+    row = _sales_tax_row(client)
+    assert row["status"] == "pass", row
+    assert Decimal(str(row["subledger"])) == Decimal("45.00")
+    assert "less the tax paid equals" in row["sentence"]
+    assert "allowance" not in row["sentence"]
