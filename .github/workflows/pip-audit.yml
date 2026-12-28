@@ -29,9 +29,41 @@ jobs:
       - name: Audit requirements.txt
         id: audit
         run: |
-          # --strict makes the step fail when vulnerabilities are found, which
-          # is what triggers the issue-filing step below via continue-on-error.
-          pip-audit -r requirements.txt --strict
+          # A failure of this step is what triggers the issue-filing step
+          # below via continue-on-error.
+          #
+          # Known, one advisory (2026-12-21): CVE-2026-137940 /
+          # GHSA-rr9w-vmjp-9cg9, Pillow's ImageMath integer divide and modulo.
+          # It covers every Pillow release through 13.0.0 and no fixed release
+          # exists yet; nothing here calls ImageMath, so the app is not
+          # exposed (ci.yml's audit step says the same). It is not reported
+          # again each week while there is nothing to do about it, and it IS
+          # reported the week a fixed Pillow is published: that is the week to
+          # raise the floor in requirements.txt and take the advisory out of
+          # KNOWN here and out of ci.yml.
+          pip-audit -r requirements.txt --strict --format json --output audit.json || true
+          python3 - <<'PY'
+          import json, sys
+
+          KNOWN = {"CVE-2026-137940", "GHSA-rr9w-vmjp-9cg9"}
+          try:
+              report = json.load(open("audit.json"))
+          except (OSError, ValueError) as exc:
+              sys.exit(f"pip-audit wrote no report: {exc}")
+          found = []
+          for dep in report.get("dependencies", []):
+              for vuln in dep.get("vulns", []):
+                  names = {vuln.get("id"), *vuln.get("aliases", [])}
+                  fixes = vuln.get("fix_versions") or []
+                  if names & KNOWN and not fixes:
+                      print(f"known, no fix yet: {dep['name']} {dep['version']} {vuln.get('id')}")
+                      continue
+                  why = "a fix is out: " + ", ".join(fixes) if names & KNOWN else "new"
+                  found.append(f"{dep['name']} {dep['version']} {vuln.get('id')} ({why})")
+          for line in found:
+              print(line)
+          sys.exit(1 if found else 0)
+          PY
         continue-on-error: true
 
       - name: File an issue if vulnerabilities found
