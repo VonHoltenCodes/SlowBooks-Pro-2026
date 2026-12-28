@@ -5,11 +5,11 @@ Notable changes between releases. Format roughly follows
 used during development is captured here so the README can stay focused
 on what the software does, not on what sprint shipped what.
 
+### Unreleased
+
 ### v2.34.0 — One balance wherever you read it, draft invoices, Stripe Invoicing with Stripe Tax, refunds and returned checks, a Sales Tax page, Form 1099-MISC, employee timesheets, real estate, and a LedgerSync bank feed with bank statements and check images
 
-<!-- This section is the 2.34.0 release candidates' own: a change merged into release-candidate goes here until 2.34.0 ships. "### Unreleased" below holds main's fixes for the next 2.33.x, word for word as main has them, so merges from main land there without conflicts. -->
-
-Release candidate 2 (`v2.34.0-rc.2`) is a pre-release for trying the next version, not for keeping books on: the update check does not offer it, so try it on a copy of your company file or on the sample company. It carries everything in release candidate 1 and in 2.33.6. **It changes how a company file is stored: a file it has opened no longer opens in 2.33.6 or in release candidate 1**, so work on a copy, or make a backup before you open your own books with it.
+It carries everything in 2.33.6. **It changes how a company file is stored: a file 2.34.0 has opened does not open in 2.33 again**, so make a backup before you update. The first time it opens your books it checks every stored balance against what it is made of, corrects one that is off, and lists what it corrected in Books Check.
 
 **Whole quantities: an item, or the whole company, can refuse a fraction (#1885, @jeremyrnelson).** Every quantity took four decimal places, so 2.5 of something sold only by the piece was saved without a word. The item form now has **Allow fractional quantities**, ticked as before; clear it and that item takes whole quantities only. **Settings → Sales** has the same choice for the company: clear **Allow fractional quantities** there and no item takes a fraction, services and hours billed included, so 1.5 hours can no longer be entered. While it is on, **New items allow fractional quantities** sets how a new item's box starts. A quantity that is not whole on such an item is refused in a sentence that names the line, "Line 2: Widget takes whole quantities, and 2.5 is not one.", and the line says so under its quantity box before the save is tried. That holds on invoices and drafts, sales receipts, estimates, recurring invoices, credit memos, bills, memorized bills, purchase orders, vendor credits, field tickets, inventory adjustments, an item's starting quantity and an invoice CSV import; a negative quantity is still taken where it was. Nothing already in the books is changed or rounded: an older document with 2.5 on it opens, prints, voids and reverses as before, and editing it holds only a new or changed quantity to whole numbers. An item that has 2.5 on hand can still have its box cleared; its form says the quantity on hand is not a whole number, and an inventory adjustment that brings it to one is taken. A document SlowBooks Pro makes from a saved one (an estimate converted, an invoice duplicated, a recurring invoice run, a purchase order billed) keeps the quantities it was saved with, and so does history imported from an IIF file. Migration `e5a8c1d7b3f2` adds the item's box. API: `allows_fractional_quantity` on an item, and `whole_quantities_only` on an item response says whether its quantities must be whole (#1885, @jeremyrnelson)
 
@@ -161,8 +161,6 @@ Release candidate 2 (`v2.34.0-rc.2`) is a pre-release for trying the next versio
 - **Printed documents** are drawn without the saved keys and passwords, as emails already were.
 - **A checkout or a payment check that Stripe refuses** is answered with a sentence saying so, and a send through Stripe Invoicing that meets a database error part-way ends as "not known yet", to carry on from, where each was an error before.
 - **For a program using the API.** `payment_token` on an invoice is empty for a read-only or accountant token. `GET /api/settings` no longer lists a bank feed's stored accounts, account matches and sync marks; the feed's own status address has them.
-
-### Unreleased
 
 **Windows: the PDF libraries come from MSYS2's UCRT64 set.** The Windows app takes Pango and the libraries under it from MSYS2, which removed Pango from its older MINGW64 set on 2026-12-27, so the build could no longer be made. They now come from the UCRT64 set, built on the same C runtime as the Python the app runs on. GLib stays at 2.90.2. Nothing changes in how a PDF is made or printed.
 
