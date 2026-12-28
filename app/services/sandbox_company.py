@@ -30,6 +30,10 @@ SANDBOX_DATABASE_NAME = "developer_sandbox"
 
 NOT_LISTED = "That company is not in this list."
 NOT_A_SANDBOX = "That company is not a developer sandbox. Only a sandbox can be reset."
+ENCRYPTED = (
+    "This sandbox's file is encrypted, so it cannot be read for a reset. "
+    "Remove it and make a new one. Nothing was changed."
+)
 IS_OPEN = (
     "This sandbox is the company this server or window has open. Open another "
     "company, then reset the sandbox from its Company Files page."
@@ -133,6 +137,7 @@ def _file_is_sandbox(path: Path) -> bool:
 
 def _reset_file(filename: str) -> dict:
     from app.database import drop_company_engines, started_company_file
+    from app.services.company_file import is_encrypted_file
 
     entry = next(
         (
@@ -149,6 +154,10 @@ def _reset_file(filename: str) -> dict:
     if path is None or not path.exists():
         return _refused(NOT_LISTED)
     if not _file_is_sandbox(path):
+        # the list's word is not taken for the mark, only for the sentence:
+        # a sandbox encrypted since it was made is refused for that reason
+        if entry.get("sandbox") and is_encrypted_file(path):
+            return _refused(ENCRYPTED)
         return _refused(NOT_A_SANDBOX)
     if filename in (companies._current_company_file(), started_company_file()):
         return _refused(IS_OPEN)
