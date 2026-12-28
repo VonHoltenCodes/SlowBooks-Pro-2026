@@ -38,7 +38,8 @@ Only a sandbox can be reset. The app looks for a mark inside the company's own
 books that nothing but the build writes, and refuses a company without it. It
 also refuses the sandbox while it is the company you have open. A sandbox
 whose file has since been encrypted cannot be read for that mark, so it is not
-reset either, and the answer says so: remove it and make a new one.
+reset either, and the answer says so: turn its encryption off to reset it, or
+make a new sandbox beside it.
 
 Through the API, `POST /api/companies/sandbox` makes one and
 `POST /api/companies/sandbox/reset` with
