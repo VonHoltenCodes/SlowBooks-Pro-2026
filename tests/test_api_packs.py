@@ -19,6 +19,7 @@ from app.services.api_packs import (
     ROLE_WORDS,
     pack,
 )
+from tests.test_certified_payroll_1654 import WEEK, _ned, book
 
 ROOT = Path(__file__).resolve().parents[1]
 METHODS = ("get", "post", "put", "patch", "delete")
@@ -65,6 +66,7 @@ def test_the_packs_are_named_once_and_found_by_key():
         "payroll-servicer",
         "receipt-capture",
         "job-cost-reporting",
+        "certified-payroll-filing",
     ]
     assert len(set(keys)) == len(keys)
     assert pack("tax-preparation") is PACKS[0]
@@ -257,6 +259,38 @@ def test_a_job_cost_program_reads_a_job_from_budget_to_wip(client, seed_customer
     assert refused.status_code == 403
     assert "Job cost reporting pack" in refused.json()["detail"]
     assert len(_ok(client.get(f"/api/jobs/{job}/budgets"))) == 1
+
+
+def test_a_certified_payroll_program_reads_a_week_and_signs_nothing(client):
+    """Test School's week ending 2026-07-11, one processed pay run: found from
+    the covered jobs, read as figures and as the CSV a portal takes."""
+    b = book(client)
+    _ned(client, b)
+
+    c = _pack_client(client, "certified-payroll-filing")
+    (job,) = [
+        j
+        for j in _ok(c.get("/api/union/certified/jobs"))["jobs"]
+        if j["job_id"] == b["school"]
+    ]
+    assert job["determination_name"] == "Test Determination 1"
+    week = {"job_id": job["job_id"], "week_ending": WEEK}
+    report = _ok(c.get("/api/union/certified/report", params=week))
+    laborer, operator = report["lines"]
+    assert (laborer["classification"], laborer["rate_st"]) == ("Laborer", 30)
+    assert (laborer["gross_project"], operator["gross_project"]) == (750.0, 208.0)
+    assert (report["total_st"], report["total_ot"]) == (20, 2)
+    text = c.get("/api/union/certified/report/csv", params=week).text
+    assert "Laborer" in text and "750.00" in text
+    kept = _ok(c.get("/api/union/certified/report", params=week))
+    assert (kept["saved"], kept["printed_at"]) == (False, None)
+
+    signed = {**week, "signer_name": "A Portal"}
+    refused = c.put("/api/union/certified/report", json=signed)
+    assert refused.status_code == 403
+    assert "Certified payroll filing pack" in refused.json()["detail"]
+    for path in ("/api/payroll", "/api/jobs", f"/api/jobs/{job['job_id']}"):
+        assert c.get(path).status_code == 403
 
 
 def test_the_document_is_written_from_the_packs():
