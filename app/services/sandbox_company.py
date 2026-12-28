@@ -32,7 +32,8 @@ NOT_LISTED = "That company is not in this list."
 NOT_A_SANDBOX = "That company is not a developer sandbox. Only a sandbox can be reset."
 ENCRYPTED = (
     "This sandbox's file is encrypted, so it cannot be read for a reset. "
-    "Remove it and make a new one. Nothing was changed."
+    "Turn its encryption off to reset it, or make a new sandbox. Nothing "
+    "was changed."
 )
 IS_OPEN = (
     "This sandbox is the company this server or window has open. Open another "
