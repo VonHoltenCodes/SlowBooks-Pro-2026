@@ -248,9 +248,19 @@ def test_a_reset_refuses_a_company_that_is_not_a_sandbox(data_dir, client, monke
     assert _refuse_reset(client, "real.db") == sandbox_company.NOT_A_SANDBOX
     assert real.read_bytes() == was
 
-    # one that cannot be read, one not in the list, and a path
-    (data_dir / "companies" / "real.db").write_bytes(b"x" * 4096)
+    # one that cannot be read, as a sandbox encrypted since it was made is:
+    # it is not reset, and the sentence says why
+    real.write_bytes(b"x" * 4096)
+    was = real.read_bytes()
+    assert _refuse_reset(client, "real.db") == sandbox_company.ENCRYPTED
+    assert "encrypted" in sandbox_company.ENCRYPTED
+    assert real.read_bytes() == was
+    # the same file where the list does not call it a sandbox
+    manifest["companies"][-1].pop("sandbox")
+    (data_dir / "companies.json").write_text(json.dumps(manifest))
     assert _refuse_reset(client, "real.db") == sandbox_company.NOT_A_SANDBOX
+    assert real.read_bytes() == was
+    # one not in the list, and a path
     for name in ("elsewhere.db", f"../companies/{FILE}", ""):
         assert _refuse_reset(client, name) == sandbox_company.NOT_LISTED
 
