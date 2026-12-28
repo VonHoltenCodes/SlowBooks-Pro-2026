@@ -68,8 +68,8 @@ those are yours as the contractor.
 If your accountant is not on your network, give them a way onto it rather
 than opening the server: a VPN (Tailscale is the simplest) that puts their
 computer on the office network while they need it, or a tunnel with an
-access policy in front, both described in [server-edition.md](server-edition.md),
-"Reaching it from outside the office". Server Edition is plain HTTP, so it
+access policy in front. Both are set up step by step in
+[remote-access-for-your-accountant.md](remote-access-for-your-accountant.md). Server Edition is plain HTTP, so it
 must never be port-forwarded. Books that should live off-site belong on a
 cloud server behind HTTPS ([cloud-hosting.md](cloud-hosting.md)).
 
