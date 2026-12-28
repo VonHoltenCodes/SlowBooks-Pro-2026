@@ -2,12 +2,12 @@
 named and kept together.
 
 A pack is a list, nothing more: which operations a tax preparer's program, a
-payroll service's program or a receipt-capture program calls to do its job,
-grouped by the step of the job they belong to. This file is the record.
-docs/api-packs.md is written from it (scripts/gen_api_packs_doc.py), and
-tests/test_api_packs.py holds every pack to three things: each operation is
-one the app really has, each is reached by the token the pack names, and none
-is an operation no token may ever call.
+payroll service's, a receipt-capture program or a job cost reporting program
+calls to do its job, grouped by the step of the job they belong to. This file
+is the record. docs/api-packs.md is written from it
+(scripts/gen_api_packs_doc.py), and tests/test_api_packs.py holds every pack
+to three things: each operation is one the app really has, each is reached by
+the token the pack names, and none is an operation no token may ever call.
 
 A pack never adds to what a token may reach: that is still decided by its
 role and its permissions in app/main.py, and a pack names the narrowest token
@@ -529,11 +529,114 @@ RECEIPT_CAPTURE = Pack(
 )
 
 
+JOB_COST_REPORTING = Pack(
+    key="job-cost-reporting",
+    title="Job cost reporting",
+    version=1,
+    about=(
+        "For a program that reports on a contractor's jobs from outside: an "
+        "owner's dashboard, or the work-in-progress schedule a surety, a "
+        "lender or an outside accountant asks for. It reads each job's "
+        "contract, budget, committed cost, cost to date and billing, and "
+        "changes nothing. Several of the reports are for a company whose type "
+        "is Construction; any other company is told so."
+    ),
+    role="readonly",
+    permissions=(),
+    groups=(
+        Group(
+            "Start",
+            "Who the token is, which version of the app answered, and what "
+            "this pack holds.",
+            (
+                ("GET", "/api/whoami"),
+                ("GET", "/api/system"),
+                ("GET", "/api/packs"),
+                ("GET", "/api/packs/{key}"),
+            ),
+        ),
+        Group(
+            "Jobs and cost codes",
+            "Every job with its customer and status, one job with its "
+            "figures, its contract and schedule of values, and the cost "
+            "codes and cost types the figures are kept by.",
+            (
+                ("GET", "/api/jobs"),
+                ("GET", "/api/jobs/{job_id}"),
+                ("GET", "/api/jobs/{job_id}/contract"),
+                ("GET", "/api/cost-codes"),
+                ("GET", "/api/cost-codes/tree"),
+                ("GET", "/api/cost-types"),
+            ),
+        ),
+        Group(
+            "Budget and cost",
+            "A job's budget and its cost by cost code, as CSV or PDF files, "
+            "and across jobs: budget against actual, profitability, profit "
+            "and loss by job, and cost by vendor.",
+            (
+                ("GET", "/api/jobs/{job_id}/budgets"),
+                ("GET", "/api/jobs/{job_id}/cost-tree/csv"),
+                ("GET", "/api/jobs/{job_id}/cost-tree/pdf"),
+                ("GET", "/api/jobs/budget-vs-actual"),
+                ("GET", "/api/reports/job-budget-vs-actual/csv"),
+                ("GET", "/api/reports/job-budget-vs-actual/pdf"),
+                ("GET", "/api/jobs/profitability"),
+            )
+            + _with_files("/api/reports/job-profitability", "csv", "pdf")
+            + _with_files("/api/reports/profit-loss-by-job", "csv", "pdf")
+            + _with_files("/api/reports/job-cost-by-vendor", "csv", "pdf"),
+        ),
+        Group(
+            "Work in progress and the forecast",
+            "The work-in-progress schedule with its over and under billing, "
+            "and what each job still has to spend.",
+            _with_files("/api/reports/wip-schedule", "csv", "pdf")
+            + _with_files("/api/reports/cost-to-complete", "csv", "pdf")
+            + (("GET", "/api/jobs/{job_id}/cost-to-complete-forecast"),)
+            + _with_files("/api/reports/cost-to-complete-forecast", "csv", "pdf"),
+        ),
+        Group(
+            "Commitments and change orders",
+            "What has been bought out against the budget, each commitment "
+            "with what is billed and what remains, and the change orders, "
+            "approved and still waiting.",
+            (("GET", "/api/jobs/{job_id}/buyout"),)
+            + _with_files("/api/reports/buyout", "csv", "pdf")
+            + _with_files("/api/reports/commitment-status", "csv", "pdf")
+            + _with_files("/api/reports/change-order-log", "csv", "pdf")
+            + _with_files("/api/reports/pending-change-order-log", "csv", "pdf"),
+        ),
+        Group(
+            "Retainage, unbilled costs and equipment",
+            "Retainage held, costs marked billable and not yet on an "
+            "invoice, and what each piece of equipment earned against what "
+            "it cost.",
+            _with_files("/api/reports/retainage", "csv", "pdf")
+            + (("GET", "/api/jobs/{job_id}/unbilled-costs"),)
+            + _with_files("/api/reports/unbilled-job-costs", "csv", "pdf")
+            + _with_files("/api/reports/equipment-earnings", "csv", "pdf")
+            + (("GET", "/api/reports/equipment-earnings/detail"),),
+        ),
+    ),
+    not_in_it=(
+        "Any change to the books, the work-in-progress adjusting entry "
+        "included: an accountant posts that in the app.",
+        "Job cost entries, a job's transactions and the cost detail line by "
+        "line: the pack gives cost by job, cost code, cost type and vendor.",
+        "Employees, time entries and payroll.",
+        "Invoices, bills, purchase orders and change orders as records: the "
+        "reports carry their figures.",
+    ),
+)
+
+
 PACKS: tuple[Pack, ...] = (
     TAX_PREPARATION,
     TAX_PREPARATION_READ_ONLY,
     PAYROLL_SERVICER,
     RECEIPT_CAPTURE,
+    JOB_COST_REPORTING,
 )
 
 

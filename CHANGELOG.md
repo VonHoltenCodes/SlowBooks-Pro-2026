@@ -5,6 +5,10 @@ Notable changes between releases. Format roughly follows
 used during development is captured here so the README can stay focused
 on what the software does, not on what sprint shipped what.
 
+### Unreleased
+
+**A Job cost reporting API pack (#1898).** An owner's dashboard, or a program that prepares the work-in-progress schedule a surety, a lender or an outside accountant asks for, had to be given a Read-only token, which reads all the books. **Job cost reporting** reads a contractor's jobs and nothing else: contracts, budgets, cost by cost code and by vendor, the work-in-progress schedule, cost to complete, buyout and commitments, change orders, retainage, unbilled costs and equipment. It is 60 operations, none of them a write, and takes a Read-only token with no extra permission. It leaves out job cost entries and a job's transactions line by line, employees, time and payroll, and invoices, bills, purchase orders and change orders as records.
+
 ### v2.34.0 — One balance wherever you read it, draft invoices, Stripe Invoicing with Stripe Tax, refunds and returned checks, a Sales Tax page, Form 1099-MISC, employee timesheets, real estate, and a LedgerSync bank feed with bank statements and check images
 
 <!-- This section is the 2.34.0 release candidates' own: a change merged into release-candidate goes here until 2.34.0 ships. "### Unreleased" below holds main's fixes for the next 2.33.x, word for word as main has them, so merges from main land there without conflicts. -->

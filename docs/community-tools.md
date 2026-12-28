@@ -16,8 +16,8 @@ questions about it to its author.
 | [slowbooks-tax-forms](https://github.com/BonPetiteApps/slowbooks-tax-forms) | Fills the IRS's own Form 941 and Form 8825 PDFs from SlowBooks Pro's 941 figures and P&L by Class, for you to check and sign | Bon Petite Apps ([@mseanbonner](https://github.com/mseanbonner)) | 2.33.2 |
 
 Building one? [API packs](api-packs.md) lists the operations a tax preparer's
-program, a payroll service's program or a receipt-capture program needs, and
-the token each takes. An administrator can limit a token to one pack. A tool
+program, a payroll service's program, a receipt-capture program or a job cost
+reporting program needs, and the token each takes. An administrator can limit a token to one pack. A tool
 that fills in tax forms and posts nothing takes **Read-only tax preparation**.
 A [developer sandbox](sandbox.md) is a made-up company to build and test
 against, with the figures your tool should arrive at.

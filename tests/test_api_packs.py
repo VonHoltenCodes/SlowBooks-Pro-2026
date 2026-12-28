@@ -64,6 +64,7 @@ def test_the_packs_are_named_once_and_found_by_key():
         "tax-preparation-read-only",
         "payroll-servicer",
         "receipt-capture",
+        "job-cost-reporting",
     ]
     assert len(set(keys)) == len(keys)
     assert pack("tax-preparation") is PACKS[0]
@@ -171,6 +172,91 @@ def test_the_pack_needs_each_permission_it_names(p, client):
             if m in READ_METHODS and c.request(m, _concrete(path)).status_code == 403
         ]
         assert refused, dropped
+
+
+def _ok(r):
+    assert r.status_code < 300, r.text
+    return r.json()
+
+
+def _pack_client(client, key):
+    """A program holding a token limited to the pack."""
+    made = _ok(client.post("/api/tokens", json={"label": f"{key} job", "pack": key}))
+    c = TestClient(app)
+    c.headers["Authorization"] = f"Bearer {made['token']}"
+    return c
+
+
+def _construction(client):
+    _ok(client.put("/api/settings", json={"company_type": "construction"}))
+    _ok(client.post("/api/construction/setup"))
+
+
+def test_a_job_cost_program_reads_a_job_from_budget_to_wip(client, seed_customer):
+    """A $10,000 job with $6,000 budgeted and $1,500 billed by a sub, from the
+    job list to the work-in-progress schedule: a quarter spent, so a quarter
+    of the contract earned."""
+    _construction(client)
+    code = _ok(client.get("/api/cost-codes"))[0]
+    job = _ok(
+        client.post(
+            "/api/jobs",
+            json={
+                "name": "Boathouse",
+                "customer_id": seed_customer.id,
+                "status": "in_progress",
+                "contract_amount": 10000,
+            },
+        )
+    )["id"]
+    budget = {"cost_code_id": code["id"], "amount": 6000, "revenue_amount": 10000}
+    _ok(client.put(f"/api/jobs/{job}/budgets", json={"rows": [budget]}))
+    sub = _ok(
+        client.post("/api/vendors", json={"name": "Framer", "vendor_type": "sub"})
+    )
+    line = {
+        "description": "Framing",
+        "quantity": 1,
+        "rate": 1500,
+        "job_id": job,
+        "cost_code_id": code["id"],
+        "cost_type": "subcontract",
+    }
+    bill = {
+        "vendor_id": sub["id"],
+        "bill_number": "F-1",
+        "date": "2026-03-02",
+        "lines": [line],
+    }
+    _ok(client.post("/api/bills", json=bill))
+
+    c = _pack_client(client, "job-cost-reporting")
+    assert [j["id"] for j in _ok(c.get("/api/jobs"))] == [job]
+    assert (
+        _ok(c.get(f"/api/jobs/{job}/contract"))["contract"]["contract_amount"] == 10000
+    )
+    (budgeted,) = _ok(c.get(f"/api/jobs/{job}/budgets"))
+    assert (budgeted["amount"], budgeted["revenue_amount"]) == ("6000.00", "10000.00")
+    detail = c.get(f"/api/jobs/{job}/cost-tree/csv").text.splitlines()
+    (total,) = [ln.split(",") for ln in detail if ln.startswith("Total,")]
+    assert (total[6], total[8]) == ("6000.00", "1500.00")  # budget, actual
+    by_vendor = _ok(
+        c.get(
+            "/api/reports/job-cost-by-vendor",
+            params={"start_date": "2026-01-01", "end_date": "2026-03-31"},
+        )
+    )
+    (paid,) = by_vendor["jobs"][0]["rows"]
+    assert (paid["vendor_name"], paid["cost"]) == ("Framer", 1500.0)
+    wip = _ok(c.get("/api/reports/wip-schedule", params={"as_of": "2026-03-31"}))
+    (row,) = wip["rows"]
+    assert (row["cost_to_date"], row["percent_complete"]) == (1500.0, 25.0)
+    assert (row["earned_revenue"], row["cost_to_complete"]) == (2500.0, 4500.0)
+
+    refused = c.put(f"/api/jobs/{job}/budgets", json={"rows": []})
+    assert refused.status_code == 403
+    assert "Job cost reporting pack" in refused.json()["detail"]
+    assert len(_ok(client.get(f"/api/jobs/{job}/budgets"))) == 1
 
 
 def test_the_document_is_written_from_the_packs():
