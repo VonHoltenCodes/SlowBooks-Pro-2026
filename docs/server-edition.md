@@ -471,6 +471,9 @@ whoever reaches it, and the session cookie travels unencrypted.
 - **A cloud server** running the Docker image behind a real certificate is
   the right answer when the books should live off-site: [cloud-hosting.md](cloud-hosting.md).
 
+The first two are set up step by step, for one accountant, in
+[remote-access-for-your-accountant.md](remote-access-for-your-accountant.md).
+
 **Installing it as an app on a phone.** A phone or a computer can install
 SlowBooks Pro as an app (its own window and the turtle for an icon: Chrome and
 Edge offer Install app, Safari offers Share → Add to Home Screen; Settings →
