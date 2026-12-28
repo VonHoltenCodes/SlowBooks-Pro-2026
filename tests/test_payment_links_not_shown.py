@@ -13,6 +13,7 @@ every invoice answer carried the token.
 import io
 import json
 import zipfile
+from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -97,7 +98,10 @@ def test_a_row_written_before_this_is_redacted_when_it_is_read(
 
 
 def _package(c):
-    r = c.get("/api/reports/accountants-package")
+    # the offset the Reports page sends: with none, "to today" is read as a
+    # UTC day, and in the evening west of Greenwich today's rows fall past it
+    offset = -int(datetime.now().astimezone().utcoffset().total_seconds() // 60)
+    r = c.get(f"/api/reports/accountants-package?tz_offset={offset}")
     assert r.status_code == 200, r.text
     with zipfile.ZipFile(io.BytesIO(r.content)) as z:
         return {name: z.read(name).decode("utf-8", "replace") for name in z.namelist()}
