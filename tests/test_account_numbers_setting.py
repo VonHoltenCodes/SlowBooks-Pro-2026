@@ -367,11 +367,17 @@ def test_the_pages_read_the_setting_through_one_helper():
         in app
     )
     assert (
-        "${numbers ? '<th scope=\"col\" style=\"width:80px;\">Number</th>' : ''}" in app
+        "${numbers ? '<th scope=\"col\" style=\"width:104px;\">Number</th>' : ''}"
+        in app
     )
     assert (
-        "${numbers ? `<td style=\"font-family:var(--font-mono);\">${escapeHtml(a.account_number || '')}</td>` : ''}"
+        "${numbers ? `<td style=\"font-family:var(--font-mono); padding-left:${rowIndent}px;\">${escapeHtml(a.account_number || '')}</td>` : ''}"
         in app
+    )
+    # with no Number column the name is the row's first cell and takes the
+    # row's indent (#1892)
+    assert (
+        '<td style="padding-left:${(numbers ? 10 : rowIndent) + depth * 20}px;">' in app
     )
     # the quick-add panel leaves the number off
     aqa = (JS / "account_quick_add.js").read_text(encoding="utf-8")
