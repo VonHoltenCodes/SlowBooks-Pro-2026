@@ -95,9 +95,9 @@ and check images**.
 **Choosing the bank account.** Nothing at LedgerSync says for certain that the
 two are the same account, so you choose: under **Statements and check images
 for**, pick the bank account the files belong to. When an account that imports
-is at the same bank, of the same type and ends in the same four digits, its bank
-account is shown as **Suggested** with a **Use suggestion** button. It is never
-chosen for you. Choosing is an administrator's, like the rest of the setup.
+is at the same bank and ends in the same four digits, its bank account is shown
+as **Suggested** with a **Use suggestion** button. It is never chosen for you,
+and where nothing is suggested you choose from the list. Choosing is an administrator's, like the rest of the setup.
 
 **What a sync brings.** After the transactions, **Sync LedgerSync** brings:
 
