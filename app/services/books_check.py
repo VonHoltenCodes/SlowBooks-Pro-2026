@@ -1312,7 +1312,8 @@ def check_sales_tax(db: Session, as_of: date, t) -> Check:
     """Sales tax collected less sales tax paid = Sales Tax Payable, where
     the chart has the account: the Sales Tax report's total tax (every
     invoice and credit memo dated to `as_of`) less the payments its
-    ledger check finds, beside the account's balance."""
+    ledger check finds and any collection allowance kept, beside the
+    account's balance."""
     from app.routes.reports.payables_tax import sales_tax_report
 
     name, sub_label, ctl_label = (
@@ -1349,9 +1350,15 @@ def check_sales_tax(db: Session, as_of: date, t) -> Check:
     start = min(docs_first, as_of)
     data = sales_tax_report(start, as_of, "accrual", db)
     ledger = data["ledger"] or {}
-    sub = _d(data["total_tax"]) - _d(ledger.get("payments"))
+    # A payment clears what was sent and the collection allowance kept
+    # (#1830) from the account together; the report tells the two apart,
+    # and both are tax that is no longer owed.
+    kept = _q(_d(ledger.get("collection_allowance")))
+    sub = _d(data["total_tax"]) - _d(ledger.get("payments")) - kept
     ctl = _d(ledger.get("balance"))
     words = _account_words(db, tax_id)
+    # only books that kept an allowance read differently
+    paid = "the tax paid and the collection allowance kept" if kept else "the tax paid"
 
     def documents():
         # each document's tax beside what its own entries put on 2200
@@ -1439,8 +1446,9 @@ def check_sales_tax(db: Session, as_of: date, t) -> Check:
         ctl_label,
         sub,
         ctl,
-        f"The sales tax charged less the tax paid equals {words}.",
-        "The sales tax charged less the tax paid is {sub} and "
+        f"The sales tax charged less {paid} equals {words}.",
+        f"The sales tax charged less {paid} is "
+        "{sub} and "
         + words
         + " is {ctl}, {diff} apart. Look at the documents below: an invoice "
         "or credit memo whose tax is not what its entry posted, or something "
