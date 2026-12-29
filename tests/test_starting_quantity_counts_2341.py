@@ -10,6 +10,7 @@ import json
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
+import pytest
 import sqlalchemy as sa
 
 from app import __version__
@@ -21,6 +22,8 @@ from app.services import company_startup, realign
 from app.services.books_check import books_check
 from app.services.inventory_service import current_valuation, record_adjustment
 from tests.older_books import triggers_off
+from tests.test_realign_at_upgrade_1843 import _older as _older_books
+from tests.test_tax_rate_not_null_1366 import postgres_url  # noqa: F401
 
 D = Decimal
 
@@ -536,3 +539,52 @@ def test_books_just_restored_get_their_counts_back_without_a_restart(
         names.index(company_startup.PUT_BACK)
         == names.index(company_startup.REALIGN) + 1
     )
+
+
+@pytest.fixture(params=["sqlite", "postgresql"])
+def either(request, tmp_path):
+    if request.param == "sqlite":
+        return "sqlite:///" + (tmp_path / "books.db").as_posix()
+    return request.getfixturevalue("postgres_url")
+
+
+def test_counts_are_put_back_on_sqlite_and_on_postgresql(either, monkeypatch):
+    """The put-back's own statements (its claim on the record, the item it
+    locks, the movement it writes) on both databases: the count 2.34.0
+    lowered from 9 to 4 is 9 again, it is what the movements come to, and a
+    second start and a second server write nothing."""
+    from sqlalchemy.orm import sessionmaker
+
+    from app.services import stored_figures
+
+    engine, ids = _older_books(either)
+    try:
+        new_session = sessionmaker(bind=engine)
+        with new_session() as db:
+            _as_2_34_0_did(db, monkeypatch)
+        with new_session() as db:
+            assert db.get(Item, ids.item).quantity_on_hand == 4
+            assert realign.put_back_lowered_counts(db) == 1
+        with new_session() as db:
+            assert db.get(Item, ids.item).quantity_on_hand == 9
+            assert stored_figures.every(db) == {}
+            last = db.scalars(
+                sa.select(InventoryMovement)
+                .where(InventoryMovement.item_id == ids.item)
+                .order_by(InventoryMovement.id.desc())
+            ).first()
+            assert (last.quantity, last.balance_qty) == (5, 9)
+            assert (last.source_type, last.transaction_id) == (
+                realign.STARTING_QUANTITY,
+                None,
+            )
+            found = _record(db)
+            assert found[realign.PUT_BACK] == 1
+        assert company_startup.run(new_session) == []
+        with new_session() as db:
+            assert realign.put_back_lowered_counts(db) is None
+            assert realign.bring_to_definition(db) is None
+            assert db.get(Item, ids.item).quantity_on_hand == 9
+            assert _record(db) == found
+    finally:
+        engine.dispose()
