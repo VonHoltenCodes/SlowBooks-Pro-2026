@@ -93,7 +93,7 @@ with the company's name, the token's name, its role and its pack.
 | [Read-only tax preparation](#read-only-tax-preparation) | 1 | 77 (77 read, 0 write) | **Read-only** token with **Can read tax forms** |
 | [Payroll servicer](#payroll-servicer) | 1 | 77 (50 read, 27 write) | **Bookkeeper** token with **Can run payroll** |
 | [Receipt capture](#receipt-capture) | 1 | 21 (16 read, 5 write) | **Bookkeeper** token |
-| [Job cost reporting](#job-cost-reporting) | 1 | 60 (60 read, 0 write) | **Read-only** token |
+| [Job cost reporting](#job-cost-reporting) | 1 | 50 (50 read, 0 write) | **Read-only** token |
 
 ## Tax preparation
 
@@ -601,7 +601,7 @@ The bank and card register, to see whether a receipt's payment is already record
 
 ## Job cost reporting
 
-Pack `job-cost-reporting`, version 1. For a program that reports on a contractor's jobs from outside: an owner's dashboard, or the work-in-progress schedule a surety, a lender or an outside accountant asks for. It reads each job's contract, budget, committed cost, cost to date and billing, and changes nothing. Several of the reports are for a company whose type is Construction; any other company is told so.
+Pack `job-cost-reporting`, version 1. For a program that reports on a contractor's jobs from outside: an owner's dashboard, or the work-in-progress schedule a surety, a lender or an outside accountant asks for. It reads each job's contract, budget, committed cost, cost to date and billing as totals, not line by line, and changes nothing. Several of the reports are for a company whose type is Construction; any other company is told so.
 
 **The token:** a **Read-only** token.
 
@@ -631,7 +631,7 @@ Every job with its customer and status, one job with its figures, its contract a
 
 ### Budget and cost
 
-A job's budget and its cost by cost code, as CSV or PDF files, and across jobs: budget against actual, profitability, profit and loss by job, and cost by vendor.
+A job's budget and its cost by cost code, as CSV or PDF files, and across jobs: budget against actual, profitability with each job's unbilled costs as one figure, and cost by vendor. The profitability reads end with a No job row: the income and costs tagged to no job, in total, so their totals are the company's.
 
 | | Operation |
 |---|---|
@@ -645,9 +645,6 @@ A job's budget and its cost by cost code, as CSV or PDF files, and across jobs: 
 | Read | `GET /api/reports/job-profitability` |
 | Read | `GET /api/reports/job-profitability/csv` |
 | Read | `GET /api/reports/job-profitability/pdf` |
-| Read | `GET /api/reports/profit-loss-by-job` |
-| Read | `GET /api/reports/profit-loss-by-job/csv` |
-| Read | `GET /api/reports/profit-loss-by-job/pdf` |
 | Read | `GET /api/reports/job-cost-by-vendor` |
 | Read | `GET /api/reports/job-cost-by-vendor/csv` |
 | Read | `GET /api/reports/job-cost-by-vendor/pdf` |
@@ -689,27 +686,22 @@ What has been bought out against the budget, each commitment with what is billed
 | Read | `GET /api/reports/pending-change-order-log/csv` |
 | Read | `GET /api/reports/pending-change-order-log/pdf` |
 
-### Retainage, unbilled costs and equipment
+### Retainage and equipment
 
-Retainage held, costs marked billable and not yet on an invoice, and what each piece of equipment earned against what it cost.
+Retainage held, and what each piece of equipment earned against what it cost, one row for each.
 
 | | Operation |
 |---|---|
 | Read | `GET /api/reports/retainage` |
 | Read | `GET /api/reports/retainage/csv` |
 | Read | `GET /api/reports/retainage/pdf` |
-| Read | `GET /api/jobs/{job_id}/unbilled-costs` |
-| Read | `GET /api/reports/unbilled-job-costs` |
-| Read | `GET /api/reports/unbilled-job-costs/csv` |
-| Read | `GET /api/reports/unbilled-job-costs/pdf` |
 | Read | `GET /api/reports/equipment-earnings` |
-| Read | `GET /api/reports/equipment-earnings/csv` |
-| Read | `GET /api/reports/equipment-earnings/pdf` |
-| Read | `GET /api/reports/equipment-earnings/detail` |
 
 ### Not in the job cost reporting pack
 
 - Any change to the books, the work-in-progress adjusting entry included: an accountant posts that in the app.
 - Job cost entries, a job's transactions and the cost detail line by line: the pack gives cost by job, cost code, cost type and vendor.
+- The unbilled costs one by one, and the equipment report's detail and files, which list its job cost entries.
+- Profit and loss by job, which is the company's whole income statement account by account.
 - Employees, time entries and payroll.
 - Invoices, bills, purchase orders and change orders as records: the reports carry their figures.

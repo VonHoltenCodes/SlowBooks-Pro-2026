@@ -537,9 +537,10 @@ JOB_COST_REPORTING = Pack(
         "For a program that reports on a contractor's jobs from outside: an "
         "owner's dashboard, or the work-in-progress schedule a surety, a "
         "lender or an outside accountant asks for. It reads each job's "
-        "contract, budget, committed cost, cost to date and billing, and "
-        "changes nothing. Several of the reports are for a company whose type "
-        "is Construction; any other company is told so."
+        "contract, budget, committed cost, cost to date and billing as "
+        "totals, not line by line, and changes nothing. Several of the "
+        "reports are for a company whose type is Construction; any other "
+        "company is told so."
     ),
     role="readonly",
     permissions=(),
@@ -572,8 +573,10 @@ JOB_COST_REPORTING = Pack(
         Group(
             "Budget and cost",
             "A job's budget and its cost by cost code, as CSV or PDF files, "
-            "and across jobs: budget against actual, profitability, profit "
-            "and loss by job, and cost by vendor.",
+            "and across jobs: budget against actual, profitability with each "
+            "job's unbilled costs as one figure, and cost by vendor. The "
+            "profitability reads end with a No job row: the income and costs "
+            "tagged to no job, in total, so their totals are the company's.",
             (
                 ("GET", "/api/jobs/{job_id}/budgets"),
                 ("GET", "/api/jobs/{job_id}/cost-tree/csv"),
@@ -584,7 +587,6 @@ JOB_COST_REPORTING = Pack(
                 ("GET", "/api/jobs/profitability"),
             )
             + _with_files("/api/reports/job-profitability", "csv", "pdf")
-            + _with_files("/api/reports/profit-loss-by-job", "csv", "pdf")
             + _with_files("/api/reports/job-cost-by-vendor", "csv", "pdf"),
         ),
         Group(
@@ -608,15 +610,11 @@ JOB_COST_REPORTING = Pack(
             + _with_files("/api/reports/pending-change-order-log", "csv", "pdf"),
         ),
         Group(
-            "Retainage, unbilled costs and equipment",
-            "Retainage held, costs marked billable and not yet on an "
-            "invoice, and what each piece of equipment earned against what "
-            "it cost.",
+            "Retainage and equipment",
+            "Retainage held, and what each piece of equipment earned against "
+            "what it cost, one row for each.",
             _with_files("/api/reports/retainage", "csv", "pdf")
-            + (("GET", "/api/jobs/{job_id}/unbilled-costs"),)
-            + _with_files("/api/reports/unbilled-job-costs", "csv", "pdf")
-            + _with_files("/api/reports/equipment-earnings", "csv", "pdf")
-            + (("GET", "/api/reports/equipment-earnings/detail"),),
+            + (("GET", "/api/reports/equipment-earnings"),),
         ),
     ),
     not_in_it=(
@@ -624,6 +622,10 @@ JOB_COST_REPORTING = Pack(
         "included: an accountant posts that in the app.",
         "Job cost entries, a job's transactions and the cost detail line by "
         "line: the pack gives cost by job, cost code, cost type and vendor.",
+        "The unbilled costs one by one, and the equipment report's detail and "
+        "files, which list its job cost entries.",
+        "Profit and loss by job, which is the company's whole income "
+        "statement account by account.",
         "Employees, time entries and payroll.",
         "Invoices, bills, purchase orders and change orders as records: the "
         "reports carry their figures.",
