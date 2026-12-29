@@ -49,25 +49,53 @@ OFFICE_FIELDS = {
 }
 
 
-def check_office_change(entry: TimeEntry, fields: dict) -> None:
-    """Refuse a change to what the employee entered. A field sent back as it
-    stands is no change, so a client can round-trip the whole entry."""
+def changed_field(entry: TimeEntry, fields: dict, skip=()) -> str | None:
+    """The first field sent with a value other than the one that stands, if
+    any. A field sent back as it stands is no change, so a client can
+    round-trip the whole entry."""
     for name, value in fields.items():
-        if name in OFFICE_FIELDS:
+        if name in skip:
             continue
-        now = getattr(entry, name)
+        if name == "union_extra_ids":
+            from app.services.union_options import entry_extra_ids
+
+            now, value = sorted(entry_extra_ids(entry)), sorted(value or [])
+        else:
+            now = getattr(entry, name)
         if name == "status":
             now = now.value
         elif name.startswith("hours_"):
             now, value = Decimal(str(now or 0)), Decimal(str(value or 0))
         if now != value:
-            raise HTTPException(
-                409,
-                "The employee entered this time in the portal: only its union "
-                "classification and options and its cost code can be set here. "
-                "To correct anything else, return the week to the employee from "
-                "HR → Time Entries → Weekly Review.",
-            )
+            return name
+    return None
+
+
+def check_office_change(entry: TimeEntry, fields: dict) -> None:
+    """Refuse a change to what the employee entered."""
+    if changed_field(entry, fields, OFFICE_FIELDS):
+        raise HTTPException(
+            409,
+            "The employee entered this time in the portal: only its union "
+            "classification and options and its cost code can be set here. "
+            "To correct anything else, return the week to the employee from "
+            "HR → Time Entries → Weekly Review.",
+        )
+
+
+# An approval covers the entry as it stood. Said when a change is sent to an
+# approved entry the office entered.
+APPROVED_STANDS = (
+    "This time entry is approved. Reject it, change it and submit it again."
+)
+
+
+def check_approved_change(entry: TimeEntry, fields: dict) -> None:
+    """Refuse a change to an approved office entry: what a person approved
+    stays as approved until it is rejected. The status has its own refusal
+    in the route."""
+    if changed_field(entry, fields, {"status"}):
+        raise HTTPException(409, APPROVED_STANDS)
 
 
 def monday(day: date) -> date:

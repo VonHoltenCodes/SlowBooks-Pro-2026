@@ -131,11 +131,11 @@ entries, approve them, and tick **Use approved time entries** on the pay run.
 | `GET /api/onboarding/{emp_id}/new-hire-report/pdf` | Downloadable PDF |
 | `GET /api/time-entries` | List, filterable by employee/date range |
 | `POST /api/time-entries` | Create a time entry |
-| `PUT /api/time-entries/{entry_id}` | Edit (not `status`, and blocked once paid or costed to a job) |
+| `PUT /api/time-entries/{entry_id}` | Edit (not `status`, and blocked once paid or costed to a job). An approved entry takes no change (409) until it is rejected; a field sent back as it stands is no change |
 | `DELETE /api/time-entries/{entry_id}` | Remove (blocked once paid or costed to a job) |
-| `POST /api/time-entries/{entry_id}/submit` | Move draft → submitted |
+| `POST /api/time-entries/{entry_id}/submit` | Move draft or rejected → submitted (a repeat is a 200). Refused on an approved entry (409: reject it first) and on one that is on a pay run or costed to a job (400) |
 | `POST /api/time-entries/{entry_id}/approve` | Manager workflow; approver is the signed-in user (body `approved_by` ignored) |
-| `POST /api/time-entries/{entry_id}/reject` | Manager workflow |
+| `POST /api/time-entries/{entry_id}/reject` | Manager workflow; clears the approver, and voids the job cost of an entry posted to its job. Refused (400) on an entry that is on a pay run: void or discard the run first |
 | `POST /api/time-entries/{entry_id}/post-to-job`, `POST /api/time-entries/post-to-job` | Post an approved entry (or several) to its job as labor cost, one job cost entry each |
 | `POST /api/time-entries/classify` | Run the overtime engine (FLSA plus state rules) over raw daily hours |
 | `GET /api/time-entries/summary?period_start=&period_end=` | Approved unpaid hours per employee for a pay period |
