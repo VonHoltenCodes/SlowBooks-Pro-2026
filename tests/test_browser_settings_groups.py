@@ -675,7 +675,7 @@ def test_a_new_token_can_be_limited_to_a_pack(browser, company, books):
     page, handled = _open_at(browser, company, "#/settings", width=1264, height=800)
     try:
         page.wait_for_selector(
-            '#token-new-pack option[value="progress-billing"]', state="attached"
+            '#token-new-pack option[value="field-time"]', state="attached"
         )
         settle(page, handled)
         page.click("#settings-tab-security")
@@ -689,6 +689,7 @@ def test_a_new_token_can_be_limited_to_a_pack(browser, company, books):
             "Certified payroll filing pack",
             "Estimating hand-off pack",
             "Progress billing and change orders pack",
+            "Field time pack",
         ]
         page.check("#token-new-backups")
         before = page.evaluate(PACK_FORM)

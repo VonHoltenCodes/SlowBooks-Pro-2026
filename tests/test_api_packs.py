@@ -70,6 +70,7 @@ def test_the_packs_are_named_once_and_found_by_key():
         "certified-payroll-filing",
         "estimating-hand-off",
         "progress-billing",
+        "field-time",
     ]
     assert len(set(keys)) == len(keys)
     assert pack("tax-preparation") is PACKS[0]
@@ -404,6 +405,44 @@ def test_a_billing_program_fills_in_the_month_and_approves_nothing(
     contract = _ok(client.get(f"/api/jobs/{job}/contract"))["contract"]
     assert contract["contract_amount"] == 100000
     assert _ok(client.get(bill))["invoice_id"] is None
+
+
+def test_a_crew_app_sends_hours_once_and_approves_nothing(client, seed_customer):
+    """Eight hours sent twice over a bad connection are one entry, waiting for
+    a person, who approves it; the app cannot, nor change it afterwards."""
+    job = _ok(
+        client.post("/api/jobs", json={"name": "Barn", "customer_id": seed_customer.id})
+    )
+    worker = {"first_name": "Ann", "last_name": "Crew", "pay_rate": 31.5}
+    _ok(client.post("/api/employees", json=worker))
+
+    c = _pack_client(client, "field-time")
+    (ann,) = _ok(c.get("/api/employees"))
+    assert (ann["last_name"], ann["pay_rate"]) == ("Crew", 0)
+    assert [j["id"] for j in _ok(c.get("/api/jobs"))] == [job["id"]]
+    hours = {
+        "employee_id": ann["id"],
+        "job_id": job["id"],
+        "date": "2026-03-02",
+        "hours_regular": 8,
+    }
+    key = {"Idempotency-Key": "phone-1-0001"}
+    sent = _ok(c.post("/api/time-entries", json=hours, headers=key))
+    again = c.post("/api/time-entries", json=hours, headers=key)
+    assert (_ok(again)["id"], again.headers["X-Replayed"]) == (sent["id"], "true")
+    entry = f"/api/time-entries/{sent['id']}"
+    _ok(c.post(f"{entry}/submit"))
+    (kept,) = _ok(c.get("/api/time-entries"))
+    assert (kept["status"], kept["hours_regular"]) == ("submitted", 8)
+
+    for refused in (
+        c.post(f"{entry}/approve", json={}),
+        c.post(f"{entry}/post-to-job"),
+        c.put(entry, json={"hours_regular": 12}),
+    ):
+        assert refused.status_code == 403
+        assert "Field time pack" in refused.json()["detail"]
+    assert _ok(client.post(f"{entry}/approve", json={}))["hours_regular"] == 8
 
 
 def test_the_document_is_written_from_the_packs():

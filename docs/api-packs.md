@@ -7,7 +7,8 @@ SlowBooks Pro has a local REST API, described in full at `/openapi.json` and
 outside service needs, listed together: the operations a tax preparer's
 program calls, a payroll service's, a receipt-capture program's, a job cost
 reporting program's, a certified payroll filing program's, an estimating
-program's, or a progress billing program's, in the order the job uses them.
+program's, a progress billing program's, or a field time program's, in the
+order the job uses them.
 
 A pack is for a program that works **from outside the app**, signing in with
 an API token. A token's role and permissions, set under Settings → Users and
@@ -98,6 +99,7 @@ with the company's name, the token's name, its role and its pack.
 | [Certified payroll filing](#certified-payroll-filing) | 1 | 11 (11 read, 0 write) | **Bookkeeper** token with **Can run payroll** |
 | [Estimating hand-off](#estimating-hand-off) | 1 | 21 (17 read, 4 write) | **Bookkeeper** token |
 | [Progress billing and change orders](#progress-billing-and-change-orders) | 1 | 36 (27 read, 9 write) | **Bookkeeper** token |
+| [Field time](#field-time) | 1 | 10 (8 read, 2 write) | **Bookkeeper** token |
 
 ## Tax preparation
 
@@ -912,3 +914,48 @@ The retainage held on each job, and the lien waivers given to the owner, to list
 - Making a lien waiver: it gives up a right, so a person makes it.
 - Changing a job, its contract, its schedule of values, its deposits or a purchase order.
 - Recording a payment, and invoices, bills, banking, payroll and the rest of the books.
+
+## Field time
+
+Pack `field-time`, version 1. For a time clock or crew app: it sends each worker's hours to the books, coded to a job and a cost code, and submits them. A person approves the hours in the app and posts them to the job.
+
+**The token:** a **Bookkeeper** token.
+
+### Start
+
+Who the token is, which version of the app answered, and what this pack holds.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/whoami` |
+| Read | `GET /api/system` |
+| Read | `GET /api/packs` |
+| Read | `GET /api/packs/{key}` |
+
+### Who and what the hours are for
+
+The employees, the jobs and the cost codes. The employee list gives names, email, work state, hire date and how each is paid (hourly or salary), with the pay rate, tax elections and home address blank. The job list gives every job with its contract amount.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/employees` |
+| Read | `GET /api/jobs` |
+| Read | `GET /api/cost-codes` |
+
+### Time entries
+
+List the hours, every employee's, with their notes; send new ones; and submit them for approval. Send an Idempotency-Key with each new entry, and an entry sent again after a dropped connection is saved once. The hours are saved as sent, for any day and any employee, and wait as a draft. For an employee on a union sheet with an overtime rule, a new entry splits that week's hours again into regular and overtime, approved ones included. Submitting works on an entry whatever its status, apart from time an employee entered in the portal: one a person approved or rejected goes back to waiting for approval.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/time-entries` |
+| **Write** | `POST /api/time-entries` |
+| **Write** | `POST /api/time-entries/{entry_id}/submit` |
+
+### Not in the field time pack
+
+- Approving, rejecting or deleting hours, and posting them to a job.
+- Changing an entry: the same operation changes hours a person already approved, and leaves them approved. A person corrects an entry in the app.
+- Pay rates, pay runs, time off and the rest of payroll.
+- Adding or changing an employee, a job or a cost code.
+- Invoices, bills, banking and the rest of the books.
