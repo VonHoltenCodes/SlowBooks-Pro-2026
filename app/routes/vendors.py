@@ -274,7 +274,12 @@ def create_vendor(
 
 
 @router.put("/{vendor_id}", response_model=VendorResponse)
-def update_vendor(vendor_id: int, data: VendorUpdate, db: Session = Depends(get_db)):
+def update_vendor(
+    vendor_id: int,
+    data: VendorUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+):
     vendor = get_or_404(db, Vendor, vendor_id)
     was_sub = vendor.vendor_type == "sub"
     update_data = reject_null_updates(Vendor, data.model_dump(exclude_unset=True))
@@ -306,7 +311,9 @@ def update_vendor(vendor_id: int, data: VendorUpdate, db: Session = Depends(get_
     program_holds.place_for_vendors(db, [vendor.id])
     db.commit()
     db.refresh(vendor)
-    return _response(db, vendor)
+    # the answer is read as the vendor is read: without the tax ID for a
+    # token limited to a pack that withholds it
+    return _for_caller(request, [_response(db, vendor)])[0]
 
 
 @router.delete("/{vendor_id}")
