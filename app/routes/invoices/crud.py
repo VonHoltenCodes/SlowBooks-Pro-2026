@@ -1,6 +1,8 @@
 import uuid
+from datetime import date as date_type
 from decimal import Decimal
 from types import SimpleNamespace
+from typing import Optional
 
 from fastapi import Depends, HTTPException
 from sqlalchemy import or_
@@ -86,11 +88,18 @@ def list_invoices(
     open_only: bool = False,
     billed_to: bool = False,
     search: str = None,
+    # plain defaults, not Query(): the Sales Receipts list calls this as a
+    # function
+    start_date: Optional[date_type] = None,
+    end_date: Optional[date_type] = None,
     skip: int = 0,
     limit: int = 500,
     db: Session = Depends(get_db),
 ):
     """Newest first, a page at a time (500 by default, at most 1,000).
+    start_date, end_date: the invoices dated in the range, both ends
+    included; one end alone is open on the other side, as the journal's
+    list reads them (#1909).
     search: the invoices whose number or customer's name holds the words,
     so a picker can reach one older than its newest page (#1848).
     open_only: the invoices money can still be applied to (open, sent or
@@ -129,6 +138,10 @@ def list_invoices(
         q = q.filter(Invoice.customer_id == customer_id)
     if is_sales_receipt is not None:
         q = q.filter(Invoice.is_sales_receipt == is_sales_receipt)
+    if start_date is not None:
+        q = q.filter(Invoice.date >= start_date)
+    if end_date is not None:
+        q = q.filter(Invoice.date <= end_date)
     if search and search.strip():
         like = f"%{search.strip()}%"
         q = q.filter(

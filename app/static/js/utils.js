@@ -2137,6 +2137,12 @@ function closeSearchDropdown() {
  *   filter:     optional {id, options: [[value, label], ...], key, label}
  *               a select in the heading row, beside the title; it keeps
  *               the rows whose item[key] (default 'status') is the value
+ *   dates:      optional {key}: From and To date boxes beside the status
+ *               filter (#1909); the list keeps the rows whose item[key]
+ *               (default 'date', an ISO day) lies in the range, both ends
+ *               included, an empty end open. Kept with the page, sort and
+ *               filter. A list in the server's order reads oldest first
+ *               while a range is set, until a heading is pressed.
  *   empty:      raw HTML rendered inside .empty-state when items is empty
  *   columns:    array of header labels; use {label, cls} for styled columns.
  *               Add `key` to make a column sortable: the value at
@@ -2195,11 +2201,24 @@ function _listPageOf(state) {
         const key = f.key || 'status';
         rows = rows.filter(r => String(r?.[key] ?? '') === state.filterValue);
     }
+    // From and To (#1909): the rows dated in the range, both ends included
+    const dates = state.dates;
+    const dateKey = dates ? dates.key || 'date' : null;
+    if (dates && (state.dateFrom || state.dateTo)) {
+        rows = rows.filter(r => {
+            const day = String(r?.[dateKey] ?? '').slice(0, 10);
+            return !!day && (!state.dateFrom || day >= state.dateFrom) && (!state.dateTo || day <= state.dateTo);
+        });
+    }
     if (typeof state.match === 'function') rows = rows.filter(state.match);
     const sort = state.sort;
     if (sort && sort.column) {
         const sign = sort.direction === 'desc' ? -1 : 1;
-        rows = rows.slice().sort((a, b) => sign * _listSortCompare(a, b, sort.column));
+        // by its date, a dated list keeps one day's rows in the order
+        // entered (by id), turned with the sort: oldest first puts the
+        // day's first document first
+        const tie = sort.column === dateKey ? 'id' : null;
+        rows = rows.slice().sort((a, b) => sign * (_listSortCompare(a, b, sort.column) || (tie ? _listSortCompare(a, b, tie) : 0)));
     }
     const per = state.perPage === undefined ? listRowsPerPage() : state.perPage;
     const total = rows.length;
@@ -2249,8 +2268,9 @@ function _listTableHtml(state) {
             + `<button type="button" class="th-sort" onclick="sortListRows('${sort.id}', '${col.key}')">${col.label}${arrow}</button></th>`;
     }).join('');
     // the filter left nothing: say so in the list's own box
+    const backwards = state.dates && state.dateFrom && state.dateTo && state.dateFrom > state.dateTo;
     const none = !rows.length && (state.items || []).length
-        ? `<tr class="list-none"><td colspan="${cols.length}">${state.noneText || 'No records match.'}</td></tr>` : '';
+        ? `<tr class="list-none"><td colspan="${cols.length}">${backwards ? 'The From date is after the To date.' : state.noneText || 'No records match.'}</td></tr>` : '';
     return `<table${state.tableId ? ` id="${state.tableId}"` : ''}${state.tableClass ? ` class="${state.tableClass}"` : ''}${state.labelledBy ? ` aria-labelledby="${state.labelledBy}"` : ''}>
         <thead><tr>${ths}</tr></thead><tbody${state.tbodyId ? ` id="${state.tbodyId}"` : ''}>${rows.map(row).join('')}${none}</tbody>${state.foot ? state.foot(view) : ''}</table>`;
 }
@@ -2323,6 +2343,10 @@ function listViewHtml(opts) {
         // onboarding list's, #1828); after that, whatever was last chosen,
         // "all" included
         filterValue: opts.filter ? (kept ? kept.filterValue || '' : opts.filter.initial || '') : '',
+        // the From and To dates (#1909), kept as the filter is
+        dateFrom: opts.dates && kept ? kept.dateFrom || '' : '',
+        dateTo: opts.dates && kept ? kept.dateTo || '' : '',
+        rangeSort: !!(opts.dates && kept && kept.rangeSort),
         loading: !!source,
         likelyMore: !!source && !source.ended && (opts.items || []).length >= source.asked,
         seq: typeof App !== 'undefined' ? App._navSeq : 0,
@@ -2344,12 +2368,23 @@ function _listFilterHtml(filter, value) {
                 <option value="">${filter.all || 'All Statuses'}</option>${opts}</select>`;
 }
 
-function renderListPage({ title, headerHtml = '', filter = null, empty, columns, items, row, sort = null, source = null, id = null, noneText = null }) {
+// The From and To dates of a document list, in its heading row beside the
+// status filter (#1909). Plain date boxes, so the date keys work in them
+// (DateKeys); each change redraws the list from its first page.
+function _listDatesHtml(dates, from, to) {
+    const box = (which, label, value) => `<label for="${dates.listId}-${which}">${label}</label>`
+        + `<input type="date" id="${dates.listId}-${which}" value="${escapeHtml(value || '')}" onchange="ListView.setDates('${dates.listId}', '${which}', this.value)">`;
+    return `<span class="page-header__dates">${box('from', 'From', from)}${box('to', 'To', to)}</span>`;
+}
+
+function renderListPage({ title, headerHtml = '', filter = null, dates = null, empty, columns, items, row, sort = null, source = null, id = null, noneText = null }) {
     const listId = id || (sort && sort.id);
     if (filter) filter = { ...filter, listId };
+    if (dates) dates = { ...dates, listId };
     const kept = _listSortState[listId];
-    const filterHtml = filter && items.length
-        ? `<div class="page-header__filters">${_listFilterHtml(filter, kept ? kept.filterValue || '' : filter.initial || '')}</div>` : '';
+    const filterHtml = (filter || dates) && items.length
+        ? `<div class="page-header__filters">${filter ? _listFilterHtml(filter, kept ? kept.filterValue || '' : filter.initial || '') : ''}`
+            + `${dates ? _listDatesHtml(dates, kept ? kept.dateFrom : '', kept ? kept.dateTo : '') : ''}</div>` : '';
     const html = `
         <div class="page-header${filterHtml ? ' page-header--filters' : ''}">
             <h2>${title}</h2>
@@ -2360,7 +2395,7 @@ function renderListPage({ title, headerHtml = '', filter = null, empty, columns,
         delete _listSortState[listId];
         return html + `<div class="empty-state">${empty}</div>`;
     }
-    return html + listViewHtml({ id: listId, columns, items, row, sort, filter, source, noneText });
+    return html + listViewHtml({ id: listId, columns, items, row, sort, filter, dates, source, noneText });
 }
 
 // The first rows of a paged list endpoint (newest first), for the list to
@@ -2407,7 +2442,8 @@ const ListView = {
     },
 
     // What is chosen on the list: the column it is sorted by (null until
-    // a heading is pressed), which way, and its status filter's value.
+    // a heading is pressed), which way, its status filter's value and its
+    // From and To dates.
     chosen(id) {
         const state = _listSortState[id];
         const sort = (state && state.sort) || {};
@@ -2415,6 +2451,8 @@ const ListView = {
             column: sort.column || null,
             direction: sort.direction || 'asc',
             filter: (state && state.filterValue) || '',
+            from: (state && state.dateFrom) || '',
+            to: (state && state.dateTo) || '',
         };
     },
 
@@ -2586,6 +2624,31 @@ const ListView = {
         ListView.redraw(id, { top: true });
     },
 
+    // The From or To date (renderListPage's `dates`, #1909): the whole
+    // list, from its first page. A list still in the server's order reads
+    // oldest first while a range is set, as a run of documents is read and
+    // printed; a heading pressed is the person's own order and is left
+    // alone, and with the range taken off the server's order comes back.
+    setDates(id, which, value) {
+        const state = _listSortState[id];
+        if (!state || !state.dates) return;
+        state[which === 'to' ? 'dateTo' : 'dateFrom'] = value || '';
+        const ranged = !!(state.dateFrom || state.dateTo);
+        if (state.sort) {
+            if (ranged && !state.sort.column) {
+                state.sort.column = state.dates.key || 'date';
+                state.sort.direction = 'asc';
+                state.rangeSort = true;
+            } else if (!ranged && state.rangeSort) {
+                state.sort.column = null;
+                state.sort.direction = 'asc';
+                state.rangeSort = false;
+            }
+        }
+        state.page = 0;
+        ListView.redraw(id, { top: true });
+    },
+
     // The page's own filters changed (state.match reads them): from the
     // first page.
     refresh(id) {
@@ -2621,6 +2684,8 @@ function sortListRows(sortId, key) {
         // click; everything else (text, money) defaults to ascending.
         state.sort.direction = /(^|_)date$/.test(key) ? 'desc' : 'asc';
     }
+    // the order is the person's own now, not a date range's (#1909)
+    state.rangeSort = false;
     // the whole list in the new order, from its first page
     state.page = 0;
     const wrap = document.getElementById(`${sortId}-table`);
