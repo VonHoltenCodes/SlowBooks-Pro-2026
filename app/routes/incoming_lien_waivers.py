@@ -5,7 +5,9 @@
 # the job, the bill (and the purchase order it was billed against), the
 # kind, the through date, the amount, the day it came in. The signed paper
 # is attached through /api/attachments/incoming_lien_waiver/{id}, the app's
-# one validated upload path. An unconditional waiver is what clears a paid
+# one validated upload path, or arrives with the record: a file held at
+# /api/attachments/pending and named in the create's `pending_attachments`
+# is attached in the same step, as on a bill. An unconditional waiver is what clears a paid
 # bill's "no unconditional waiver on file" fact (app/services/program_holds).
 #
 # /api/lien-notices — the lien notices a contractor receives on a job, with
@@ -39,7 +41,7 @@ from app.schemas.lien_waivers import (
     LienNoticeOut,
     LienNoticeUpdate,
 )
-from app.services import file_store, program_holds
+from app.services import file_store, pending_attachments, program_holds
 
 router = APIRouter(prefix="/api/incoming-lien-waivers", tags=["lien-waivers"])
 notices_router = APIRouter(prefix="/api/lien-notices", tags=["lien-waivers"])
@@ -193,11 +195,18 @@ def get_incoming_lien_waiver(waiver_id: int, db: Session = Depends(get_db)):
 def create_incoming_lien_waiver(
     data: IncomingLienWaiverCreate, db: Session = Depends(get_db)
 ):
+    # files held for this waiver before it was recorded: checked before
+    # anything is written, attached with the waiver below
+    pending = pending_attachments.take(db, data.pending_attachments)
     vendor = db.get(Vendor, data.vendor_id)
     if vendor is None:
         raise HTTPException(status_code=404, detail="Vendor not found")
     fields = _settle_links(
-        db, vendor, data.model_dump(exclude={"vendor_id"}, exclude_unset=True)
+        db,
+        vendor,
+        data.model_dump(
+            exclude={"vendor_id", "pending_attachments"}, exclude_unset=True
+        ),
     )
     fields.setdefault("received_date", None)
     if fields["received_date"] is None:
@@ -207,9 +216,10 @@ def create_incoming_lien_waiver(
     # a waiver recorded may be the paper a hold SlowBooks Pro placed waits
     # for: that hold is lifted, or names only what is still missing
     _vendors_changed(db, [vendor.id])
+    pending_attachments.bind(db, pending, WAIVER_ENTITY, w.id)
     db.commit()
     db.refresh(w)
-    return _waiver_out(w, {})
+    return _waiver_out(w, {w.id: len(pending)})
 
 
 @router.put("/{waiver_id}", response_model=IncomingLienWaiverOut)
@@ -346,21 +356,26 @@ def get_lien_notice(notice_id: int, db: Session = Depends(get_db)):
 
 @notices_router.post("", response_model=LienNoticeOut, status_code=201)
 def create_lien_notice(data: LienNoticeCreate, db: Session = Depends(get_db)):
+    # files held for this notice before it was recorded: checked before
+    # anything is written, attached with the notice below
+    pending = pending_attachments.take(db, data.pending_attachments)
     if db.get(Job, data.job_id) is None:
         raise HTTPException(status_code=404, detail="Job not found")
     _check_sender(db, data.vendor_id, data.sender_name)
     _check_joint_check(db, data.subcontractor_id, data.joint_check, data.vendor_id)
-    fields = data.model_dump()
+    fields = data.model_dump(exclude={"pending_attachments"})
     if fields.get("received_date") is None:
         fields["received_date"] = _date.today()
     n = LienNotice(**fields)
     db.add(n)
+    db.flush()
+    pending_attachments.bind(db, pending, NOTICE_ENTITY, n.id)
     if n.joint_check:
         # the Sub's open bills on the job take the joint check fact
         _vendors_changed(db, [n.subcontractor_id])
     db.commit()
     db.refresh(n)
-    return _notice_out(n, {})
+    return _notice_out(n, {n.id: len(pending)})
 
 
 @notices_router.put("/{notice_id}", response_model=LienNoticeOut)
