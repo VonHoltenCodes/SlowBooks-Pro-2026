@@ -6188,7 +6188,7 @@ ReportsPage.booksCheckUpdate = async function () {
             ${about}
             ${list('books-update-unpaid', 'Stored as paid, with no payment on record', first, unpaid)}
             ${list('books-update-others', 'Other figures corrected', others, done.changed - unpaid)}`
-        : `<div class="empty-state"><p>The update found every stored figure right. There is nothing to list.</p></div>${about}`;
+        : `<div class="empty-state"><p>The update found every stored figure right.${about ? '' : ' There is nothing to list.'}</p></div>${about}`;
     openModal('Corrected by the Update', `${body}
         <div class="form-actions">${ReportsPage._backButton('books-check', {})}
             <button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`, { wide: true });

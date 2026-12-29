@@ -465,6 +465,12 @@ def test_counts_2_34_0_lowered_are_put_back_once(
         "since was left as it is. 1 item no longer tracked, or deleted since, "
         "was left as it is."
     )
+    # the 2.34.1 gate: a count left as it was read "now says 0" when the
+    # hand adjustment had made it 6
+    left = (
+        "It was adjusted by hand since or is no longer tracked, so the update "
+        f"to {__version__} left it as it is"
+    )
     why = {
         d["number"]: d["why"]
         for d in rows["update_corrected"]["documents"]
@@ -477,8 +483,10 @@ def test_counts_2_34_0_lowered_are_put_back_once(
         f"lowered it to -8, and the update to {__version__} put it back.",
         "Paste": f"Quantity on hand said 5: the update to {lowered['version']} "
         f"lowered it to 0, and the update to {__version__} put it back.",
-        "Powder": "Quantity on hand said 6, now says 0.",
-        "Wax": "Quantity on hand said 3, now says 0.",
+        "Powder": f"Quantity on hand said 6: the update to {lowered['version']} "
+        f"lowered it to 0. {left}.",
+        "Wax": f"Quantity on hand said 3: the update to {lowered['version']} "
+        f"lowered it to 0. {left}.",
     }
     listed = {
         c["number"]: c["figures"][0]
@@ -494,7 +502,8 @@ def test_counts_2_34_0_lowered_are_put_back_once(
         "field": "quantity_on_hand",
         "label": "Quantity on hand",
         "was": "6",
-        "now": "0",
+        "now": "6",
+        "note": f"the update to {lowered['version']} lowered it to 0. {left}",
     }
     got = client.get("/api/reports/books-check/update").json()
     assert (got["counts_put_back"], got["starting_quantities"]) == (3, 0)

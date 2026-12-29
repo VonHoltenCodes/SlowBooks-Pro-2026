@@ -577,6 +577,24 @@ def changes(
         if "items" in by_table
         else set()
     )
+
+    def _left(row, column) -> bool:
+        """A count 2.34.0 lowered that the put-back left as it was: the
+        item has an adjustment made since, or is no longer tracked."""
+        if (
+            PUT_BACK not in found
+            or row.table_name != "items"
+            or column != "quantity_on_hand"
+            or row.record_id in back
+        ):
+            return False
+        was, now = row.old_values.get(column), row.new_values.get(column)
+        return (
+            was is not None
+            and now is not None
+            and Decimal(str(was)) > Decimal(str(now))
+        )
+
     out = []
     for row in rows:
         _model, kind, number = _KINDS[row.table_name]
@@ -609,11 +627,16 @@ def changes(
                         "field": column,
                         "label": _WORDS[column],
                         "was": _say(column, row.old_values.get(column)),
-                        # a count that was put back says what it said
+                        # a count that was put back says what it said, and
+                        # one left as it was says what it says today
                         "now": _say(
                             column,
-                            (row.old_values if put_back else row.new_values).get(
-                                column
+                            (
+                                document.quantity_on_hand
+                                if _left(row, column) and document is not None
+                                else (
+                                    row.old_values if put_back else row.new_values
+                                ).get(column)
                             ),
                         ),
                         **(
@@ -624,7 +647,18 @@ def changes(
                                 "put it back"
                             }
                             if put_back
-                            else {}
+                            else (
+                                {
+                                    "note": f"the update to {found['version']} "
+                                    "lowered it to "
+                                    f"{_say(column, row.new_values.get(column))}. "
+                                    "It was adjusted by hand since or is no "
+                                    "longer tracked, so the update to "
+                                    f"{found['put_back_version']} left it as it is"
+                                }
+                                if _left(row, column)
+                                else {}
+                            )
                         ),
                     }
                     for column in row.changed_fields
