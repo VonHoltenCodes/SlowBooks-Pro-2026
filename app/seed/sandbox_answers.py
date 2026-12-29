@@ -210,7 +210,10 @@ def _form_940(every: list[Stub]) -> dict:
         "line_5_over_wage_base": gross - taxable,
         "line_6_subtotal": premium + match + gross - taxable,
         "futa_taxable_wages": taxable,
-        "total_futa_tax": _sum(every, lambda s: s.futa),
+        # line 8 is the form's arithmetic, line 7 times 0.006, rounded once
+        "total_futa_tax": cents(taxable * FUTA_RATE),
+        # what the paychecks put in FUTA payable, each rounded to the cent
+        "futa_tax_accrued": _sum(every, lambda s: s.futa),
     }
 
 
@@ -594,9 +597,13 @@ def _cases(want: dict) -> list[dict]:
     )
     case(
         "Form 940",
-        "Four employees over the $7,000 wage base and one under it.",
+        "Four employees over the $7,000 wage base and one under it. Line 8 is "
+        "line 7 times 0.006, rounded once. The paychecks accrued a few cents "
+        "more, each one's tax being rounded to the cent, and FUTA payable has "
+        "what they accrued.",
         "form_940.futa_taxable_wages",
         "form_940.total_futa_tax",
+        "form_940.futa_tax_accrued",
     )
     for v in books.VENDORS:
         if v.form is None:
@@ -653,7 +660,8 @@ LINES_940 = (
     ("line_5_over_wage_base", "Line 5, over $7,000 to each employee"),
     ("line_6_subtotal", "Line 6, lines 4 and 5"),
     ("futa_taxable_wages", "Line 7, taxable FUTA wages"),
-    ("total_futa_tax", "Line 8, FUTA tax"),
+    ("total_futa_tax", "Line 8, FUTA tax (line 7 times 0.006)"),
+    ("futa_tax_accrued", "FUTA tax the paychecks accrued, not a line of the form"),
 )
 
 
