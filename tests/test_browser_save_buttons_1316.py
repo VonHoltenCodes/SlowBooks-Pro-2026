@@ -41,6 +41,11 @@ MODAL_GONE = (
     "() => document.getElementById('modal-overlay').classList.contains('hidden')"
 )
 TITLE = "() => document.getElementById('modal-title').textContent"
+# openModal gives its first control focus a tick after it returns. A test
+# that opens a dialog by hand waits for that landing before it moves focus
+# itself; otherwise a late landing takes focus back from where the test put
+# it, and the next key goes to the first field.
+LANDED = "() => document.activeElement === _modalLanding()"
 SUBMITS = """() => [...document.querySelectorAll('#customer-form button[type=submit]')]
     .map(b => ({ text: b.textContent.trim(), more: b.hasAttribute('data-save-new'),
                  keys: b.getAttribute('aria-keyshortcuts'), title: b.title }))"""
@@ -430,6 +435,7 @@ def _picker(page, button="Save Vendor Pick"):
     page.evaluate(PICKER_FORM, button)
     page.wait_for_selector(BOX)
     page.wait_for_function(MODAL_SHOWN)
+    page.wait_for_function(LANDED)
 
 
 def test_ctrl_enter_saves_from_a_closed_picker(browser):
@@ -631,6 +637,7 @@ def test_enter_in_a_last_select_sends_a_form_that_saves_no_record(browser):
         }"""
         page.evaluate(form, "Generate PDF")
         page.wait_for_selector("#period-pick")
+        page.wait_for_function(LANDED)
         page.focus("#period-from")
         page.keyboard.press("Enter")
         assert page.evaluate("() => document.activeElement.id") == "period-pick"
@@ -643,6 +650,7 @@ def test_enter_in_a_last_select_sends_a_form_that_saves_no_record(browser):
         page.wait_for_function(MODAL_GONE)
         page.evaluate(form, "Save Period")
         page.wait_for_selector("#period-pick")
+        page.wait_for_function(LANDED)
         page.focus("#period-from")
         page.keyboard.press("Enter")
         assert page.evaluate("() => document.activeElement.id") == "period-pick"

@@ -25,9 +25,11 @@ from app.schemas.time_entries import (
 from app.services.overtime import classify_period
 from app.services.safe_errors import safe_message
 from app.services.csv_export import _csv_safe
+from app.services.audit import _actor
+from app.services import request_keys
 from app.services import weekly_timesheets as weekly
 from app.schemas.weekly_timesheets import WeeklyReview
-from fastapi.responses import Response
+from fastapi import Response
 import csv
 import io
 
@@ -181,8 +183,40 @@ def list_time_entries(
     return [_resp(e) for e in q.order_by(TimeEntry.date.desc()).all()]
 
 
+def _keyed_body(data: TimeEntryCreate) -> dict:
+    """The body an Idempotency-Key is compared by: its values, so 8 and 8.0
+    hours are the same request (the hours are floats, whose default is
+    written 0 and whose sent value 0.0; as Decimals they read alike)."""
+    body = data.model_dump()
+    for name in ("hours_regular", "hours_overtime", "hours_doubletime"):
+        body[name] = Decimal(str(body[name]))
+    return body
+
+
 @router.post("", response_model=TimeEntryResponse, status_code=201)
-def create_time_entry(data: TimeEntryCreate, db: Session = Depends(get_db)):
+def create_time_entry(
+    data: TimeEntryCreate,
+    db: Session = Depends(get_db),
+    request: Request = None,
+    response: Response = None,
+):
+    """Record hours for an employee on a day. An `Idempotency-Key` header
+    makes the request safe to send again, as it does a payment: the same key
+    with the same body answers with the first entry (`X-Replayed: true`) and
+    records nothing more, and the same key with another body is refused."""
+    # A program in the field that sends again after a dropped connection
+    # must not record the same hours twice: the key names the intended
+    # entry, reserved before anything is written and answered from then on.
+    replay = request_keys.reserve(
+        db,
+        request,
+        "POST /api/time-entries",
+        _keyed_body(data),
+        _actor(db),
+        what="time entry",
+    )
+    if replay is not None and not isinstance(replay, request_keys.Reservation):
+        return replay
     emp = db.query(Employee).filter(Employee.id == data.employee_id).first()
     if not emp:
         raise HTTPException(status_code=404, detail="Employee not found")
@@ -210,9 +244,12 @@ def create_time_entry(data: TimeEntryCreate, db: Session = Depends(get_db)):
     db.add(entry)
     db.flush()
     _resplit(db, emp, entry.date, entry.union_classification_id)
-    db.commit()
+    db.flush()
     db.refresh(entry)
-    return _resp(entry)
+    resp = _resp(entry)
+    request_keys.finish(db, replay, 201, resp.model_dump(mode="json"), response)
+    db.commit()
+    return resp
 
 
 @router.get("/weekly")

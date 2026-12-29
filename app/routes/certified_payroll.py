@@ -225,6 +225,15 @@ def remember_classification(data: ClassIn, db: Session = Depends(get_db)):
     }
 
 
+def _by_token(request: Request) -> bool:
+    """The download is a program's, with an API token. A GET by a program
+    changes nothing in the books: it is given the same document a person
+    is, and the week is not saved, its statement is not frozen and it is
+    not marked printed. (A token is never given the full numbers, so its
+    download has no audit row to keep either.)"""
+    return bool(getattr(getattr(request, "state", None), "token_principal", None))
+
+
 @router.get("/report/pdf")
 def report_pdf(
     request: Request,
@@ -236,7 +245,8 @@ def report_pdf(
     """The printed report. full_ssn=true prints each employee's full Social
     Security number (an administrator signed in; each read audited with
     purpose print); otherwise the last four. Printing keeps what was
-    printed, so a later change to the week is said."""
+    printed, so a later change to the week is said; a download with an
+    API token keeps nothing."""
     from app.services.pdf_service import render_pdf
     from app.services.request_utils import content_disposition, file_name
 
@@ -244,8 +254,9 @@ def report_pdf(
     report = _build(db, job_id, week_ending)
     html = cp.render_html(db, report, _ssn_reader(db, "print") if full else None)
     pdf = render_pdf(html)
-    cp.mark_printed(db, report)
-    db.commit()  # the audit rows of the numbers read, and what was printed
+    if not _by_token(request):
+        cp.mark_printed(db, report)
+        db.commit()  # the audit rows of the numbers read, and what was printed
     return Response(
         content=pdf,
         media_type="application/pdf",
@@ -286,15 +297,17 @@ def report_csv(
     db: Session = Depends(get_db),
 ):
     """The report as CSV, one row per employee line; full_ssn=true as for
-    the PDF, audited with purpose export."""
+    the PDF, audited with purpose export. Kept as printed like the PDF,
+    and like it not for an API token."""
     from app.routes.csv import _csv_response
     from app.services.request_utils import file_name
 
     full = _full_ssn_allowed(request, full_ssn)
     report = _build(db, job_id, week_ending)
     text = cp.csv_text(report, _ssn_reader(db, "export") if full else None)
-    cp.mark_printed(db, report)
-    db.commit()
+    if not _by_token(request):
+        cp.mark_printed(db, report)
+        db.commit()
     return _csv_response(text, file_name(*cp.file_stem(report)) + ".csv", request)
 
 

@@ -4,6 +4,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.schemas.attachments import PendingAttachmentIds
 from app.schemas.common import MAX_LINE_AMOUNT, StrictModel, WholeCents
 
 WaiverType = Literal[
@@ -84,7 +85,8 @@ class IncomingLienWaiverCreate(_WaiverChecks):
     """A waiver a sub or supplier gave us. `job_id`, `purchase_order_id`
     may be left out when `bill_id` names a bill that has them; a bill,
     purchase order or job named must be the vendor's / agree with each
-    other. The signed paper is attached afterwards through
+    other. The signed paper is attached with the waiver by naming it in
+    `pending_attachments`, or afterwards through
     POST /api/attachments/incoming_lien_waiver/{id}."""
 
     vendor_id: int = Field(ge=1)
@@ -97,6 +99,9 @@ class IncomingLienWaiverCreate(_WaiverChecks):
     received_date: Optional[dt_date] = None
     signed_by: Optional[str] = Field(None, max_length=100)
     notes: Optional[str] = Field(None, max_length=4000)
+    # The signed paper, uploaded before the waiver is recorded: the ids
+    # POST /api/attachments/pending gave, attached to the new waiver.
+    pending_attachments: PendingAttachmentIds = []
 
 
 class IncomingLienWaiverUpdate(_WaiverChecks):
@@ -165,6 +170,9 @@ class LienNoticeCreate(_NoticeChecks):
     # and the sender's ask to be paid by joint check (needs the Sub).
     subcontractor_id: Optional[int] = Field(None, ge=1)
     joint_check: bool = False
+    # The notice itself, uploaded before it is recorded: the ids
+    # POST /api/attachments/pending gave, attached to the new notice.
+    pending_attachments: PendingAttachmentIds = []
 
 
 class LienNoticeUpdate(_NoticeChecks):

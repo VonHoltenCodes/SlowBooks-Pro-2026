@@ -63,7 +63,9 @@ from app.models.vendor_credits import (
     VendorCredit,
     VendorCreditStatus,
 )
+from app.routes.reports import sales_columns
 from app.routes.reports._router import router
+from app.routes.reports.sales_columns import COLUMNS_QUERY
 from app.schemas.common import BIGINT_MAX, BIGINT_MIN
 from app.services.accounting import _q
 from app.services.contact_balances import home_amount
@@ -516,6 +518,82 @@ def _sales_by_item(
         "total_cogs": float(total_cogs),
         "total_margin": float(total_margin),
     }
+
+
+def _sales_by_item_columns(
+    db: Session,
+    start_date,
+    end_date,
+    customer_id=None,
+    class_id=None,
+    job_id=None,
+    basis=None,
+    columns=None,
+) -> dict:
+    """Sales by Item as its routes answer it: the report, and with `columns`
+    (#1907) each item's Amount by day, week, month or year as well:
+    `columns_by`, `columns` (each with its `total`), `amounts` on every row
+    and, on the cash basis, `unapplied_amounts` for the row of payments not
+    yet applied. The rows and totals are the plain report's
+    (sales_columns.spread). An item whose sales net to nothing over the
+    period, and so has no row there, has one here when a column holds a
+    figure, and so has the unapplied row (money received in one column and
+    applied in a later one), so each column adds up."""
+    columns = sales_columns.checked(columns)
+    if not columns:
+        return _sales_by_item(
+            db, start_date, end_date, customer_id, class_id, job_id, basis
+        )
+    start_date, end_date = _default_dates(db, start_date, end_date)
+
+    def figures(d: dict) -> dict:
+        out = {i["item_id"]: (i["amount"], i) for i in d["items"]}
+        if d.get("unapplied_amount") is not None:
+            out[UNAPPLIED_KEY] = (d["unapplied_amount"], None)
+        return out
+
+    data, cols, cells, seen = sales_columns.spread(
+        db,
+        start_date,
+        end_date,
+        columns,
+        lambda through: _sales_by_item(
+            db, start_date, through, customer_id, class_id, job_id, basis
+        ),
+        figures,
+        "total_amount",
+    )
+    have = {i["item_id"] for i in data["items"]}
+    for key, row in seen.items():
+        if key == UNAPPLIED_KEY or key not in cells or key in have:
+            continue
+        tracked = row["cogs"] is not None
+        data["items"].append(
+            {
+                **row,
+                "quantity": 0.0,
+                "amount": 0.0,
+                "average_price": None,
+                "cogs": 0.0 if tracked else None,
+                "gross_margin": 0.0 if tracked else None,
+                "margin_pct": None,
+                "line_count": 0,
+            }
+        )
+    data["items"].sort(key=lambda r: (r["item_id"] is None, -r["amount"]))
+    for item in data["items"]:
+        item["amounts"] = sales_columns.amounts(cells, item["item_id"], len(cols))
+    if UNAPPLIED_KEY in cells and data.get("unapplied_amount") is None:
+        data["unapplied_label"] = UNAPPLIED_ROW
+        data["unapplied_amount"] = 0.0
+    data["unapplied_amounts"] = (
+        sales_columns.amounts(cells, UNAPPLIED_KEY, len(cols))
+        if data.get("unapplied_amount") is not None
+        else None
+    )
+    data["columns_by"] = columns
+    data["columns"] = cols
+    return data
 
 
 # The movements that carry a sale's COGS: the sale itself (an edit that
@@ -1047,10 +1125,13 @@ def sales_by_item(
     job_id: Optional[int] = Query(default=None, ge=BIGINT_MIN, le=BIGINT_MAX),
     db: Session = Depends(get_db),
     basis: str = _BASIS_QUERY,
+    columns: Optional[str] = COLUMNS_QUERY,
 ):
-    """What sold, by item (#435). See module docstring for the tie to the P&L."""
-    return _sales_by_item(
-        db, start_date, end_date, customer_id, class_id, job_id, basis
+    """What sold, by item (#435). See module docstring for the tie to the
+    P&L. With `columns`, Amount by day, week, month or year across the
+    period (#1907)."""
+    return _sales_by_item_columns(
+        db, start_date, end_date, customer_id, class_id, job_id, basis, columns
     )
 
 
@@ -1149,12 +1230,22 @@ def sales_by_item_pdf(
     job_id: Optional[int] = Query(default=None, ge=BIGINT_MIN, le=BIGINT_MAX),
     db: Session = Depends(get_db),
     basis: str = _BASIS_QUERY,
+    columns: Optional[str] = COLUMNS_QUERY,
 ):
-    from app.services.ledger_exports import sales_by_item_sections
-
-    data = _sales_by_item(
-        db, start_date, end_date, customer_id, class_id, job_id, basis
+    from app.services.ledger_exports import (
+        sales_by_item_grid_sections,
+        sales_by_item_sections,
     )
+
+    data = _sales_by_item_columns(
+        db, start_date, end_date, customer_id, class_id, job_id, basis, columns
+    )
+    if data.get("columns_by"):
+        return _pdf_response(
+            sales_by_item_grid_sections(data),
+            db,
+            _filename(f"Sales-by-Item-by-{data['columns_by']}", data, "pdf"),
+        )
     return _pdf_response(
         sales_by_item_sections(data), db, _filename("Sales-by-Item", data, "pdf")
     )
@@ -1170,12 +1261,19 @@ def sales_by_item_csv_route(
     job_id: Optional[int] = Query(default=None, ge=BIGINT_MIN, le=BIGINT_MAX),
     db: Session = Depends(get_db),
     basis: str = _BASIS_QUERY,
+    columns: Optional[str] = COLUMNS_QUERY,
 ):
-    from app.services.ledger_exports import sales_by_item_csv
+    from app.services.ledger_exports import sales_by_item_csv, sales_by_item_grid_csv
 
-    data = _sales_by_item(
-        db, start_date, end_date, customer_id, class_id, job_id, basis
+    data = _sales_by_item_columns(
+        db, start_date, end_date, customer_id, class_id, job_id, basis, columns
     )
+    if data.get("columns_by"):
+        return _csv_download(
+            sales_by_item_grid_csv(data, _company_name(db)),
+            _filename(f"Sales-by-Item-by-{data['columns_by']}", data, "csv"),
+            request,
+        )
     return _csv_download(
         sales_by_item_csv(data, _company_name(db)),
         _filename("Sales-by-Item", data, "csv"),

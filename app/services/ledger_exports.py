@@ -1231,6 +1231,165 @@ def sales_by_item_sections(data: dict) -> list[dict]:
     ]
 
 
+# ── Columns by day, week, month or year (#1907) ──────────────────────────
+# Income by Customer and Sales by Item with `columns`: the name down the
+# side, the report's sales figure in a column per day, week, month or year
+# and its Total, as the P&L's grid reads (financial._grid_sections).
+
+
+def _by_period_title(title: str, data: dict) -> str:
+    """ "Sales by Item by Month", as the P&L's is "Profit & Loss by Month"."""
+    from app.routes.reports.sales_columns import SALES_COLUMNS_BY
+
+    return f"{title} by {SALES_COLUMNS_BY.get(data.get('columns_by'), 'Month')}"
+
+
+def _period_grid_sections(
+    title: str, first: str, data: dict, lines: list, total, note: str | None = None
+) -> list[dict]:
+    """The grid as report PDF sections: `first` | a column per period |
+    Total. `lines` are (name, amounts, total), `total` the report's. More
+    columns than a landscape page carries go over several pages, numbered
+    in the period line, the P&L grid's way and its count."""
+    from app.routes.reports.financial import GRID_COLUMNS_PER_PAGE
+
+    columns = data["columns"]
+    pages = [
+        list(range(i, min(i + GRID_COLUMNS_PER_PAGE, len(columns))))
+        for i in range(0, len(columns), GRID_COLUMNS_PER_PAGE)
+    ] or [[]]
+    sections = []
+    for page_no, idx in enumerate(pages, start=1):
+        rows = [
+            {
+                "cells": [name]
+                + [_pdf_money(amounts[i]) if amounts[i] else "" for i in idx]
+                + [_pdf_money(row_total)]
+            }
+            for name, amounts, row_total in lines
+        ]
+        rows.append(
+            {
+                "cells": ["TOTAL"]
+                + [_pdf_money(columns[i]["total"]) for i in idx]
+                + [_pdf_money(total)],
+                "style": "grand-total",
+            }
+        )
+        period = f"{data['start_date']} — {data['end_date']}"
+        period += basis_words(data.get("basis"))
+        if len(pages) > 1:
+            period += (
+                f" · columns {idx[0] + 1}–{idx[-1] + 1} of {len(columns)}"
+                f" (page {page_no} of {len(pages)}; Total is across every column)"
+            )
+        section = {
+            "title": title,
+            "period": period,
+            "columns": [first] + [columns[i]["name"] for i in idx] + ["Total"],
+            "rows": rows,
+        }
+        if note:
+            section["note"] = note
+        sections.append(section)
+    return sections
+
+
+def _period_grid_csv(
+    company: str, title: str, first: str, data: dict, lines: list, total
+) -> str:
+    """The grid as a spreadsheet: `first` | a column per period | Total,
+    a row per name and the TOTAL row."""
+    out = io.StringIO()
+    w = _SafeWriter(out)
+    _preamble(w, company, title, _range(data))
+    w.writerow([first] + [c["name"] for c in data["columns"]] + ["Total"])
+    for name, amounts, row_total in lines:
+        w.writerow([name] + [_money(x) for x in amounts] + [_money(row_total)])
+    w.writerow(
+        ["TOTAL"] + [_money(c["total"]) for c in data["columns"]] + [_money(total)]
+    )
+    return out.getvalue()
+
+
+# what the columns of Income by Customer hold, under its grid
+INCOME_BY_CUSTOMER_GRID_NOTE = (
+    "Each column is Sales for its own dates: what was sold, before tax. "
+    "The Total column is Sales for the whole period."
+)
+
+
+def _income_by_customer_lines(data: dict) -> list:
+    return [
+        (i.get("customer_name") or "", i["amounts"], i["total_sales"])
+        for i in data.get("items", [])
+    ]
+
+
+def income_by_customer_grid_sections(data: dict, t=None) -> list[dict]:
+    """Income by Customer with a column per day, week, month or year
+    (#1907): each customer's Sales across them and the Total."""
+    t = t or (lambda words: words)
+    return _period_grid_sections(
+        _by_period_title(income_by_customer_title(t), data),
+        t("Customer"),
+        data,
+        _income_by_customer_lines(data),
+        data["total_sales"],
+        INCOME_BY_CUSTOMER_GRID_NOTE,
+    )
+
+
+def income_by_customer_grid_csv(data: dict, company: str, t=None) -> str:
+    t = t or (lambda words: words)
+    return _period_grid_csv(
+        company,
+        _by_period_title(income_by_customer_title(t), data),
+        t("Customer"),
+        data,
+        _income_by_customer_lines(data),
+        data["total_sales"],
+    )
+
+
+def _sales_by_item_lines(data: dict) -> list:
+    """The items, then on the cash basis the row of payments not yet
+    applied (W-194), as the report lists them."""
+    lines = [(r["item_name"], r["amounts"], r["amount"]) for r in data["items"]]
+    if data.get("unapplied_amount") is not None:
+        lines.append(
+            (
+                data["unapplied_label"],
+                data["unapplied_amounts"],
+                data["unapplied_amount"],
+            )
+        )
+    return lines
+
+
+def sales_by_item_grid_sections(data: dict) -> list[dict]:
+    """Sales by Item with a column per day, week, month or year (#1907):
+    each item's Amount across them and the Total."""
+    return _period_grid_sections(
+        _by_period_title("Sales by Item", data),
+        "Item",
+        data,
+        _sales_by_item_lines(data),
+        data["total_amount"],
+    )
+
+
+def sales_by_item_grid_csv(data: dict, company: str) -> str:
+    return _period_grid_csv(
+        company,
+        _by_period_title("Sales by Item", data),
+        "Item",
+        data,
+        _sales_by_item_lines(data),
+        data["total_amount"],
+    )
+
+
 def purchases_by_item_sections(data: dict) -> list[dict]:
     """Purchases by Item as report_pdf.html sections (one section)."""
     columns = ["Item", "Type", "Qty", "Amount", "Avg cost"]

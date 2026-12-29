@@ -127,6 +127,31 @@ def _default_pay_from_account_id(db: Session) -> int | None:
     return acct.id
 
 
+def _checking_fallback_account_id(db: Session) -> int:
+    """Checking (1000), for a payment that names no account in a company
+    with no active default pay-from account. An inactive Checking is not
+    paid from (#1906: the payment posted to it all the same): the payment
+    is refused with what to send or set, before anything is written. A
+    chart without 1000 is the 409 it was (#284)."""
+    from app.models.accounts import Account
+
+    checking_id = get_checking_account_id(db)
+    acct = db.get(Account, checking_id)
+    if acct is not None and acct.is_active is False:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "No pay-from account was named, the company has no active "
+                f"default pay-from account, and {acct.account_number} "
+                f"{acct.name} is inactive. Send pay_from_account_id with an "
+                "active bank or credit card account, or choose one under "
+                "Settings → Connections → Bill Payments → Default pay-from "
+                "account. Nothing was saved."
+            ),
+        )
+    return checking_id
+
+
 def _fill_can_take(
     db: Session, payment: BillPayment, resp: BillPaymentResponse
 ) -> None:
@@ -284,7 +309,7 @@ def create_bill_payment(
     # when 1000 was missing, and the payment committed without a journal).
     ap_id = get_ap_account_id(db)
     pay_from_id = data.pay_from_account_id or _default_pay_from_account_id(db)
-    bank_id = pay_from_id or get_checking_account_id(db)
+    bank_id = pay_from_id or _checking_fallback_account_id(db)
     # a check number the paying account already has (#481): after the
     # replay check, so a payment sent again answers with itself
     refuse_duplicate(db, bank_id, data.check_number, allow=allow_duplicate_check_number)

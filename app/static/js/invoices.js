@@ -315,6 +315,9 @@ const InvoicesPage = {
                 id: 'inv-status-filter',
                 options: [['draft', 'Draft'], ['open', 'Open'], ['sent', 'Sent'], ['partial', 'Partial'], ['paid', 'Paid'], ['void', 'Void']],
             },
+            // From and To (#1909): the invoices dated in the range, which
+            // Print all follows as it follows the status filter
+            dates: { key: 'date' },
             empty: Terms.text(`<p>No invoices yet.</p>
                 <button class="btn btn-primary" onclick="InvoicesPage.showForm()" style="margin-top:10px;">+ Create your first invoice</button>`),
             // Every column but Actions sorts (#650); until a heading is
@@ -351,7 +354,8 @@ const InvoicesPage = {
         });
     },
 
-    // Print all (#1007): every invoice the list holds, as filtered and in
+    // Print all (#1007): every invoice the list holds, as filtered (its
+    // status, and its From and To dates, #1909) and in
     // the order it is sorted, across all its pages (#1647), in one print
     // preview, each on a page of its own. The same window.open as one
     // invoice's Print, so the desktop app opens its print window (#823).
@@ -360,11 +364,25 @@ const InvoicesPage = {
     // run's PDF, about 19 seconds for 200 and a minute and a half for
     // 1,000); a longer list is offered in consecutive parts.
     async printAll() {
-        const ids = (await ListView.whole('inv-list')).map(inv => inv.id).filter(Boolean);
+        let rows = await ListView.whole('inv-list');
+        // A range of dates (#1909) prints without its void invoices,
+        // unless the status filter asks for them; with no dates set the
+        // list prints as it always has.
+        const on = ListView.chosen('inv-list');
+        let voids = 0;
+        if ((on.from || on.to) && !on.filter) {
+            const held = rows.length;
+            rows = rows.filter(inv => inv.status !== 'void');
+            voids = held - rows.length;
+        }
+        const ids = rows.map(inv => inv.id).filter(Boolean);
+        const leftOut = voids
+            ? `${Number(voids).toLocaleString('en-US')} void ${T(voids === 1 ? 'invoice' : 'invoices')} in the range ${voids === 1 ? 'was' : 'were'} left out. Choose Void in the status filter to print ${voids === 1 ? 'it' : 'them'}.` : '';
         if (!ids.length) {
-            toast(`No ${T('invoices')} in the list to print.`, 'error');
+            toast(leftOut || `No ${T('invoices')} in the list to print.`, 'error');
             return;
         }
+        if (leftOut) toast(leftOut);
         const max = InvoicesPage.PRINT_ALL_MAX;
         if (ids.length <= max) {
             InvoicesPage.printPart(ids);

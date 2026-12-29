@@ -70,6 +70,7 @@ const CompaniesPage = {
                     ${CompaniesPage._isDesktop() && !ac.is_copy ? '<button class="btn btn-secondary" data-admin data-write onclick="CompaniesPage.showOpenCopy()">Open accountant\'s copy…</button> ' : ''}
                     ${!ac.is_copy ? '<button class="btn btn-secondary" data-admin data-write onclick="CompaniesPage.trySample(this)">Try a sample company</button> ' : ''}
                     ${!ac.is_copy ? '<button class="btn btn-secondary" data-admin data-write onclick="CompaniesPage.makeSandbox(this)">Make a developer sandbox</button> ' : ''}
+                    ${!ac.is_copy ? '<button class="btn btn-secondary" data-admin data-write data-kind="construction" onclick="CompaniesPage.makeSandbox(this)">Make a construction sandbox</button> ' : ''}
                     <button class="btn btn-primary" data-admin onclick="CompaniesPage.showCreate()">+ New Company</button>
                 </div>
             </div>
@@ -277,16 +278,22 @@ const CompaniesPage = {
     },
 
     // The developer sandbox (#1792): a made-up company with a closed 2026,
-    // for building a program against (docs/sandbox.md).
+    // for building a program against (docs/sandbox.md). The button's
+    // data-kind chooses the construction one (#1897): a contractor's books,
+    // in a company of its own beside the first.
     async makeSandbox(btn) {
+        const kind = btn && btn.dataset.kind;
+        const label = btn ? btn.textContent : '';
         if (btn) { btn.disabled = true; btn.textContent = 'Making the sandbox…'; }
-        toast("Entering a year of made-up books. This can take a minute.");
+        toast(kind === 'construction'
+            ? "Entering a made-up contractor's books. This can take a minute."
+            : "Entering a year of made-up books. This can take a minute.");
         try {
-            await CompaniesPage._sayMade(await API.post('/companies/sandbox', {}));
+            await CompaniesPage._sayMade(await API.post('/companies/sandbox', kind ? { kind } : {}));
             App.navigate('#/companies');
         } catch (err) {
             toast(err.message, 'error');
-            if (btn) { btn.disabled = false; btn.textContent = 'Make a developer sandbox'; }
+            if (btn) { btn.disabled = false; btn.textContent = label; }
         }
     },
 

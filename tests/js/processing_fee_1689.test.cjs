@@ -48,7 +48,21 @@ function deposits({ routes = {}, elements = {}, checks = [] } = {}) {
     vm.createContext(context);
     vm.runInContext(classPickSource(), context);
     vm.runInContext(read('hint.js'), context);
+    // Make Deposits keeps its payments waiting, and which are ticked, in the
+    // shared list of utils.js (#1908)
+    const utils = read('utils.js');
+    context.Store = { get: (_k, d) => d, set() {} };
+    context.setTimeout = () => 0;
+    vm.runInContext(utils.slice(utils.indexOf('const _listSortState = {};'), utils.indexOf('function filterRows(')), context);
     vm.runInContext(read('deposits.js') + '\nthis.DepositsPage = DepositsPage;', context);
+    // the payments a test ticks: drawn as the waiting list, then ticked
+    if (checks.length) {
+        context.DepositsPage._pendingHtml(checks.map(c => ({
+            transaction_line_id: Number(c.dataset.lineid), amount: c.dataset.amount,
+            date: '2026-12-01', description: 'Payment',
+        })));
+        checks.filter(c => c.checked).forEach(c => context.DepositsPage._ticked.add(Number(c.dataset.lineid)));
+    }
     return { page: context.DepositsPage, seen };
 }
 

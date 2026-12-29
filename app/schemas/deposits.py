@@ -145,6 +145,10 @@ class DepositCreate(StrictModel):
     class_id: Optional[int] = None
     job_id: Optional[int] = None
     line_ids: list[int] = []
+    # true: the deposit and its slip list the payments in the order of
+    # `line_ids`, as Make Deposits sends them once its list is sorted
+    # (#1908); left out, they list oldest first, as they always did
+    keep_order: bool = False
     # money that was never invoiced, on the same slip (#792)
     other_lines: list[DepositOtherLineIn] = []
     # what the processor kept, taken off the total (#1689)
@@ -160,12 +164,16 @@ class DepositUpdate(StrictModel):
     can change then. `other_lines` (#792), when sent, is the whole list of
     lines for money never invoiced (an empty list takes them all off);
     left out, the deposit keeps the lines it has. `fee` (#1689) is the same:
-    sent, it is the deposit's fee (null takes it off); left out, it stays."""
+    sent, it is the deposit's fee (null takes it off); left out, it stays.
+    `keep_order` (#1908), with `line_ids`: true lists the payments in the
+    order sent, false oldest first; left out, a deposit that keeps an order
+    takes the order sent and any other stays oldest first."""
 
     date: Optional[dt_date] = None
     reference: Optional[str] = None
     class_id: Optional[int] = None
     job_id: Optional[int] = None
     line_ids: Optional[list[int]] = None
+    keep_order: Optional[bool] = None
     other_lines: Optional[list[DepositOtherLineIn]] = None
     fee: Optional[DepositFeeIn] = None
