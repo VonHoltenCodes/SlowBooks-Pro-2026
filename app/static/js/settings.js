@@ -2046,7 +2046,8 @@ const SettingsPage = {
                         preparer's program, one that only reads the tax
                         figures, a payroll service's, a receipt-capture
                         program's, a job cost reporting program's, a
-                        certified payroll filing program's): it may use those
+                        certified payroll filing program's, an estimating
+                        program's): it may use those
                         and nothing else, and its role and permissions are the
                         pack's own. The pack is chosen when the token is made and
                         can't be changed later. A revoked token
