@@ -145,12 +145,14 @@ class FieldTicketLineOut(BaseModel):
     description: Optional[str] = None
     quantity: float
     unit: Optional[str] = None
-    cost_rate: float
+    # None, with cost_amount, on a labor line that names an employee, for
+    # a reader without payroll access (2.34.1)
+    cost_rate: Optional[float] = None
     bill_rate: Optional[float] = None
     cost_code_id: Optional[int] = None
     cost_code_label: Optional[str] = None
     cost_type: Optional[str] = None
-    cost_amount: float = 0
+    cost_amount: Optional[float] = 0
     bill_amount: Optional[float] = None
     # Delivery: the PO line's ordered and received-to-date quantity
     ordered_qty: Optional[float] = None
@@ -186,7 +188,8 @@ class FieldTicketOut(BaseModel):
     job_cost_id: Optional[int] = None
     job_cost_number: Optional[str] = None
     voided_at: Optional[datetime] = None
-    cost_total: float = 0
+    # None when a line's cost is left out (see FieldTicketLineOut.cost_rate)
+    cost_total: Optional[float] = 0
     bill_total: Optional[float] = None
     attachment_count: int = 0
     # Whether Void would be accepted now (the tab offers it only then)

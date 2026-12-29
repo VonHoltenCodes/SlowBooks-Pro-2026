@@ -3,7 +3,7 @@
 # Infrastructure A: SQLAlchemy after_flush event listener → audit_log table
 # ============================================================================
 
-from sqlalchemy import Column, Integer, String, DateTime, func
+from sqlalchemy import Column, Integer, String, DateTime, event, func
 from sqlalchemy.dialects.postgresql import JSON
 
 from app.database import Base
@@ -30,3 +30,13 @@ class AuditLog(Base):
     # NULL on rows written before 2.33.1 (Activity groups those by the
     # clock, as it always did). Nothing filters on it, so no index.
     save_id = Column(String(32), nullable=True)
+
+
+@event.listens_for(AuditLog, "load")
+@event.listens_for(AuditLog, "refresh")
+def _row_for_reader(target, context, *_):
+    """A reader without payroll access reads job labor in a snapshot
+    without the employee's rate (2.34.1): see audit_redaction.row_for_reader."""
+    from app.services.audit_redaction import row_for_reader
+
+    row_for_reader(context.session, target)

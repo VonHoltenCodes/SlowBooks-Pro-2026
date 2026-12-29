@@ -57,6 +57,7 @@ from app.models.payroll import Employee
 from app.models.users import ROLE_ACCOUNTANT
 from app.routes._roles import current_role
 from app.models.transactions import Transaction, TransactionLine
+from app.services import labor_text
 from app.services.bank_register import (
     payees_for,
     references_for,
@@ -475,12 +476,18 @@ def _transactions(
         .where(TransactionLine.transaction_id == Transaction.id)
         .scalar_subquery()
     )
+    # A reader without payroll access is not given a job's labor by the
+    # name on it (2.34.1): the labor lines' text is left out of what the
+    # search reads, so the entry is found by its number and amount only.
+    its_words = [TransactionLine.description.ilike(pattern)]
+    if labor_text.withheld_from(db):
+        its_words += [
+            ~TransactionLine.description.like(f"%{mark}%")
+            for mark in labor_text.LABOR_MARKS
+        ]
     line_memo = (
         select(TransactionLine.id)
-        .where(
-            TransactionLine.transaction_id == Transaction.id,
-            TransactionLine.description.ilike(pattern),
-        )
+        .where(TransactionLine.transaction_id == Transaction.id, *its_words)
         .exists()
     )
     bp_check = select(BillPayment.id).where(BillPayment.check_number.ilike(pattern))
@@ -548,10 +555,7 @@ def _transactions(
     line_words = {}
     for txn_id, words in (
         db.query(TransactionLine.transaction_id, TransactionLine.description)
-        .filter(
-            TransactionLine.transaction_id.in_(ids),
-            TransactionLine.description.ilike(pattern),
-        )
+        .filter(TransactionLine.transaction_id.in_(ids), *its_words)
         .order_by(TransactionLine.id)
         .all()
     ):
@@ -574,7 +578,7 @@ def _transactions(
             "source_kind": t.source_kind,
             "reference": refs.get(t.id, ""),
             "description": t.description or "",
-            "memo": _memo(t),
+            "memo": labor_text.for_reader(db, _memo(t)),
             "payee": payees.get(t.id, ""),
             "total": float(tot or 0),
             "voided": t.id in voided,
