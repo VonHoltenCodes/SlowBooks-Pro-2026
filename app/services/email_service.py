@@ -900,6 +900,17 @@ class RecordingUndefined(Undefined):
         self._record()
         return ""
 
+    # A name the template counts or adds up is used as much as one it
+    # prints: `{{ invoice.customer.invoices|length }}` reads 0 and says
+    # nothing of why (2.34.1 gate). `{% if name %}` stays a guard.
+    def __iter__(self):
+        self._record()
+        return iter(())
+
+    def __len__(self):
+        self._record()
+        return 0
+
 
 # Names a template MAY use that are simply absent for this particular
 # invoice, as opposed to names no email template can ever use.

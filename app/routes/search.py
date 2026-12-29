@@ -584,7 +584,7 @@ def _transactions(
             "source_type": t.source_type or "journal",
             "source_kind": t.source_kind,
             "reference": refs.get(t.id, ""),
-            "description": t.description or "",
+            "description": labor_text.for_reader(db, t.description or ""),
             "memo": labor_text.for_reader(db, _memo(t)),
             "payee": payees.get(t.id, ""),
             "total": float(tot or 0),

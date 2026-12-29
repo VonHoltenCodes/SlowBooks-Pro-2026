@@ -334,3 +334,45 @@ def test_only_an_administrator_changes_previews_or_test_sends_a_template(client)
     assert (
         client.put(f"/api/email-templates/{one['id']}", json=change).status_code == 200
     )
+
+
+# ---- the 2.34.1 gate's readings --------------------------------------------
+
+
+def test_the_attr_filter_reads_a_field_of_the_copy(client, invoice):
+    r = _preview(
+        client,
+        "{{ invoice|attr('total')|currency }}|{{ invoice|attr('nothing_here') }}|"
+        "{{ invoice|attr('__class__') }}",
+        invoice_id=invoice.id,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["html_body"] == "$125.00||"
+    assert "nothing_here" in r.json()["resolved_to_nothing"]
+
+
+def test_a_name_counted_or_added_up_is_named_when_it_is_not_there(client, invoice):
+    r = _preview(
+        client,
+        "{{ invoice.customer.invoices|length }}|"
+        "{{ invoice.customer.invoices|sum(attribute='balance_due')|currency }}|"
+        "{% if invoice.customer.nothing_guarded %}x{% endif %}",
+        invoice_id=invoice.id,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["html_body"] == "0|$0.00|"
+    assert r.json()["resolved_to_nothing"] == ["invoices"]
+
+
+def test_a_copy_printed_whole_is_nothing(client, invoice):
+    r = _preview(
+        client,
+        "[{{ invoice }}][{{ invoice.customer }}][{{ invoice.lines }}]"
+        "[{{ invoice.lines[0].item }}][{{ invoice.invoice_number }}]",
+        invoice_id=invoice.id,
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()["html_body"]
+    assert body.startswith("[][][") and body.endswith("][][PV-1]")
+    for word in ("Test Customer", "125", "Copper", "token", "cost"):
+        assert word not in body

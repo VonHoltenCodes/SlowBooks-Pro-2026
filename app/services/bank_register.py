@@ -419,7 +419,10 @@ def payees_for(db: Session, txns) -> dict[int, str]:
         if t.source_type == "bank_entry" and not name and donors.get(t.id):
             names = donors[t.id]
             name = names[0] if len(names) == 1 else f"Split ({len(names)} names)"
-        out[t.id] = name
+        # an entry with no counterparty is named by its own heading: a
+        # time-off entry's names the employee, which a reader without
+        # payroll access is not given (2.34.1)
+        out[t.id] = labor_text.for_reader(db, name)
     return out
 
 

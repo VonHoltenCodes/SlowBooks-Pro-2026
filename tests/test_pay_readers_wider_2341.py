@@ -197,3 +197,38 @@ def test_the_audit_log_keeps_payroll_tables_for_an_administrator(
         body = read.json()
         rows = body["items"] if isinstance(body, dict) else body
         assert all(r["table_name"] != "pto_accruals" for r in rows), role
+
+
+def test_a_time_off_entry_names_no_one_as_its_payee_or_in_find(
+    client, db_session, seed_accounts, bank, tokens
+):
+    """The 2.34.1 gate: an entry with no counterparty is named by its own
+    heading, so a time-off entry's Payee and Name columns, and Find by its
+    amount, gave the employee."""
+    accounts = db_session.query(Account).order_by(Account.id).limit(2).all()
+    made = client.post(
+        "/api/journal",
+        json={
+            "date": "2026-07-01",
+            "description": "PTO revaluation — Ann Crew — Vacation",
+            "lines": [
+                {"account_id": accounts[0].id, "debit": 371.3, "credit": 0},
+                {"account_id": accounts[1].id, "debit": 0, "credit": 371.3},
+            ],
+        },
+    )
+    assert made.status_code in (200, 201), made.text
+    reads = [
+        f"/api/reports/account-transactions?account_id={accounts[0].id}",
+        "/api/search?q=371.30",
+        "/api/reports/profit-loss-detail?start_date=2026-01-01&end_date=2026-12-31",
+    ]
+    assert "Ann Crew" in client.get(reads[0]).text
+    assert "Ann Crew" in client.get(reads[1]).text
+    for role in ("bookkeeper", "accountant", "readonly"):
+        for address in reads:
+            read = tokens[role].get(address)
+            assert read.status_code == 200, (role, address, read.text)
+            assert "Ann Crew" not in read.text, (role, address)
+    found = tokens["bookkeeper"].get(reads[1]).text
+    assert "PTO revaluation — Vacation" in found

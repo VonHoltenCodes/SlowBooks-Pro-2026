@@ -77,16 +77,32 @@ def _plain(value):
     return None
 
 
+class Values(dict):
+    """A record's fields for a template. Printed whole (`{{ invoice }}`) it
+    is nothing, as a record was only ever its address: a template prints a
+    field, and a copy printed whole would put every field of the record,
+    the ones no customer is sent among them, into an email."""
+
+    def __str__(self) -> str:
+        return ""
+
+    def __repr__(self) -> str:
+        return ""
+
+    def __html__(self) -> str:
+        return ""
+
+
 def values_of(record, **inside) -> dict | None:
     """A record's own fields as a dict, read by name as the record's were
     (`invoice.total`, `invoice.customer.name`). `inside` adds what hangs
     off it, already made plain. None for no record."""
     if record is None:
         return None
-    out = {
-        attr.key: _plain(getattr(record, attr.key))
+    out = Values(
+        (attr.key, _plain(getattr(record, attr.key)))
         for attr in sa_inspect(type(record)).column_attrs
-    }
+    )
     out.update(inside)
     return out
 
@@ -147,6 +163,21 @@ class PlainValuesSandbox(SandboxedEnvironment):
     """Jinja's sandbox, which refuses private attributes, and rule 2 on top:
     nothing is read from, and nothing is called on, a value that is not a
     plain one."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.filters["attr"] = self._attr
+
+    def _attr(self, obj, name):
+        """Jinja's `attr` filter reads an attribute and never an item. A
+        document is a copy of its fields here, so `invoice|attr('total')`
+        reads the field, as it read the record's."""
+        name = str(name)
+        if isinstance(obj, dict) and not name.startswith("_"):
+            if name in obj:
+                return obj[name]
+            return self.undefined(obj=obj, name=name)
+        return self.getattr(obj, name)
 
     def getattr(self, obj, attribute):
         if not _readable(obj):
