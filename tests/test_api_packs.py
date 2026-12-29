@@ -259,6 +259,9 @@ def test_a_job_cost_program_reads_a_job_from_budget_to_wip(client, seed_customer
     assert refused.status_code == 403
     assert "Job cost reporting pack" in refused.json()["detail"]
     assert len(_ok(client.get(f"/api/jobs/{job}/budgets"))) == 1
+    lines = c.get(f"/api/jobs/{job}/unbilled-costs")
+    assert lines.status_code == 403
+    assert "Job cost reporting pack" in lines.json()["detail"]
 
 
 def test_a_certified_payroll_program_reads_a_week_and_signs_nothing(client):
