@@ -284,6 +284,12 @@ _INTENTIONAL_BACKEND_ONLY: set[tuple[str, str]] = {
     # limited to, which reads what its pack holds. Settings reads the whole
     # list (GET /api/packs) and needs no single one.
     ("GET", "/api/packs/{key}"),
+    # A vendor's paperwork facts on their own (#1897): for an outside
+    # program that tracks subcontractor paperwork without reading the whole
+    # vendor. The vendor form saves the same fields with the rest of it.
+    ("GET", "/api/vendors/compliance"),
+    ("GET", "/api/vendors/{vendor_id}/compliance"),
+    ("PATCH", "/api/vendors/{vendor_id}/compliance"),
     # A garnishment order is ended, never deleted; DELETE stays so an API
     # client is told why (405) and where to go (POST .../end).
     ("DELETE", "/api/deductions/garnishments/{order_id}"),

@@ -81,11 +81,19 @@ class Reservation:
         return self.row.key
 
 
-def reserve(db: Session, request: Request, route: str, payload, actor: str | None):
+def reserve(
+    db: Session,
+    request: Request,
+    route: str,
+    payload,
+    actor: str | None,
+    what: str = "payment",
+):
     """Before the write. Returns None (no key: an ordinary request), a
     JSONResponse (a replay: send it as the answer), or a Reservation to
     ``finish`` before the commit. Raises 409 for a reused key with another
-    body, or a first delivery still running."""
+    body, or a first delivery still running. ``what`` is the record the
+    route makes, as the refusal of a reused key names it."""
     # an internal caller (a sales receipt composing a payment) passes no
     # request: an ordinary write
     key = request.headers.get(HEADER) if request is not None else None
@@ -120,7 +128,7 @@ def reserve(db: Session, request: Request, route: str, payload, actor: str | Non
             detail=(
                 said("{} {!r}", HEADER, key)
                 + " was already used for a different request on this route. Use "
-                "a new key for a new payment."
+                f"a new key for a new {what}."
             ),
         )
     if existing.response_json is None:
