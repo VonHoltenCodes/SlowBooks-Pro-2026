@@ -2509,6 +2509,15 @@ SPILL = """() => { const c = [...document.querySelectorAll('#page-content .table
         content = document.getElementById('content'), r = c.getBoundingClientRect();
     return { content: [content.scrollWidth, content.clientWidth], box: [Math.round(r.left), Math.round(r.right)],
              overflow: getComputedStyle(c).overflow, list: c.classList.contains('list-scroll') }; }"""
+# The page has drawn a table with a control in it (shown: one a person
+# can reach). The pages fill their tables after their data arrives, so the
+# reads below wait for the table they read.
+TABLE_DRAWN = """() => [...document.querySelectorAll('#page-content .table-container')]
+    .some(c => c.querySelector('tbody button, tbody a[href]'))"""
+TABLE_SHOWN = """() => { const c = [...document.querySelectorAll('#page-content .table-container')]
+        .find(c => c.offsetParent && !c.classList.contains('table-container--scroll'));
+    return !!c && [...c.querySelectorAll('tbody button, tbody a[href]')]
+        .some(b => b.getClientRects().length); }"""
 FIRST_IN_TABLE = """() => [...[...document.querySelectorAll('#page-content .table-container')]
     .find(c => c.offsetParent && !c.classList.contains('table-container--scroll'))
     .querySelectorAll('tbody button, tbody a[href]')].find(b => b.getClientRects().length)"""
@@ -2529,12 +2538,14 @@ def test_focus_in_a_wide_table_spills_nothing(browser, company, books):
             page.set_viewport_size({"width": width, "height": 800})
             for route in ("#/jobs", "#/settings", "#/fixed-assets"):
                 _visit(page, handled, route)
+                page.wait_for_function(TABLE_DRAWN)
                 if route == "#/settings":  # the first table's group, shown (#720)
                     page.evaluate(
                         """() => SettingsPage.showSetting([...document.querySelectorAll(
                             '#page-content .table-container')].find(c =>
                             c.querySelector('tbody button, tbody a[href]')), { focus: false })"""
                     )
+                page.wait_for_function(TABLE_SHOWN)
                 rest = page.evaluate(SPILL)
                 # a record list's box scrolls both ways, its headings held
                 # (#1647); any other table's box scrolls sideways only
