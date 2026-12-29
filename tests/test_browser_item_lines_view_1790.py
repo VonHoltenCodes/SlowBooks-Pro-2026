@@ -166,3 +166,49 @@ def test_an_address_that_names_no_item_is_the_report_center(
         assert not page.evaluate(STATE)["shown"]
     finally:
         page.close()
+
+
+def test_the_columns_choice_rides_to_the_lines_and_back(browser, company, books):
+    """Sales by Item with a column per month (#1907): the grid, its choice
+    on the address and the exports, kept through an item's lines and Back,
+    and gone again with Total only."""
+    grid = "#report-content table.sales-columns-grid"
+    page, handled = _open_at(browser, company, "#/reports")
+    page.evaluate(f"location.hash = '#/reports/sales-by-item?{YEAR}&columns=month'")
+    page.wait_for_selector(f"{grid} a[data-row-key^='item:']")
+    settle(page, handled)
+    try:
+        heads = page.eval_on_selector_all(
+            f"{grid} thead th", "els => els.map(e => e.textContent.trim())"
+        )
+        assert (heads[0], heads[1], heads[-1]) == ("Item", "Jan 2026", "Total")
+        assert len(heads) == 14
+        assert page.input_value("#report-columns-select") == "month"
+        html = page.inner_html("#report-content")
+        assert "/sales-by-item/pdf?" in html and "columns=month" in html
+        key = f"item:{books['service']}"
+        _open_lines(page, handled, key)
+        assert "columns=month" in page.evaluate("location.hash")
+        page.click("#back-btn")
+        page.wait_for_function(f"() => ({TITLE})() === 'Sales by Item'")
+        page.wait_for_selector(f"{grid} a[data-row-key='{key}']")
+        settle(page, handled)
+        assert "columns=month" in page.evaluate("location.hash")
+        page.select_option("#report-columns-select", "")
+        page.wait_for_selector("#report-content th:has-text('Avg price')")
+        settle(page, handled)
+        assert "columns" not in page.evaluate("location.hash")
+        assert page.locator(grid).count() == 0
+        # Income by Customer draws the same grid, here a column per year
+        page.evaluate(
+            f"location.hash = '#/reports/income-by-customer?{YEAR}&columns=year'"
+        )
+        page.wait_for_selector(f"{grid} tbody tr")
+        settle(page, handled)
+        heads = page.eval_on_selector_all(
+            f"{grid} thead th", "els => els.map(e => e.textContent.trim())"
+        )
+        assert heads == ["Customer", "2026", "Total"]
+        assert page.input_value("#report-columns-select") == "year"
+    finally:
+        page.close()

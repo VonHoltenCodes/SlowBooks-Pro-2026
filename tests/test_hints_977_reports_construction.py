@@ -344,7 +344,8 @@ FACTS = [
 # Sent to field (#1570); 28: Equipment Earnings and Cost (#1568)
 # 29: the Cash Flow statement's noncash investing and financing note (#1796)
 # 30: Print whole account numbers on a brokerage's state records (#1696)
-TORTOISES = {"reports.js": 30, "jobs.js": 10, "job_costs.js": 5}
+# 32: Income by Customer and Sales by Item with a column per period (#1907)
+TORTOISES = {"reports.js": 32, "jobs.js": 10, "job_costs.js": 5}
 
 
 def _src(name):
