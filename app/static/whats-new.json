@@ -2,7 +2,7 @@
   "2.34.0": {
     "title": "One balance wherever you read it, draft invoices, Stripe Invoicing with Stripe Tax, refunds and returned checks, a Sales Tax page, Form 1099-MISC, employee timesheets, real estate, and a LedgerSync bank feed with bank statements and check images",
     "items": [
-      "Release candidate 2 of 2.34.0, for trying the next version: work on a copy of your company file or on the sample company. A company file this candidate has opened no longer opens in 2.33.6.",
+      "A company file 2.34.0 has opened does not open in 2.33 again. The first time it opens your books it checks every stored balance against what it is made of, and Books Check lists anything it corrected.",
       "One balance wherever you read it: what a customer owes and what you owe a vendor are worked out in one place inside the company file, so the list, the page, the aging and the statement agree, and Books Check holds every stored figure to it.",
       "Cash and accrual are two views of the same entries: the cash basis is worked out from the same documents and payments, and a closed period keeps the figures it was filed with.",
       "Save As Draft keeps an invoice out of the books until you post it. Invoices that read \"Draft\" were always in your books and now read \"Open\".",

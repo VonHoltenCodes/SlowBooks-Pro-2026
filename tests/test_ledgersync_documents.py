@@ -139,9 +139,7 @@ def sign_in_as(client, db_session, role):
 # ---- which bank account ----------------------------------------------------
 
 
-def test_the_same_bank_type_and_last_four_is_offered_and_never_applied(
-    client, bank, fake
-):
+def test_the_same_bank_and_last_four_is_offered_and_never_applied(client, bank, fake):
     fake.answers["GET", ACCOUNTS] = page(account(), documents_account())
     fake.answers["GET", BANK] = {"id": "con_TEST_1", **PRAIRIE}
     fake.answers["GET", DOCUMENTS_BANK] = {"id": "con_FDE_1", **PRAIRIE}
@@ -164,21 +162,88 @@ def test_the_same_bank_type_and_last_four_is_offered_and_never_applied(
     assert status["document_suggestions"] == {}
 
 
+def _named(name):
+    return {"institution": {"name": name}, "status": "active"}
+
+
+# As LedgerSync names a statements and images connection: the bank's name with
+# an ending that varies, at some banks with other words than the transactions
+# connection has, and every account on it of the type "other".
 @pytest.mark.parametrize(
-    "changes",
-    [{"mask": "0002"}, {"type": "savings"}, {"connection_id": "con_OTHER"}],
+    "imports, files",
+    [
+        ("Prairie Bank", "Prairie Bank (Statements & Images)"),
+        ("Prairie Bank", "Prairie Bank (Statements)"),
+        ("Prairie Bank", "prairie bank (Images)"),
+        ("Prairie Bank", "Prairie Bank Personal/Business (Images)"),
+        ("Prairie", "Prairie Bank, N.A. (Statements & Images)"),
+        ("Prairie Savings Bank", "First Prairie (Statements)"),
+        ("U.S. Bank", "US Bank (Statements & Images)"),
+        ("National Bank", "National Bank (Images)"),
+    ],
 )
-def test_nothing_is_offered_when_one_of_the_three_differs(client, bank, fake, changes):
-    fake.answers["GET", ACCOUNTS] = page(account(), documents_account(**changes))
-    fake.answers["GET", BANK] = {"id": "con_TEST_1", **PRAIRIE}
-    fake.answers["GET", DOCUMENTS_BANK] = {"id": "con_FDE_1", **PRAIRIE}
-    fake.answers["GET", "/v3/connections/con_OTHER"] = {
-        "id": "con_OTHER",
-        "institution": {"name": "Another Bank"},
-        "status": "active",
-    }
+def test_the_suggestion_reads_the_names_and_type_as_ledgersync_sends_them(
+    client, bank, fake, imports, files
+):
+    fake.answers["GET", ACCOUNTS] = page(account(), documents_account(type="other"))
+    fake.answers["GET", BANK] = {"id": "con_TEST_1", **_named(imports)}
+    fake.answers["GET", DOCUMENTS_BANK] = {"id": "con_FDE_1", **_named(files)}
     connect(client)
     client.post("/api/ledgersync/map", json={"mapping": {ACCOUNT: bank.id}})
+    status = client.get("/api/ledgersync/status").json()
+    assert status["document_suggestions"] == {DOCUMENTS: bank.id}
+    assert status["document_map"] == {}  # offered, and never applied
+
+
+@pytest.mark.parametrize(
+    "imports, files, changes",
+    [
+        # other last four digits, or none
+        ("Prairie Bank", "Prairie Bank (Statements & Images)", {"mask": "0002"}),
+        ("Prairie Bank", "Prairie Bank (Statements & Images)", {"mask": ""}),
+        # another bank: words any bank's name has are not a match
+        ("Prairie Bank", "Another Bank (Statements & Images)", {}),
+        ("Prairie National Bank", "Federal Savings Bank (Images)", {}),
+        ("Bank of Prairie", "Bank of the Plains (Statements)", {}),
+        # a connection LedgerSync names no bank for
+        ("Prairie Bank", "", {}),
+        ("Prairie Bank", "(Statements & Images)", {}),
+    ],
+)
+def test_nothing_is_offered_for_other_digits_or_another_bank(
+    client, bank, fake, imports, files, changes
+):
+    fake.answers["GET", ACCOUNTS] = page(
+        account(), documents_account(type="other", **changes)
+    )
+    fake.answers["GET", BANK] = {"id": "con_TEST_1", **_named(imports)}
+    fake.answers["GET", DOCUMENTS_BANK] = {"id": "con_FDE_1", **_named(files)}
+    connect(client)
+    client.post("/api/ledgersync/map", json={"mapping": {ACCOUNT: bank.id}})
+    status = client.get("/api/ledgersync/status").json()
+    assert status["document_suggestions"] == {}
+
+
+def test_two_bank_accounts_with_the_same_digits_are_not_guessed_between(
+    client, db_session, bank, fake
+):
+    second = "acc_TEST_second"
+    fake.answers["GET", ACCOUNTS] = page(
+        account(),
+        account(id=second, name="Prairie Savings", type="savings"),
+        documents_account(type="other"),
+    )
+    fake.answers["GET", BANK] = {"id": "con_TEST_1", **PRAIRIE}
+    fake.answers["GET", DOCUMENTS_BANK] = {
+        "id": "con_FDE_1",
+        **_named("Prairie Bank (Statements & Images)"),
+    }
+    connect(client)
+    other = another_bank(db_session, "Savings")
+    r = client.post(
+        "/api/ledgersync/map", json={"mapping": {ACCOUNT: bank.id, second: other.id}}
+    )
+    assert r.status_code == 200, r.text
     status = client.get("/api/ledgersync/status").json()
     assert status["document_suggestions"] == {}
 

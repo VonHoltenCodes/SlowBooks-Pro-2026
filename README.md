@@ -55,15 +55,12 @@ Details, known gaps and how to report a barrier:
 
 ## What's New
 
-**v2.34.0 release candidate 2 — one balance wherever you read it, draft
+**v2.34.0 — one balance wherever you read it, draft
 invoices, Stripe Invoicing with Stripe Tax, refunds and returned checks, a
 Sales Tax page, Form 1099-MISC, employee timesheets, real estate, and a
-LedgerSync bank feed with bank statements and check images.** A pre-release for trying the next
-version, published from the `release-candidate` branch as `v2.34.0-rc.2`;
-SlowBooks Pro's update check does not offer it. It changes how a company file
-is stored, so a file it has opened no longer opens in 2.33.6 or in release
-candidate 1: try it on a copy or on the sample company. It carries everything
-in release candidate 1 and in 2.33.6. What a customer owes, what you owe a
+LedgerSync bank feed with bank statements and check images.** It carries everything in
+2.33.6, and a company file it has opened does not open in 2.33 again, so make
+a backup before you update. What a customer owes, what you owe a
 vendor, what is left of a credit, an account's balance and an item's quantity
 on hand each have one definition inside the company file, which every screen
 reads and the file itself keeps the stored figures to; the cash basis is
@@ -82,7 +79,7 @@ each image of a check or deposit into the company file, on the line it belongs
 to. API packs, tokens limited to a pack and a developer
 sandbox are there for people who build on SlowBooks Pro (#1792), and the server
 edition can sign in through OpenID Connect (#1627). The notes are in
-[docs/release-notes/2.34.0-rc.2.md](docs/release-notes/2.34.0-rc.2.md).
+[docs/release-notes/2.34.0.md](docs/release-notes/2.34.0.md).
 
 **v2.33.0 — contacts on customers and vendors, billing schedules, bill job
 costs, a fiscal calendar of periods, a Bank Accounts overview, and lists and

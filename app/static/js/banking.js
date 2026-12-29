@@ -554,8 +554,8 @@ const BankingPage = {
     // A statements-and-images account's cell: which bank account its
     // statements and check images belong to. LedgerSync has no field that
     // says two of its accounts are one bank account, so the person chooses;
-    // an account that imports at the same bank, of the same type and with
-    // the same last four digits is offered, and never chosen for them.
+    // an account that imports at the same bank with the same last four
+    // digits is offered, and never chosen for them.
     // `asText`: Banking, and a sign-in that may not change it, read it.
     _documentsCell(a, feed, rows, feeds, said, asText = false) {
         const linked = (feed.document_map || {})[a.id];
@@ -572,7 +572,7 @@ const BankingPage = {
         const offeredRow = offered && rows.find(r => r.feed && r.feed.bank_account_id === offered);
         const offeredName = offered ? BankingPage._feedAccountName(offered, rows, feeds) : '';
         const suggestion = offeredName ? `<div class="form-hint" style="margin-top:4px;">Suggested: <strong>${offeredName}</strong>, where an account
-                at the same bank, of the same type and ending in the same four digits imports.
+                at the same bank and ending in the same four digits imports.
                 <button type="button" class="btn btn-secondary btn-sm" data-admin data-select="${id}"
                     data-choice="${offeredRow ? `acct:${offeredRow.account_id}` : `feed:${offered}`}"
                     aria-label="Use the suggestion for ${escapeHtml(said)}: ${offeredName}"

@@ -962,8 +962,9 @@ jobs:
       # release through 13.0.0 and no fixed release exists yet. Nothing here
       # calls ImageMath (the app opens, resizes and saves images; WeasyPrint
       # does not use it either), so the app is not exposed. Take this ignore
-      # out when Pillow ships the fix. The weekly scan in pip-audit.yml stays
-      # strict, so it keeps reporting the advisory until then.
+      # out when Pillow ships the fix. The weekly scan in pip-audit.yml knows
+      # the same advisory: it says nothing of it while no fix exists, and
+      # files its issue the week a fixed Pillow is published.
       - name: Audit requirements.txt
         run: pip-audit --requirement requirements.txt --strict --ignore-vuln CVE-2026-137940
 
