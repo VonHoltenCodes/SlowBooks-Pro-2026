@@ -4910,6 +4910,7 @@ const SettingsPage = {
         openModal('Edit Email Template', `
             <form id="email-template-editor" data-admin-fields onsubmit="SettingsPage.saveTemplate(event, ${id})">
                 <div class="hidden" data-admin-note style="font-size:11px; color:var(--text-muted); margin-bottom:8px;">Email templates are changed by an administrator.</div>
+                <div data-admin id="email-template-wip-note" style="font-size:11px; color:var(--text-muted); margin-bottom:8px;">Email templates are still a work in progress. Please review the preview carefully before sending.</div>
                 <div class="form-grid">
                     <div class="form-group"><label>Name (fixed template key)</label>
                         <input name="name" value="${escapeHtml(t.name)}" readonly style="background:var(--gray-100);"></div>

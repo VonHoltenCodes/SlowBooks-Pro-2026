@@ -4,7 +4,7 @@
     "items": [
       "Make a backup before you update: a company file 2.34.1 has opened does not open in 2.34.0 again.",
       "If the update to 2.34.0 lowered an item's quantity on hand, 2.34.1 puts it back the first time it opens your books. There is nothing to enter, and Books Check says how many were put back.",
-      "Security: email templates are changed by an administrator only.",
+      "Security: email templates are changed by an administrator only. Email templates are still a work in progress: please review the preview carefully before sending.",
       "Security: job costing no longer shows an employee's hourly rate to a sign-in that cannot run payroll. On a T&M field ticket, a bookkeeper types the bill rate for an employee's labor. The Time Off page shows a bank's dollar value to an administrator only.",
       "Six API packs for the programs a contractor works with, such as a time clock or an estimating program.",
       "Income by Customer and Sales by Item can show a column for each period.",
