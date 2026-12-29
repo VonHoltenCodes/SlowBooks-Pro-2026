@@ -5,6 +5,7 @@
 # ============================================================================
 
 import logging
+import re
 from decimal import Decimal
 from typing import Mapping, Optional
 
@@ -21,6 +22,33 @@ logger = logging.getLogger(__name__)
 # The SDK otherwise creates a persistent telemetry ID and sends it, platform
 # details, and previous-request metrics alongside operator-initiated API calls.
 stripe.enable_telemetry = False
+# Its own logger writes Stripe's sentence for an error at INFO, and that
+# sentence quotes part of a key it refuses. Warnings and up only, wherever
+# the root logger is set.
+logging.getLogger("stripe").setLevel(logging.WARNING)
+
+
+# stripe-python 8 and later name it at the top; the pin's oldest still has
+# the old module too
+_StripeError = getattr(stripe, "StripeError", None) or stripe.error.StripeError
+_CODE_RE = re.compile(r"[a-z0-9_]{1,64}")
+
+
+def _in_our_words(exc, doing: str) -> ValueError:
+    """An error of Stripe's, as a sentence of ours: what was being done, the
+    HTTP status and Stripe's code. Stripe's own sentence is not carried. For
+    a key it refuses it quotes the key's first characters and its last four,
+    and that sentence went to the log with the traceback."""
+    status = getattr(exc, "http_status", None)
+    code = getattr(exc, "code", None)
+    parts = []
+    if isinstance(status, int):
+        parts.append(f"HTTP {status}")
+    if isinstance(code, str) and _CODE_RE.fullmatch(code):
+        parts.append(code)
+    if not parts:
+        parts.append(type(exc).__name__)
+    return ValueError(f"Stripe {doing} failed ({', '.join(parts)})")
 
 
 def _plain(obj):
@@ -71,7 +99,17 @@ class StripeProvider(PaymentProvider):
         if invoice.customer and invoice.customer.email:
             customer_email = invoice.customer.email
 
-        session = stripe.checkout.Session.create(
+        try:
+            session = self._open_checkout(
+                invoice, terms, amount_cents, customer_email, base_url
+            )
+        except _StripeError as exc:
+            raise _in_our_words(exc, "checkout") from None
+        return CheckoutSession(url=session.url, external_id=session.id)
+
+    @staticmethod
+    def _open_checkout(invoice, terms, amount_cents, customer_email, base_url):
+        return stripe.checkout.Session.create(
             payment_method_types=["card"],
             mode="payment",
             line_items=[
@@ -97,7 +135,6 @@ class StripeProvider(PaymentProvider):
             success_url=f"{base_url}/pay/{invoice.payment_token}?status=success&provider=stripe",
             cancel_url=f"{base_url}/pay/{invoice.payment_token}?status=cancelled&provider=stripe",
         )
-        return CheckoutSession(url=session.url, external_id=session.id)
 
     def verify_webhook(
         self, payload: bytes, headers: Mapping[str, str], settings: Mapping[str, str]
@@ -112,7 +149,7 @@ class StripeProvider(PaymentProvider):
             raise ValueError("Invalid webhook signature") from exc
 
         if event["type"] != "checkout.session.completed":
-            return None
+            return self._sent_invoice(event)
 
         session = _plain(event["data"]["object"])
         amount_cents = session.get("amount_total") or 0
@@ -125,11 +162,30 @@ class StripeProvider(PaymentProvider):
             raw=dict(session),
         )
 
+    @staticmethod
+    def _sent_invoice(event) -> Optional[PaymentResult]:
+        """An event of an invoice sent through Stripe Invoicing (#1692): which
+        invoice to ask Stripe about, and nothing else of it is used."""
+        kind = event["type"]
+        thing = _plain(event["data"]["object"])
+        if kind.startswith("invoice."):
+            invoice_id = thing.get("id")
+        elif kind.startswith("credit_note."):
+            invoice_id = thing.get("invoice")
+        else:
+            return None
+        if not isinstance(invoice_id, str):
+            return None
+        return PaymentResult(status="stripe_invoice", external_id=invoice_id)
+
     def poll_status(
         self, external_id: str, settings: Mapping[str, str]
     ) -> PaymentResult:
         stripe.api_key = settings["stripe_secret_key"]
-        session = _plain(stripe.checkout.Session.retrieve(external_id))
+        try:
+            session = _plain(stripe.checkout.Session.retrieve(external_id))
+        except _StripeError as exc:
+            raise _in_our_words(exc, "checkout lookup") from None
         paid = session.get("payment_status") == "paid"
         cancelled = session.get("status") == "expired"
         amount_cents = session.get("amount_total") or 0
@@ -173,6 +229,9 @@ class StripeProvider(PaymentProvider):
             if fee_cents is None:
                 return None
             return Decimal(fee_cents) / Decimal("100")
+        except _StripeError as exc:
+            logger.warning("%s; recording gross only", _in_our_words(exc, "fee lookup"))
+            return None
         except Exception:
             logger.warning(
                 "Stripe fee lookup failed; recording gross only", exc_info=True

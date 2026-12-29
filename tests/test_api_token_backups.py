@@ -21,6 +21,7 @@ from app.main import app
 from app.models.api_tokens import ApiToken
 from app.models.audit import AuditLog
 from app.services import backup_service
+from tests.restored_engine import KeepTheTestConnection
 
 
 def _mint(client, label, role="bookkeeper", **extra):
@@ -33,13 +34,6 @@ def _bearer(secret):
     c = TestClient(app)
     c.headers["Authorization"] = f"Bearer {secret}"
     return c
-
-
-class _KeepTheTestConnection:
-    """A restore disposes the app's engine; the suite's must stay open."""
-
-    def dispose(self):
-        pass
 
 
 @pytest.fixture
@@ -59,7 +53,7 @@ def books(tmp_path, monkeypatch, client):
     backups.mkdir()
     monkeypatch.setattr(backup_service, "DATABASE_URL", "sqlite:///" + live.as_posix())
     monkeypatch.setattr(backup_service, "BACKUP_DIR", backups)
-    monkeypatch.setattr(db_module, "engine", _KeepTheTestConnection())
+    monkeypatch.setattr(db_module, "engine", KeepTheTestConnection())
     r = client.put("/api/settings", json={"company_name": "Harbor Light Bakery"})
     assert r.status_code == 200, r.text
     return SimpleNamespace(live=live, backups=backups)

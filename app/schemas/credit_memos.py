@@ -22,6 +22,7 @@ from app.schemas.common import (
     validate_non_negative_line,
     WholeCents,
 )
+from app.schemas.customer_refunds import CreditRefundOut
 from app.schemas.invoices import RateOut
 
 
@@ -143,6 +144,10 @@ class CreditMemoResponse(BaseModel):
     total: AmountOut = Decimal("0")
     amount_applied: AmountOut = Decimal("0")
     balance_remaining: AmountOut = Decimal("0")
+    # What was paid back to the customer from it (#1840), and, on
+    # GET /credit-memos/{id}, each refund that stands.
+    amount_refunded: AmountOut = Decimal("0")
+    refunds: list[CreditRefundOut] = []
     notes: Optional[str] = None
     # the contact picked ("Attn:", #1231) and its name as saved with it
     contact_id: Optional[int] = None

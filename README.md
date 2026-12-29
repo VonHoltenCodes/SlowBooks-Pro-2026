@@ -55,6 +55,32 @@ Details, known gaps and how to report a barrier:
 
 ## What's New
 
+**v2.34.0 — one balance wherever you read it, draft
+invoices, Stripe Invoicing with Stripe Tax, refunds and returned checks, a
+Sales Tax page, Form 1099-MISC, employee timesheets, real estate, and a
+LedgerSync bank feed with bank statements and check images.** It carries everything in
+2.33.6, and a company file it has opened does not open in 2.33 again, so make
+a backup before you update. What a customer owes, what you owe a
+vendor, what is left of a credit, an account's balance and an item's quantity
+on hand each have one definition inside the company file, which every screen
+reads and the file itself keeps the stored figures to; the cash basis is
+worked out from the same entries as the accrual basis, and a closed period
+keeps the figures it was filed with (#1843). An invoice can be saved as a
+draft that stays out of the books until it is posted, and sent through Stripe
+Invoicing with Stripe Tax working out the sales tax (#1692). Costs passed on
+to a customer print by category, each with its own markup (#1206). A
+customer's credit can be refunded (#1840) and a returned check recorded (#1841). Sales tax has its own
+page with a collection allowance (#1830). Form 1099-MISC and its 1096 are
+generated with a box per vendor (#1833). Employees can keep weekly timesheets
+in their portal (#1805). A Real Estate company type brings Brokerage (#1696)
+and Property Management with leases and a rent roll (#1631). A form can be
+moved and resized (#1835). A LedgerSync feed brings each bank statement and
+each image of a check or deposit into the company file, on the line it belongs
+to. API packs, tokens limited to a pack and a developer
+sandbox are there for people who build on SlowBooks Pro (#1792), and the server
+edition can sign in through OpenID Connect (#1627). The notes are in
+[docs/release-notes/2.34.0.md](docs/release-notes/2.34.0.md).
+
 **v2.33.0 — contacts on customers and vendors, billing schedules, bill job
 costs, a fiscal calendar of periods, a Bank Accounts overview, and lists and
 forms that work from the keyboard.** It carries everything in 2.32.1 through
@@ -123,7 +149,7 @@ against any of eight providers (Anthropic Claude and xAI Grok first, then
 Groq, Cloudflare Workers AI, OpenAI, Google Gemini, a Cloudflare Worker you
 host yourself, or any OpenAI-compatible endpoint you name) — keys encrypted at rest with versioned, rotatable ciphertext.
 And the whole app is agent-operable: every install serves a
-self-documenting local REST API (1060 operations) — built for Claude
+self-documenting local REST API (1211 operations) — built for Claude
 Code and Grok first, and any agentic CLI works; the
 [AI setup guide](https://www.slowbookspro.com/ai/) has the paste-prompt.
 Settings → Connections → **Connect to AI assistant** connects Claude or
@@ -159,10 +185,11 @@ Full catalog in **[docs/features.md](docs/features.md)**. Highlights:
   payments, Quick Entry for paper backlogs
 - **Accounts payable** — purchase orders, bills, bill payments, vendor
   credits, AP aging
+- **Attachment preview** — read a PDF or receipt image alongside its bill
 - **Double-entry core** — auto + manual journals, closing-date
   enforcement, automatic audit log, 50-account contractor chart
 - **Banking** — the register is the ledger (entries post, feeds are a review queue, reconciliation over ledger lines), transfers, deposits (onto the bank's pre-printed slips too), check printing,
-  OFX/QFX/QBO + Bank of America/Chase/PayPal CSV import with dedup, SimpleFIN and Mercury bank feeds,
+  OFX/QFX/QBO + Bank of America/Chase/PayPal CSV import with dedup, LedgerSync, SimpleFIN and Mercury bank feeds,
   shared auto-categorization rules
 - **Reports & tax** — P&L (plain & by Class), Balance Sheet, Trial
   Balance, agings, GL, Cash Flow, Sales Tax with pay-to-government flow
@@ -170,18 +197,20 @@ Full catalog in **[docs/features.md](docs/features.md)**. Highlights:
   Schedule C and the entity returns on tax lines you can edit, printable
   PDF pack
 - **Payroll & HR** — full US module with W-2/W-3/940/941, deductions,
-  garnishments, PTO, onboarding, and a token-accessed employee portal
+  garnishments, PTO, onboarding, and a token-accessed employee portal with [weekly timesheets](docs/weekly-timesheets.md)
   ([docs/payroll-hr-module.md](docs/payroll-hr-module.md))
 - **Inventory** — perpetual ledger, weighted-average cost, automatic
   COGS, reorder points
 - **Analytics + AI** — 8 live metrics, 90-day cash forecast, optional
   BYOK insights
+- **Global search** — find screens, actions and records with Ctrl+K or ⌘K
 - **Server Edition** — users, roles, attributed audit trail, serves the
   office from one PC, built into the same signed installer
   ([docs/server-edition.md](docs/server-edition.md))
 - **Bank feeds** — [SimpleFIN](https://www.simplefin.org/): you hold the
   bank credential, no middleman server
   ([docs/setup-bank-feeds.md](docs/setup-bank-feeds.md));
+  [LedgerSync](docs/setup-ledgersync.md) connects with a setup token you copy from its site;
   [Mercury](docs/setup-mercury.md) connects directly with a read-only API token,
   with optional signed webhooks for bank balance updates
 - **Jobs & job costing** — Customer:Job on every form, cost codes and
@@ -302,10 +331,13 @@ Production checklist: **[docs/release-checklist.md](docs/release-checklist.md)**
 | [docs/migrate-from-quickbooks.md](docs/migrate-from-quickbooks.md) | QuickBooks Desktop (IIF) and QuickBooks Online (its Export data zip, no Intuit app) migration, sales receipts included |
 | [docs/state-withholding.md](docs/state-withholding.md) | State income-tax withholding tables and their sources |
 | [docs/setup-bank-feeds.md](docs/setup-bank-feeds.md) | SimpleFIN bank feeds |
+| [docs/setup-ledgersync.md](docs/setup-ledgersync.md) | LedgerSync read-only bank feed |
 | [docs/setup-mercury.md](docs/setup-mercury.md) | Mercury read-only bank feed and signed balance webhooks |
-| [Stripe](docs/setup-stripe.md) · [PayPal](docs/setup-paypal.md) · [Square](docs/setup-square.md) | Payment integrations |
+| [Stripe](docs/setup-stripe.md) · [Stripe Invoicing](docs/stripe-invoicing.md) · [PayPal](docs/setup-paypal.md) · [Square](docs/setup-square.md) | Payment integrations |
 | [docs/migrate-from-myob.md](docs/migrate-from-myob.md) | MYOB migration walkthrough |
 | [docs/community-tools.md](docs/community-tools.md) | Tools written and published by people who use SlowBooks Pro: the list, and how to get one listed |
+| [docs/api-packs.md](docs/api-packs.md) | API packs: the operations a tax preparer's, a payroll service's or a receipt-capture program needs, in the order the job uses them, and the token each one takes |
+| [docs/sandbox.md](docs/sandbox.md) | Developer sandbox: a made-up company to build a program against, with the figures it should arrive at |
 | [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md) | Policy, contributing, history |
 
 ---

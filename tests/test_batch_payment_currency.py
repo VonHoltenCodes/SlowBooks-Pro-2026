@@ -22,6 +22,9 @@ from sqlalchemy import func
 from app.models.contacts import Customer
 from app.models.transactions import TransactionLine
 
+# every figure stored is its definition at the end of each test (#1843)
+pytestmark = pytest.mark.usefixtures("figures_agree")
+
 ROOT = Path(__file__).resolve().parents[1]
 
 

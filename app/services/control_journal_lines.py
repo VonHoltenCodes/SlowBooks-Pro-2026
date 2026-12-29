@@ -24,6 +24,10 @@
 # difference it always was, named with where it belongs. The postings of the
 # subledger's own documents (and their voids) are never read here, and an
 # entry voided by its reversal is left out together with the reversal.
+#
+# What a payment is applied to of such an entry (#1288,
+# services/ledger_applications.py) is no longer open: it comes off the entry
+# on the payment's date, as it comes off an invoice.
 # ============================================================================
 
 from __future__ import annotations
@@ -62,7 +66,7 @@ class ControlLine:
         return self.transaction.date
 
 
-def _is_document(txn: Transaction, documents: tuple[str, ...]) -> bool:
+def is_document(txn: Transaction, documents: tuple[str, ...]) -> bool:
     source = txn.source_type or ""
     return source.startswith(documents) or source.endswith("_void")
 
@@ -87,6 +91,7 @@ def _lines(
     party_of,
     as_of: Optional[date],
     named_only: bool,
+    gross: bool = False,
 ) -> list[ControlLine]:
     from app.services.voids import voided_transaction_ids
 
@@ -102,7 +107,7 @@ def _lines(
     nets: dict[tuple[int, Optional[int]], Decimal] = defaultdict(lambda: ZERO)
     txns: dict[int, Transaction] = {}
     for line, txn in q.order_by(Transaction.date, Transaction.id, TransactionLine.id):
-        if _is_document(txn, documents):
+        if is_document(txn, documents):
             continue
         txns[txn.id] = txn
         dr, cr = Decimal(str(line.debit or 0)), Decimal(str(line.credit or 0))
@@ -111,13 +116,22 @@ def _lines(
         return []
     voided = voided_transaction_ids(db, list(txns))
     out = []
+    settled = {} if gross else _settled(db, debit_normal, as_of)
     for (tid, party), amount in nets.items():
-        amount = _q(amount)
+        amount = _q(amount - settled.get((tid, party), ZERO))
         if amount == ZERO or tid in voided:
             continue
         out.append(ControlLine(txns[tid], party, amount))
     out.sort(key=lambda c: (c.date, c.transaction.id, c.party_id or 0))
     return out
+
+
+def _settled(db: Session, receivable: bool, as_of: Optional[date]) -> dict:
+    """What payments made by `as_of` settled of each entry (#1288)."""
+    from app.services import ledger_applications as la
+
+    side = la.RECEIVABLE if receivable else la.PAYABLE
+    return la.settled_by_entry(db, side, as_of)
 
 
 def _customer_of(line, txn):
@@ -135,21 +149,27 @@ _NAMED = {
 
 
 def receivable_lines(
-    db: Session, as_of: Optional[date] = None, named_only: bool = False
+    db: Session,
+    as_of: Optional[date] = None,
+    named_only: bool = False,
+    gross: bool = False,
 ) -> list[ControlLine]:
     """Every entry on Accounts Receivable that is not a receivable document's
-    posting, netted per customer it names (None for the nameless part)."""
+    posting, netted per customer it names (None for the nameless part), less
+    what payments applied to it had settled by `as_of` (#1288). `gross` leaves
+    that in, for a statement, which lists the entry and the payment whole."""
     ar_id = _account(db, control_accounts.RECEIVABLE)
     if ar_id is None:
         return []
-    return _lines(db, ar_id, AR_DOCUMENTS, True, _customer_of, as_of, named_only)
+    return _lines(db, ar_id, AR_DOCUMENTS, True, _customer_of, as_of, named_only, gross)
 
 
 def payable_lines(
     db: Session, as_of: Optional[date] = None, named_only: bool = False
 ) -> list[ControlLine]:
     """Every entry on Accounts Payable that is not a payable document's
-    posting, netted per vendor it names (None when it names none)."""
+    posting, netted per vendor it names (None when it names none), less what
+    bill payments applied to it had settled by `as_of` (#1288)."""
     ap_id = _account(db, control_accounts.PAYABLE)
     if ap_id is None:
         return []

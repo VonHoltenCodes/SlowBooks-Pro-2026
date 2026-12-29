@@ -247,7 +247,7 @@ for (const [mode, word, Word, person] of [
         await page.view(4);
         assert.match(seen.html, new RegExp(` · allocation across ${word}s · `));
         let asked = null;
-        ctx.confirm = (m) => { asked = m; return false; };
+        ctx.askConfirm = (m) => { asked = m; return false; };
         await page.voidEntry(4);
         assert.equal(asked, `Void this ${word} cost entry? A reversing entry is posted; the original stays in the ledger.`);
     });

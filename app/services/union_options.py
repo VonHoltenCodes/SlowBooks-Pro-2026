@@ -275,12 +275,19 @@ def _window(db: Session, emp: Employee, day: date, classification_id):
     return first, first + timedelta(days=6)
 
 
-def _items(db: Session, emp: Employee, entries: list, rules: dict) -> list[Item]:
+def _items(
+    db: Session, emp: Employee, entries: list, rules: dict, approved_portal=False
+) -> list[Item]:
     items = []
     for te in entries:
         rule = rules.get(te.id)
         fixed = bool(
             te.union_split_by_hand
+            or (
+                te.portal_entered
+                and te.status == TimeEntryStatus.APPROVED
+                and not approved_portal
+            )
             or te.pay_run_id is not None
             or te.job_cost_id is not None
         )
@@ -311,17 +318,27 @@ def splits_on(db: Session) -> bool:
     return union_on(db)
 
 
-def resplit(db: Session, emp: Optional[Employee], day: date, classification_id=None):
+def resplit(
+    db: Session,
+    emp: Optional[Employee],
+    day: date,
+    classification_id=None,
+    approved_portal: bool = False,
+):
     """Split the employee's entries of the pay week holding `day` again,
     where a rule applies and the split is not kept. Nothing happens with
-    Union Payroll off or for an employee with no home local."""
+    Union Payroll off or for an employee with no home local. An approved
+    portal week keeps the split its approval made, unless `approved_portal`:
+    an administrator changed what such a row was worked as (#1805)."""
     if emp is None or emp.union_local_id is None or not splits_on(db):
         return
     start, end = _window(db, emp, day, classification_id)
     entries = _week_entries(db, emp, start, end)
     if not entries:
         return
-    got = split_items(_items(db, emp, entries, _rules(db, emp, entries)))
+    got = split_items(
+        _items(db, emp, entries, _rules(db, emp, entries), approved_portal)
+    )
     for te in entries:
         if te.id in got:
             te.hours_regular, te.hours_overtime, te.hours_doubletime = got[te.id]

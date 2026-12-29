@@ -683,7 +683,7 @@ def test_the_migration_seeds_the_list_from_the_terms_in_use(tmp_path):
     cfg.set_main_option("script_location", str(ROOT / "migrations"))
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == ["d94b7c2e1755"]  # tokens read tax forms (#1755)
+    assert len(script.get_heads()) == 1  # one chain; test_migration_chain_770 walks it
     assert script.get_revision("e5c1a7d3f9b2").down_revision == "95209e8d293c"
 
     command.upgrade(cfg, "95209e8d293c")
@@ -916,8 +916,10 @@ def test_no_form_keeps_its_own_terms_or_days():
         ("vendors.js", "PaymentTerms.optionsHtml(v.terms)"),
         (
             "recurring.js",
+            # a schedule started from an invoice (#1391) brings that invoice's
+            # terms, so it is not taken for a blank new one
             "PaymentTerms.optionsHtml(rec.terms, null, "
-            "!id || rec.payment_term_id != null)",
+            "(!id && !prefill) || rec.payment_term_id != null)",
         ),
         (
             "memorized.js",
@@ -935,7 +937,7 @@ def test_pay_bills_suggests_and_sends_the_discount():
     bills = _js("bills.js")
     assert "PaymentTerms.suggestedCents(bill, payDate)" in bills
     # a refused discount is asked about, then sent with the override (#665)
-    assert "if (!PaymentTerms.asksOverride(err, body)) throw err;" in bills
+    assert "if (!(await PaymentTerms.asksOverride(err, body))) throw err;" in bills
     assert "has a discount but no payment. Pay some of it, or clear its discount." in (
         bills
     )

@@ -39,6 +39,7 @@ from app.services.bank_posting import (
 from app.services.bank_register import date_text
 from app.services.closing_date import check_closing_date
 from app.services import deposit_other_lines as other
+from app.services import returned_checks
 from app.services.donor_documents import document_label
 from app.services.terminology import document_reference, terms_from_db
 from app.services.undeposited_funds import (
@@ -685,6 +686,13 @@ def update_deposit(deposit_id: int, data: DepositUpdate, db: Session = Depends(g
     new_class = data.class_id if "class_id" in data.model_fields_set else txn.class_id
     new_job = data.job_id if "job_id" in data.model_fields_set else txn.job_id
 
+    kept = {ln.id for ln in chosen}
+    returned_checks.refuse_deposit_change(
+        db, [ln for ln in held if ln.id not in kept], "it stays on the deposit"
+    )
+    returned_checks.refuse_deposit_change(
+        db, held, "the deposit can't be dated after that", new_date
+    )
     recon = reconciled_on(db, txn)
     if recon is not None and (new_date != txn.date or new_total != old_total):
         raise HTTPException(
@@ -795,12 +803,13 @@ def void_deposit(deposit_id: int, db: Session = Depends(get_db)):
                 "can't be voided."
             ),
         )
-    void_document(db, txn, "deposit_void")
     items = (
         db.query(TransactionLine)
         .filter(TransactionLine.deposit_transaction_id == txn.id)
         .all()
     )
+    returned_checks.refuse_deposit_change(db, items, "it can't be voided")
+    void_document(db, txn, "deposit_void")
     for line in items:
         line.deposit_transaction_id = None
     db.commit()

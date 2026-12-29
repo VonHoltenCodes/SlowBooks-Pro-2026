@@ -1,0 +1,490 @@
+{
+  "sandbox": "2026.1",
+  "tax_year": 2026,
+  "about": "What a program should arrive at from the developer sandbox's books. Made-up company, people and vendors. Money is in dollars, as text. Written by scripts/build_sandbox.py; docs/sandbox.md explains it.",
+  "cases": [
+    {
+      "who": "Olive Overbase",
+      "case": "Paid over the Social Security wage base and over the $200,000 where Additional Medicare Tax starts. Paid monthly, the month after, so March, June and September are each paid in the next quarter. 401(k) with a company match. Owns more than 2% of the S corporation, whose health premium for the owner is wages in box 1 but not for Social Security, Medicare or FUTA.",
+      "figures": {
+        "w2.Olive Overbase.box1_federal_wages": "235200.00",
+        "w2.Olive Overbase.box3_ss_wages": "184500.00",
+        "w2.Olive Overbase.box5_medicare_wages": "240000.00",
+        "w2.Olive Overbase.box6_medicare_tax_withheld": "3840.00",
+        "w2.Olive Overbase.box12.D": "12000.00",
+        "w2.Olive Overbase.box14.S CORP HEALTH": "7200.00"
+      }
+    },
+    {
+      "who": "Harold Hourly",
+      "case": "Hourly, the whole year, with overtime in two pay periods. Over the FUTA wage base.",
+      "figures": {
+        "w2.Harold Hourly.box1_federal_wages": "53417.38"
+      }
+    },
+    {
+      "who": "Sylvia Startjuly",
+      "case": "Salaried, hired mid-year. 401(k) with a company match.",
+      "figures": {
+        "w2.Sylvia Startjuly.box1_federal_wages": "28800.00",
+        "w2.Sylvia Startjuly.box5_medicare_wages": "30000.00",
+        "w2.Sylvia Startjuly.box12.D": "1200.00"
+      }
+    },
+    {
+      "who": "Lee Leftinmay",
+      "case": "Part-time, left on May 15. Paid less than the FUTA wage base.",
+      "figures": {
+        "w2.Lee Leftinmay.box1_federal_wages": "5899.50"
+      }
+    },
+    {
+      "who": "Tess Twostates",
+      "case": "Lives in Indiana. Worked there until July 4, then in Illinois: one W-2 with two state lines.",
+      "figures": {
+        "w2.Tess Twostates.states.IL.box16_state_wages": "23040.00",
+        "w2.Tess Twostates.states.IL.box17_state_income_tax": "1140.48",
+        "w2.Tess Twostates.states.IN.box16_state_wages": "24960.00",
+        "w2.Tess Twostates.states.IN.box17_state_income_tax": "736.32"
+      }
+    },
+    {
+      "who": "Form 941",
+      "case": "Line 1 counts who is on the payroll for the pay period with the 12th of the quarter's last month. The monthly employee's March is paid in April and still counts for the first quarter. The one who left in May is not on the second quarter's.",
+      "figures": {
+        "form_941.quarter_1.line_1_employees": 4,
+        "form_941.quarter_2.line_1_employees": 3,
+        "form_941.quarter_3.line_1_employees": 4,
+        "form_941.quarter_4.line_1_employees": 4
+      }
+    },
+    {
+      "who": "Form 940",
+      "case": "Four employees over the $7,000 wage base and one under it.",
+      "figures": {
+        "form_940.futa_taxable_wages": "33899.50",
+        "form_940.total_futa_tax": "203.43"
+      }
+    },
+    {
+      "who": "Partly By Card Repairs",
+      "case": "Paid partly by card. A card payment is left off the 1099.",
+      "figures": {
+        "form_1099_nec.Partly By Card Repairs.total_paid": "3000.00",
+        "form_1099_nec.Partly By Card Repairs.reportable": true
+      }
+    },
+    {
+      "who": "Entered As Expense Cleaning",
+      "case": "Paid through Enter Expenses, never a bill; one of them by card.",
+      "figures": {
+        "form_1099_nec.Entered As Expense Cleaning.total_paid": "2450.00",
+        "form_1099_nec.Entered As Expense Cleaning.reportable": true
+      }
+    },
+    {
+      "who": "Just Under Landscaping",
+      "case": "One cent under the 1099-NEC threshold.",
+      "figures": {
+        "form_1099_nec.Just Under Landscaping.total_paid": "1999.99",
+        "form_1099_nec.Just Under Landscaping.reportable": false
+      }
+    },
+    {
+      "who": "Exactly At Painting",
+      "case": "Exactly at the 1099-NEC threshold, which is reportable.",
+      "figures": {
+        "form_1099_nec.Exactly At Painting.total_paid": "2000.00",
+        "form_1099_nec.Exactly At Painting.reportable": true
+      }
+    },
+    {
+      "who": "Just Over Plumbing",
+      "case": "One cent over the 1099-NEC threshold.",
+      "figures": {
+        "form_1099_nec.Just Over Plumbing.total_paid": "2000.01",
+        "form_1099_nec.Just Over Plumbing.reportable": true
+      }
+    },
+    {
+      "who": "Office Landlord Holdings",
+      "case": "Office rent: a 1099-MISC, box 1.",
+      "figures": {
+        "form_1099_misc.Office Landlord Holdings.total_paid": "18000.00",
+        "form_1099_misc.Office Landlord Holdings.reportable": true
+      }
+    },
+    {
+      "who": "Same Number Electric",
+      "case": "Two vendors with one tax ID, each under the threshold and over it together.",
+      "figures": {
+        "form_1099_nec.Same Number Electric.total_paid": "1200.00",
+        "form_1099_nec.Same Number Electric.reportable": true
+      }
+    },
+    {
+      "who": "Same Number Lighting",
+      "case": "The second vendor with that tax ID.",
+      "figures": {
+        "form_1099_nec.Same Number Lighting.total_paid": "1100.00",
+        "form_1099_nec.Same Number Lighting.reportable": true
+      }
+    },
+    {
+      "who": "No Form On File Roofing",
+      "case": "Over the threshold with no W-9 on file and no tax ID.",
+      "figures": {
+        "form_1099_nec.No Form On File Roofing.total_paid": "2600.00",
+        "form_1099_nec.No Form On File Roofing.reportable": true
+      }
+    },
+    {
+      "who": "Incorporated Insurance Corp",
+      "case": "Not a 1099 vendor: on no 1099, however much it was paid.",
+      "figures": {}
+    },
+    {
+      "who": "Placeholder Hardware Store",
+      "case": "A store, for coding receipts to.",
+      "figures": {}
+    },
+    {
+      "who": "Cedar Lane",
+      "case": "A class that ends the year at a loss, beside two that do not. Pay, office rent and depreciation carry no class.",
+      "figures": {
+        "profit_and_loss_by_class.Maple Court.net_income": "93638.86",
+        "profit_and_loss_by_class.Harbor Street Duplex.net_income": "68250.00",
+        "profit_and_loss_by_class.Cedar Lane.net_income": "-2888.86",
+        "profit_and_loss_by_class.Uncategorized.net_income": "-134119.62"
+      }
+    },
+    {
+      "who": "Made-up work van",
+      "case": "Owned before the books began, two years' depreciation taken: a full year of straight-line depreciation.",
+      "figures": {
+        "depreciation": "6000.00"
+      }
+    },
+    {
+      "who": "Made-up copier",
+      "case": "Bought during the year from Checking, with a salvage value.",
+      "figures": {
+        "depreciation": "810.00"
+      }
+    }
+  ],
+  "expected": {
+    "form_941": {
+      "quarter_1": {
+        "line_1_employees": 4,
+        "total_wages": "62743.50",
+        "federal_income_tax_withheld": "9376.36",
+        "social_security_wages": "63543.50",
+        "social_security_tax": "7879.39",
+        "medicare_wages": "63543.50",
+        "medicare_tax": "1842.76",
+        "additional_medicare_wages": "0.00",
+        "additional_medicare_tax": "0.00",
+        "total_fica_tax": "9722.15",
+        "total_tax_before_adjustments": "19098.51",
+        "fractions_of_cents": "-0.05",
+        "total_tax_liability": "19098.46",
+        "month_liability": [
+          "1030.40",
+          "9001.47",
+          "9066.59"
+        ]
+      },
+      "quarter_2": {
+        "line_1_employees": 3,
+        "total_wages": "89874.50",
+        "federal_income_tax_withheld": "13862.43",
+        "social_security_wages": "91074.50",
+        "social_security_tax": "11293.24",
+        "medicare_wages": "91074.50",
+        "medicare_tax": "2641.16",
+        "additional_medicare_wages": "0.00",
+        "additional_medicare_tax": "0.00",
+        "total_fica_tax": "13934.40",
+        "total_tax_before_adjustments": "27796.83",
+        "fractions_of_cents": "-0.06",
+        "total_tax_liability": "27796.77",
+        "month_liability": [
+          "10031.87",
+          "8953.79",
+          "8811.11"
+        ]
+      },
+      "quarter_3": {
+        "line_1_employees": 4,
+        "total_wages": "95040.00",
+        "federal_income_tax_withheld": "14565.36",
+        "social_security_wages": "96740.00",
+        "social_security_tax": "11995.76",
+        "medicare_wages": "96740.00",
+        "medicare_tax": "2805.46",
+        "additional_medicare_wages": "0.00",
+        "additional_medicare_tax": "0.00",
+        "total_fica_tax": "14801.22",
+        "total_tax_before_adjustments": "29366.58",
+        "fractions_of_cents": "0.00",
+        "total_tax_liability": "29366.58",
+        "month_liability": [
+          "9397.76",
+          "9984.41",
+          "9984.41"
+        ]
+      },
+      "quarter_4": {
+        "line_1_employees": 4,
+        "total_wages": "123658.88",
+        "federal_income_tax_withheld": "19192.90",
+        "social_security_wages": "70458.88",
+        "social_security_tax": "8736.90",
+        "medicare_wages": "125958.88",
+        "medicare_tax": "3652.81",
+        "additional_medicare_wages": "40000.00",
+        "additional_medicare_tax": "360.00",
+        "total_fica_tax": "12749.71",
+        "total_tax_before_adjustments": "31942.61",
+        "fractions_of_cents": "-0.01",
+        "total_tax_liability": "31942.60",
+        "month_liability": [
+          "11555.11",
+          "8062.41",
+          "12325.08"
+        ]
+      }
+    },
+    "form_940": {
+      "total_payments": "392616.88",
+      "exempt_payments": "358717.38",
+      "line_4_exempt_payments": "15300.00",
+      "line_4_boxes": {
+        "4a": "7200.00",
+        "4c": "8100.00"
+      },
+      "line_5_over_wage_base": "343417.38",
+      "line_6_subtotal": "358717.38",
+      "futa_taxable_wages": "33899.50",
+      "total_futa_tax": "203.43"
+    },
+    "w2": {
+      "Olive Overbase": {
+        "box1_federal_wages": "235200.00",
+        "box2_federal_tax_withheld": "46568.04",
+        "box3_ss_wages": "184500.00",
+        "box4_ss_tax_withheld": "11439.00",
+        "box5_medicare_wages": "240000.00",
+        "box6_medicare_tax_withheld": "3840.00",
+        "box12": {
+          "D": "12000.00"
+        },
+        "box13_retirement_plan": true,
+        "box14": {
+          "S CORP HEALTH": "7200.00"
+        },
+        "states": {
+          "IL": {
+            "box16_state_wages": "235200.00",
+            "box17_state_income_tax": "11642.40"
+          }
+        }
+      },
+      "Harold Hourly": {
+        "box1_federal_wages": "53417.38",
+        "box2_federal_tax_withheld": "4313.84",
+        "box3_ss_wages": "53417.38",
+        "box4_ss_tax_withheld": "3311.88",
+        "box5_medicare_wages": "53417.38",
+        "box6_medicare_tax_withheld": "774.55",
+        "box12": {},
+        "box13_retirement_plan": false,
+        "box14": {},
+        "states": {
+          "IL": {
+            "box16_state_wages": "53417.38",
+            "box17_state_income_tax": "2644.16"
+          }
+        }
+      },
+      "Sylvia Startjuly": {
+        "box1_federal_wages": "28800.00",
+        "box2_federal_tax_withheld": "2449.80",
+        "box3_ss_wages": "30000.00",
+        "box4_ss_tax_withheld": "1860.00",
+        "box5_medicare_wages": "30000.00",
+        "box6_medicare_tax_withheld": "435.00",
+        "box12": {
+          "D": "1200.00"
+        },
+        "box13_retirement_plan": true,
+        "box14": {},
+        "states": {
+          "IL": {
+            "box16_state_wages": "28800.00",
+            "box17_state_income_tax": "1425.60"
+          }
+        }
+      },
+      "Lee Leftinmay": {
+        "box1_federal_wages": "5899.50",
+        "box2_federal_tax_withheld": "1.62",
+        "box3_ss_wages": "5899.50",
+        "box4_ss_tax_withheld": "365.75",
+        "box5_medicare_wages": "5899.50",
+        "box6_medicare_tax_withheld": "85.50",
+        "box12": {},
+        "box13_retirement_plan": false,
+        "box14": {},
+        "states": {
+          "IL": {
+            "box16_state_wages": "5899.50",
+            "box17_state_income_tax": "292.03"
+          }
+        }
+      },
+      "Tess Twostates": {
+        "box1_federal_wages": "48000.00",
+        "box2_federal_tax_withheld": "3663.75",
+        "box3_ss_wages": "48000.00",
+        "box4_ss_tax_withheld": "2976.00",
+        "box5_medicare_wages": "48000.00",
+        "box6_medicare_tax_withheld": "696.00",
+        "box12": {},
+        "box13_retirement_plan": false,
+        "box14": {},
+        "states": {
+          "IL": {
+            "box16_state_wages": "23040.00",
+            "box17_state_income_tax": "1140.48"
+          },
+          "IN": {
+            "box16_state_wages": "24960.00",
+            "box17_state_income_tax": "736.32"
+          }
+        }
+      }
+    },
+    "w3": {
+      "num_w2": 5,
+      "box1_federal_wages": "371316.88",
+      "box2_federal_tax_withheld": "56997.05",
+      "box3_ss_wages": "321816.88",
+      "box4_ss_tax_withheld": "19952.63",
+      "box5_medicare_wages": "377316.88",
+      "box6_medicare_tax_withheld": "5831.05",
+      "box12a_deferred_compensation": "13200.00",
+      "box16_state_wages": "371316.88",
+      "box17_state_income_tax": "17880.99"
+    },
+    "form_1099_nec": {
+      "Partly By Card Repairs": {
+        "total_paid": "3000.00",
+        "reportable": true
+      },
+      "Entered As Expense Cleaning": {
+        "total_paid": "2450.00",
+        "reportable": true
+      },
+      "Just Under Landscaping": {
+        "total_paid": "1999.99",
+        "reportable": false
+      },
+      "Exactly At Painting": {
+        "total_paid": "2000.00",
+        "reportable": true
+      },
+      "Just Over Plumbing": {
+        "total_paid": "2000.01",
+        "reportable": true
+      },
+      "Same Number Electric": {
+        "total_paid": "1200.00",
+        "reportable": true
+      },
+      "Same Number Lighting": {
+        "total_paid": "1100.00",
+        "reportable": true
+      },
+      "No Form On File Roofing": {
+        "total_paid": "2600.00",
+        "reportable": true
+      }
+    },
+    "form_1096_for_1099_nec": {
+      "form_count": 7,
+      "total_amount": "14350.01"
+    },
+    "form_1099_misc": {
+      "Office Landlord Holdings": {
+        "total_paid": "18000.00",
+        "reportable": true
+      }
+    },
+    "form_1096_for_1099_misc": {
+      "form_count": 1,
+      "total_amount": "18000.00"
+    },
+    "trial_balance": {
+      "accounts": {
+        "1000": "420944.84",
+        "1100": "5600.00",
+        "1500": "6000.00",
+        "1510": "-18810.00",
+        "1600": "30000.00",
+        "2100": "-2396.85",
+        "2310": "-56997.05",
+        "2320": "-17880.99",
+        "2330": "-39905.26",
+        "2340": "-11302.10",
+        "2350": "-203.43",
+        "2360": "-868.78",
+        "2380": "-21300.00",
+        "3000": "-250000.00",
+        "3900": "-18000.00",
+        "4000": "-303000.00",
+        "4050": "-191400.00",
+        "5100": "312.48",
+        "6110": "377316.88",
+        "6120": "26495.89",
+        "6150": "8100.00",
+        "6300": "5100.00",
+        "6310": "8950.00",
+        "6400": "84.37",
+        "6500": "18000.00",
+        "6600": "18350.00",
+        "6810": "6810.00"
+      },
+      "total_debit": "932064.46",
+      "total_credit": "932064.46"
+    },
+    "profit_and_loss_by_class": {
+      "Maple Court": {
+        "income": "108000.00",
+        "cogs": "0.00",
+        "expenses": "14361.14",
+        "net_income": "93638.86"
+      },
+      "Harbor Street Duplex": {
+        "income": "78000.00",
+        "cogs": "0.00",
+        "expenses": "9750.00",
+        "net_income": "68250.00"
+      },
+      "Cedar Lane": {
+        "income": "5400.00",
+        "cogs": "0.00",
+        "expenses": "8288.86",
+        "net_income": "-2888.86"
+      },
+      "Uncategorized": {
+        "income": "303000.00",
+        "cogs": "312.48",
+        "expenses": "436807.14",
+        "net_income": "-134119.62"
+      }
+    }
+  },
+  "differences": []
+}

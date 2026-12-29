@@ -13,7 +13,7 @@ function load({ answer }) {
     let opened = null;
     const context = {
         window: {}, document: {}, console,
-        confirm: () => answer,
+        askConfirm: () => answer,
         closeModal() {},
         toast() {},
         formatDate: d => String(d),

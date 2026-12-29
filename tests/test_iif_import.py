@@ -6,7 +6,12 @@ the AR debit), the abs()-based parse is correct. Edge cases like mixed-sign
 SPL lines (e.g. discount lines) are a known limitation — separate work item.
 """
 
+import pytest
+
 from decimal import Decimal
+
+# every figure stored is its definition at the end of each test (#1843)
+pytestmark = pytest.mark.usefixtures("figures_agree")
 
 INVOICE_IIF = (
     "!TRNS\tTRNSID\tTRNSTYPE\tDATE\tACCNT\tNAME\tAMOUNT\tDOCNUM\tTERMS\n"

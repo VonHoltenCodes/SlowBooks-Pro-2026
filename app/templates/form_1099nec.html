@@ -55,13 +55,13 @@
     </div>
 
     <div class="amount-box">
-        <div class="box-label">Box 1 &mdash; Nonemployee Compensation</div>
+        <div class="box-label">Box {{ nec_box }} &mdash; Nonemployee Compensation</div>
         <div class="box-value">{{ rec.total_paid | currency }}</div>
     </div>
 
     <div class="footer">
         Reporting status:
-        {% if rec.reportable %}REPORTABLE (meets the {{ threshold | currency }} threshold for {{ year }})
+        {% if rec.reportable %}REPORTABLE (meets the {{ threshold | currency }} threshold for {{ year }}{% if rec.with_others %}, counted with other payments to the same tax ID{% endif %})
         {% else %}below the {{ threshold | currency }} threshold for {{ year }} &mdash; informational only{% endif %}
         &bull; W-9 on file: {{ 'Yes' if rec.w9_on_file else 'No' }}
     </div>

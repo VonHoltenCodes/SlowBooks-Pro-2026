@@ -923,7 +923,7 @@ const EmployeesPage = {
     async deleteOpening(id, year) {
         const r = EmployeesPage._openingReason(id);
         if (!r.ok) return;
-        if (!confirm(`Delete the ${year} opening balance?`)) return;
+        if (!(await askConfirm(`Delete the ${year} opening balance?`, { danger: true }))) return;
         const q = new URLSearchParams({ year: String(year) });
         if (r.reason) q.append('reason', r.reason);
         try {
@@ -1149,7 +1149,7 @@ const EmployeesPage = {
     },
 
     async _deleteBankAccount(empId, acctId) {
-        if (!confirm('Delete this bank account?')) return;
+        if (!(await askConfirm('Delete this bank account?', { danger: true }))) return;
         try {
             await API.del(`/employees/${empId}/bank-accounts/${acctId}`);
             toast('Bank account deleted');
@@ -1255,7 +1255,7 @@ const EmployeesPage = {
         formData.append('file', file);
         formData.append('doc_category', 'general');
         try {
-            const res = await fetch(`/api/employees/${empId}/documents`, {
+            const res = await API.fetch(`/api/employees/${empId}/documents`, {
                 method: 'POST',
                 body: formData,
                 credentials: 'same-origin',
@@ -1279,7 +1279,7 @@ const EmployeesPage = {
         formData.append('file', fileInput.files[0]);
         formData.append('doc_category', categoryInput ? categoryInput.value : '');
         try {
-            const res = await fetch(`/api/employees/${id}/documents`, {
+            const res = await API.fetch(`/api/employees/${id}/documents`, {
                 method: 'POST',
                 credentials: 'same-origin',
                 body: formData
@@ -1293,7 +1293,7 @@ const EmployeesPage = {
     },
 
     async _deleteDocument(empId, docId) {
-        if (!confirm('Delete this document?')) return;
+        if (!(await askConfirm('Delete this document?', { danger: true }))) return;
         try {
             await API.del(`/employees/${empId}/documents/${docId}`);
             toast('Document deleted');

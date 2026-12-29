@@ -497,6 +497,7 @@ def pay_application_payments(app_id: int, db: Session = Depends(get_db)):
     A payment split across two jobs' invoices has a waiver per job (#576)."""
     from app.models.lien_waivers import LienWaiver
     from app.models.payments import Payment, PaymentAllocation
+    from app.services.returned_checks import returned_ids
 
     app = _get(db, app_id)
     if not app.invoice_id:
@@ -505,7 +506,9 @@ def pay_application_payments(app_id: int, db: Session = Depends(get_db)):
         db.query(Payment)
         .join(PaymentAllocation, PaymentAllocation.payment_id == Payment.id)
         .filter(
-            PaymentAllocation.invoice_id == app.invoice_id, Payment.is_voided.is_(False)
+            PaymentAllocation.invoice_id == app.invoice_id,
+            Payment.is_voided.is_(False),
+            Payment.id.notin_(returned_ids()),
         )
         .order_by(Payment.date, Payment.id)
         .all()
@@ -874,7 +877,7 @@ def _create_invoice(
     tax."""
     ar_id = get_ar_account_id(db)
     retainage_recv = ensure_construction_account(db, "1150").id
-    balance_due = _q(total - retainage_held + retainage_released)
+    owed = _q(total - retainage_held + retainage_released)
     # The payer's whole Bill To as of now and the customer's own Ship To,
     # through the helper every other new invoice uses (a pay application's
     # invoice used to carry no street, so it printed a name alone).
@@ -892,7 +895,7 @@ def _create_invoice(
             invoice_number=number,
             customer_id=customer.id,
             **addresses,
-            status=(InvoiceStatus.PAID if balance_due == 0 else InvoiceStatus.SENT),
+            status=(InvoiceStatus.PAID if owed == 0 else InvoiceStatus.SENT),
             date=when,
             due_date=due_date,
             terms=terms,
@@ -901,8 +904,6 @@ def _create_invoice(
             tax_rate=tax_rate,
             tax_amount=tax_amount,
             total=total,
-            amount_paid=_ZERO,
-            balance_due=balance_due,
             retainage_held=retainage_held,
             retainage_released=retainage_released,
             pay_application_id=pay_application.id,
@@ -1120,6 +1121,7 @@ def _other_payment(db, app, invoice):
     deposit payment, or None. An unrelated deposit-method payment counts, so
     matching is by id."""
     from app.models.payments import Payment, PaymentAllocation
+    from app.services.returned_checks import returned_ids
 
     own = _deposit_payment(db, app, invoice)
     own_id = own.id if own is not None else None
@@ -1129,6 +1131,7 @@ def _other_payment(db, app, invoice):
         .filter(
             PaymentAllocation.invoice_id == invoice.id,
             Payment.is_voided.is_(False),
+            Payment.id.notin_(returned_ids()),
             Payment.id != own_id,
         )
         .first()

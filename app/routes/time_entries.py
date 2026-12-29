@@ -6,13 +6,14 @@
 from datetime import datetime, timezone, date
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from app.services.terminology import said, terms_from_db
-from app.schemas.common import StrictModel
+from app.schemas.common import BIGINT_MAX, BIGINT_MIN, StrictModel
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
 from app.routes._helpers import reject_null_updates
+from app.routes._roles import require_admin
 from app.models.payroll import Employee
 from app.models.time_entries import TimeEntry, TimeEntryStatus
 from app.schemas.time_entries import (
@@ -23,6 +24,12 @@ from app.schemas.time_entries import (
 )
 from app.services.overtime import classify_period
 from app.services.safe_errors import safe_message
+from app.services.csv_export import _csv_safe
+from app.services import weekly_timesheets as weekly
+from app.schemas.weekly_timesheets import WeeklyReview
+from fastapi.responses import Response
+import csv
+import io
 
 router = APIRouter(prefix="/api/time-entries", tags=["time-entries"])
 
@@ -40,6 +47,10 @@ def _acting_user(db: Session) -> str:
 
 def _resp(entry: TimeEntry) -> TimeEntryResponse:
     r = TimeEntryResponse.model_validate(entry)
+    if entry.customer:
+        r.customer_name = entry.customer.full_name
+    if entry.work_type:
+        r.work_type_name = entry.work_type.name
     if entry.employee:
         r.employee_name = entry.employee.full_name
     if entry.job_id and entry.job:
@@ -76,12 +87,14 @@ def _check_union_options(db: Session, emp: Employee, entry_like: dict) -> None:
         raise HTTPException(status_code=422, detail=why)
 
 
-def _resplit(db: Session, emp, day, classification_id) -> None:
+def _resplit(
+    db: Session, emp, day, classification_id, approved_portal: bool = False
+) -> None:
     """A sheet's overtime rule splits the pay week's entries again (#1654);
     nothing happens without one."""
     from app.services.union_options import resplit
 
-    resplit(db, emp, day, classification_id)
+    resplit(db, emp, day, classification_id, approved_portal)
 
 
 def _check_union(db: Session, emp: Employee, classification_id, job_id=None) -> None:
@@ -174,6 +187,11 @@ def create_time_entry(data: TimeEntryCreate, db: Session = Depends(get_db)):
     if not emp:
         raise HTTPException(status_code=404, detail="Employee not found")
     fields = data.model_dump()
+    if data.customer_id is not None or data.work_type_id is not None or data.billable:
+        fields["customer_id"] = weekly.customer_of(db, data.customer_id, data.job_id)
+        weekly.validate_dimensions(
+            db, fields["customer_id"], data.job_id, data.work_type_id, data.billable
+        )
     extra_ids = fields.pop("union_extra_ids", None) or []
     _check_union(db, emp, fields.get("union_classification_id"), fields.get("job_id"))
     if fields.get("union_classification_id") is None and emp.union_local_id:
@@ -197,9 +215,84 @@ def create_time_entry(data: TimeEntryCreate, db: Session = Depends(get_db)):
     return _resp(entry)
 
 
+@router.get("/weekly")
+def get_weekly_timesheet(
+    week: date,
+    employee_id: int = Query(ge=BIGINT_MIN, le=BIGINT_MAX),
+    db: Session = Depends(get_db),
+):
+    employee = db.get(Employee, employee_id)
+    if employee is None:
+        raise HTTPException(404, "Employee not found")
+    return {
+        **weekly.snapshot(db, employee_id, week),
+        "employee_name": employee.full_name,
+    }
+
+
+@router.post("/weekly/review")
+def review_weekly_timesheet(data: WeeklyReview, db: Session = Depends(get_db)):
+    return weekly.review_week(db, data)
+
+
+@router.delete("/weekly")
+def delete_weekly_timesheet(
+    week: date,
+    version: str,
+    employee_id: int = Query(ge=BIGINT_MIN, le=BIGINT_MAX),
+    db: Session = Depends(get_db),
+):
+    """Delete the draft or returned time an employee entered for a week. The
+    version is the one the week was read with."""
+    count = weekly.delete_week(db, employee_id, week, version)
+    return {"status": "deleted", "count": count}
+
+
+@router.get("/hours-report")
+def time_hours_report(
+    start: date,
+    end: date,
+    status: TimeEntryStatus | None = None,
+    csv_export: bool = False,
+    db: Session = Depends(get_db),
+):
+    rows = weekly.hours_report(db, start, end, status)
+    if not csv_export:
+        return rows
+
+    stream = io.StringIO()
+    keys = (
+        "employee_id",
+        "employee_name",
+        "customer_id",
+        "customer_name",
+        "work_type_id",
+        "work_type_name",
+        "status",
+        "historical",
+        "hours",
+        "billable_hours",
+        "nonbillable_hours",
+    )
+    writer = csv.writer(stream)
+    writer.writerow(keys)
+    for row in rows:
+        writer.writerow(
+            [_csv_safe(str(row[k])) if row[k] is not None else "" for k in keys]
+        )
+    return Response(
+        stream.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="time-hours.csv"'},
+    )
+
+
 @router.put("/{entry_id}", response_model=TimeEntryResponse)
 def update_time_entry(
-    entry_id: int, data: TimeEntryUpdate, db: Session = Depends(get_db)
+    entry_id: int,
+    data: TimeEntryUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
 ):
     entry = db.query(TimeEntry).filter(TimeEntry.id == entry_id).first()
     if not entry:
@@ -218,6 +311,30 @@ def update_time_entry(
             detail="Time entry is costed to a job and cannot be edited",
         )
     fields = reject_null_updates(TimeEntry, data.model_dump(exclude_unset=True))
+    if entry.portal_entered:
+        # Portal time is an administrator's to review, and so is its coding.
+        require_admin(request)
+        weekly.check_office_change(entry, fields)
+        fields = {k: v for k, v in fields.items() if k in weekly.OFFICE_FIELDS}
+    if {"customer_id", "work_type_id", "job_id", "billable"} & fields.keys():
+        if (
+            entry.customer_id is not None
+            or entry.work_type_id is not None
+            or fields.get("customer_id") is not None
+            or fields.get("work_type_id") is not None
+            or fields.get("billable")
+        ):
+            job_id = fields.get("job_id", entry.job_id)
+            fields["customer_id"] = weekly.customer_of(
+                db, fields.get("customer_id", entry.customer_id), job_id
+            )
+            weekly.validate_dimensions(
+                db,
+                fields["customer_id"],
+                job_id,
+                fields.get("work_type_id", entry.work_type_id),
+                fields.get("billable", entry.billable),
+            )
     # Status is not a plain field to overwrite: a straight PUT to
     # "approved" sidestepped /submit and /approve (and the approver the
     # approve route records). The field is still accepted so a client can
@@ -262,10 +379,16 @@ def update_time_entry(
         if extra_ids is not None:
             fields["union_extras_json"] = extras_json(extra_ids)
     old_day, old_class = entry.date, entry.union_classification_id
+    # A portal week's approved split stands until the classification behind
+    # it changes: the new one's sheet may split overtime another way.
+    recoded = (
+        entry.portal_entered
+        and fields.get("union_classification_id", old_class) != old_class
+    )
     for key, val in fields.items():
         setattr(entry, key, val)
     db.flush()
-    _resplit(db, entry.employee, entry.date, entry.union_classification_id)
+    _resplit(db, entry.employee, entry.date, entry.union_classification_id, recoded)
     if old_day != entry.date:
         _resplit(db, entry.employee, old_day, old_class)
     db.commit()
@@ -291,6 +414,8 @@ def delete_time_entry(entry_id: int, db: Session = Depends(get_db)):
             status_code=400,
             detail="Time entry is costed to a job and cannot be deleted",
         )
+    if entry.portal_entered:
+        raise HTTPException(409, weekly.USE_REVIEW_DELETE)
     emp, day, cls_id = entry.employee, entry.date, entry.union_classification_id
     db.delete(entry)
     db.flush()
@@ -304,6 +429,8 @@ def submit_time_entry(entry_id: int, db: Session = Depends(get_db)):
     entry = db.query(TimeEntry).filter(TimeEntry.id == entry_id).first()
     if not entry:
         raise HTTPException(status_code=404, detail="Time entry not found")
+    if entry.portal_entered:
+        raise HTTPException(409, weekly.USE_REVIEW)
     entry.status = TimeEntryStatus.SUBMITTED
     db.commit()
     db.refresh(entry)
@@ -317,6 +444,8 @@ def approve_time_entry(
     entry = db.query(TimeEntry).filter(TimeEntry.id == entry_id).first()
     if not entry:
         raise HTTPException(status_code=404, detail="Time entry not found")
+    if entry.portal_entered:
+        raise HTTPException(409, weekly.USE_REVIEW)
     entry.status = TimeEntryStatus.APPROVED
     # The approver is the signed-in principal, not whatever the body claimed
     # . data.approved_by is still accepted for backward compatibility
@@ -357,6 +486,8 @@ def reject_time_entry(entry_id: int, db: Session = Depends(get_db)):
     entry = db.query(TimeEntry).filter(TimeEntry.id == entry_id).first()
     if not entry:
         raise HTTPException(status_code=404, detail="Time entry not found")
+    if entry.portal_entered:
+        raise HTTPException(409, weekly.USE_REVIEW)
     # A submitted entry may already be posted to its job; rejecting it has
     # to take that labor cost back off the job, not leave it behind.
     if entry.job_cost_id:

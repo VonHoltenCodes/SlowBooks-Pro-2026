@@ -91,6 +91,9 @@ SOURCE_LABELS = {
     "invoice": "Invoice",
     "invoice_edit": "Invoice",
     "payment": "Payment",
+    "payment_refund": "Refund",
+    "credit_memo_refund": "Refund",
+    "payment_return": "Returned check",
     "deposit": "Deposit",
     "credit_memo": "Credit memo",
     "vendor_credit": "Vendor credit",
@@ -100,6 +103,13 @@ SOURCE_LABELS = {
     "asset_acquisition": "Fixed asset",
     "sales_tax_payment": "Sales tax payment",
     "late_fee": "Late fee",
+    "commission_closing": "Commission closing",
+    "trust_receipt": "Trust receipt",
+    "trust_payment": "Trust payment",
+    "trust_commission": "Commission from trust",
+    "trust_own_in": "Own funds put in trust",
+    "trust_own_fee": "Trust service charge",
+    "trust_own_out": "Own funds out of trust",
     "adjustment": "Inventory adjustment",
     "inventory_adjustment": "Inventory adjustment",
 }
@@ -468,6 +478,10 @@ def _target_account(db: Session, account_id: int | None) -> Account | None:
             status_code=400,
             detail=f"{control[acct.id]} is the documents' account; lines are not moved onto it.",
         )
+    # what the deals' trust ledgers add up to (#1696)
+    from app.services.trust import refuse_outside_a_deal
+
+    refuse_outside_a_deal(db, [acct.id], None)
     return acct
 
 
@@ -646,6 +660,17 @@ def reclassify(
                 }
             )
             continue
+        if not same_account and job_cost_billing.line_posted_back(db, line, bill_line):
+            skipped.append(
+                {
+                    "line_id": line_id,
+                    "reason": (
+                        f"billed to the {t('job')}'s {t('customer')} on an "
+                        "invoice that posted it back to this account"
+                    ),
+                }
+            )
+            continue
         if (
             not same_cost
             and same_job
@@ -755,26 +780,16 @@ def reclassify(
     for day in sorted({m["_line"].transaction.date for m in moved}):
         check_closing_date(db, day)
 
-    # The stored balances follow the lines (#490): each moved line comes
-    # off the account it leaves and goes onto the one it lands on, in each
-    # account's own direction (an expense line moved onto an income account
-    # reads as negative income there), applied as one atomic update per
-    # account after the lines are flushed. The ledger reports read the
-    # lines; the Chart of Accounts, the accounts export and the AI tools
-    # read this total, and used to keep showing the old account.
-    from app.services.accounting import apply_balance_deltas, natural_delta
+    # The accounts' stored balances follow the lines (#490): the database
+    # takes each moved line off the account it leaves and puts it on the one
+    # it lands on.
+    from app.services.stored_figures import posted
 
-    balance_deltas: dict = {}
+    accounts = set()
     for m in moved:
         line, bill_line = m["_line"], m["_bill_line"]
         if to_account is not None and line.account_id != to_account.id:
-            from_account = line.account
-            balance_deltas[from_account.id] = balance_deltas.get(
-                from_account.id, Decimal("0")
-            ) - natural_delta(from_account, line.debit, line.credit)
-            balance_deltas[to_account.id] = balance_deltas.get(
-                to_account.id, Decimal("0")
-            ) + natural_delta(to_account, line.debit, line.credit)
+            accounts |= {line.account_id, to_account.id}
             line.account_id = to_account.id
             if bill_line is not None:
                 bill_line.account_id = to_account.id
@@ -800,8 +815,7 @@ def reclassify(
             if bill_line is not None:
                 bill_line.cost_code_id = to_cost["cost_code_id"]
                 bill_line.cost_type = to_cost["cost_type"]
-    db.flush()
-    apply_balance_deltas(db, balance_deltas)
+    posted(db, accounts)
 
     # One event for the move, every line named, beside the change the
     # audit hook writes for each line.

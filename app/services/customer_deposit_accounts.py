@@ -83,7 +83,7 @@ def payroll_ids(db: Session, pending: Optional[dict] = None) -> set[int]:
             Account.account_number.in_(sorted(PAYROLL_NUMBERS))
         )
     }
-    for piece in payroll_accounts.PIECES:
+    for piece in payroll_accounts.PIECE_BY_KEY.values():
         if pending is not None and piece.key in pending:
             value = pending[piece.key]
         else:

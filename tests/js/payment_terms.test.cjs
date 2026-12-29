@@ -11,7 +11,7 @@ const vm = require('node:vm');
 
 function helper(list, answer = true) {
     const context = {
-        confirm: () => answer,
+        askConfirm: () => answer,
         window: {},
         escapeHtml: value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'),
         API: { get: async () => list },
@@ -81,13 +81,13 @@ test('blank terms stay blank, not the first term on the list', async () => {
     assert.ok(pt.optionsHtml('').includes('No terms (due in 30 days)'));
 });
 
-test('only a refusal that names the override is asked about, once', () => {
+test('only a refusal that names the override is asked about, once', async () => {
     const pt = helper(LIST);
     const named = { message: 'Its discount had to be taken by Oct 15. Send allow_discount_override to take it anyway.' };
-    assert.equal(pt.asksOverride(named, {}), true);
-    assert.equal(pt.asksOverride(named, { allow_discount_override: true }), false);
-    assert.equal(pt.asksOverride({ message: 'Allocation exceeds bill balance' }, {}), false);
-    assert.equal(helper(LIST, false).asksOverride(named, {}), false);
+    assert.equal(await pt.asksOverride(named, {}), true);
+    assert.equal(await pt.asksOverride(named, { allow_discount_override: true }), false);
+    assert.equal(await pt.asksOverride({ message: 'Allocation exceeds bill balance' }, {}), false);
+    assert.equal(await helper(LIST, false).asksOverride(named, {}), false);
 });
 
 test('the discount account picked is the one for the side', () => {
@@ -126,11 +126,11 @@ test('the suggestion is the percent of the total, at most the balance', () => {
     assert.equal(pt.suggestedCents(second, '2026-08-01'), 0);
 });
 
-test('Cancel on the override question toasts the plain reason, not the API line (#665)', () => {
-    // confirm returns false: the person pressed Cancel
+test('Cancel on the override question toasts the plain reason, not the API line (#665)', async () => {
+    // askConfirm answers false: the person pressed Cancel
     const pt = helper(LIST, false);
     const err = { message: 'Its discount had to be taken by Oct 15. Send allow_discount_override to take it anyway.' };
-    assert.equal(pt.asksOverride(err, {}), false);
+    assert.equal(await pt.asksOverride(err, {}), false);
     // the caller toasts err.message, which no longer names the override flag
     assert.equal(err.message, 'Its discount had to be taken by Oct 15.');
 });

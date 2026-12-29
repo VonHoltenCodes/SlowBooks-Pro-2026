@@ -21,6 +21,49 @@ const ItemsPage = {
         return `<div class="qty-below-zero-note" style="font-size:11px; color:var(--text-warning); margin-top:4px;">${count} on hand: more of this item has been sold than received. Enter the receiving bill, or adjust the count.</div>`;
     },
 
+    // Whole quantities (#1885). The company's "Allow fractional
+    // quantities" setting off, every item takes whole quantities and the
+    // item's own box is not shown; on, the box decides, and a new item's
+    // starts as "New items allow fractional quantities" says.
+    companyAllowsFractions() {
+        const s = (typeof App !== 'undefined' && App && App.settings) || {};
+        return s.allow_fractional_quantities !== 'false';
+    },
+    newItemsAllowFractions() {
+        const s = (typeof App !== 'undefined' && App && App.settings) || {};
+        return s.new_items_allow_fractional_quantities !== 'false';
+    },
+    isWhole(value) {
+        const n = Number(value || 0);
+        return !Number.isFinite(n) || Math.abs(n - Math.round(n)) < 1e-9;
+    },
+    // What the form says when the item takes whole quantities and its
+    // count on hand is not one: nothing is rounded, an adjustment puts it
+    // right.
+    fractionOnHandText(onHand) {
+        return `The quantity on hand, ${Number(onHand || 0).toLocaleString(undefined, { maximumFractionDigits: 4 })}, is not a whole number. An inventory adjustment can make it one.`;
+    },
+    // The item form's quantity boxes step by whole numbers for an item
+    // that takes whole quantities, and take any figure otherwise; the note
+    // about a count that is not whole shows only while it applies.
+    syncWholeQuantities(form) {
+        if (!form) return;
+        const box = form.allows_fractional_quantity;
+        const wholeOnly = !ItemsPage.companyAllowsFractions() || (box ? !box.checked : false);
+        for (const name of ['quantity_on_hand', 'reorder_point']) {
+            // a figure saved with a fraction keeps a box that takes it, so
+            // the form can be saved with the figure as it is
+            if (form[name]) form[name].step = wholeOnly && ItemsPage.isWhole(form[name].defaultValue) ? '1' : 'any';
+        }
+        const note = form.querySelector('#item-fraction-on-hand');
+        if (note) {
+            const onHand = form.quantity_on_hand ? form.quantity_on_hand.dataset.original : 0;
+            const show = wholeOnly && form.dataset.itemId && !ItemsPage.isWhole(onHand);
+            note.textContent = show ? ItemsPage.fractionOnHandText(onHand) : '';
+            note.hidden = !show;
+        }
+    },
+
     _matches(item, query) {
         const q = (query || '').trim().toLowerCase();
         return !q || `${item.name || ''} ${item.code || ''}`.toLowerCase().includes(q);
@@ -154,6 +197,7 @@ const ItemsPage = {
         let item = { name:'', code:'', item_type:'service', description:'', rate:0, cost:0,
             income_account_id:'', expense_account_id:'', is_taxable: TaxDefault.on(),
             allows_negative_price:false,
+            allows_fractional_quantity: ItemsPage.newItemsAllowFractions(),
             track_inventory:false, quantity_on_hand:0, reorder_point:0,
             asset_account_id:'', avg_cost:0 };
         if (id) item = await API.get(`/items/${id}`);
@@ -181,6 +225,7 @@ const ItemsPage = {
         const assetAccts = pickerAccounts(accounts, ['asset'], item.asset_account_id)
             .filter(a => !refusedAsset.has(Number(a.id)) || Number(a.id) === Number(item.asset_account_id));
         const acctLabel = a => accountLabel(a);
+        if (typeof CostCategories !== 'undefined') await CostCategories.load();
 
         // Phase 11 inventory only makes sense for tangible items.
         const trackable = ['product','material'].includes(item.item_type);
@@ -191,13 +236,13 @@ const ItemsPage = {
         const qtyEditableOnCreate = !id;
 
         openModal(id ? 'Edit Item' : 'New Item', `
-            <form id="item-form" onsubmit="ItemsPage.save(event, ${id})">
+            <form id="item-form" data-item-id="${id || ''}" onsubmit="ItemsPage.save(event, ${id})">
                 <div class="form-grid">
                     <div class="form-group"><label>Name *</label>
                         <input name="name" required maxlength="200" value="${escapeHtml(item.name)}"></div>
                     <div class="form-group"><label>Code</label>
                         <input name="code" maxlength="50" placeholder="Optional, e.g. 2x6-16" value="${escapeHtml(item.code || '')}"></div>
-                    <div class="form-group"><label>Type *</label>
+                    <div class="form-group"><label>Type * ${hint("What kind of thing the item is. <strong>Service</strong>: work sold at a price, such as a repair or a flat fee. <strong>Labor</strong>: time you bill, by the hour or the day. <strong>Product</strong>: goods you sell. <strong>Material</strong>: parts and supplies bought for a job or passed on to a customer. A product or a material can track inventory, and a product or a service can be a discount item. The type shows on the item reports and exports; the accounts are yours to choose below.", 'Type')}</label>
                         <select name="item_type" id="item-type-sel">
                             ${['service','product','material','labor'].map(t =>
                                 `<option value="${t}" ${item.item_type===t?'selected':''}>${t.charAt(0).toUpperCase()+t.slice(1)}</option>`).join('')}
@@ -218,12 +263,18 @@ const ItemsPage = {
                             <option value="">-- None --</option>
                             ${PurchaseAccounts.options(expenseAccts, item.expense_account_id)}
                         </select></div>
+                    ${typeof CostCategories === 'undefined' ? '' : CostCategories.fieldHtml('item-cost-category', item.cost_category_id, Terms.text('An invoice line on this item prints with the costs of this category: mileage or in-house printing, say. A job cost bought on it starts there too.'))}
                     <div class="form-group"><label>
                         <input type="checkbox" name="is_taxable" ${item.is_taxable?'checked':''}>
                         Taxable</label></div>
+                    ${typeof StripeInvoicing === 'undefined' ? '' : StripeInvoicing.itemFieldsHtml(item)}
                     <div class="form-group full-width" id="neg-price-group" style="${canDiscount ? '' : 'display:none;'}"><label>
                         <input type="checkbox" name="allows_negative_price" id="neg-price-chk" ${item.allows_negative_price ? 'checked' : ''}>
                         Discount or concession: may carry a negative price ${hint("A line on this item can be entered at a negative price on an invoice or sales receipt, and the amount comes off the item's income account. Every other item's price stays at zero or more; a refund belongs on a credit memo.", 'Discount or concession')}</label></div>
+                    ${ItemsPage.companyAllowsFractions() ? `<div class="form-group full-width" id="fractional-qty-group"><label>
+                        <input type="checkbox" name="allows_fractional_quantity" id="fractional-qty-chk" aria-describedby="item-fraction-on-hand" ${item.allows_fractional_quantity !== false ? 'checked' : ''}>
+                        Allow fractional quantities ${hint('Ticked, a line can carry part of this item, such as 2.5. Unticked, every quantity of it is a whole number, wherever it is entered. Quantities already saved are left as they are.', 'Allow fractional quantities')}</label>
+                        <div id="item-fraction-on-hand" class="field-note" role="status" style="font-size:11px; color:var(--text-warning); margin-top:4px;" hidden></div></div>` : `<div class="form-group full-width"><div id="item-fraction-on-hand" class="field-note" role="status" style="font-size:11px; color:var(--text-warning);" hidden></div></div>`}
                     ${id ? `<div class="form-group"><label>
                         <input type="checkbox" name="is_active" ${item.is_active !== false ? 'checked' : ''}>
                         Active ${hint('An inactive item stays on the documents that use it but is left out of every item picker.', 'Active')}</label></div>` : ''}
@@ -291,6 +342,11 @@ const ItemsPage = {
         };
         if (typeSel) typeSel.addEventListener('change', syncFieldset);
         if (trackChk) trackChk.addEventListener('change', syncFieldset);
+        // whole quantities (#1885): the quantity boxes follow the box
+        const itemForm = document.getElementById('item-form');
+        const fractionChk = document.getElementById('fractional-qty-chk');
+        if (fractionChk) fractionChk.addEventListener('change', () => ItemsPage.syncWholeQuantities(itemForm));
+        ItemsPage.syncWholeQuantities(itemForm);
     },
 
     async save(e, id) {
@@ -316,6 +372,14 @@ const ItemsPage = {
             asset_account_id: trackInv && form.asset_account_id && form.asset_account_id.value
                 ? parseInt(form.asset_account_id.value) : null,
         };
+        // only where the form shows the box (the company allows fractional
+        // quantities, #1885), so a save never changes what it cannot show
+        if (form.allows_fractional_quantity) data.allows_fractional_quantity = form.allows_fractional_quantity.checked;
+        // only when the form asked (Stripe Invoicing on), so a save never clears them
+        if (form.stripe_tax_code) data.stripe_tax_code = form.stripe_tax_code.value;
+        if (form.stripe_product_id) data.stripe_product_id = form.stripe_product_id.value;
+        // sent only where the form asks for it (#1206)
+        if (form.cost_category_id) data.cost_category_id = form.cost_category_id.value ? parseInt(form.cost_category_id.value) : null;
         // Active/inactive is an edit (a new item is active).
         if (id && form.is_active) data.is_active = form.is_active.checked;
         // Initial quantity is only settable on create — backend recomputes

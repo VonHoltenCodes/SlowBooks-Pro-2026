@@ -24,7 +24,7 @@ function load(settings, kind = 'business') {
         escapeHtml: s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]),
         toast: () => {},
         T: s => s,
-        Terms: { init: () => {}, text: s => s, isNonprofit: () => kind === 'nonprofit', isConstruction: () => kind === 'construction' },
+        Terms: { init: () => {}, text: s => s, isNonprofit: () => kind === 'nonprofit', isConstruction: () => kind === 'construction', isRealEstate: () => kind === 'real_estate', mode: kind },
         API: { get: async () => ({}) },
     };
     vm.createContext(ctx);
@@ -35,13 +35,14 @@ function load(settings, kind = 'business') {
     return ctx;
 }
 
+const OFF_UNTIL_ON = ['union_payroll', 'portal_timesheets', 'brokerage', 'property_management'];
 const OFF = (keys) => Object.fromEntries(keys.map(k => [`feature_${k}`, 'false']));
 
 test('every area is on by default, and on for a setting left out', () => {
     const { App } = load({});
-    // Union Payroll (#1654) is the one area off until turned on
-    for (const key of Object.keys(App.FEATURES)) assert.equal(App.featureOn(key), key !== 'union_payroll', key);
-    assert.equal(App.FEATURES.union_payroll.offByDefault, true);
+    // Union Payroll (#1654), Employee Timesheets (#1805), Brokerage (#1696) and Property Management (#1631) are off until turned on
+    for (const key of Object.keys(App.FEATURES)) assert.equal(App.featureOn(key), !OFF_UNTIL_ON.includes(key), key);
+    for (const key of OFF_UNTIL_ON) assert.equal(App.FEATURES[key].offByDefault, true);
     assert.equal(load({ feature_union_payroll: 'true' }).App.featureOn('union_payroll'), true);
     assert.equal(App.featureOn('no_such_area'), true);
     const { App: App2 } = load({ feature_budgets: 'true' });
@@ -52,9 +53,9 @@ test('the table names the switches the server has, each with its words', () => {
     const { App } = load({});
     const server = fs.readFileSync(path.join(ROOT, 'app/services/features.py'), 'utf8').replace(/\s+/g, ' ');
     const found = {};
-    // Feature("key", "Label"[, _kept("company type", "why" ...)][, on_by_default=False])
-    for (const m of server.matchAll(/Feature\( ?"([a-z_]+)", "([^"]+)",?( _kept\( ?"([a-z]+)",(?: "[^"]*")+,? ?\),?)?( on_by_default=False,?)? ?\)/g)) {
-        found[m[1]] = { label: m[2], kept: m[4] || '', offByDefault: !!m[5] };
+    // Feature("key", "Label"[, _kept("company type", "why" ...)][, on_by_default=False][, only_for="company type"])
+    for (const m of server.matchAll(/Feature\( ?"([a-z_]+)", "([^"]+)",?( _kept\( ?"([a-z]+)",(?: "[^"]*")+,? ?\),?)?( on_by_default=False,?)?(?: only_for="([a-z_]+)",?)? ?\)/g)) {
+        found[m[1]] = { label: m[2], kept: m[4] || '', offByDefault: !!m[5], only: m[6] || '' };
     }
     assert.deepEqual(Object.keys(found).sort(), Object.keys(App.FEATURES).sort());
     for (const [key, f] of Object.entries(App.FEATURES)) {
@@ -63,6 +64,7 @@ test('the table names the switches the server has, each with its words', () => {
         assert.equal(!!f.construction, found[key].kept === 'construction', key);
         assert.equal(!!f.nonprofit, found[key].kept === 'nonprofit', key);
         assert.equal(!!f.offByDefault, found[key].offByDefault, key);
+        assert.equal(f.only || '', found[key].only, key);
         assert.ok(f.hides && f.hides.endsWith('.'), key);
     }
 });
@@ -107,6 +109,39 @@ test('an area off: its pages, its Fast Rack buttons, its report cards and its se
     }
 });
 
+test('Brokerage is a real estate company\'s, once turned on (#1696)', () => {
+    const on = { feature_brokerage: 'true' };
+    for (const kind of ['business', 'nonprofit', 'construction']) {
+        const { App, FastRack } = load(on, kind);
+        assert.equal(App.featureOn('brokerage'), false, kind);
+        for (const id of ['brokerage_deals', 'brokerage_agents', 'brokerage_plans', 'brokerage_trust', 'new_deal']) assert.equal(FastRack.allowed(FastRack.byId(id)), false, `${kind} ${id}`);
+    }
+    assert.equal(load({}, 'real_estate').App.featureOn('brokerage'), false);
+    const { App, FastRack } = load(on, 'real_estate');
+    assert.equal(App.featureOn('brokerage'), true);
+    assert.equal(FastRack.allowed(FastRack.byId('new_deal')), true);
+    App.role = 'bookkeeper';
+    assert.equal(FastRack.allowed(FastRack.byId('new_deal')), false);
+    assert.equal(FastRack.allowed(FastRack.byId('brokerage_deals')), false);
+});
+
+test('Property Management is a real estate company\'s too, apart from Brokerage (#1631)', () => {
+    const on = { feature_property_management: 'true' };
+    const ids = ['leases', 'rent_roll', 'new_lease'];
+    for (const kind of ['business', 'nonprofit', 'construction']) {
+        const { App, FastRack } = load(on, kind);
+        assert.equal(App.featureOn('property_management'), false, kind);
+        for (const id of ids) assert.equal(FastRack.allowed(FastRack.byId(id)), false, `${kind} ${id}`);
+    }
+    // the other area's switch does not turn it on
+    assert.equal(load({ feature_brokerage: 'true' }, 'real_estate').App.featureOn('property_management'), false);
+    const { App, FastRack } = load(on, 'real_estate');
+    assert.equal(App.featureOn('property_management'), true);
+    assert.equal(App.featureOn('brokerage'), false);
+    App.role = 'bookkeeper';
+    for (const id of ids) assert.equal(FastRack.allowed(FastRack.byId(id)), true, id);
+});
+
 test('a construction company keeps its contractor areas, whatever is stored', () => {
     const settings = OFF(['estimates', 'purchase_orders', 'payroll', 'budgets']);
     const { App, FastRack } = load(settings, 'construction');
@@ -149,11 +184,20 @@ test('the sidebar leaves out an area off, and shows it again when it is back on'
     }
     for (const p of ['hr-tax-forms', 'reseller-permits', 'estimates', 'budgets', 'customers']) assert.equal(shown[p], false, p);
     // Union Payroll (#1654) is off until turned on
+    const brokerage = ['brokerage-deals', 'brokerage-agents', 'brokerage-plans', 'brokerage-trust'];
+    const leases = ['leases', 'rent-roll'];
     shown = sidebarWith(ctx, {});
     assert.equal(shown['hr-union'], true);
-    assert.ok(Object.entries(shown).every(([p, h]) => h === (p === 'hr-union')));
+    assert.ok(Object.entries(shown).every(([p, h]) => h === ['hr-union', ...brokerage, ...leases].includes(p)));
     shown = sidebarWith(ctx, { feature_union_payroll: 'true' });
-    assert.ok(Object.values(shown).every(h => h === false));
+    // the brokerage pages are a real estate company's (#1696), and the leases (#1631)
+    assert.ok(Object.entries(shown).every(([p, h]) => h === [...brokerage, ...leases].includes(p)));
+    shown = sidebarWith(load({}, 'real_estate'), { feature_brokerage: 'true' });
+    assert.ok(brokerage.every(p => shown[p] === false));
+    assert.ok(leases.every(p => shown[p] === true));
+    shown = sidebarWith(load({}, 'real_estate'), { feature_property_management: 'true' });
+    assert.ok(brokerage.every(p => shown[p] === true));
+    assert.ok(leases.every(p => shown[p] === false));
 });
 
 test('a turned-off page says so, with Settings for an administrator only', () => {
@@ -172,7 +216,7 @@ test('a turned-off page says so, with Settings for an administrator only', () =>
 test('the router guards an area off by any address, a posting\'s own address excepted', () => {
     const app = read('app.js');
     const guard = app.slice(app.indexOf('const offArea ='), app.indexOf('// Payroll and HR are the administrator'));
-    assert.match(guard, /route\.document \? null : App\.featureOfPage\(route\.page, true\)/);
+    assert.match(guard, /route\.document \|\| route\.posting \? null : App\.featureOfPage\(route\.page, true\)/);
     assert.match(guard, /_featureOffHtml\(route\.label/);
 });
 
@@ -228,11 +272,15 @@ test('the Settings page draws one box per area, ticked while it shows', () => {
     vm.runInContext(`const SettingsPage = {\n${body}\n};\nthis.SettingsPage = SettingsPage;`, ctx);
     const { SettingsPage } = ctx;
     const html = SettingsPage._featureSwitches({ feature_budgets: 'false' });
-    for (const [key, f] of Object.entries(ctx.App.FEATURES)) {
+    // Brokerage (#1696) and Property Management (#1631) are offered to a real estate company only
+    assert.doesNotMatch(html, /feature-brokerage|feature-property_management/);
+    assert.match(SettingsPage._featureSwitches({ company_type: 'real_estate' }), /<input type="checkbox" id="feature-property_management"/);
+    assert.match(SettingsPage._featureSwitches({ company_type: 'real_estate' }), /<input type="checkbox" id="feature-brokerage"/);
+    for (const [key, f] of Object.entries(ctx.App.FEATURES).filter(([, f]) => !f.only)) {
         const box = html.match(new RegExp(`<input type="checkbox" id="feature-${key}"[^>]*>`))[0];
         assert.match(box, new RegExp(`name="${f.setting}"`));
         assert.match(box, /data-bool/);
-        assert.equal(/ checked /.test(box), key !== 'budgets' && key !== 'union_payroll', key);
+        assert.equal(/ checked /.test(box), key !== 'budgets' && !OFF_UNTIL_ON.includes(key), key);
         assert.doesNotMatch(box, /disabled/);
     }
     // a construction company's contractor areas are ticked and locked

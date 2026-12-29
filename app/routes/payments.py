@@ -6,7 +6,7 @@
 from contextlib import contextmanager
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.services.donor_documents import an_invoice
@@ -14,17 +14,29 @@ from app.services.terminology import said, terms_from_db
 from app.database import get_db
 from app.routes._helpers import clamp_pagination
 from app.models.accounts import Account
-from app.models.payments import Payment, PaymentAllocation
+from app.models.payments import (
+    Payment,
+    PaymentAllocation,
+    PaymentLedgerApplication,
+)
 from app.models.invoices import Invoice, InvoiceStatus
+from app.services.draft_invoices import refuse_if_draft
 from app.models.contacts import Customer
+from app.services.stripe_invoicing import refuse_payment
 from app.services.sub_customers import pays_for, refuse_unless_pays_for
-from app.models.transactions import Transaction
+from app.models.transactions import Transaction, TransactionLine
 from app.schemas.payments import (
     PaymentApply,
     PaymentCreate,
     PaymentDiscountAdd,
     PaymentDiscountResponse,
     PaymentResponse,
+)
+from app.schemas.customer_refunds import (
+    CreditRefundCreate,
+    CreditRefundOut,
+    PaymentReturnCreate,
+    PaymentReturnOut,
 )
 from app.services.accounting import (
     _q,
@@ -44,8 +56,15 @@ from app.services.payments.clearing import (
     existing_clearing_account,
     is_fee_line,
 )
-from app.services import cash_basis, processing_fees, request_keys
+from app.services import (
+    customer_refunds,
+    ledger_applications,
+    processing_fees,
+    request_keys,
+    returned_checks,
+)
 from app.services.audit import _actor
+from app.services.stored_figures import settled
 from app.schemas.common import BIGINT_MAX
 
 router = APIRouter(prefix="/api/payments", tags=["payments"])
@@ -84,10 +103,18 @@ def _all_or_nothing(rows: int, what: str):
         raise
 
 
-def _response(payment: Payment, customer_name: str = None) -> PaymentResponse:
+def _response(
+    payment: Payment,
+    customer_name: str = None,
+    refunds: list = None,
+    returned=None,
+    unapplied: Decimal = None,
+) -> PaymentResponse:
     """The payment as the screens read it: allocations by invoice NUMBER,
-    and how much of it is not applied to any invoice yet (a credit the
-    customer holds). Callers eager-load .allocations and their invoices."""
+    and how much of it is not applied to any invoice or journal line yet (a
+    credit the customer holds). Callers eager-load .allocations and their
+    invoices; a list passes each payment's `refunds`, its return and what is
+    left of it, read for the page at once."""
     from sqlalchemy.orm import object_session
 
     from app.services import early_pay_discounts
@@ -103,12 +130,25 @@ def _response(payment: Payment, customer_name: str = None) -> PaymentResponse:
             a.can_take_discount = early_pay_discounts.can_take_discount(
                 db, model.invoice, "invoice", payment, bool(model.from_remainder)
             )
-    applied = sum((Decimal(str(a.amount)) for a in payment.allocations), Decimal("0"))
-    resp.unapplied = (
-        Decimal("0")
-        if payment.is_voided
-        else max(_q(Decimal(str(payment.amount)) - applied), Decimal("0"))
-    )
+    if refunds is None:
+        refunds = (
+            customer_refunds.live_refunds(
+                db, customer_refunds.PAYMENT_REFUND, [payment.id]
+            )
+            if db is not None
+            else []
+        )
+        if db is not None:
+            returned = returned_checks.live_return(db, payment.id)
+    if returned is not None:
+        resp.returned = PaymentReturnOut.model_validate(returned)
+        for a in resp.allocations:
+            a.can_take_discount = False
+    resp.refunds = [CreditRefundOut.model_validate(r) for r in refunds]
+    resp.refunded = sum((r.amount for r in refunds), Decimal("0"))
+    if unapplied is None and db is not None:
+        unapplied = customer_refunds.payment_credit(db, payment)
+    resp.unapplied = max(unapplied or Decimal("0"), Decimal("0"))
     if customer_name is None and payment.customer:
         customer_name = payment.customer.name
     resp.customer_name = customer_name
@@ -174,6 +214,9 @@ def list_payments(
     q = db.query(Payment).options(
         joinedload(Payment.customer),
         selectinload(Payment.allocations).joinedload(PaymentAllocation.invoice),
+        selectinload(Payment.ledger_applications)
+        .joinedload(PaymentLedgerApplication.line)
+        .joinedload(TransactionLine.transaction),
     )
     if customer_id:
         q = q.filter(Payment.customer_id == customer_id)
@@ -183,7 +226,22 @@ def list_payments(
         .limit(limit)
         .all()
     )
-    return [_response(p) for p in payments]
+    refunds: dict[int, list] = {}
+    for r in customer_refunds.live_refunds(
+        db, customer_refunds.PAYMENT_REFUND, [p.id for p in payments]
+    ):
+        refunds.setdefault(r.document_id, []).append(r)
+    returns = returned_checks.live_returns(db, [p.id for p in payments])
+    left = ledger_applications.unapplied(db, [p.id for p in payments])
+    return [
+        _response(
+            p,
+            refunds=refunds.get(p.id, []),
+            returned=returns.get(p.id),
+            unapplied=left.get(p.id, Decimal("0")),
+        )
+        for p in payments
+    ]
 
 
 @router.get("/{payment_id}", response_model=PaymentResponse)
@@ -242,7 +300,8 @@ def create_payment(
 
     # Reject non-positive amounts at the boundary; otherwise create_journal_entry
     # raises ValueError on the AR/bank line, which the framework surfaces as a
-    # 500. Refunds belong in a credit memo, not a negative-amount payment.
+    # 500. Money going back to the customer is a refund of the credit they
+    # hold (#1840), not a negative payment.
     from app.services.currency import (
         document_currency,
         fx_gain_loss_account_id,
@@ -256,7 +315,11 @@ def create_payment(
     if data.amount <= 0:
         raise HTTPException(
             status_code=400,
-            detail="Payment amount must be positive; use a credit memo for refunds",
+            detail=(
+                "Payment amount must be positive. To pay a customer back, open "
+                "the payment or credit memo that holds their credit and choose "
+                "Refund."
+            ),
         )
     # The early-payment discounts the customer took (#664): a discount
     # comes with a payment on its invoice, said by the invoice's number.
@@ -296,6 +359,9 @@ def create_payment(
     alloc_total = sum(a.amount for a in data.allocations)
     if alloc_total > data.amount:
         raise HTTPException(status_code=400, detail="Allocations exceed payment amount")
+    ledger_applications.refuse_over_amount(
+        data.amount, alloc_total, data.ledger_applications
+    )
     # Deposit To a customer deposit or retainer account (#1237): applied in
     # full, and no more than the account holds unless the request says so;
     # any other account as before
@@ -331,6 +397,7 @@ def create_payment(
                 raise HTTPException(
                     status_code=404, detail=f"Invoice {alloc_data.invoice_id} not found"
                 )
+            refuse_if_draft(db, invoice)
             # The payer's own invoice, or one of a sub-customer billed with
             # it (#638): a property's payment pays its tenants' invoices.
             if not pays_for(db, data.customer_id, invoice):
@@ -371,6 +438,7 @@ def create_payment(
     # Apply allocations to the invoices locked and validated above.
     with _all_or_nothing(len(data.allocations), not_recorded):
         for alloc_data, invoice in zip(data.allocations, allocated_invoices):
+            refuse_payment(db, invoice)
             if alloc_data.amount > invoice.balance_due:
                 raise HTTPException(
                     status_code=400,
@@ -432,9 +500,7 @@ def create_payment(
                 amount=alloc_data.amount,
             )
             db.add(alloc)
-
-            invoice.amount_paid += alloc_data.amount
-            invoice.balance_due -= alloc_data.amount
+            settled(db, invoice)
             # Only an exact zero is PAID; a negative balance means something
             # over-applied — surface it rather than masking corruption as PAID.
             if invoice.balance_due < 0:
@@ -446,11 +512,6 @@ def create_payment(
                         invoice.invoice_number,
                     ),
                 )
-            invoice.status = (
-                InvoiceStatus.PAID
-                if invoice.balance_due == 0
-                else InvoiceStatus.PARTIAL
-            )
             if discount > 0:
                 early_pay_discounts.refuse_foreign(
                     invoice,
@@ -488,7 +549,7 @@ def create_payment(
         unallocated = Decimal(str(data.amount)) - Decimal(str(alloc_total))
         ar_home = sum(ar_home_credits, Decimal("0")) + to_home(unallocated, pay_rate)
         # The payment's class (#686) goes on its own lines, not the
-        # header: the cash-basis lines below keep the invoices' classes.
+        # header: the cash basis keeps the invoices' classes.
         journal_lines = [
             {
                 "account_id": deposit_id,
@@ -528,16 +589,6 @@ def create_payment(
                     "class_id": payment.class_id,
                 }
             )
-        # The cash-basis reading of this payment (#483): the invoices'
-        # income, tax and cost lines prorated by what was applied, the
-        # remainder as unapplied cash income, balanced on A/R.
-        journal_lines += cash_basis.customer_payment_cash_lines(
-            db,
-            ar_id,
-            list(zip(allocated_invoices, ar_home_credits)),
-            to_home(unallocated, pay_rate),
-            f"Payment from {customer.name}",
-        )
         txn = create_journal_entry(
             db,
             data.date,
@@ -550,6 +601,8 @@ def create_payment(
         payment.transaction_id = txn.id
 
     db.flush()
+    # and the journal lines it settles (#1288): nothing more posts
+    ledger_applications.apply(db, payment, data.ledger_applications)
     db.refresh(payment)
     resp = _response(payment, customer.name)
     request_keys.finish(db, replay, 201, resp.model_dump(mode="json"), response)
@@ -561,7 +614,8 @@ def create_payment(
 def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get_db)):
     """Apply the unapplied part of an earlier payment — an overpayment, a
     prepayment, or a payment recorded without choosing invoices — to the
-    same customer's open invoices.
+    same customer's open invoices, or to journal lines on Accounts Receivable
+    that name the customer (`ledger_applications`, #1288).
 
     Before this there was no way to: the credit sat on account 1100 while
     every invoice still read unpaid (explore 2.17.3, macbase1 F12). Moving
@@ -577,7 +631,9 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
     )
 
     # Lock the payment for the read-check-write, as the void does: two
-    # applies at once must not both spend the same remainder.
+    # applies at once, or an apply and a refund, must not both spend the
+    # same remainder.
+    _claim(db, Payment, payment_id, "change to")
     payment = (
         db.query(Payment).filter(Payment.id == payment_id).with_for_update().first()
     )
@@ -591,6 +647,7 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
         raise HTTPException(
             status_code=400, detail="Allocation amounts must be positive"
         )
+    ledger_applications.refuse_not_positive(data.ledger_applications)
     if any(a.discount for a in data.allocations):
         raise HTTPException(
             status_code=400,
@@ -599,9 +656,10 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
                 "received, not when its remainder is applied."
             ),
         )
-    applied = sum((Decimal(str(a.amount)) for a in payment.allocations), Decimal("0"))
-    unapplied = _q(Decimal(str(payment.amount)) - applied)
+    returned_checks.refuse_if_returned(db, payment.id, "applied")
+    unapplied = customer_refunds.payment_credit(db, payment)
     wanted = _q(sum((Decimal(str(a.amount)) for a in data.allocations), Decimal("0")))
+    wanted += ledger_applications.asked_total(data.ledger_applications)
     if wanted > unapplied:
         raise HTTPException(
             status_code=400,
@@ -615,8 +673,8 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
     pay_rate = Decimal(str(payment.exchange_rate or 1))
     fx_home = Decimal("0")  # A/R still to relieve (+) or over-relieved (−)
     latest = payment.date
-    applied_now: list[tuple] = []  # (invoice, home amount) for the cash basis
-    with _all_or_nothing(len(data.allocations), "Nothing was applied."):
+    rows = len(data.allocations) + len(data.ledger_applications)
+    with _all_or_nothing(rows, "Nothing was applied."):
         for alloc_data in data.allocations:
             invoice = (
                 db.query(Invoice)
@@ -631,6 +689,8 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
             # A payment pays its own customer's invoices only (#189), and
             # those of a sub-customer billed with it (#638).
             refuse_unless_pays_for(db, payment.customer_id, invoice, "payment")
+            refuse_if_draft(db, invoice)
+            refuse_payment(db, invoice)
             if invoice.status == InvoiceStatus.VOID:
                 raise HTTPException(
                     status_code=400,
@@ -670,9 +730,6 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
             fx_home += to_home(
                 amount, Decimal(str(invoice.exchange_rate or 1))
             ) - to_home(amount, pay_rate)
-            applied_now.append(
-                (invoice, to_home(amount, Decimal(str(invoice.exchange_rate or 1))))
-            )
             latest = max(latest, invoice.date)
             db.add(
                 PaymentAllocation(
@@ -682,13 +739,8 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
                     from_remainder=True,
                 )
             )
-            invoice.amount_paid += amount
-            invoice.balance_due -= amount
-            invoice.status = (
-                InvoiceStatus.PAID
-                if invoice.balance_due == 0
-                else InvoiceStatus.PARTIAL
-            )
+            settled(db, invoice)
+        ledger_applications.apply(db, payment, data.ledger_applications)
 
     if fx_home != 0:
         customer = db.query(Customer).filter(Customer.id == payment.customer_id).first()
@@ -722,11 +774,6 @@ def apply_payment(payment_id: int, data: PaymentApply, db: Session = Depends(get
             source_id=payment.id,
             reference=payment.reference or payment.check_number or "",
         )
-
-    # The cash basis (#483): the remainder was Unapplied Cash Payment
-    # Income on the payment's date; now that it pays these invoices, move
-    # it to their income. Cash lines only — the accrual reading sees nothing.
-    _reclass_unapplied(db, payment, applied_now)
 
     db.commit()
     db.refresh(payment)
@@ -784,6 +831,7 @@ def add_discount(
         raise HTTPException(
             status_code=400, detail="This payment is void, so no discount goes with it."
         )
+    returned_checks.refuse_if_returned(db, payment.id, "given a discount")
     check_closing_date(db, payment.date)
     # A discount of zero or less can't be taken; say so before the account
     # check, which otherwise advised leaving out the required account (#665).
@@ -802,6 +850,8 @@ def add_discount(
     )
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
+    refuse_if_draft(db, invoice, "be given a discount")
+    refuse_payment(db, invoice)
     number = invoice.invoice_number
     on_it = [a for a in payment.allocations if a.invoice_id == invoice.id]
     paid = next((a for a in on_it if not a.from_remainder), None)
@@ -864,28 +914,15 @@ def add_discount(
     return resp
 
 
-def _claim(db: Session, model, row_id: int) -> None:
-    """Write the row before anything is read (#665). On SQLite the write
-    opens the transaction and takes the database's write lock, so a second
-    request waits here for the first to commit and reads what it posted;
-    on PostgreSQL it is the row's lock. The value is left as it was."""
-    from sqlalchemy.exc import OperationalError
-
-    try:
-        db.query(model).filter(model.id == row_id).update(
-            {model.discount_override: model.discount_override},
-            synchronize_session=False,
-        )
-    except OperationalError as e:
-        if "locked" in str(e.orig).lower():
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    "Another discount on this payment is being saved; try "
-                    "again in a moment."
-                ),
-            ) from e
-        raise
+def _claim(db: Session, model, row_id: int, saving: str = "discount on") -> None:
+    """Hold the row before anything is read (#665), so two requests can't
+    both act on what it said a moment ago."""
+    customer_refunds.claim(
+        db,
+        model,
+        row_id,
+        f"Another {saving} this payment is being saved; try again in a moment.",
+    )
 
 
 def _paid_out_warning(db, lines, provider) -> str | None:
@@ -913,26 +950,96 @@ def _paid_out_warning(db, lines, provider) -> str | None:
     )
 
 
-def _reclass_unapplied(db: Session, payment: Payment, applied) -> None:
-    """Move the applied part of the remainder from Unapplied Cash Payment
-    Income to the invoices' income, as cash lines appended to the payment's
-    own entry (#483): the cash was in hand on the payment's date, the
-    period's cash-basis net income does not change, only the account, and
-    the void reverses the entry whole."""
-    if not applied or not payment.transaction_id:
-        return
-    txn = db.get(Transaction, payment.transaction_id)
-    if txn is None:
-        return
-    customer = db.query(Customer).filter(Customer.id == payment.customer_id).first()
-    cname = customer.name if customer else "customer"
-    ar_id = get_ar_account_id(db)
-    lines = []
-    for invoice, home in applied:
-        lines += cash_basis.apply_reclass_lines(
-            db, ar_id, invoice, home, f"Payment from {cname} applied"
-        )
-    cash_basis.append_cash_lines(db, txn, lines)
+@router.post("/{payment_id}/refund", response_model=PaymentResponse, status_code=201)
+def refund_payment(
+    payment_id: int = Path(ge=1, le=BIGINT_MAX),
+    data: CreditRefundCreate = ...,
+    allow_duplicate_check_number: bool = Query(False),
+    request: Request = None,
+    response: Response = None,
+    db: Session = Depends(get_db),
+):
+    """Pay the customer back the part of a payment not applied to an invoice
+    (#1840), all of it or some: Accounts Receivable is debited and the bank or
+    card account credited, dated the day the money went out."""
+    replay = request_keys.reserve(
+        db,
+        request,
+        f"POST /api/payments/{payment_id}/refund",
+        data.model_dump(),
+        _actor(db),
+    )
+    if replay is not None and not isinstance(replay, request_keys.Reservation):
+        return replay
+    customer_refunds.post_refund(
+        db,
+        customer_refunds.PAYMENT_REFUND,
+        payment_id,
+        data,
+        allow_duplicate_check_number,
+    )
+    resp = _response(db.get(Payment, payment_id))
+    request_keys.finish(db, replay, 201, resp.model_dump(mode="json"), response)
+    db.commit()
+    return resp
+
+
+@router.post("/{payment_id}/refunds/{refund_id}/void", response_model=PaymentResponse)
+def void_payment_refund(
+    payment_id: int = Path(ge=1, le=BIGINT_MAX),
+    refund_id: int = Path(ge=1, le=BIGINT_MAX),
+    db: Session = Depends(get_db),
+):
+    """Void a refund: its entry is reversed and the credit is the customer's
+    again."""
+    customer_refunds.void_refund(
+        db, customer_refunds.PAYMENT_REFUND, payment_id, refund_id
+    )
+    resp = _response(db.get(Payment, payment_id))
+    db.commit()
+    return resp
+
+
+@router.post("/{payment_id}/return", response_model=PaymentResponse, status_code=201)
+def return_payment(
+    payment_id: int = Path(ge=1, le=BIGINT_MAX),
+    data: PaymentReturnCreate = ...,
+    request: Request = None,
+    response: Response = None,
+    db: Session = Depends(get_db),
+):
+    """The bank returned a payment (#1841): the bank account it was deposited
+    to goes down by its amount on the day given, and the invoices it paid are
+    owed again. The payment and its deposit stay as they were. With `bank_fee`,
+    what the bank charged goes in the same entry; with `customer_fee`, the
+    customer gets an invoice for it."""
+    replay = request_keys.reserve(
+        db,
+        request,
+        f"POST /api/payments/{payment_id}/return",
+        data.model_dump(),
+        _actor(db),
+    )
+    if replay is not None and not isinstance(replay, request_keys.Reservation):
+        return replay
+    returned_checks.post_return(db, payment_id, data)
+    resp = _response(db.get(Payment, payment_id))
+    request_keys.finish(db, replay, 201, resp.model_dump(mode="json"), response)
+    db.commit()
+    return resp
+
+
+@router.post("/{payment_id}/return/void", response_model=PaymentResponse)
+def void_payment_return(
+    payment_id: int = Path(ge=1, le=BIGINT_MAX), db: Session = Depends(get_db)
+):
+    """Void a return recorded by mistake: its entry is reversed, the invoices
+    are paid again, and an unpaid invoice for the customer's fee is voided."""
+    notice = returned_checks.void_return(db, payment_id)
+    resp = _response(db.get(Payment, payment_id))
+    resp.notice = notice
+    db.commit()
+    return resp
 
 
 @router.post("/{payment_id}/void", response_model=PaymentResponse)
@@ -978,7 +1085,9 @@ def void_payment_unchecked(
     `commit=False` the work is flushed and left for the caller to commit, so
     it can be undone with the caller's."""
     # Row-lock the payment so two concurrent voids can't both pass the
-    # is_voided guard and post duplicate reversing JEs.
+    # is_voided guard and post duplicate reversing JEs, and a refund saved
+    # meanwhile is seen.
+    _claim(db, Payment, payment_id)
     payment = (
         db.query(Payment).filter(Payment.id == payment_id).with_for_update().first()
     )
@@ -986,6 +1095,10 @@ def void_payment_unchecked(
         raise HTTPException(status_code=404, detail="Payment not found")
     if payment.is_voided:
         raise HTTPException(status_code=400, detail="Payment already voided")
+    customer_refunds.refuse_if_refunded(
+        db, customer_refunds.PAYMENT_REFUND, payment.id, "voided or changed"
+    )
+    returned_checks.refuse_if_returned(db, payment.id, "voided or changed")
     payer = payment.customer.name if payment.customer else None
     check_closing_date(
         db,
@@ -1039,6 +1152,7 @@ def void_payment_unchecked(
                 "description": void_line_memo(ol.description),
                 "class_id": ol.class_id,
                 "job_id": ol.job_id,
+                "customer_id": ol.customer_id,
                 "cost_code_id": ol.cost_code_id,
                 "cost_type": ol.cost_type,
                 "function": ol.function,
@@ -1090,27 +1204,22 @@ def void_payment_unchecked(
 
     void_customer_discounts(db, payment)
 
-    # Reverse invoice allocations. Lock each invoice row so a concurrent
-    # create_payment / second void can't race the read-modify-write of
-    # amount_paid and balance_due.
-    for alloc in payment.allocations:
-        invoice = (
-            db.query(Invoice)
+    # The journal lines it settled (#1288) are open again with it: an
+    # application counts while its payment stands.
+    # The invoices it paid are owed again. Each is locked first, so a payment
+    # being entered on one at the same moment waits and reads what this left.
+    invoices = [
+        invoice
+        for alloc in payment.allocations
+        if (
+            invoice := db.query(Invoice)
             .filter(Invoice.id == alloc.invoice_id)
             .with_for_update()
             .first()
         )
-        if invoice:
-            invoice.amount_paid -= alloc.amount
-            invoice.balance_due += alloc.amount
-            if invoice.balance_due >= invoice.total:
-                invoice.status = InvoiceStatus.SENT
-            elif invoice.amount_paid > 0:
-                invoice.status = InvoiceStatus.PARTIAL
-            else:
-                invoice.status = InvoiceStatus.SENT
-
+    ]
     payment.is_voided = True
+    settled(db, *invoices)
     if commit:
         db.commit()
     else:

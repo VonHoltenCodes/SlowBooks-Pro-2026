@@ -143,3 +143,21 @@ def test_a_1099_type_is_cleared_when_the_vendor_is_not_a_1099_vendor(client):
         json={"is_1099_vendor": True, "vendor_1099_type": "MISC"},
     )
     assert r.json()["vendor_1099_type"] == "MISC"
+
+
+def test_the_1099_nec_names_box_1a_from_2026_and_box_1_before(
+    client, vendors, monkeypatch
+):
+    """The December 2026 revision of Form 1099-NEC, first used for 2026,
+    reports nonemployee compensation in Box 1a."""
+    from app.services import form_1099
+
+    monkeypatch.setattr(form_1099, "render_pdf", lambda html, **kw: html.encode())
+    nec = vendors[0]
+    now = client.get(f"/api/tax-forms/1099/{nec['id']}/pdf?year=2026")
+    assert now.status_code == 200, now.text
+    assert "Box 1a &mdash; Nonemployee Compensation" in now.text
+    before = client.get(f"/api/tax-forms/1099/{nec['id']}/pdf?year=2025")
+    assert before.status_code == 200, before.text
+    assert "Box 1 &mdash; Nonemployee Compensation" in before.text
+    assert form_1099.nec_box(2025) == "1" and form_1099.nec_box(2027) == "1a"

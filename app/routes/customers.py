@@ -27,6 +27,7 @@ from app.services.contacts import (
     send_addresses,
 )
 from app.services.sub_customers import (
+    billed_balance,
     check_parent,
     likely_duplicates,
     refuse_inactivating_a_parent,
@@ -103,7 +104,11 @@ def _tree_order(customers: list[Customer]) -> list[Customer]:
 
 
 def _response(db: Session, customer: Customer) -> CustomerResponse:
-    return _responses(db, [customer])[0]
+    """One customer, with the balance as of today beside the balance: the two
+    differ when a document is dated ahead, and the page says so (#1843)."""
+    resp = _responses(db, [customer])[0]
+    resp.balance_today = billed_balance(db, customer.id, as_of=date.today())
+    return resp
 
 
 @router.get("", response_model=list[CustomerResponse])
@@ -319,6 +324,20 @@ def customer_credits(customer_id: int, db: Session = Depends(get_db)):
         "total": float(total),
         "credits": credits,
     }
+
+
+@router.get("/{customer_id}/account-history")
+def customer_account_history(customer_id: int, db: Session = Depends(get_db)):
+    """The customer's account in date order (#1391): each invoice, sales
+    receipt, payment, credit memo, refund and returned check, and each
+    journal line on Accounts Receivable that names the customer, with its
+    amount (what lowers the balance is negative) and the balance after it.
+    A parent's includes the sub-customers billed with it; voided documents
+    are left out. `kind` and `document_id` name the document a row opens. In
+    home currency."""
+    from app.services.customer_history import account_history
+
+    return account_history(db, get_or_404(db, Customer, customer_id))
 
 
 @router.get("/{customer_id}/contacts", response_model=list[ContactResponse])

@@ -11,8 +11,8 @@ from sqlalchemy import func as sqlfunc
 
 from app.database import get_db
 from app.services.accounting import _q, taxable_subtotal
-from app.models.accounts import Account
-from app.models.invoices import Invoice, InvoiceStatus
+from app.models.accounts import Account, AccountType
+from app.models.invoices import INVOICE_NOT_POSTED, Invoice, InvoiceStatus
 from app.models.contacts import Vendor
 from app.routes.reports._router import router
 from app.services.payment_terms import document_due_date
@@ -26,6 +26,49 @@ _BASIS_QUERY = Query(
 )
 
 
+class _StripeTax:
+    """The sales Stripe Tax worked the tax out of (#1692): the taxable amount
+    is the one Stripe taxed, not the lines ticked here, and there is no rate
+    of ours to show."""
+
+    MARK = "Stripe Tax"
+
+    def __init__(self, db: Session):
+        from app.models.stripe_invoices import (
+            IN_THE_BOOKS,
+            StripeInvoice,
+            StripeInvoiceCredit,
+        )
+
+        self.invoices = dict(
+            db.query(StripeInvoice.invoice_id, StripeInvoice.stripe_taxable).filter(
+                StripeInvoice.state.in_(IN_THE_BOOKS)
+            )
+        )
+        self.memos = dict(
+            db.query(
+                StripeInvoiceCredit.credit_memo_id, StripeInvoiceCredit.taxable
+            ).filter(StripeInvoiceCredit.taxable.is_not(None))
+        )
+
+    def _found(self, kind: str) -> dict:
+        return self.invoices if kind == "invoice" else self.memos
+
+    def taxable(self, kind: str, doc, lines) -> Decimal:
+        """What was taxed of the document, when it carries tax."""
+        amount = self._found(kind).get(doc.id)
+        return taxable_subtotal(lines) if amount is None else _q(amount)
+
+    def cells(self, kind: str, doc, taxable) -> dict:
+        """The row's rate, and who worked the tax out when it was not us."""
+        if doc.id in self._found(kind):
+            return {"tax_rate": None, "tax_worked_out_by": self.MARK}
+        return {
+            "tax_rate": float(doc.tax_rate or 0) if taxable else None,
+            "tax_worked_out_by": None,
+        }
+
+
 class SalesTaxPaymentRequest(StrictModel):
     # `dt_date`, not `date`: inside the class body the field named `date`
     # shadows the type, so `Optional[date]` became `Optional[None]` and every
@@ -35,6 +78,11 @@ class SalesTaxPaymentRequest(StrictModel):
     pay_from_account_id: int
     check_number: Optional[str] = ""
     reference: Optional[str] = None
+    # The part of the tax an agency lets the seller keep for collecting it
+    # (#1830): it clears from Sales Tax Payable with the payment and lands in
+    # the income account named, so the payable does not keep it forever.
+    collection_allowance: Optional[WholeCents("A collection allowance")] = None
+    allowance_account_id: Optional[int] = None
 
 
 @router.get("/sales-tax")
@@ -60,24 +108,27 @@ def sales_tax_report(
     if basis == "cash":
         return _sales_tax_cash(db, start_date, end_date)
 
-    # Eager loads avoid an N+1 on .customer / .lines in the loops below.
-    from sqlalchemy.orm import joinedload, selectinload
+    # Eager load avoids an N+1 on .customer in the loops below. Lines are
+    # not loaded with the documents: only a document that charges tax needs
+    # them (for its taxable base), so they are fetched for those alone below.
+    from sqlalchemy.orm import joinedload
 
-    from app.models.credit_memos import CreditMemo, CreditMemoStatus
+    from app.models.credit_memos import CreditMemo, CreditMemoLine, CreditMemoStatus
+    from app.models.invoices import InvoiceLine
     from app.services.currency import to_home
 
     invoices = (
         db.query(Invoice)
-        .options(joinedload(Invoice.customer), selectinload(Invoice.lines))
+        .options(joinedload(Invoice.customer))
         .filter(Invoice.date >= start_date, Invoice.date <= end_date)
-        .filter(Invoice.status != InvoiceStatus.VOID)
+        .filter(Invoice.status.notin_(INVOICE_NOT_POSTED))
         .all()
     )
     # A write-off forgives a balance to Bad Debt; it returns no goods and
     # carries no tax, so it is not a sale reversed.
     memos = (
         db.query(CreditMemo)
-        .options(joinedload(CreditMemo.customer), selectinload(CreditMemo.lines))
+        .options(joinedload(CreditMemo.customer))
         .filter(CreditMemo.date >= start_date, CreditMemo.date <= end_date)
         .filter(CreditMemo.status != CreditMemoStatus.VOID)
         .filter(CreditMemo.is_write_off.isnot(True))
@@ -86,6 +137,30 @@ def sales_tax_report(
         .all()
     )
 
+    def _lines_of(model, fk, ids):
+        out: dict[int, list] = {}
+        ids = list(ids)
+        for i in range(0, len(ids), 5000):
+            for ln in db.query(model).filter(fk.in_(ids[i : i + 5000])):
+                out.setdefault(getattr(ln, fk.key), []).append(ln)
+        return out
+
+    inv_lines = _lines_of(
+        InvoiceLine,
+        InvoiceLine.invoice_id,
+        (
+            inv.id
+            for inv in invoices
+            if to_home(inv.tax_amount or 0, Decimal(str(inv.exchange_rate or 1))) > 0
+        ),
+    )
+    memo_lines = _lines_of(
+        CreditMemoLine,
+        CreditMemoLine.credit_memo_id,
+        (cm.id for cm in memos if _q(cm.tax_amount or 0) > 0),
+    )
+
+    stripe_tax = _StripeTax(db)
     rows = []
     for inv in invoices:
         # Booked amounts: a foreign-currency invoice posts to the ledger at
@@ -94,12 +169,20 @@ def sales_tax_report(
         tax = to_home(inv.tax_amount or 0, fx)
         # Only the taxable lines form the base (a labor line on a
         # customer-owned device sits beside a taxed part).
-        taxable = to_home(taxable_subtotal(inv.lines), fx) if tax > 0 else _q(0)
+        taxable = (
+            to_home(stripe_tax.taxable("invoice", inv, inv_lines.get(inv.id, [])), fx)
+            if tax > 0
+            else _q(0)
+        )
         subtotal = to_home(inv.subtotal or 0, fx)
         rows.append(("invoice", inv, inv.invoice_number, subtotal, taxable, tax))
     for cm in memos:
         tax = _q(cm.tax_amount or 0)
-        taxable = taxable_subtotal(cm.lines) if tax > 0 else _q(0)
+        taxable = (
+            stripe_tax.taxable("credit_memo", cm, memo_lines.get(cm.id, []))
+            if tax > 0
+            else _q(0)
+        )
         subtotal = _q(cm.subtotal or 0)
         rows.append(("credit_memo", cm, cm.memo_number, -subtotal, -taxable, -tax))
     rows.sort(key=lambda r: (r[1].date, r[0] != "invoice", str(r[2])))
@@ -117,7 +200,7 @@ def sales_tax_report(
                 "customer_name": doc.customer.name if doc.customer else "",
                 "subtotal": float(subtotal),
                 "taxable": float(taxable),
-                "tax_rate": float(doc.tax_rate or 0) if taxable else None,
+                **stripe_tax.cells(kind, doc, taxable),
                 "tax_amount": float(tax),
                 "exempt_reason": exempt.add(doc, subtotal - taxable),
             }
@@ -154,13 +237,18 @@ def _sales_tax_cash(db: Session, start_date, end_date):
     its own 2200 cash lines were written by (#804): the rounded share of
     all that has been settled less what the earlier settlements took, so a
     fully paid invoice reads its whole tax, as 2200 does. Credit
-    memos are accrual documents and never counted: no cash came for them.
+    memos are accrual documents, not counted while no cash moved for them;
+    one paid back to the customer (#1840) takes back its sales and tax on
+    the refund's date, in the proportion refunded.
     An early-payment discount is the exception (#664): it settles its share
-    as a payment does, and its cash lines take that share of the tax."""
+    as a payment does, and its cash lines take that share of the tax. A
+    payment the bank returned (#1841) takes back what it brought in, on the
+    day of the return."""
     from sqlalchemy.orm import joinedload, selectinload
 
     from app.models.payments import Payment, PaymentAllocation
     from app.services.currency import to_home
+    from app.services.returned_checks import ReturnedCheck, live_returns
 
     payments = (
         db.query(Payment)
@@ -196,12 +284,27 @@ def _sales_tax_cash(db: Session, start_date, end_date):
         for alloc in pay.allocations
     ] + [(cm, cm.original_invoice, cm.total) for cm in discounts]
     in_dates = {(type(pay).__name__, pay.id) for pay, _inv, _amount in settled}
+    returns = {
+        r.payment_id: r
+        for r in live_returns(db).values()
+        if start_date <= r.date <= end_date
+    }
+    if returns:
+        settled += [
+            (alloc.payment, alloc.invoice, alloc.amount)
+            for alloc in db.query(PaymentAllocation).filter(
+                PaymentAllocation.payment_id.in_(sorted(returns))
+            )
+        ]
+        in_dates |= {("ReturnedCheck", r.id) for r in returns.values()}
     invoices = {
         inv.id: inv
         for _pay, inv, _amount in settled
         if inv is not None and inv.status != InvoiceStatus.VOID
     }
     settlements = _settlements_of(db, list(invoices))
+    filed = _filed_tax(db)
+    stripe_tax = _StripeTax(db)
     rows = []
     for inv in invoices.values():
         fx = Decimal(str(inv.exchange_rate or 1))
@@ -220,51 +323,63 @@ def _sales_tax_cash(db: Session, start_date, end_date):
             continue
         tax_full = to_home(inv.tax_amount or 0, fx)
         taxable_full = (
-            to_home(taxable_subtotal(inv.lines), fx) if tax_full > 0 else _q(0)
+            to_home(stripe_tax.taxable("invoice", inv, inv.lines), fx)
+            if tax_full > 0
+            else _q(0)
         )
         subtotal_full = to_home(inv.subtotal or 0, fx)
         # Each settlement takes the rounded running total less what the
         # ones before it took (#804), as its cash lines do, so a fully
         # settled invoice reads its whole tax here and on 2200. The ones
-        # before the dates count toward the running total, unlisted.
+        # before the dates count toward the running total, unlisted. A
+        # returned payment takes the running total back down (#1843). One in
+        # a closed period took the tax that was filed.
+        fulls = (subtotal_full, taxable_full, tax_full)
         prior = Decimal("0")
-        for pay, applied in settlements[inv.id]:
+        taken = [Decimal("0")] * 3
+        for moved, applied in settlements[inv.id]:
             applied = to_home(applied, fx)
             if applied == 0:
                 continue
-            if (type(pay).__name__, pay.id) in in_dates:
-                rows.append(
-                    (
-                        pay,
-                        inv,
-                        cash_basis.running_share(subtotal_full, prior, applied, due),
-                        cash_basis.running_share(taxable_full, prior, applied, due),
-                        cash_basis.running_share(tax_full, prior, applied, due),
-                    )
-                )
-            prior += applied
-    rows.sort(key=lambda r: (r[0].date, r[0].id, str(r[1].invoice_number)))
+            returned = isinstance(moved, ReturnedCheck)
+            prior += -applied if returned else applied
+            shares = [
+                cash_basis.running_share(full, Decimal("0"), prior, due) - so_far
+                for full, so_far in zip(fulls, taken)
+            ]
+            entry_id = moved.id if returned else moved.transaction_id
+            if (entry_id, inv.id) in filed:
+                # in two parts when one payment settled it twice
+                shares[2] = filed.pop((entry_id, inv.id))
+                filed[(entry_id, inv.id)] = Decimal("0")
+            taken = [a + b for a, b in zip(taken, shares)]
+            if (type(moved).__name__, moved.id) in in_dates:
+                rows.append(("invoice", moved, inv, *shares))
+    rows += _refunded_memo_rows(db, start_date, end_date, stripe_tax)
+    rows.sort(key=lambda r: (r[1].date, r[1].id, _document_number(r[0], r[2])))
 
     exempt = _ExemptSales(db)
     items = [
         {
-            "type": "invoice",
-            "date": pay.date.isoformat(),
-            "number": inv.invoice_number,
-            "invoice_number": inv.invoice_number,
-            "memo_number": None,
-            "customer_name": inv.customer.name if inv.customer else "",
+            "type": kind,
+            "date": moved.date.isoformat(),
+            "number": _document_number(kind, doc),
+            "invoice_number": doc.invoice_number if kind == "invoice" else None,
+            "memo_number": doc.memo_number if kind == "credit_memo" else None,
+            "customer_name": doc.customer.name if doc.customer else "",
             "subtotal": float(subtotal),
             "taxable": float(taxable),
-            "tax_rate": float(inv.tax_rate or 0) if taxable else None,
+            **stripe_tax.cells(kind, doc, taxable),
             "tax_amount": float(tax),
-            "exempt_reason": exempt.add(inv, subtotal - taxable),
+            "exempt_reason": exempt.add(doc, subtotal - taxable),
         }
-        for pay, inv, subtotal, taxable, tax in rows
+        for kind, moved, doc, subtotal, taxable, tax in rows
     ]
-    total_sales = sum((r[2] for r in rows), Decimal(0))
-    total_taxable = sum((r[3] for r in rows), Decimal(0))
-    total_tax = sum((r[4] for r in rows), Decimal(0))
+    total_sales = sum((r[3] for r in rows), Decimal(0))
+    total_taxable = sum((r[4] for r in rows), Decimal(0))
+    tax_on_sales = sum((r[5] for r in rows if r[0] == "invoice"), Decimal(0))
+    tax_credited = -sum((r[5] for r in rows if r[0] == "credit_memo"), Decimal(0))
+    total_tax = tax_on_sales - tax_credited
     return {
         "start_date": start_date.isoformat(),
         "end_date": end_date.isoformat(),
@@ -272,8 +387,8 @@ def _sales_tax_cash(db: Session, start_date, end_date):
         "total_sales": float(total_sales),
         "total_taxable": float(total_taxable),
         "total_non_taxable": float(total_sales - total_taxable),
-        "tax_on_sales": float(total_tax),
-        "tax_credited": 0.0,
+        "tax_on_sales": float(tax_on_sales),
+        "tax_credited": float(tax_credited),
         "total_tax": float(total_tax),
         "exempt_sales": exempt.rows(),
         "ledger": _sales_tax_ledger(db, start_date, end_date, total_tax, "cash"),
@@ -281,6 +396,96 @@ def _sales_tax_cash(db: Session, start_date, end_date):
         "basis": "cash",
         "basis_note": cash_basis.receivable_note(db, end_date, "cash"),
     }
+
+
+def _filed_tax(db: Session) -> dict[tuple[int, int], Decimal]:
+    """{(entry, invoice id): the tax}: what a closed period's settlements took
+    of each invoice's sales tax, as filed (cash_filing.py). An edit of the
+    invoice since then does not move it."""
+    from sqlalchemy import case
+
+    from app.models.transactions import BASIS_CASH, Transaction, TransactionLine
+    from app.services.control_accounts import find
+
+    tax_id = find(db, "2200")
+    if tax_id is None:
+        return {}
+    rows = (
+        db.query(
+            TransactionLine.transaction_id,
+            TransactionLine.recognizes_invoice_id,
+            sqlfunc.sum(
+                case(
+                    (
+                        TransactionLine.account_id == tax_id,
+                        TransactionLine.credit - TransactionLine.debit,
+                    ),
+                    else_=0,
+                )
+            ),
+        )
+        .join(Transaction, TransactionLine.transaction_id == Transaction.id)
+        .filter(
+            Transaction.cash_lines_filed.isnot(None),
+            TransactionLine.basis == BASIS_CASH,
+            TransactionLine.recognizes_invoice_id.isnot(None),
+        )
+        .group_by(TransactionLine.transaction_id, TransactionLine.recognizes_invoice_id)
+        .execution_options(**cash_basis.reading("cash"))
+    )
+    return {(entry, invoice): _q(tax) for entry, invoice, tax in rows}
+
+
+def _document_number(kind: str, doc) -> str:
+    return str(doc.invoice_number if kind == "invoice" else doc.memo_number)
+
+
+def _refunded_memo_rows(
+    db: Session, start_date, end_date, stripe_tax: _StripeTax
+) -> list[tuple]:
+    """The cash basis's rows for credit memos paid back to their customers in
+    the dates (#1840), as _sales_tax_cash builds an invoice's, each negative:
+    ("credit_memo", refund, memo, sales, taxable, tax). Refunds in parts take
+    the running total's share, as their cash lines do."""
+    from sqlalchemy.orm import joinedload, selectinload
+
+    from app.models.credit_memos import CreditMemo
+    from app.services.customer_refunds import CREDIT_MEMO_REFUND, live_refunds
+
+    by_memo: dict[int, list] = {}
+    for refund in live_refunds(db, CREDIT_MEMO_REFUND):
+        by_memo.setdefault(refund.document_id, []).append(refund)
+    wanted = [
+        i
+        for i, refunds in by_memo.items()
+        if any(start_date <= r.date <= end_date for r in refunds)
+    ]
+    if not wanted:
+        return []
+    rows = []
+    for cm in (
+        db.query(CreditMemo)
+        .options(joinedload(CreditMemo.customer), selectinload(CreditMemo.lines))
+        .filter(CreditMemo.id.in_(wanted))
+    ):
+        total = _q(cm.total or 0)
+        if total == 0:
+            continue
+        tax_full = _q(cm.tax_amount or 0)
+        taxable_full = (
+            stripe_tax.taxable("credit_memo", cm, cm.lines) if tax_full > 0 else _q(0)
+        )
+        full = (_q(cm.subtotal or 0), taxable_full, tax_full)
+        prior = Decimal("0")
+        # in the order the cash basis settles them in
+        for refund in sorted(by_memo[cm.id], key=lambda r: (r.date, r.id)):
+            shares = [
+                -cash_basis.running_share(f, prior, refund.amount, total) for f in full
+            ]
+            prior += refund.amount
+            if start_date <= refund.date <= end_date:
+                rows.append(("credit_memo", refund, cm, *shares))
+    return rows
 
 
 class _ExemptSales:
@@ -321,17 +526,26 @@ class _ExemptSales:
         ]
 
 
+def _entry_id(moved) -> int:
+    """The ledger entry of what settled an invoice; a return is its own."""
+    return getattr(moved, "transaction_id", moved.id) or 0
+
+
 def _settlements_of(db: Session, invoice_ids) -> dict:
-    """{invoice id: [(payment or discount credit memo, amount)]}: what
-    settles part of each invoice and stands, in the order it was entered
+    """{invoice id: [(payment, its return or discount credit memo, amount)]}:
+    what settles part of each invoice and stands, in the order it was entered
     (date, then entry), which is the order its cash lines are settled in
-    (#804)."""
+    (#804). A returned payment (#1841) is there twice: received, and taken
+    back whole."""
     from app.models.credit_memos import CreditMemo, CreditMemoStatus
     from app.models.payments import Payment, PaymentAllocation
+    from app.services.returned_checks import live_returns
 
     out: dict = {i: [] for i in invoice_ids}
     if not out:
         return out
+    returns = live_returns(db)
+    given_back: dict = {}
     for alloc, pay in (
         db.query(PaymentAllocation, Payment)
         .join(Payment, Payment.id == PaymentAllocation.payment_id)
@@ -341,7 +555,13 @@ def _settlements_of(db: Session, invoice_ids) -> dict:
         )
         .order_by(PaymentAllocation.id)
     ):
-        out[alloc.invoice_id].append((pay, Decimal(str(alloc.amount or 0))))
+        amount = Decimal(str(alloc.amount or 0))
+        out[alloc.invoice_id].append((pay, amount))
+        if pay.id in returns:
+            key = (alloc.invoice_id, pay.id)
+            given_back[key] = given_back.get(key, Decimal("0")) + amount
+    for (invoice_id, payment_id), amount in given_back.items():
+        out[invoice_id].append((returns[payment_id], amount))
     for cm in (
         db.query(CreditMemo)
         .filter(
@@ -353,7 +573,7 @@ def _settlements_of(db: Session, invoice_ids) -> dict:
     ):
         out[cm.original_invoice_id].append((cm, Decimal(str(cm.total or 0))))
     for settlements in out.values():
-        settlements.sort(key=lambda s: (s[0].date, s[0].transaction_id or 0))
+        settlements.sort(key=lambda s: (s[0].date, _entry_id(s[0])))
     return out
 
 
@@ -397,11 +617,32 @@ def _sales_tax_ledger(
     purchase = Transaction.source_type.in_(
         ("bill", "bill_void", "vendor_credit", "vendor_credit_void")
     )
+    # A payment clears what was sent and the collection allowance kept
+    # (#1830) from the account together; the two are told apart here.
+    cleared = -owed(*in_period, payment)
+    allowance = _q(
+        Decimal(
+            str(
+                db.query(sqlfunc.coalesce(sqlfunc.sum(TransactionLine.credit), 0))
+                .join(Transaction, TransactionLine.transaction_id == Transaction.id)
+                .join(Account, TransactionLine.account_id == Account.id)
+                .filter(
+                    payment,
+                    *in_period,
+                    TransactionLine.account_id != tax_id,
+                    Account.bank_kind.is_(None),
+                )
+                .execution_options(**cash_basis.reading(basis))
+                .scalar()
+            )
+        )
+    )
     return {
         "account_number": account.account_number,
         "account_name": account.name,
         "tax_posted": float(posted),
-        "payments": float(-owed(*in_period, payment)),
+        "payments": float(_q(cleared - allowance)),
+        "collection_allowance": float(allowance),
         "balance": float(owed(Transaction.date <= end_date)),
         "difference": float(_q(total_tax - posted)),
         "purchase_tax": float(-owed(*in_period, purchase)),
@@ -556,7 +797,7 @@ def _sales_tax_sections(data: dict, t) -> list[dict]:
                     _money(i["subtotal"]),
                     _money(i["taxable"]),
                     (
-                        ""
+                        i.get("tax_worked_out_by") or ""
                         if i["tax_rate"] is None
                         else f"{_format_tax_percent(i['tax_rate'])}%"
                     ),
@@ -633,6 +874,20 @@ def _sales_tax_sections(data: dict, t) -> list[dict]:
         rows.append(
             {"cells": ["Paid this period", *blank[:5], _money(ledger["payments"])]}
         )
+        # only a period with an allowance has the row: every other page
+        # prints as it did
+        if abs(Decimal(str(ledger.get("collection_allowance") or 0))) >= Decimal(
+            "0.005"
+        ):
+            rows.append(
+                {
+                    "cells": [
+                        "Collection allowance kept",
+                        *blank[:5],
+                        _money(ledger["collection_allowance"]),
+                    ]
+                }
+            )
         rows.append(
             {
                 "cells": [
@@ -811,10 +1066,42 @@ def pay_sales_tax(data: SalesTaxPaymentRequest, db: Session = Depends(get_db)):
             status_code=400, detail="Sales Tax Payable account (2200) not found"
         )
 
+    # The collection allowance (#1830): tax collected that the agency lets
+    # the seller keep. It leaves Sales Tax Payable with the payment and is
+    # income, so the payable is not left holding it.
+    allowance = _q(data.collection_allowance or 0)
+    if allowance < 0:
+        raise HTTPException(
+            status_code=400, detail="A collection allowance can't be negative"
+        )
+    allowance_account = None
+    if allowance > 0:
+        if not data.allowance_account_id:
+            raise HTTPException(
+                status_code=400,
+                detail="Pick the income account the collection allowance goes to.",
+            )
+        allowance_account = (
+            db.query(Account).filter(Account.id == data.allowance_account_id).first()
+        )
+        if not allowance_account:
+            raise HTTPException(
+                status_code=404, detail="Collection allowance account not found"
+            )
+        if allowance_account.account_type != AccountType.INCOME:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"{allowance_account.name} is not an income account. A "
+                    "collection allowance is income: pick an income or other "
+                    "income account."
+                ),
+            )
+
     journal_lines = [
         {
             "account_id": tax_account_id,
-            "debit": amount,
+            "debit": _q(amount + allowance),
             "credit": Decimal("0"),
             "description": "Sales tax payment",
         },
@@ -825,6 +1112,15 @@ def pay_sales_tax(data: SalesTaxPaymentRequest, db: Session = Depends(get_db)):
             "description": "Sales tax payment",
         },
     ]
+    if allowance_account is not None:
+        journal_lines.append(
+            {
+                "account_id": allowance_account.id,
+                "debit": Decimal("0"),
+                "credit": allowance,
+                "description": "Sales tax collection allowance",
+            }
+        )
 
     reference = data.reference if data.reference is not None else data.check_number
 
@@ -837,7 +1133,12 @@ def pay_sales_tax(data: SalesTaxPaymentRequest, db: Session = Depends(get_db)):
         reference=reference,
     )
     db.commit()
-    return {"status": "ok", "transaction_id": txn.id, "amount": float(amount)}
+    return {
+        "status": "ok",
+        "transaction_id": txn.id,
+        "amount": float(amount),
+        "collection_allowance": float(allowance),
+    }
 
 
 def ap_aging_report(db: Session, as_of_date: date) -> dict:
@@ -850,7 +1151,7 @@ def ap_aging_report(db: Session, as_of_date: date) -> dict:
     tie; this side still summed raw document-currency balances)."""
     from app.services.contact_balances import home_amount
     from app.services.open_balances import (
-        open_bills_as_of,
+        open_bills_home_as_of,
         unapplied_bill_payments_as_of,
         unapplied_vendor_credits_as_of,
     )
@@ -875,8 +1176,12 @@ def ap_aging_report(db: Session, as_of_date: date) -> dict:
     # What was open on the date, not what is open today: a bill paid since
     # still counts, so the total is account 2000 on that date, as the A/R
     # side does. Only bills dated on or before it (#285).
-    bills = open_bills_as_of(db, as_of_date)
-    for bill, open_amount in bills:
+    paid_over = []
+    # At the rate each was booked at, as the ledger carries it.
+    for bill, _open_amount, bal in open_bills_home_as_of(db, as_of_date):
+        if bal < 0:
+            paid_over.append((bill.vendor_id, -bal))
+            continue
         r = row(bill.vendor_id)
         # A bill with no due date (bills made from a PO before 2.18
         # never got one) ages from its date and terms, not as current.
@@ -884,7 +1189,6 @@ def ap_aging_report(db: Session, as_of_date: date) -> dict:
         # else the old reading of its text, never a term added since
         due = bill.due_date or document_due_date(db, bill)
         days = (as_of_date - due).days
-        bal = home_amount(open_amount, bill.exchange_rate)
         if days <= 0:
             r["current"] += bal
         elif days <= 30:
@@ -904,6 +1208,10 @@ def ap_aging_report(db: Session, as_of_date: date) -> dict:
         r["unapplied_credits"] += amount
         r["current"] -= amount
         r["total"] -= amount
+
+    # a bill paid for more than it came to: the vendor holds the difference
+    for vid, amount in paid_over:
+        credit(vid, amount)
 
     for vc, left in unapplied_vendor_credits_as_of(db, as_of_date):
         credit(vc.vendor_id, _q(left))
@@ -987,15 +1295,27 @@ def report_1099_summary(
     ),
     db: Session = Depends(get_db),
 ):
-    """1099 Summary: total payments to 1099 vendors for a year."""
+    """1099 Summary: total payments to 1099 vendors for a year. A threshold
+    is for each person paid, so vendor records with the same tax ID, form and
+    box are counted together toward it; `counted_together`, there only when
+    some were, says which in a sentence each."""
     if not year:
         year = date.today().year
 
-    from app.services.form_1099 import is_1099_vendor, vendor_payment_totals
+    from app.services.form_1099 import (
+        _files_misc,
+        all_1099_vendors,
+        counted_together,
+        misc_box,
+        misc_box_title,
+        misc_threshold,
+        reporting,
+        vendor_payment_totals,
+    )
 
     # The same rule as the 1099-NEC / 1096, so a vendor on this summary is
     # on those forms too (NEC type).
-    vendors_1099 = db.query(Vendor).filter(is_1099_vendor()).all()
+    vendors_1099 = all_1099_vendors(db)
     if not vendors_1099:
         return {"year": year, "items": [], "total": 0, "vendors_above_threshold": 0}
 
@@ -1010,6 +1330,7 @@ def report_1099_summary(
     from app.services.form_1099 import nec_threshold
 
     threshold = nec_threshold(year)  # $600 through 2025, $2,000 from 2026
+    status = reporting(vendors_1099, totals_by_vendor, year)
     items = []
     total = Decimal(0)
     above_threshold = 0
@@ -1018,8 +1339,18 @@ def report_1099_summary(
     for vendor in vendors_1099:
         vendor_total = Decimal(str(totals_by_vendor.get(vendor.id, 0) or 0))
         total += vendor_total
-        flagged = vendor_total >= threshold
-        if flagged:
+        if _files_misc(vendor):
+            box = misc_box(vendor)
+            row_threshold = misc_threshold(box, year)
+            misc_box_value = box
+            misc_box_title_value = misc_box_title(box)
+            row_threshold_value = float(row_threshold)
+        else:
+            misc_box_value = None
+            misc_box_title_value = None
+            row_threshold_value = float(threshold)
+        row_above_threshold = status[vendor.id]["reportable"]
+        if row_above_threshold:
             above_threshold += 1
             if not vendor.w9_on_file:
                 missing_w9 += 1
@@ -1031,17 +1362,22 @@ def report_1099_summary(
                 "tax_id": vendor.tax_id or "",
                 "vendor_1099_type": vendor.vendor_1099_type or "NEC",
                 "total_paid": float(vendor_total),
-                "above_threshold": flagged,
+                "above_threshold": row_above_threshold,
                 "w9_on_file": bool(vendor.w9_on_file),
+                "vendor_1099_misc_box": misc_box_value,
+                "vendor_1099_misc_box_title": misc_box_title_value,
+                "threshold": row_threshold_value,
             }
         )
 
     items.sort(key=lambda x: x["total_paid"], reverse=True)
+    together = counted_together(vendors_1099, totals_by_vendor, year)
 
     return {
         "year": year,
         "items": items,
         "total": float(total),
+        **({"counted_together": together} if together else {}),
         "vendors_above_threshold": above_threshold,
         "vendors_missing_w9": missing_w9,
         "threshold": float(threshold),

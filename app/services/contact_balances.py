@@ -1,18 +1,15 @@
-"""What a customer owes, and what is owed to a vendor — summed from the
-documents every time it is read.
+"""What a customer owes, and what is owed to a vendor: the readers of
+sbp_customer_balance and sbp_vendor_balance (app/db_definitions.py), where
+each is defined once, in the database (#1843).
 
 ``Customer.balance`` and ``Vendor.balance`` are stored columns that no
-posting path ever wrote (only the QuickBooks Online importer did), so the
-Customer Center, the customer page, the vendor list and the CSV export all
-read $0.00 while the ledger said otherwise (explore 2.17.3: Acme owed
-$10,825,419.34 and showed $0.00). A stored figure has to be kept in step
-by every path that posts, and drifts the first time one forgets; the open
-documents ARE the sub-ledger, so the balance is summed from them, in home
-currency, the way account 1100 / 2000 carries it:
+posting path writes, and nothing reads them. The open documents are the
+sub-ledger, so the balance is summed from them, in home currency, the way
+account 1100 / 2000 carries it:
 
     customer = open invoices' balance due
                − credit memos not yet applied
-               − payments (or parts of payments) not yet applied
+               − payments (or parts of payments) not yet applied or refunded
                + journal lines on A/R naming the customer (#897)
     vendor   = open bills' balance due
                − vendor credits not yet applied
@@ -20,8 +17,13 @@ currency, the way account 1100 / 2000 carries it:
                + journal entries on A/P naming the vendor (#897)
 
 A foreign-currency document counts at the rate it was booked at (amount ×
-exchange_rate), as its journal entry did; an unapplied payment at the rate
-it was received at, which is what its unallocated remainder relieved.
+exchange_rate), as its journal entry did, and so does each payment applied to
+it; an unapplied payment at the rate it was received at, which is what its
+unallocated remainder relieved.
+
+The balance on a date is read by the A/R and A/P Aging's own functions
+(open_balances), which start from the same views and put back what came
+after the date; for a date after every document the two are one figure.
 
 Every function answers for many contacts in a constant number of grouped
 queries, so a list page never runs one query per row.
@@ -35,14 +37,11 @@ from datetime import date
 from decimal import Decimal
 from typing import Iterable, Optional
 
-from sqlalchemy import func, or_
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from app.models.bills import Bill, BillPayment, BillPaymentAllocation, BillStatus
-from app.models.credit_memos import CreditMemo, CreditMemoStatus
-from app.models.invoices import Invoice, InvoiceStatus
-from app.models.payments import Payment, PaymentAllocation
-from app.models.vendor_credits import VendorCredit, VendorCreditStatus
+from app import db_definitions as defs
+from app.models.payments import Payment
 from app.services.accounting import _q
 
 ZERO = Decimal("0")
@@ -74,7 +73,8 @@ class UnappliedPayment:
     currency: Optional[str]
     exchange_rate: Decimal
     amount: Decimal  # the whole payment, document currency
-    unapplied: Decimal  # the part not on any invoice, document currency
+    # the part not on any invoice and not refunded, document currency
+    unapplied: Decimal
 
     @property
     def unapplied_home(self) -> Decimal:
@@ -93,27 +93,13 @@ def unapplied_payments(
 ) -> list[UnappliedPayment]:
     """Every non-void customer payment dated in [start, end] whose amount is
     more than what is allocated to invoices — a prepayment, an overpayment,
-    or a payment recorded without applying it. One query."""
-    applied = (
-        db.query(
-            PaymentAllocation.payment_id.label("payment_id"),
-            func.sum(PaymentAllocation.amount).label("applied"),
-        )
-        .group_by(PaymentAllocation.payment_id)
-        .subquery()
-    )
+    or a payment recorded without applying it — less what of it was refunded
+    (#1840). One the bank returned (#1841) is no credit."""
+    left = defs.payment_remaining
     q = (
-        db.query(
-            Payment.id,
-            Payment.customer_id,
-            Payment.date,
-            Payment.currency,
-            Payment.exchange_rate,
-            Payment.amount,
-            func.coalesce(applied.c.applied, 0),
-        )
-        .outerjoin(applied, applied.c.payment_id == Payment.id)
-        .filter(_not_voided(Payment.is_voided))
+        db.query(Payment, left.c.unapplied)
+        .join(left, left.c.payment_id == Payment.id)
+        .filter(left.c.unapplied > 0)
     )
     ids = _ids(customer_ids)
     if ids is not None:
@@ -122,27 +108,39 @@ def unapplied_payments(
         q = q.filter(Payment.date >= start)
     if end is not None:
         q = q.filter(Payment.date <= end)
-    out = []
     wanted = None if customer_ids is None else {int(i) for i in customer_ids}
-    for pid, cid, pdate, currency, rate, amount, applied_amt in q.order_by(
-        Payment.date, Payment.id
-    ):
-        if wanted is not None and cid not in wanted:
-            continue
-        left = _q(Decimal(str(amount or 0)) - Decimal(str(applied_amt or 0)))
-        if left > 0:
-            out.append(
-                UnappliedPayment(
-                    payment_id=pid,
-                    customer_id=cid,
-                    date=pdate,
-                    currency=currency,
-                    exchange_rate=Decimal(str(rate or 1)),
-                    amount=_q(amount),
-                    unapplied=left,
-                )
-            )
-    return out
+    defs.before_reading(db)
+    return [
+        UnappliedPayment(
+            payment_id=p.id,
+            customer_id=p.customer_id,
+            date=p.date,
+            currency=p.currency,
+            exchange_rate=Decimal(str(p.exchange_rate or 1)),
+            amount=_q(p.amount),
+            unapplied=_q(unapplied),
+        )
+        for p, unapplied in q.order_by(Payment.date, Payment.id)
+        if wanted is None or p.customer_id in wanted
+    ]
+
+
+def _balances(db: Session, view, key: str, wanted_ids) -> dict[int, Decimal]:
+    """{contact id: balance} from a balance view, those that owe or hold
+    something; one read however many are asked for."""
+    q = db.query(view.c[key], view.c.balance)
+    ids = _ids(wanted_ids)
+    if ids is not None:
+        if not ids:
+            return {}
+        q = q.filter(view.c[key].in_(ids))
+    wanted = None if wanted_ids is None else {int(i) for i in wanted_ids}
+    defs.before_reading(db)
+    return {
+        cid: _q(balance)
+        for cid, balance in q
+        if balance and (wanted is None or cid in wanted)
+    }
 
 
 def customer_balances(
@@ -160,63 +158,37 @@ def customer_balances(
     an aging as of today, so a document, a payment or an application on the
     far side of the date is neither side's yet."""
     if customer_ids is not None:
-        customer_ids = list(customer_ids)  # read twice below
-    ids = _ids(customer_ids)
-    out: dict[int, Decimal] = defaultdict(lambda: ZERO)
+        customer_ids = list(customer_ids)  # read more than once below
+    if as_of is None:
+        return _balances(db, defs.customer_balance, "customer_id", customer_ids)
+
     from app.services.control_journal_lines import by_party, receivable_lines
-
-    if as_of is not None:
-        from app.services.open_balances import (
-            open_invoices_as_of,
-            unapplied_credit_memos_as_of,
-            unapplied_payments_as_of,
-        )
-
-        wanted = None if ids is None else set(ids)
-        for inv, open_amount in open_invoices_as_of(db, as_of):
-            if wanted is None or inv.customer_id in wanted:
-                out[inv.customer_id] += home_amount(open_amount, inv.exchange_rate)
-        for cm, left in unapplied_credit_memos_as_of(db, as_of):
-            if wanted is None or cm.customer_id in wanted:
-                out[cm.customer_id] -= _q(left)
-        for p, left in unapplied_payments_as_of(db, as_of):
-            if wanted is None or p.customer_id in wanted:
-                out[p.customer_id] -= home_amount(left, p.exchange_rate)
-        for cid, amount in by_party(
-            receivable_lines(db, as_of, named_only=True), customer_ids
-        ).items():
-            out[cid] += amount
-        return dict(out)
-
-    inv = db.query(
-        Invoice.customer_id, Invoice.exchange_rate, func.sum(Invoice.balance_due)
-    ).filter(Invoice.status != InvoiceStatus.VOID, Invoice.balance_due > 0)
-    if ids is not None:
-        inv = inv.filter(Invoice.customer_id.in_(ids))
-    for cid, rate, total in inv.group_by(Invoice.customer_id, Invoice.exchange_rate):
-        out[cid] += home_amount(total, rate)
-
-    cm = db.query(
-        CreditMemo.customer_id, func.sum(CreditMemo.balance_remaining)
-    ).filter(
-        CreditMemo.status != CreditMemoStatus.VOID, CreditMemo.balance_remaining > 0
+    from app.services.open_balances import (
+        open_invoices_home_as_of,
+        unapplied_credit_memos_as_of,
+        unapplied_payments_as_of,
     )
-    if ids is not None:
-        cm = cm.filter(CreditMemo.customer_id.in_(ids))
-    for cid, total in cm.group_by(CreditMemo.customer_id):
-        out[cid] -= _q(total)
 
-    for p in unapplied_payments(db, customer_ids=ids):
-        out[p.customer_id] -= p.unapplied_home
-
+    out: dict[int, Decimal] = defaultdict(lambda: ZERO)
+    ids = _ids(customer_ids)
+    for inv, _open_amount, home in open_invoices_home_as_of(db, as_of, ids):
+        out[inv.customer_id] += home
+    for cm, left in unapplied_credit_memos_as_of(db, as_of, ids):
+        out[cm.customer_id] -= _q(left)
+    for p, left in unapplied_payments_as_of(db, as_of, ids):
+        out[p.customer_id] -= home_amount(left, p.exchange_rate)
     # a journal line on A/R that names the customer, as QuickBooks keeps one
     # and an import carries it (#897)
-    for cid, amount in by_party(
-        receivable_lines(db, named_only=True), customer_ids
-    ).items():
+    for cid, amount in by_party(receivable_lines(db, as_of, named_only=True)).items():
         out[cid] += amount
+    return _asked_for(out, customer_ids)
 
-    return dict(out)
+
+def _asked_for(balances: dict, ids) -> dict[int, Decimal]:
+    if ids is None:
+        return dict(balances)
+    wanted = {int(i) for i in ids}
+    return {cid: amount for cid, amount in balances.items() if cid in wanted}
 
 
 def customer_balance(db: Session, customer_id: int) -> Decimal:
@@ -234,86 +206,29 @@ def vendor_balances(
     owed then, bill payments and vendor credits dated on or before it at the
     part not yet applied then, and the named entries to that date."""
     if vendor_ids is not None:
-        vendor_ids = list(vendor_ids)  # read twice below
-    ids = _ids(vendor_ids)
-    out: dict[int, Decimal] = defaultdict(lambda: ZERO)
+        vendor_ids = list(vendor_ids)  # read more than once below
+    if as_of is None:
+        return _balances(db, defs.vendor_balance, "vendor_id", vendor_ids)
+
     from app.services.control_journal_lines import by_party, payable_lines
-
-    if as_of is not None:
-        from app.services.open_balances import (
-            open_bills_as_of,
-            unapplied_bill_payments_as_of,
-            unapplied_vendor_credits_as_of,
-        )
-
-        wanted = None if ids is None else set(ids)
-        for bill, open_amount in open_bills_as_of(db, as_of):
-            if wanted is None or bill.vendor_id in wanted:
-                out[bill.vendor_id] += home_amount(open_amount, bill.exchange_rate)
-        for vc, left in unapplied_vendor_credits_as_of(db, as_of):
-            if wanted is None or vc.vendor_id in wanted:
-                out[vc.vendor_id] -= _q(left)
-        for bp, left in unapplied_bill_payments_as_of(db, as_of):
-            if wanted is None or bp.vendor_id in wanted:
-                out[bp.vendor_id] -= home_amount(left, bp.exchange_rate)
-        for vid, amount in by_party(
-            payable_lines(db, as_of, named_only=True), vendor_ids
-        ).items():
-            out[vid] += amount
-        return dict(out)
-
-    bills = db.query(
-        Bill.vendor_id, Bill.exchange_rate, func.sum(Bill.balance_due)
-    ).filter(
-        Bill.status.notin_((BillStatus.VOID, BillStatus.DRAFT)),
-        Bill.balance_due > 0,
+    from app.services.open_balances import (
+        open_bills_home_as_of,
+        unapplied_bill_payments_as_of,
+        unapplied_vendor_credits_as_of,
     )
-    if ids is not None:
-        bills = bills.filter(Bill.vendor_id.in_(ids))
-    for vid, rate, total in bills.group_by(Bill.vendor_id, Bill.exchange_rate):
-        out[vid] += home_amount(total, rate)
 
-    vc = db.query(
-        VendorCredit.vendor_id, func.sum(VendorCredit.balance_remaining)
-    ).filter(
-        VendorCredit.status != VendorCreditStatus.VOID,
-        VendorCredit.balance_remaining > 0,
-    )
-    if ids is not None:
-        vc = vc.filter(VendorCredit.vendor_id.in_(ids))
-    for vid, total in vc.group_by(VendorCredit.vendor_id):
-        out[vid] -= _q(total)
-
-    applied = (
-        db.query(
-            BillPaymentAllocation.bill_payment_id.label("bill_payment_id"),
-            func.sum(BillPaymentAllocation.amount).label("applied"),
-        )
-        .group_by(BillPaymentAllocation.bill_payment_id)
-        .subquery()
-    )
-    bp = (
-        db.query(
-            BillPayment.vendor_id,
-            BillPayment.exchange_rate,
-            BillPayment.amount,
-            func.coalesce(applied.c.applied, 0),
-        )
-        .outerjoin(applied, applied.c.bill_payment_id == BillPayment.id)
-        .filter(_not_voided(BillPayment.is_voided))
-    )
-    if ids is not None:
-        bp = bp.filter(BillPayment.vendor_id.in_(ids))
-    for vid, rate, amount, applied_amt in bp:
-        left = _q(Decimal(str(amount or 0)) - Decimal(str(applied_amt or 0)))
-        if left > 0:
-            out[vid] -= home_amount(left, rate)
-
+    out: dict[int, Decimal] = defaultdict(lambda: ZERO)
+    ids = _ids(vendor_ids)
+    for bill, _open_amount, home in open_bills_home_as_of(db, as_of, vendor_ids=ids):
+        out[bill.vendor_id] += home
+    for vc, left in unapplied_vendor_credits_as_of(db, as_of, ids):
+        out[vc.vendor_id] -= _q(left)
+    for bp, left in unapplied_bill_payments_as_of(db, as_of, ids):
+        out[bp.vendor_id] -= home_amount(left, bp.exchange_rate)
     # a journal entry on A/P that names the vendor (#897)
-    for vid, amount in by_party(payable_lines(db, named_only=True), vendor_ids).items():
+    for vid, amount in by_party(payable_lines(db, as_of, named_only=True)).items():
         out[vid] += amount
-
-    return dict(out)
+    return _asked_for(out, vendor_ids)
 
 
 def vendor_balance(db: Session, vendor_id: int) -> Decimal:

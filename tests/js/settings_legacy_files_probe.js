@@ -33,7 +33,7 @@ const ctx = {
   escapeHtml,
   formatFileSize: (n) => `${n} bytes`,
   toast: (msg, kind) => toasts.push([msg, kind || 'ok']),
-  confirm: (msg) => { confirms.push(msg); return true; },
+  askConfirm: (msg) => { confirms.push(msg); return true; },
   API: {
     get: async (path) => {
       calls.push(`GET ${path}`);

@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.users import ROLE_ACCOUNTANT, ROLE_ADMIN, VALID_ROLES, User
+from app.services import oidc
 from app.services.auth import MIN_PASSWORD_LEN, hash_password, one_time_password
 
 
@@ -49,6 +50,7 @@ def _user_out(u: User) -> dict:
         "username": u.username,
         "display_name": u.display_name,
         "role": u.role,
+        "auth_source": u.auth_source,
         "is_active": u.is_active,
         "created_at": _utc_iso(u.created_at),
         "last_login_at": _utc_iso(u.last_login_at),
@@ -61,12 +63,15 @@ def _user_out(u: User) -> dict:
 
 
 def _other_active_admin_exists(db: Session, user: User) -> bool:
-    return (
-        db.query(User)
-        .filter(User.role == ROLE_ADMIN, User.is_active, User.id != user.id)
-        .count()
-        > 0
+    others = db.query(User).filter(
+        User.auth_source == "local",
+        User.role == ROLE_ADMIN,
+        User.is_active,
+        User.id != user.id,
     )
+    if oidc.settings():
+        others = others.filter(User.expires_on.is_(None))
+    return others.count() > 0
 
 
 class UserCreate(StrictModel):
@@ -141,15 +146,24 @@ def update_user(
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
 
+    if user.auth_source == "oidc" and payload.password is not None:
+        raise HTTPException(409, "Password managed by your identity provider")
+    if user.auth_source == "oidc" and payload.role is not None:
+        raise HTTPException(409, "Role managed by your identity provider")
     demoting = payload.role is not None and payload.role != ROLE_ADMIN
     deactivating = payload.is_active is False
+    # With single sign-on, a password administrator is the way back in when
+    # the provider is down, so one must stay whose sign-in never ends. An
+    # install without it keeps the rule it always had.
+    ending = payload.expires_on is not None and oidc.settings() is not None
     # captured before the row is mutated: a role that is merely re-set to its
     # current value should not end the user's sessions
     role_changed = payload.role is not None and payload.role != user.role
     if (
         user.role == ROLE_ADMIN
         and user.is_active
-        and (demoting or deactivating)
+        and user.auth_source == "local"
+        and (demoting or deactivating or ending)
         and not _other_active_admin_exists(db, user)
     ):
         raise HTTPException(

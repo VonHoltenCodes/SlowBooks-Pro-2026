@@ -90,7 +90,7 @@ const ctx = {
       return {};
     },
   },
-  confirm: () => true,
+  askConfirm: () => true,
   TxnWarn: { ok: async () => true }, ClassWarn: { ok: async () => true }, classIdFromForm: () => null,
 };
 ctx.window = ctx;

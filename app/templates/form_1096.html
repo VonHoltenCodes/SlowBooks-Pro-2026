@@ -81,6 +81,9 @@
         </tbody>
     </table>
 
+    {% for said in counted_together %}
+    <div class="footer">{{ said }}</div>
+    {% endfor %}
     <div class="footer">
         Transmittal covers 1099-NEC forms only. Vendors below the {{ threshold | currency }}
         threshold for {{ year }} are excluded from this summary.

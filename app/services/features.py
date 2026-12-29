@@ -3,7 +3,8 @@
 Each area a company may not use has one switch, a company setting
 "feature_<key>" that is "true" (the default, so an upgraded or new company
 looks as it always did) or "false". An area added later that a company
-would not expect to see is off until turned on (Union Payroll). Off hides the area from the window: its
+would not expect to see is off until turned on (Union Payroll, Employee
+Timesheets, Property Management). Off hides the area from the window: its
 sidebar entries, pages, Fast Rack buttons, form fields and report cards
 (app.js App.FEATURES holds that side, and the words for what each hides).
 Nothing is deleted, no posting changes, the REST API answers as before (the
@@ -41,10 +42,16 @@ class Feature:
     kept: tuple[tuple[str, str], ...] = ()
     # off until a company turns it on (an area few companies use)
     on_by_default: bool = True
+    # the one company type the area is for (#1696): no other type is offered
+    # the switch, and the area is off there whatever is stored
+    only_for: Optional[str] = None
 
     @property
     def setting(self) -> str:
         return f"feature_{self.key}"
+
+    def offered(self, company_type: str) -> bool:
+        return self.only_for is None or self.only_for == company_type
 
     def kept_why(self, company_type: str) -> Optional[str]:
         """Why a company of this type keeps the area on (None: it may turn
@@ -87,6 +94,16 @@ FEATURES: tuple[Feature, ...] = (
     Feature("reseller_permits", "Reseller Permits"),
     Feature("foreign_currency", "Foreign currencies"),
     Feature("union_payroll", "Union Payroll", on_by_default=False),
+    Feature("portal_timesheets", "Employee Timesheets", on_by_default=False),
+    # #1696: a real estate company's deals, agents and commissions
+    Feature("brokerage", "Brokerage", on_by_default=False, only_for="real_estate"),
+    # #1631: a landlord's or a property manager's leases and rent roll
+    Feature(
+        "property_management",
+        "Property Management",
+        on_by_default=False,
+        only_for="real_estate",
+    ),
     Feature("online_payments", "Online Payments"),
     Feature("email_reminders", "Email Reminders"),
     # #1648: a nonprofit's funds are its classes
@@ -236,6 +253,72 @@ def _union_payroll_note(db: Session) -> Optional[str]:
         f"{_n(locals_, 'union local', 'union locals')}{held} {verb} as entered, "
         "and each employee keeps a home local and classification. They show "
         "again when Union Payroll is turned back on."
+    )
+
+
+def _portal_timesheets_note(db: Session) -> Optional[str]:
+    from app.models.time_entries import TimeEntry, TimeEntryStatus
+
+    entered = db.query(TimeEntry).filter(TimeEntry.portal_entered.is_(True))
+    count = entered.count()
+    if not count:
+        return None
+    waiting = entered.filter(TimeEntry.status == TimeEntryStatus.SUBMITTED).count()
+    held = f" ({waiting:,} waiting for review)" if waiting else ""
+    stays = "stays" if count == 1 else "stay"
+    return (
+        f"{_n(count, 'time entry', 'time entries')} employees entered{held} "
+        f"{stays} as entered, and an administrator can still review them under "
+        "Time Entries. Employees cannot see or change them until Employee "
+        "Timesheets is turned back on."
+    )
+
+
+def _brokerage_note(db: Session) -> Optional[str]:
+    from app.models.brokerage import BrokerageAgent, BrokerageDeal
+
+    deals = db.query(BrokerageDeal).count()
+    agents = db.query(BrokerageAgent).count()
+    if not deals and not agents:
+        return None
+    parts = []
+    if deals:
+        parts.append(_n(deals, "deal", "deals"))
+    if agents:
+        parts.append(_n(agents, "agent", "agents"))
+    verb = "stays" if deals + agents == 1 else "stay"
+    return (
+        " and ".join(parts) + f" {verb} as entered, and what closings posted "
+        "stays in the ledger. They show again when Brokerage is turned back on."
+    )
+
+
+def _property_management_note(db: Session) -> Optional[str]:
+    from app.models.leases import Lease
+    from app.models.recurring import RecurringInvoice
+
+    leases = db.query(Lease).count()
+    if not leases:
+        return None
+    billed = (
+        db.query(RecurringInvoice)
+        .filter(
+            RecurringInvoice.lease_id.isnot(None),
+            RecurringInvoice.is_active.is_(True),
+        )
+        .count()
+    )
+    bills = ""
+    if billed:
+        runs, its = ("runs", "it") if billed == 1 else ("run", "them")
+        bills = (
+            f" {_n(billed, 'monthly bill still', 'monthly bills still')} {runs}: "
+            f"pause {its} under Recurring Invoices to stop billing."
+        )
+    return (
+        f"{_n(leases, 'lease stays', 'leases stay')} as entered and "
+        f"{'shows' if leases == 1 else 'show'} again when Property Management is "
+        f"turned back on.{bills}"
     )
 
 
@@ -513,6 +596,9 @@ NOTES: dict[str, Callable[[Session], Optional[str]]] = {
     "fixed_assets": _fixed_assets_note,
     "reseller_permits": _reseller_permits_note,
     "union_payroll": _union_payroll_note,
+    "portal_timesheets": _portal_timesheets_note,
+    "brokerage": _brokerage_note,
+    "property_management": _property_management_note,
     "online_payments": _online_payments_note,
     "email_reminders": _email_reminders_note,
     "classes": _classes_note,
@@ -542,6 +628,8 @@ def is_on(settings: dict, feature: Feature, company_type: str) -> bool:
     """On as the window shows it: the stored switch, except that a
     construction company keeps its contractor areas, and a nonprofit its
     Classes."""
+    if not feature.offered(company_type):
+        return False
     if feature.kept_why(company_type):
         return True
     stored = settings.get(feature.setting) or DEFAULTS[feature.setting]
@@ -558,7 +646,7 @@ def area_on(db: Session, key: str) -> bool:
 
 
 def status(db: Session) -> list[dict]:
-    """Every switch: its key, setting and label, whether it is on, and, for
+    """Every switch the company's type is offered: its key, setting and label, whether it is on, and, for
     one that is on, the sentence that turning it off would bring (`note`)
     or why it cannot be turned off now (`why_not`)."""
     from app.services.settings_service import get_all_settings
@@ -570,6 +658,8 @@ def status(db: Session) -> list[dict]:
     terms = terms_for(settings)
     out = []
     for f in FEATURES:
+        if not f.offered(company_type):
+            continue
         on = is_on(settings, f, company_type)
         why_not = kept_refusal(f, company_type)
         if why_not is None and f.key in REFUSALS and on:

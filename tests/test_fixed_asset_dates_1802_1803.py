@@ -196,7 +196,11 @@ def test_the_entrys_own_date_counts_when_it_is_later(
     _run(client, "2026-04-15")
     r = _dispose(client, seed_accounts, asset, "2026-04-10")
     assert r.status_code == 400, r.text
-    assert "through April 15, 2026" in r.json()["detail"]
+    # and the message does not call the 15th the day depreciated through
+    assert r.json()["detail"] == (
+        "This asset's last depreciation entry is dated April 15, 2026. "
+        "Use that date or a later one."
+    )
     _untouched(client, db_session, asset)
     assert _dispose(client, seed_accounts, asset, "2026-04-15").status_code == 200
 

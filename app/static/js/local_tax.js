@@ -352,7 +352,7 @@ const LocalTaxPage = {
     },
 
     async remove(id) {
-        if (!confirm('Delete this jurisdiction?')) return;
+        if (!(await askConfirm('Delete this jurisdiction?', { danger: true }))) return;
         try { await API.del(`/payroll/local-tax/jurisdictions/${Number(id)}`); toast('Jurisdiction deleted'); App.navigate('#/hr/local-taxes'); }
         catch (err) { toast(err.message, 'error'); }
     },
@@ -424,7 +424,7 @@ const LocalTaxPage = {
     },
 
     async removeRate(id, rateId) {
-        if (!confirm('Delete these rates?')) return;
+        if (!(await askConfirm('Delete these rates?', { danger: true }))) return;
         try { await API.del(`/payroll/local-tax/rates/${Number(rateId)}`); toast('Rates deleted'); LocalTaxPage.showRates(id); }
         catch (err) { toast(err.message, 'error'); }
     },
@@ -553,7 +553,7 @@ const LocalTaxPage = {
     async makeBill(vendorId) {
         const p = LocalTaxPage._report;
         if (!p || !vendorId) return;
-        if (!confirm('Make a vendor bill to this tax collector for what of this report is not billed yet?')) return;
+        if (!(await askConfirm('Make a vendor bill to this tax collector for what of this report is not billed yet?'))) return;
         const when = p.start && p.end ? { start: p.start, end: p.end } : { year: Number(p.year), quarter: Number(p.quarter) };
         try {
             const r = await API.post('/payroll/local-tax/report/bill', { vendor_id: Number(vendorId), ...when });

@@ -81,7 +81,7 @@ def test_an_edit_down_to_nothing_goes_through_with_the_flag(
     client, db_session, seed_accounts, seed_customer
 ):
     inv = _invoice(client, seed_customer.id, PRICED).json()
-    assert inv["status"] == "draft"
+    assert inv["status"] == "open"
     assert _ar(db_session, seed_accounts) == Decimal("97.43")
     r = client.put(
         f"/api/invoices/{inv['id']}",
@@ -116,7 +116,7 @@ def test_duplicating_a_no_charge_invoice_asks_first(
     priced = _invoice(client, seed_customer.id, PRICED).json()
     r = client.post(f"/api/invoices/{priced['id']}/duplicate")
     assert r.status_code == 201, r.text
-    assert r.json()["status"] == "draft"
+    assert r.json()["status"] == "open"
     # the body takes nothing else
     r = client.post(f"/api/invoices/{priced['id']}/duplicate", json={"force": True})
     assert r.status_code == 422

@@ -2,6 +2,7 @@
 SimpleFIN, closing-date password. Redaction hides them from the API;
 this layer hides them from the database file itself."""
 
+from tests.made_up import stripe_key
 from app.models.settings import Settings
 from app.services.crypto import CIPHERTEXT_PREFIX, encrypt_value
 from app.services.settings_service import (
@@ -70,10 +71,11 @@ def test_smtp_consumer_receives_plaintext(db_session):
 def test_payments_loader_receives_plaintext(db_session):
     from app.services.payments import provider_settings, get_provider
 
-    set_setting(db_session, "stripe_secret_key", "sk_test_abc123")
+    key = stripe_key()
+    set_setting(db_session, "stripe_secret_key", key)
     db_session.commit()
     cfg = provider_settings(db_session, get_provider("stripe"))
-    assert cfg["stripe_secret_key"] == "sk_test_abc123"
+    assert cfg["stripe_secret_key"] == key
 
 
 def test_closing_date_password_override_works_encrypted(db_session):

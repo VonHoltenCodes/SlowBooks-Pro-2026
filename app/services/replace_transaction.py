@@ -20,6 +20,7 @@ from typing import Any, Callable
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.services import whole_quantities
 from app.services.audit import log_event
 
 
@@ -220,6 +221,26 @@ def _one_commit(db: Session):
     del db.commit
 
 
+def _keeping_journal_lines(original, data):
+    """A payment's change that says nothing of the journal lines it is applied
+    to (#1288) keeps them, so the forms, which do not list them, never drop
+    one unseen. They stay with their own customer or vendor."""
+    if original is None or getattr(data, "ledger_applications", ()) is not None:
+        return data
+    party = "customer_id" if hasattr(original, "customer_id") else "vendor_id"
+    if getattr(original, party) != getattr(data, party):
+        return data
+    from app.schemas.payments import LedgerApplicationCreate
+
+    kept = [
+        LedgerApplicationCreate(
+            transaction_line_id=a.transaction_line_id, amount=a.amount
+        )
+        for a in original.ledger_applications
+    ]
+    return data.model_copy(update={"ledger_applications": kept}) if kept else data
+
+
 def replace(
     db: Session,
     kind: str,
@@ -241,14 +262,18 @@ def replace(
                 f"{spec.word} #{original.replaced_by_id}; edit that one."
             ),
         )
+    data = _keeping_journal_lines(original, data)
     from app.services.bank_posting import noting_released_links, relink_statement_lines
 
     with _one_commit(db):
         with noting_released_links() as released:
             spec.void(db, original_id)
-        resp = spec.create(
-            db, data, allow_duplicate_check_number=allow_duplicate_check_number
-        )
+        # the original's lines stand in its replacement (#1885): only a
+        # quantity that is new or changed must be whole
+        with whole_quantities.standing(db, getattr(original, "lines", None)):
+            resp = spec.create(
+                db, data, allow_duplicate_check_number=allow_duplicate_check_number
+            )
         new_id = spec.new_id(resp)
         original = db.get(model, original_id)
         new = db.get(model, new_id)

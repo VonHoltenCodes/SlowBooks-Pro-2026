@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.models.accounts import Account
 from app.models.bills import Bill, BillStatus
-from app.models.invoices import Invoice, InvoiceStatus
+from app.models.invoices import INVOICE_NOT_POSTED, Invoice
 from app.models.purchase_orders import PurchaseOrder
 from app.models.transactions import Transaction, TransactionLine
 from app.services.accounting import _q
@@ -163,7 +163,7 @@ def _owner_side(db: Session, as_of: date) -> dict[Optional[int], dict]:
     invoices = (
         db.query(Invoice)
         .filter(
-            Invoice.status != InvoiceStatus.VOID,
+            Invoice.status.notin_(INVOICE_NOT_POSTED),
             Invoice.date <= as_of,
             (Invoice.retainage_held != 0) | (Invoice.retainage_released != 0),
         )

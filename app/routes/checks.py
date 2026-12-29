@@ -24,6 +24,7 @@ from app.services.check_numbers import (
     unprinted_payments,
 )
 from app.services.closing_date import check_closing_date
+from app.services.customer_refunds import REFUND_SOURCES, customer_of
 from app.services import bank_check_details
 from app.services import check_memo as check_memo_service
 from app.services.pdf_service import (
@@ -38,8 +39,9 @@ from app.services.settings_service import SettingValueError, clean_setting_value
 router = APIRouter(prefix="/api/checks", tags=["checks"])
 
 # The postings a check is written in without a bill behind it: a bank
-# register entry (+ Entry or the quick-entry row) and an Expense.
-REGISTER_CHECK_SOURCES = ("bank_entry", "expense")
+# register entry (+ Entry or the quick-entry row), an Expense, and a
+# customer's credit paid back to them (#1840).
+REGISTER_CHECK_SOURCES = ("bank_entry", "expense", *REFUND_SOURCES)
 
 
 def vendor_address_fields(vendor) -> dict:
@@ -49,20 +51,20 @@ def vendor_address_fields(vendor) -> dict:
     list, and the face prints no address block at all."""
     if vendor is None:
         return {"payee_address": []}
-    street = [
-        (line or "").strip()
-        for line in (vendor.address1, vendor.address2)
-        if (line or "").strip()
-    ]
-    city = (vendor.city or "").strip()
-    state = (vendor.state or "").strip()
-    zip_code = (vendor.zip or "").strip()
+    return _address_fields(
+        vendor_payee(vendor),
+        (vendor.address1, vendor.address2, vendor.city, vendor.state, vendor.zip),
+    )
+
+
+def _address_fields(name: str, parts: tuple) -> dict:
+    address1, address2, city, state, zip_code = ((p or "").strip() for p in parts)
+    street = [line for line in (address1, address2) if line]
     region = " ".join(x for x in (state, zip_code) if x)
     last = ", ".join(x for x in (city, region) if x)
     lines = street + ([last] if last else [])
     if not lines:
         return {"payee_address": []}
-    name = vendor_payee(vendor)
     return {"payee_address": [name, *lines] if name else lines}
 
 
@@ -77,7 +79,8 @@ def vendor_payee(vendor) -> str:
 
 
 def register_check_data(db: Session, txn_id: int) -> dict:
-    """The check behind a register entry or an expense (discussion #354):
+    """The check behind a register entry, an expense or a customer's refund
+    (discussion #354, #1840):
     money out of a bank account, payee from the vendor or the entry, the
     reference as the check number, each split line on the stub. A deposit,
     a card charge, a transfer, a void and a bill payment are refused with
@@ -94,8 +97,8 @@ def register_check_data(db: Session, txn_id: int) -> dict:
         raise HTTPException(
             status_code=400,
             detail=(
-                "Only a bank register entry or an expense prints as a check; "
-                "this entry is neither."
+                "Only a bank register entry, an expense or a customer refund "
+                "prints as a check; this entry is none of them."
             ),
         )
     bank_line = next(
@@ -151,6 +154,7 @@ def register_check_data(db: Session, txn_id: int) -> dict:
     # the lines add up to the check (e.g. 620.00 expense less a 120.00
     # refund = a 500.00 check).
     details = []
+    customer = customer_of(db, txn)
     for ln in txn.lines:
         if ln is bank_line:
             continue
@@ -160,7 +164,9 @@ def register_check_data(db: Session, txn_id: int) -> dict:
             continue
         name = ln.account.name if ln.account else ""
         memo = (ln.description or "").strip()
-        if memo and memo not in payee_words and memo != name:
+        if customer is not None:
+            name = memo  # what was paid back, not our receivable account
+        elif memo and memo not in payee_words and memo != name:
             name = f"{name} — {memo}" if name else memo
         amount = debit if debit > 0 else -credit
         details.append({"description": name or "Payment", "amount": amount})
@@ -174,7 +180,20 @@ def register_check_data(db: Session, txn_id: int) -> dict:
         "details": details,
         "bank_account": bank_line.account.name,
         "bank_account_id": bank_line.account.id,
-        **vendor_address_fields(vendor),
+        **(
+            vendor_address_fields(vendor)
+            if customer is None
+            else _address_fields(
+                payee,
+                (
+                    customer.bill_address1,
+                    customer.bill_address2,
+                    customer.bill_city,
+                    customer.bill_state,
+                    customer.bill_zip,
+                ),
+            )
+        ),
     }
 
 
@@ -209,6 +228,16 @@ def bill_payment_check_data(db: Session, bp: BillPayment) -> dict:
     # The stub adds up to the check: a part paid ahead of any bill is
     # listed as such rather than left out.
     applied = sum((a.amount for a in bp.allocations), Decimal("0"))
+    for a in bp.ledger_applications:  # the journal lines it settles (#1288)
+        check_data["details"].append(
+            {
+                "description": (
+                    f"Journal entry {a.reference}" if a.reference else "Journal entry"
+                ),
+                "amount": a.amount,
+            }
+        )
+        applied += a.amount
     if bp.amount - applied > 0:
         check_data["details"].append(
             {

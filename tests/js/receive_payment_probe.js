@@ -55,7 +55,7 @@ const ctx = {
     },
     get: async () => [],
   },
-  confirm: (q) => { ctx.asked = q; return true; },
+  askConfirm: (q) => { ctx.asked = q; return true; },
   // utils.js helpers the form calls since #686 (the probe loads payments.js alone)
   ClassWarn: { ok: async () => true },
   classIdFromForm: () => null,
@@ -105,7 +105,7 @@ out('edited');
 
   const open = P._openInvoices([
     { id: 3, date: '2026-09-20', status: 'sent', balance_due: '10.00' },
-    { id: 1, date: '2026-08-01', status: 'draft', balance_due: '5.00' },
+    { id: 1, date: '2026-08-01', status: 'open', balance_due: '5.00' },
     { id: 2, date: '2026-08-15', status: 'void', balance_due: '7.00' },
     { id: 4, date: '2026-07-01', status: 'paid', balance_due: '0.00' },
     { id: 5, date: '2026-08-01', status: 'partial', balance_due: '1.00' },

@@ -123,8 +123,11 @@
                 <button class="tb-btn fr-btn" type="button" data-rack-id="reports" data-nav="#/reports"><span class="fr-line">Reports</span></button>
             </div>
             <div class="tb-sep"></div>
-            <input type="text" id="global-search" class="tb-search" placeholder="Search customers, invoices...">
-            <div id="search-results" class="search-dropdown hidden"></div>
+            <input type="text" id="global-search" class="tb-search" placeholder="Search screens, actions, records..." aria-label="Search screens, actions and records" aria-controls="search-results">
+            <div id="search-results" class="search-dropdown hidden">
+                <div id="search-records"></div>
+                <div id="search-commands"></div>
+            </div>
             <div class="topbar-right">
                 <button class="tb-btn" id="theme-toggle" title="Toggle Dark Mode">&#9788;</button>
                 <div class="topbar-clock" id="topbar-clock"></div>
@@ -207,6 +210,24 @@
                     <li><a href="#/expenses" class="nav-link" data-page="expenses">
                         <span class="nav-icon" aria-hidden="true">&#9873;</span> Expenses</a></li>
 
+                    <!-- Brokerage (#1696): a Real Estate company that turned it on -->
+                    <li class="nav-section">Brokerage</li>
+                    <li data-real-estate data-hidden-kind="1" hidden><a href="#/brokerage/deals" class="nav-link" data-page="brokerage-deals">
+                        <span class="nav-icon" aria-hidden="true">&#127968;</span> Deals</a></li>
+                    <li data-real-estate data-hidden-kind="1" hidden><a href="#/brokerage/agents" class="nav-link" data-page="brokerage-agents">
+                        <span class="nav-icon" aria-hidden="true">&#9786;</span> Agents</a></li>
+                    <li data-real-estate data-hidden-kind="1" hidden><a href="#/brokerage/plans" class="nav-link" data-page="brokerage-plans">
+                        <span class="nav-icon" aria-hidden="true">&#9707;</span> Commission Plans</a></li>
+                    <li data-real-estate data-hidden-kind="1" hidden><a href="#/brokerage/trust" class="nav-link" data-page="brokerage-trust">
+                        <span class="nav-icon" aria-hidden="true">&#9878;</span> Trust Accounts</a></li>
+
+                    <!-- Property Management (#1631): a Real Estate company that turned it on -->
+                    <li class="nav-section">Property Management</li>
+                    <li data-real-estate data-hidden-kind="1" hidden><a href="#/leases" class="nav-link" data-page="leases">
+                        <span class="nav-icon" aria-hidden="true">&#127968;</span> Leases</a></li>
+                    <li data-real-estate data-hidden-kind="1" hidden><a href="#/rent-roll" class="nav-link" data-page="rent-roll">
+                        <span class="nav-icon" aria-hidden="true">&#9707;</span> Rent Roll</a></li>
+
                     <li class="nav-section">Payroll &amp; HR</li>
                     <!-- Employees and Payroll sit with the rest of payroll (#1319);
                          the Manage section they shared with Items & Services is gone. -->
@@ -272,6 +293,10 @@
                         <span class="nav-icon" aria-hidden="true">&#9650;</span> Analytics &amp; AI</a></li>
                     <li><a href="#/tax" class="nav-link" data-page="tax">
                         <span class="nav-icon" aria-hidden="true">&#9783;</span> Tax Reports</a></li>
+                    <!-- Sales tax has a page of its own (#1830): it was a button on
+                         Tax Reports, the income tax worksheet. -->
+                    <li><a href="#/sales-tax" class="nav-link" data-page="sales-tax">
+                        <span class="nav-icon" aria-hidden="true">&#9783;</span> Sales Tax</a></li>
 
                     <li class="nav-section">System</li>
                     <li><a href="#/settings" class="nav-link" data-page="settings">
@@ -322,6 +347,9 @@
             <div class="modal-header">
                 <h2 id="modal-title"></h2>
                 <button class="modal-close" id="modal-close-btn" aria-label="Close dialog" type="button">&times;</button>
+                <!-- After Close, so Tab comes to Close first as it always has; drawn before it (style.css) -->
+                <button class="modal-tool modal-fill" id="modal-fill-btn" aria-label="Fill window" type="button"><svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><path class="modal-fill__out" d="M2.5 2.5h11v11h-11z"/><path class="modal-fill__back" d="M5.5 5V2.5h8v8H11M2.5 5.5h8v8h-8z"/></svg></button>
+                <button class="modal-tool modal-move" id="modal-move-btn" aria-label="Move or resize this window with the arrow keys" title="Arrow keys move this window, Shift and an arrow key resize it, Home puts it back. With the mouse, drag the title bar or an edge." type="button"><svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 1.5v13M1.5 8h13M6 3.5l2-2 2 2M6 12.5l2 2 2-2M3.5 6l-2 2 2 2M12.5 6l2 2-2 2"/></svg></button>
             </div>
             <div id="modal-body"></div>
         </div>
@@ -333,18 +361,22 @@
     <script src="/static/js/topbar_fit.js"></script>
     <script src="/static/js/api.js"></script>
     <script src="/static/js/utils.js"></script>
+    <script src="/static/js/dialog_frame.js"></script>
     <script src="/static/js/hint.js"></script>
     <script src="/static/js/combobox.js"></script>
     <script src="/static/js/line_order.js"></script>
     <script src="/static/js/terms.js"></script>
     <script src="/static/js/payment_terms.js"></script>
+    <script src="/static/js/cost_categories.js"></script>
     <script src="/static/js/active_lists.js"></script>
     <script src="/static/js/row_open.js"></script>
+    <script src="/static/js/table_fit.js"></script>
     <script src="/static/js/ocr_canvas.js"></script>
     <script src="/static/js/ocr.js"></script>
     <script src="/static/js/contacts.js"></script>
     <script src="/static/js/customers.js"></script>
     <script src="/static/js/collections.js"></script>
+    <script src="/static/js/automatic_emails.js"></script>
     <script src="/static/js/dashboard.js"></script>
     <script src="/static/js/jobs.js"></script>
     <script src="/static/js/field_tickets.js"></script>
@@ -355,13 +387,16 @@
     <script src="/static/js/nonprofit.js"></script>
     <script src="/static/js/in_kind.js"></script>
     <script src="/static/js/vendors.js"></script>
-    <script src="/static/js/item_quick_add.js"></script>
     <script src="/static/js/account_quick_add.js"></script>
+    <script src="/static/js/item_quick_add.js"></script>
     <script src="/static/js/items.js"></script>
+    <script src="/static/js/stripe_invoicing.js"></script>
     <script src="/static/js/invoices.js"></script>
     <script src="/static/js/sales_receipts.js"></script>
     <script src="/static/js/estimates.js"></script>
     <script src="/static/js/payments.js"></script>
+    <script src="/static/js/customer_refunds.js"></script>
+    <script src="/static/js/returned_checks.js"></script>
     <script src="/static/js/banking.js"></script>
     <script src="/static/js/fiscal_calendar.js"></script>
     <script src="/static/js/reports.js"></script>
@@ -396,6 +431,7 @@
     <script src="/static/js/certified_payroll.js"></script>
     <script src="/static/js/earnings_types.js"></script>
     <script src="/static/js/local_tax.js"></script>
+    <script src="/static/js/brokerage.js"></script>
     <script src="/static/js/tax_forms.js"></script>
     <script src="/static/js/reseller_permits.js"></script>
     <!-- Phase 9: Analytics (Chart.js is self-hosted, no CDN) -->
@@ -410,6 +446,7 @@
     <!-- Phase 10: Quick Wins + Medium Effort Features -->
     <script src="/static/js/bank_rules.js"></script>
     <script src="/static/js/fixed_assets.js"></script>
+    <script src="/static/js/leases.js"></script>
     <script src="/static/js/migration.js"></script>
     <script src="/static/js/opening_balances.js"></script>
     <script src="/static/js/budgets.js"></script>

@@ -40,7 +40,7 @@ from app.models.nonprofit import (
     FunctionalAllocationLine,
     RestrictionRelease,
 )
-from app.models.time_entries import TimeEntry
+from app.models.time_entries import TimeEntry, moves_costs
 from app.models.transactions import Transaction, TransactionLine
 from app.services.accounting import (
     _q,
@@ -292,7 +292,7 @@ def allocation_weights(
                 ),
                 0,
             )
-        ).filter(TimeEntry.job_id == t.job_id)
+        ).filter(TimeEntry.job_id == t.job_id, moves_costs())
         if start:
             q = q.filter(TimeEntry.date >= start)
         if end:

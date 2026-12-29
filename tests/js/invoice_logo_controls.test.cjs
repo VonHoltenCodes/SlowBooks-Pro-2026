@@ -8,7 +8,7 @@ function fixture(settings = {}) {
     const writes = [], dialogs = [];
     const invoice = {
         id: 42, invoice_number: 'INV-42', customer_id: 1, customer_name: 'Example customer',
-        date: '2026-09-26', due_date: '2026-10-26', terms: 'Net 30', status: 'draft',
+        date: '2026-09-26', due_date: '2026-10-26', terms: 'Net 30', status: 'open',
         subtotal: 100, total: 100, tax_rate: 0, tax_amount: 0, amount_paid: 0, balance_due: 100,
         lines: [{ description: 'Consulting', quantity: 1, rate: 100, amount: 100 }],
     };
@@ -56,7 +56,7 @@ const preview = html => html.match(/<img[^>]*class="invoice-logo-preview"[^>]*>/
 for (const [name, open] of [
     ['creating', page => page.showForm()],
     ['editing', page => page.showForm(42)],
-    ['viewing a draft', page => page.view(42)],
+    ['viewing an unsent one', page => page.view(42)],
 ]) {
     test(`${name} an invoice shows the saved logo preference, or hides the option without a logo`, async () => {
         const settings = { company_logo_path: '/static/uploads/company_logo.png' };

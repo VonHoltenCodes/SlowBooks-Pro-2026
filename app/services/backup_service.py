@@ -342,6 +342,21 @@ def _restore_sqlite_backup(
             company_file.convert(staged, key, encrypt=live_encrypted)
             source_path = staged
         live_key = key if live_encrypted else None
+        # The triggers and views in a backup are whatever its file says they
+        # are. Unless they are exactly this build's they are taken out of a
+        # staged copy, so they never reach the company's own file; this
+        # build's are put in by bring_restored_books_up_to_date.
+        from app import db_definitions
+
+        with closing(company_file.connect_raw(source_path, live_key)) as conn:
+            as_ours = db_definitions.file_is_this_builds(conn)
+        if not as_ours:
+            if staged is None:
+                staged = BACKUP_DIR / (filepath.name + ".restoring")
+                shutil.copy2(filepath, staged)
+                source_path = staged
+            with closing(company_file.connect_raw(staged, live_key)) as conn:
+                db_definitions.strip_file(conn)
         with closing(
             company_file.connect_raw(source_path, live_key)
         ) as source, closing(company_file.connect_raw(dest, live_key)) as target:
@@ -461,6 +476,18 @@ def restore_backup(db: Session, filename: str, recovery_key: str | None = None) 
     params = _parse_db_url(DATABASE_URL)
     env = {"PGPASSWORD": params["password"]}
 
+    # PostgreSQL drops no table a view reads, and a dump from before the
+    # views (#1843) does not know to drop them first; they come back
+    # whatever happens to the restore. Books without them would keep no
+    # stored figure, so a restore that cannot put them back has failed.
+    _set_views_aside()
+    result = _pg_restore(params, env, filepath, filename)
+    if not _put_views_back() and result["success"]:
+        return {"success": False, "error": _NOT_BROUGHT_UP_MESSAGE}
+    return result
+
+
+def _pg_restore(params: dict, env: dict, filepath: Path, filename: str) -> dict:
     try:
         result = subprocess.run(
             [
@@ -495,6 +522,33 @@ def restore_backup(db: Session, filename: str, recovery_key: str | None = None) 
         return {"success": False, "error": "Restore timed out"}
     except FileNotFoundError:
         return {"success": False, "error": "pg_restore not found"}
+
+
+_NOT_BROUGHT_UP_MESSAGE = "The restored books could not be brought up to this version."
+
+
+def _set_views_aside() -> None:
+    import app.database as database
+    from app import db_definitions
+
+    with database.current_engine().begin() as conn:
+        db_definitions.drop(conn)
+
+
+def _put_views_back() -> bool:
+    """The company's views and triggers (app/db_definitions.py), after its
+    tables were replaced: made again, whatever the backup brought. False when
+    they could not be."""
+    import app.database as database
+    from app import db_definitions
+
+    try:
+        with database.current_engine().begin() as conn:
+            db_definitions.install_if_whole(conn, afresh=True)
+        return True
+    except Exception:
+        logger.exception("Could not install the views on the restored books")
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -949,7 +1003,7 @@ def backup_revision_problem(
 
 def backup_file_problem(filename: str, recovery_key: str | None = None) -> dict | None:
     """Every check a chosen file gets (#1312), on a SQLite backup about to be
-    restored: the tables a company file has, no triggers, a quick integrity
+    restored: the tables a company file has, no triggers but ours, a quick integrity
     check, a migration revision this version opens when it has one. None
     when it passes, for a Postgres dump, and for an encrypted backup no key
     in hand opens (the key check answers that one, and this runs again once
@@ -1074,11 +1128,12 @@ def bring_restored_books_up_to_date() -> dict:
         current = row[0] if row else None
     except company_file.errors():
         current = None  # no migration history: not a file alembic manages
-    if not current:
-        return {"success": True}
     try:
         cfg, script = _migration_script()
-        if current == script.get_current_head():
+        if not current or current == script.get_current_head():
+            # the backup may have brought none (_restore_sqlite_backup)
+            if not _put_views_back():
+                return {"success": False, "error": _NOT_BROUGHT_UP_MESSAGE}
             return {"success": True}
         from alembic import command
 
@@ -1094,7 +1149,7 @@ def bring_restored_books_up_to_date() -> dict:
         logger.exception("Could not upgrade the restored books")
         return {
             "success": False,
-            "error": "The restored books could not be brought up to this version.",
+            "error": _NOT_BROUGHT_UP_MESSAGE,
         }
     import app.database as db_module
     from app.services import app_icon

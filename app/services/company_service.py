@@ -54,6 +54,9 @@ SAMPLE_COMPANY_NAME = "Sample: Henry Brown's Auto Body Shop"
 SAMPLE_BOOKS_NAME = "Henry Brown's Auto Body Shop"
 SAMPLE_DATABASE_NAME = "sample_henry_brown"
 SAMPLE_DESCRIPTION = "Sample company: IRS Publication 583, to try the app with"
+# The developer sandbox (#1792), marked the same two ways; its books carry
+# a mark of their own as well (app/services/sandbox_company.py).
+SANDBOX_DESCRIPTION = "Developer sandbox: made-up books, to build a program with"
 
 
 def _is_sqlite() -> bool:
@@ -234,6 +237,8 @@ def manifest_list_companies() -> list[dict]:
             # hand, so the picker offers Remove from list
             "missing": not is_current and _file_missing(filename),
         }
+        if c.get("sandbox"):  # a developer sandbox (#1792)
+            entry["sandbox"] = True
         note = None if is_current else _below_floor_note(filename)
         if note:
             entry["note"] = note
@@ -424,7 +429,7 @@ def _init_company_db(url: str, company_name: str | None = None) -> None:
     from app.seed.chart_of_accounts import CHART_OF_ACCOUNTS
     from app.services import close_backup
 
-    engine = create_engine(url)
+    engine = create_engine(url, hide_parameters=True)
     try:
         with Session(engine) as session:
             name = (company_name or "").strip()
@@ -469,7 +474,7 @@ def _set_company_type(url: str, company_type: str | None) -> None:
 
     if not company_type or company_type == types.DEFAULT_COMPANY_TYPE:
         return
-    engine = create_engine(url)
+    engine = create_engine(url, hide_parameters=True)
     try:
         with Session(engine) as session:
             types.give(session, company_type)
@@ -483,6 +488,7 @@ def manifest_create_company(
     *,
     books_name: str | None = None,
     sample: bool = False,
+    sandbox: bool = False,
     file_name: str | None = None,
     company_type: str | None = None,
 ) -> dict:
@@ -494,7 +500,7 @@ def manifest_create_company(
 
     ``books_name`` is the name written into the books when it differs from
     the picker's (the sample company, #684); ``sample`` marks the manifest
-    entry as one."""
+    entry as one, and ``sandbox`` as a developer sandbox (#1792)."""
     name = (name or "").strip()
     if not name:
         return {"success": False, "error": "Company name is required"}
@@ -580,6 +586,8 @@ def manifest_create_company(
     entry = {"name": name, "file": filename}
     if sample:
         entry["sample"] = True
+    if sandbox:
+        entry["sandbox"] = True
     manifest["companies"].append(entry)
     if not manifest.get("last_opened"):
         manifest["last_opened"] = filename
@@ -639,6 +647,8 @@ def list_companies(db: Session) -> list[dict]:
                 "sample": c.description == SAMPLE_DESCRIPTION,
             }
         )
+        if c.description == SANDBOX_DESCRIPTION:
+            rows[-1]["sandbox"] = True
     if current_db and not found_current:
         from app.services.settings_service import get_setting_raw
 
@@ -766,7 +776,7 @@ def _seed_sample_db(url: str) -> dict:
     opened the way _init_company_db opens it to seed the chart."""
     from app.seed.irs_sample import apply_company_settings, seed_sample
 
-    engine = create_engine(url)
+    engine = create_engine(url, hide_parameters=True)
     try:
         with Session(engine) as session:
             try:
@@ -793,27 +803,52 @@ def _drop_manifest_entry(filename: str) -> None:
     _write_manifest(manifest)
 
 
+def _free_file_name(base: str) -> tuple[str, str, Path]:
+    """(company name, file name, path) for a new company called ``base``, or
+    ``base 2`` and on when there is one already."""
+    taken = {c.get("file") for c in _read_manifest()["companies"]}
+    name, n = base, 1
+    while True:
+        filename = company_filename_for(name)
+        path = company_db_path(filename) if filename else None
+        if (
+            filename not in taken
+            and path is not None
+            and not path.exists()
+            and company_name_taken_by(name) is None
+        ):
+            return name, filename, path
+        n += 1
+        name = f"{base} {n}"
+
+
+def _free_database_name(db: Session, base: str, database: str) -> tuple[str, str]:
+    """The same for a PostgreSQL server: (company name, database name)."""
+    from app.models.companies import Company
+
+    taken = {c.database_name for c in db.query(Company).all()}
+    taken.add(_current_database_name())
+    name, database_name, n = base, database, 1
+    while database_name in taken:
+        n += 1
+        name, database_name = f"{base} {n}", f"{database}_{n}"
+    return name, database_name
+
+
+def _unmake_company_file(filename: str, path: Path) -> None:
+    """Take back a new company file whose books could not be filled in."""
+    _drop_manifest_entry(filename)
+    for suffix in ("", "-wal", "-shm"):
+        Path(str(path) + suffix).unlink(missing_ok=True)
+
+
 def create_sample_company(db: Session) -> dict:
     """Try a sample company (#684): a new company file named "Sample: Henry
     Brown's Auto Body Shop", made the way + New Company makes one, then
     filled with Henry Brown's books (app/seed/irs_sample.py). A second is
     numbered; the company this request works in is never opened."""
     if _is_sqlite():
-        taken = {c.get("file") for c in _read_manifest()["companies"]}
-        name = SAMPLE_COMPANY_NAME
-        n = 1
-        while True:
-            filename = company_filename_for(name)
-            path = company_db_path(filename) if filename else None
-            if (
-                filename not in taken
-                and path is not None
-                and not path.exists()
-                and company_name_taken_by(name) is None
-            ):
-                break
-            n += 1
-            name = f"{SAMPLE_COMPANY_NAME} {n}"
+        name, filename, path = _free_file_name(SAMPLE_COMPANY_NAME)
         result = manifest_create_company(
             name, books_name=SAMPLE_BOOKS_NAME, sample=True
         )
@@ -824,24 +859,16 @@ def create_sample_company(db: Session) -> dict:
             made = _seed_sample_db(url)
         except Exception:
             logger.exception("Failed to build the sample books in %s", filename)
-            _drop_manifest_entry(filename)
-            for suffix in ("", "-wal", "-shm"):
-                Path(str(path) + suffix).unlink(missing_ok=True)
+            _unmake_company_file(filename, path)
             return {
                 "success": False,
                 "error": "Failed to build the sample company. Check logs for details.",
             }
         return {**result, "sample": True, "made": _counts(made)}
 
-    from app.models.companies import Company
-
-    taken = {c.database_name for c in db.query(Company).all()}
-    current = _current_database_name()
-    name, database_name, n = SAMPLE_COMPANY_NAME, SAMPLE_DATABASE_NAME, 1
-    while database_name in taken or database_name == current:
-        n += 1
-        name = f"{SAMPLE_COMPANY_NAME} {n}"
-        database_name = f"{SAMPLE_DATABASE_NAME}_{n}"
+    name, database_name = _free_database_name(
+        db, SAMPLE_COMPANY_NAME, SAMPLE_DATABASE_NAME
+    )
     result = create_company(
         db,
         name,

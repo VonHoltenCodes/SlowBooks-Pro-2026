@@ -33,17 +33,28 @@ from app.models.column_types import DocumentTaxRate
 
 
 class InvoiceStatus(str, enum.Enum):
-    DRAFT = "draft"  # "Pending" in the QB2003 UI
+    # Not in the books: no posting, nothing owed, no stock moved. Saved with
+    # "Save As Draft" and posted when its Post button is pressed.
+    DRAFT = "draft"
+    # In the books and not marked sent: what an ordinary save makes.
+    OPEN = "open"
     SENT = "sent"
     PARTIAL = "partial"
     PAID = "paid"
     VOID = "void"
 
 
+# The statuses of an invoice that is not in the books, so no figure counts it,
+# and of one that is and still has money to come.
+INVOICE_NOT_POSTED = (InvoiceStatus.VOID, InvoiceStatus.DRAFT)
+INVOICE_OPEN = (InvoiceStatus.OPEN, InvoiceStatus.SENT, InvoiceStatus.PARTIAL)
+
+
 def _new_pay_token(context):
     """A new invoice's pay token: none for one kept off online payment
-    (#1295), whose row says so in the same INSERT."""
-    if context.get_current_parameters().get("no_online_payment"):
+    (#1295) or saved as a draft, whose row says so in the same INSERT."""
+    row = context.get_current_parameters()
+    if row.get("no_online_payment") or row.get("status") == InvoiceStatus.DRAFT:
         return None
     return str(uuid.uuid4())
 
@@ -56,7 +67,7 @@ class Invoice(Base):
     customer_id = Column(
         Integer, ForeignKey("customers.id"), nullable=False, index=True
     )
-    status = Column(Enum(InvoiceStatus), default=InvoiceStatus.DRAFT, index=True)
+    status = Column(Enum(InvoiceStatus), default=InvoiceStatus.OPEN, index=True)
 
     date = Column(Date, nullable=False, index=True)
     due_date = Column(Date, nullable=True)
@@ -131,11 +142,16 @@ class Invoice(Base):
     retainage_held = Column(Numeric(15, 2), nullable=False, default=0)
     retainage_released = Column(Numeric(15, 2), nullable=False, default=0)
     pay_application_id = Column(
-        Integer, ForeignKey("pay_applications.id", ondelete="SET NULL"), nullable=True
+        Integer,
+        ForeignKey("pay_applications.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
     )
 
     notes = Column(Text, nullable=True)
-    transaction_id = Column(Integer, ForeignKey("transactions.id"), nullable=True)
+    transaction_id = Column(
+        Integer, ForeignKey("transactions.id"), nullable=True, index=True
+    )
 
     # Online payments (Stripe / any registered provider)
     payment_token = Column(
@@ -160,11 +176,14 @@ class Invoice(Base):
     # passthrough (Square) resolve the invoice by this id on webhook/poll.
     checkout_provider = Column(String(20), nullable=True)
     checkout_external_id = Column(String(255), nullable=True, index=True)
+    # The number Stripe gave an invoice it sent (#1692); the rest of what
+    # Stripe holds is in stripe_invoices.
+    stripe_invoice_number = Column(String(50), nullable=True)
 
     # Class tracking dimension (QB-style); NULL groups with Uncategorized
-    class_id = Column(Integer, ForeignKey("classes.id"), nullable=True)
+    class_id = Column(Integer, ForeignKey("classes.id"), nullable=True, index=True)
     # Job-costing dimension (QB "Customer:Job"); NULL = no job
-    job_id = Column(Integer, ForeignKey("jobs.id"), nullable=True)
+    job_id = Column(Integer, ForeignKey("jobs.id"), nullable=True, index=True)
 
     # Sales receipt = invoice + payment entered as one step (QB's "Enter
     # Sales Receipts"). Stored as a regular Invoice so reports, PDFs, and
@@ -222,8 +241,10 @@ def _no_pay_token(_mapper, _connection, target):
     whatever path saves it: the form and the API, Duplicate, a recurring
     schedule, an importer. A token a maker set is cleared before the row is
     written, and one held when the switch goes on goes with that save; the
-    column's default (_new_pay_token) makes none for it."""
-    if target.no_online_payment:
+    column's default (_new_pay_token) makes none for it. A draft holds none
+    either: it is not owed, so there is nothing to pay; posting gives it
+    one."""
+    if target.no_online_payment or target.status == InvoiceStatus.DRAFT:
         target.payment_token = None
 
 
@@ -302,7 +323,7 @@ class InvoiceLine(Base):
     invoice_id = Column(
         Integer, ForeignKey("invoices.id", ondelete="CASCADE"), nullable=False
     )
-    item_id = Column(Integer, ForeignKey("items.id"), nullable=True)
+    item_id = Column(Integer, ForeignKey("items.id"), nullable=True, index=True)
     description = Column(Text, nullable=True)
     quantity = Column(Numeric(12, 4), default=1)
     # Unit price to four places: bulk goods are priced like $0.045 a box.
@@ -311,9 +332,11 @@ class InvoiceLine(Base):
     amount = Column(Numeric(15, 2), default=0)
     class_name = Column(String(100), nullable=True)
     # Per-line job / class; NULL falls back to the transaction header
-    job_id = Column(Integer, ForeignKey("jobs.id"), nullable=True)
-    class_id = Column(Integer, ForeignKey("classes.id"), nullable=True)
-    cost_code_id = Column(Integer, ForeignKey("cost_codes.id"), nullable=True)
+    job_id = Column(Integer, ForeignKey("jobs.id"), nullable=True, index=True)
+    class_id = Column(Integer, ForeignKey("classes.id"), nullable=True, index=True)
+    cost_code_id = Column(
+        Integer, ForeignKey("cost_codes.id"), nullable=True, index=True
+    )
     # Per-line cost type and unit cost, carried over from the estimate a
     # converted invoice came from (#551) so the cost basis isn't lost; NULL
     # on an ordinary invoice line.
@@ -324,6 +347,23 @@ class InvoiceLine(Base):
     # is taxed.
     is_taxable = Column(Boolean, nullable=False, default=True)
     line_order = Column(Integer, default=0)
+    # The cost category the line prints under (#1206), with its name and
+    # place as they were when the line was saved: an invoice already sent
+    # reads the same after the category is renamed. NULL: no category.
+    cost_category_id = Column(
+        Integer, ForeignKey("cost_categories.id"), nullable=True, index=True
+    )
+    cost_category_name = Column(String(100), nullable=True)
+    cost_category_order = Column(Integer, nullable=True)
+    # the line is the category's markup, not a charge of its own
+    is_category_markup = Column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    # Where the line posts when its category says so, settled when the line
+    # is saved: the billed cost, and the markup on it. NULL: the item's
+    # account, as any line. services/cost_categories.py reads them.
+    post_account_id = Column(Integer, ForeignKey("accounts.id"), nullable=True)
+    markup_account_id = Column(Integer, ForeignKey("accounts.id"), nullable=True)
 
     invoice = relationship("Invoice", back_populates="lines")
     item = relationship("Item")

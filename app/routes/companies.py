@@ -15,6 +15,7 @@ from app.services.company_service import (
     create_sample_company,
     list_companies,
 )
+from app.services.sandbox_company import create_sandbox_company, reset_sandbox_company
 
 router = APIRouter(prefix="/api/companies", tags=["companies"])
 
@@ -108,5 +109,41 @@ def new_sample_company(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(
             status_code=400,
             detail=result.get("error", "Failed to create the sample company"),
+        )
+    return result
+
+
+@router.post("/sandbox", status_code=201)
+def new_sandbox_company(request: Request, db: Session = Depends(get_db)):
+    """Make a developer sandbox (#1792): a made-up company with a closed 2026,
+    in a company file of its own, for building a program against. An
+    administrator's, like + New Company; the company this request works in is
+    not touched. docs/sandbox.md has its cases and expected answers."""
+    require_admin(request)
+    result = create_sandbox_company(db)
+    if not result.get("success"):
+        raise HTTPException(
+            status_code=400,
+            detail=result.get("error", "Failed to create the sandbox"),
+        )
+    return result
+
+
+class SandboxReset(StrictModel):
+    # `file` in GET /api/companies, or `database_name` on a PostgreSQL server
+    company: str
+
+
+@router.post("/sandbox/reset")
+def reset_sandbox(data: SandboxReset, request: Request, db: Session = Depends(get_db)):
+    """Put a developer sandbox back to its starting state (#1792). Everything
+    entered in it is gone, its sign-ins and API tokens included. A company
+    that is not a sandbox is refused, and so is the one that is open."""
+    require_admin(request)
+    result = reset_sandbox_company(db, data.company)
+    if not result.get("success"):
+        raise HTTPException(
+            status_code=400,
+            detail=result.get("error", "Failed to reset the sandbox"),
         )
     return result

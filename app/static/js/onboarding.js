@@ -18,35 +18,44 @@ const OnboardingPage = {
 
     async render() {
         const emps = await API.get('/employees?active_only=false');
-        let html = `
-            <div class="page-header">
-                <h2>Onboarding Checklists</h2>
-            </div>`;
-
-        if (emps.length === 0) {
-            html += '<div class="empty-state"><p>No employees found</p></div>';
-            return html;
-        }
 
         // Fetch all checklists in parallel
         const checklists = await Promise.all(
             emps.map(emp => API.get(`/onboarding/${emp.id}`).catch(() => null))
         );
 
+        // The list opens on the people still being onboarded: active
+        // employees whose checklist is not finished, by name (#1828). The
+        // Show choice brings back the finished, the inactive, or everyone.
         const rows = emps.map((emp, i) => {
             const cl = checklists[i];
+            const complete = cl ? cl.complete : 0;
+            const total = cl ? cl.total : 0;
+            const done = total > 0 && complete >= total;
             return {
                 id: emp.id, emp,
-                complete: cl ? cl.complete : 0,
-                total: cl ? cl.total : 0,
+                name: `${emp.first_name || ''} ${emp.last_name || ''}`.trim(),
+                complete, total,
                 pct: cl ? cl.percent_complete : 0,
+                show: emp.is_active === false ? 'inactive' : (done ? 'done' : 'todo'),
             };
         });
-        html += listViewHtml({
+        return renderListPage({
+            title: 'Onboarding Checklists',
             id: 'onboarding-list',
-            columns: ['Name', { label: 'Complete', cls: 'amount', key: 'complete' }, { label: 'Total', cls: 'amount', key: 'total' },
+            empty: '<p>No employees found</p>',
+            filter: {
+                id: 'onboarding-show',
+                key: 'show',
+                label: 'Show',
+                all: 'All employees',
+                initial: 'todo',
+                options: [['todo', 'Not finished'], ['done', 'Finished'], ['inactive', 'Inactive employees']],
+            },
+            noneText: 'No employees to show here. Choose another group under Show.',
+            columns: [{ label: 'Name', key: 'name' }, { label: 'Complete', cls: 'amount', key: 'complete' }, { label: 'Total', cls: 'amount', key: 'total' },
                 { label: '%', cls: 'amount', key: 'pct' }, 'Actions'],
-            sort: { id: 'onboarding-list' },
+            sort: { id: 'onboarding-list', column: 'name', direction: 'asc' },
             items: rows,
             row: r => `<tr data-id="${Number(r.id)}">
                 <td><strong>${escapeHtml(r.emp.first_name)} ${escapeHtml(r.emp.last_name)}</strong></td>
@@ -58,7 +67,6 @@ const OnboardingPage = {
                 </td>
             </tr>`,
         });
-        return html;
     },
 
     async viewChecklist(empId) {

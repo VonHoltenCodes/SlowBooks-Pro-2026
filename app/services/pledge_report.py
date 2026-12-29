@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.models.classes import TxnClass
 from app.models.contacts import Customer
 from app.models.credit_memos import CreditApplication, CreditMemo, CreditMemoStatus
-from app.models.invoices import Invoice, InvoiceStatus
+from app.models.invoices import INVOICE_NOT_POSTED, Invoice
 from app.models.payments import Payment, PaymentAllocation
 from app.models.recurring import RecurringInvoice
 from app.services.accounting import _q, compute_line_totals
@@ -59,12 +59,15 @@ def installment_amount(rec: RecurringInvoice) -> Decimal:
 def _sums_for_invoices(db: Session, invoice_ids: list[int]) -> dict:
     if not invoice_ids:
         return {"received": ZERO, "written_off": ZERO}
+    from app.services.returned_checks import returned_ids
+
     received = (
         db.query(sqlfunc.coalesce(sqlfunc.sum(PaymentAllocation.amount), 0))
         .join(Payment, Payment.id == PaymentAllocation.payment_id)
         .filter(
             PaymentAllocation.invoice_id.in_(invoice_ids),
             Payment.is_voided.is_(False),
+            Payment.id.notin_(returned_ids()),
         )
         .scalar()
     )
@@ -138,7 +141,7 @@ def pledge_report(
             db.query(Invoice)
             .filter(
                 Invoice.recurring_invoice_id == rec.id,
-                Invoice.status != InvoiceStatus.VOID,
+                Invoice.status.notin_(INVOICE_NOT_POSTED),
                 Invoice.date >= start,
                 Invoice.date <= end,
             )
@@ -167,7 +170,7 @@ def pledge_report(
         .filter(
             Invoice.is_pledge.is_(True),
             Invoice.recurring_invoice_id.is_(None),
-            Invoice.status != InvoiceStatus.VOID,
+            Invoice.status.notin_(INVOICE_NOT_POSTED),
             Invoice.date >= start,
             Invoice.date <= end,
         )

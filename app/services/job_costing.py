@@ -45,7 +45,7 @@ from app.models.job_costing import (
 from app.models.jobs import Job
 from app.models.payroll import Employee, PayType
 from app.models.purchase_orders import POStatus, PurchaseOrder, PurchaseOrderLine
-from app.models.time_entries import TimeEntry, TimeEntryStatus
+from app.models.time_entries import TimeEntry, TimeEntryStatus, moves_costs
 from app.models.transactions import Transaction, TransactionLine
 from app.services.accounting import create_journal_entry, void_line_memo
 from app.services.jobs_service import (
@@ -628,6 +628,10 @@ def labor_cost_for_entry(
 
 
 def post_time_entry_to_job(db: Session, entry: TimeEntry) -> JobCost:
+    if entry.portal_entered and entry.status != TimeEntryStatus.APPROVED:
+        raise DataProblem(
+            "Approve the weekly timesheet before posting its time to a job"
+        )
     if entry.job_cost_id:
         raise DataProblem("Time entry is already posted to its job")
     if not entry.job_id:
@@ -1045,7 +1049,7 @@ def allocation_weights(
                 ),
                 0,
             ),
-        ).filter(TimeEntry.job_id.in_(job_ids))
+        ).filter(TimeEntry.job_id.in_(job_ids), moves_costs())
         if start_date:
             q = q.filter(TimeEntry.date >= start_date)
         if end_date:

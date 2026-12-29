@@ -10,6 +10,7 @@ tests/test_browser_keyboard.py.
 """
 
 import re
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,11 +30,16 @@ def test_the_dialogs_tab_is_walked_in_script_in_the_browsers_order():
     walk = walk[: walk.index("document.addEventListener('keydown', modalKeydown)")]
     assert "if (e.key !== 'Tab' || e.defaultPrevented) return;" in walk
     # the dialog's own stops, plus a toastAction toast's (outside the dialog),
-    # so the + Entry add-payee offer is Tab-reachable from the trap (#386 review)
+    # so the + Entry add-payee offer is Tab-reachable from the trap (#386
+    # review); only an attachment's preview that covers a narrow window keeps
+    # Tab to itself (#1565)
     assert (
-        "const stops = _tabStops(modal, active)"
+        "const stops = preview && window.matchMedia('(max-width: 899px)').matches\n"
+        "        ? _tabStops(preview, active)\n"
+        "        : _tabStops(modal, active)"
         ".concat(toasts ? _tabStops(toasts, active) : []);" in walk
     )
+    assert "const preview = AttachmentPreview.active?.panel;" in walk
     assert "const toasts = document.getElementById('toast-container');" in walk
     # wraps at the ends, and from the dialog itself goes to its first or last
     assert "stops[(i + (back ? -1 : 1) + stops.length) % stops.length]" in walk
@@ -370,7 +376,8 @@ def test_a_replaced_address_keeps_the_entrys_state_and_the_button_follows():
     ):
         assert "replaceState(null" not in _src(name), name
     reports = _src("reports.js")
-    assert reports.count("ReportsPage._addressReportCenter();") == 4
+    # the fifth is a brokerage report outside a real estate company (#1696)
+    assert reports.count("ReportsPage._addressReportCenter();") == 5
     assert (
         "history.replaceState(history.state, '', '#/reports');\n        App.addressShown();"
         in reports
@@ -1182,7 +1189,10 @@ def test_a_table_wider_than_its_container_scrolls_and_tab_brings_a_stop_in_whole
     for line in (
         "const a = e.target, c = a && a.closest && a.closest('.table-container');",
         "if (!c || a === c || c.id === 'grid-scroll' || !App.keyboardFocus()) return;",
-        "if (c.scrollWidth > c.clientWidth) a.scrollIntoView({ block: 'nearest', inline: 'nearest' });",
+        "if (c.scrollWidth > c.clientWidth) {",
+        "a.scrollIntoView({ block: 'nearest', inline: 'nearest' });",
+        # and clear of a buttons column held at the right (#1682)
+        "if (typeof TableFit !== 'undefined') TableFit.clearPinned(c, a);",
     ):
         assert line in reveal, line
     init = app[app.index("    init() {") :]
@@ -1276,3 +1286,20 @@ def test_the_search_shortcut_is_inert_over_a_dialog():
     block = block[: block.index("search.focus()")]
     assert "if (overlay && !overlay.classList.contains('hidden'))" in block
     assert "return; }" in block
+
+
+def test_a_covering_layer_keeps_focus_whatever_the_browser_tabs_to():
+    """#1736: with Full Keyboard Access off, as macOS ships, WebKit's Tab
+    passes over buttons and links, and left first-run Setup and the splash
+    for the search box under them. One guard, in utils.js, for both."""
+    assert "keepFocusOn(() => {" in _src("bootstrap.js")
+    assert "keepFocusOn(function () {" in _src("auth.js")
+    for name in ("auth.js", "bootstrap.js"):
+        assert not re.search(r"key !== ['\"]Tab['\"]", _src(name)), name
+    r = subprocess.run(
+        ["node", "--test", str(ROOT / "tests" / "js" / "keep_focus_on_1736.test.cjs")],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert r.returncode == 0, r.stdout + r.stderr

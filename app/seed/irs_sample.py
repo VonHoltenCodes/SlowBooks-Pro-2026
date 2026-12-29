@@ -31,6 +31,7 @@ from app.models.invoices import Invoice, InvoiceLine, InvoiceStatus
 from app.models.items import Item, ItemType
 from app.models.payments import Payment, PaymentAllocation
 from app.services.accounting import create_journal_entry, get_ar_account_id
+from app.services.stored_figures import settled
 
 logger = logging.getLogger(__name__)
 
@@ -604,8 +605,6 @@ def seed_sample(db, *, year: int | None = None) -> dict:
             tax_rate=tax_rate,
             tax_amount=tax_amount,
             total=total,
-            amount_paid=Decimal("0"),
-            balance_due=total,
         )
         db.add(invoice)
         db.flush()
@@ -757,12 +756,7 @@ def seed_sample(db, *, year: int | None = None) -> dict:
                 amount=alloc_amount,
             )
             db.add(alloc)
-            inv.amount_paid += alloc_amount
-            inv.balance_due = inv.total - inv.amount_paid
-            if inv.balance_due <= 0:
-                inv.status = InvoiceStatus.PAID
-            elif inv.amount_paid > 0:
-                inv.status = InvoiceStatus.PARTIAL
+            settled(db, inv)
 
         # Journal entry: DR Checking, CR A/R
         if ar_id and checking_acct:

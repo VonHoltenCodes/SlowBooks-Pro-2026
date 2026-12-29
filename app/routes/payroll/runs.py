@@ -26,7 +26,11 @@ from app.models.deductions import GarnishmentOrder
 from app.models.accounts import Account
 from app.schemas.payroll import PayRunCreate, PayRunResponse
 from app.schemas.deductions import GrossUpRequest, GrossUpResponse
-from app.services.payroll_accounts import PayrollAccountProblem, posting_accounts
+from app.services.payroll_accounts import (
+    PayrollAccountProblem,
+    posting_accounts,
+    state_item_accounts,
+)
 from app.services.payroll_service import (
     META_PUBLISHED_FIGURES,
     META_TABLES_YEAR,
@@ -67,6 +71,7 @@ from app.services import (
     earnings_types,
     local_tax,
     prevailing,
+    state_items,
     union_pay,
 )
 
@@ -1153,9 +1158,21 @@ def process_pay_run(
         local_owed = local_tax.post(db, run)
     except local_tax.LocalTaxProblem as e:
         raise HTTPException(status_code=400, detail=str(e))
+    # A state item with an account of its own (#1731) is owed from it, the
+    # employee's part and the employer's together; the rest stay in the
+    # umbrella account, as all of them do when no account is chosen.
+    item_totals: dict[str, Decimal] = {}
+    for s in run.stubs:
+        for key, amount in state_items.amounts(s).items():
+            item_totals[key] = item_totals.get(key, Decimal("0")) + amount
+    try:
+        item_accounts = state_item_accounts(db, item_totals)
+    except PayrollAccountProblem as e:
+        raise HTTPException(status_code=400, detail=str(e))
     total_other = (
         _s("state_other_employee")
         - employee_ui
+        - sum((item_totals[key] for key in item_accounts), Decimal("0"))
         - sum(local_owed.values(), Decimal("0"))
         + _s("state_other_employer")
         + adhoc_deductions
@@ -1257,6 +1274,16 @@ def process_pay_run(
                 "debit": Decimal("0"),
                 "credit": amount,
                 "description": "Local taxes withheld",
+            }
+        )
+
+    for key, acct_id in item_accounts.items():
+        lines.append(
+            {
+                "account_id": acct_id,
+                "debit": Decimal("0"),
+                "credit": item_totals[key],
+                "description": state_items.ITEM_BY_KEY[key].line,
             }
         )
 

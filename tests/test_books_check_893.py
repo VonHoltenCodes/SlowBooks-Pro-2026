@@ -26,6 +26,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from markupsafe import escape
 
 from app.main import app
 from app.models.accounts import Account
@@ -35,7 +36,9 @@ from app.models.transactions import Transaction, TransactionLine
 from app.models.users import ROLE_ACCOUNTANT, ROLE_READONLY, User
 from app.services import auth as auth_service
 from app.services import dashboard_widgets, pdf_service
+from app.services.accounting import rebuild_stored_balances
 from app.services.books_check import books_check
+from tests.older_books import triggers_off
 
 ROOT = Path(__file__).resolve().parents[1]
 REPORTS_JS = (ROOT / "app/static/js/reports.js").read_text(encoding="utf-8")
@@ -155,7 +158,8 @@ def _rows(db_session, as_of=None):
 
 
 def _entry(db_session, lines, source_type="manual", when=date(2026, 9, 27)):
-    """A journal transaction written straight to the database."""
+    """A journal transaction written straight to the database, the accounts'
+    stored balances kept in step as a posting keeps them."""
     txn = Transaction(date=when, description="seeded", source_type=source_type)
     db_session.add(txn)
     db_session.flush()
@@ -169,6 +173,7 @@ def _entry(db_session, lines, source_type="manual", when=date(2026, 9, 27)):
             )
         )
     db_session.commit()
+    rebuild_stored_balances(db_session)
     return txn
 
 
@@ -202,6 +207,15 @@ def test_every_pair_agrees_on_the_bakery_books(client, agreeing, db_session):
         "sales_tax",
         # 2010 Accrued Job Costs is seeded in the chart (#897), so its row is there
         "accrued_job_costs",
+        # every stored figure beside its definition (#1843)
+        "invoice_balances",
+        "bill_balances",
+        "credits_remaining",
+        "customer_statements",
+        "vendor_agings",
+        "account_balances",
+        "items_on_hand",
+        "cash_basis_lines",
         "journal_balanced",
         "journal_accounts",
         "journal_voids",
@@ -279,16 +293,34 @@ def test_a_journal_entry_on_accounts_receivable_is_named(
 
 def test_an_invoice_whose_balance_drifted_is_named(agreeing, db_session):
     inv = db_session.get(Invoice, agreeing["invoice2"])
-    inv.balance_due = Decimal(str(inv.balance_due)) + Decimal("50")
+    with triggers_off(db_session):
+        inv.balance_due = Decimal(str(inv.balance_due)) + Decimal("50")
     db_session.commit()
     rows = _rows(db_session)
-    _only_difference(rows, "ar_aging", "customer_balances")
-    named = _names(rows["ar_aging"], "invoice")
+    # the agings and the customer's balance read what was paid and credited,
+    # so only the figure stored on the invoice is wrong (#1843)
+    _only_difference(rows, "invoice_balances")
+    named = _names(rows["invoice_balances"], "invoice")
     assert [(d["id"], d["amount"]) for d in named] == [(inv.id, 50.0)]
-    assert rows["ar_aging"]["difference"] == 50.0
-    # the customers' balances read the same balance due, so they agree with
-    # the aging and differ from the ledger: that row names the invoice too
-    assert [d["id"] for d in _names(rows["customer_balances"], "invoice")] == [inv.id]
+
+
+def test_two_invoices_off_in_opposite_directions_are_both_named(agreeing, db_session):
+    """Offsetting errors leave every total right; each is still named."""
+    a = db_session.get(Invoice, agreeing["invoice2"])
+    b = (
+        db_session.query(Invoice)
+        .filter(Invoice.id != a.id, Invoice.customer_id == a.customer_id)
+        .first()
+    ) or db_session.query(Invoice).filter(Invoice.id != a.id).first()
+    with triggers_off(db_session):
+        a.balance_due = Decimal(str(a.balance_due)) + Decimal("50")
+        b.balance_due = Decimal(str(b.balance_due)) - Decimal("50")
+    db_session.commit()
+    rows = _rows(db_session)
+    _only_difference(rows, "invoice_balances")
+    named = _names(rows["invoice_balances"], "invoice")
+    assert {(d["id"], d["amount"]) for d in named} == {(a.id, 50.0), (b.id, -50.0)}
+    assert rows["invoice_balances"]["difference"] == 100.0
 
 
 def test_a_journal_entry_on_accounts_payable_is_named(
@@ -326,8 +358,9 @@ def test_an_item_whose_count_drifted_from_its_movements_is_named(agreeing, db_se
     item.quantity_on_hand = Decimal(str(item.quantity_on_hand)) + Decimal("5")
     db_session.commit()
     rows = _rows(db_session)
-    _only_difference(rows, "inventory")
+    _only_difference(rows, "inventory", "items_on_hand")
     inv = rows["inventory"]
+    assert [d["id"] for d in _names(rows["items_on_hand"], "item")] == [item.id]
     assert inv["subledger"] > inv["control"]
     assert [d["id"] for d in _names(inv, "item")] == [item.id]
 
@@ -676,7 +709,7 @@ def test_the_pdf_and_csv_carry_the_rows(
     csv_text = client.get("/api/reports/books-check/csv").text
     assert "Books Check" in html and "Books Check" in csv_text
     for r in data["rows"]:
-        assert r["name"].replace("&", "&amp;") in html
+        assert str(escape(r["name"])) in html
         assert r["name"] in csv_text
     assert "PASS" in html and "Difference" in html
     assert "PASS" in csv_text and "Difference" in csv_text

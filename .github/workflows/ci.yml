@@ -866,9 +866,68 @@ jobs:
           # 607: test_the_pay_stub_of_such_a_run_still_prints in
           # test_payroll_published_2027_figures_1392.py prints a pay stub, which
           # needs the PDF engine.
-          # 608: test_browser_report_fill_1785.py is a browser test file, which
-          # needs playwright's Chromium.
-          MAX_SKIPS: "608"
+          # 610 on the release candidate: the journal form's two browser
+          # modules (test_browser_journal_next_line.py for #1687,
+          # test_browser_account_add_journal_and_item.py for #1688) and the
+          # browser module test_browser_own_questions_1706.py.
+          # 611 with the browser module test_browser_uploads_ask_to_sign_in.py.
+          # 612 with the browser module test_ledgersync_browser.py.
+          # 613 with the browser module test_browser_report_fill_1785.py (608 on
+          # main).
+          # 614 with the browser module test_browser_back_under_dialog_1790.py.
+          # 615 with the browser module test_browser_item_lines_view_1790.py.
+          # 616 with the browser module test_browser_row_more_clickable_1819.py.
+          # 617 with the PostgreSQL step of test_migration_api_token_pack.py
+          # (#1792), which needs a server CI does not have.
+          # (#1565's browser tests run inside test_browser_find.py and
+          # test_browser_payment_attachments.py, so they add nothing here.)
+          # 618 with the PostgreSQL step of
+          # test_migration_vendor_1099_misc_box.py (#1833).
+          # 624 with Brokerage (#1696): its three browser modules
+          # (test_browser_brokerage_1696.py,
+          # test_browser_brokerage_trust_1696.py,
+          # test_browser_trust_rules_1696.py) and the PostgreSQL step of its
+          # three migration tests (test_migration_brokerage_1696.py,
+          # test_migration_brokerage_trust_1696.py,
+          # test_migration_trust_rules_1696.py).
+          # 625 with the browser module
+          # test_browser_picker_finds_older_1848.py.
+          # 626 with the browser module
+          # test_browser_tab_covering_layer_1736.py.
+          # 627 with the browser module test_browser_sandbox_1792.py
+          # (#1792)
+          # 628 with the sign-in browser module test_browser_oidc.py (#1627)
+          # 629 with the browser module test_browser_dialog_frame_1835.py
+          # (#1835)
+          # 631 with Leases (#1631): the browser module
+          # test_browser_leases_1631.py and the PostgreSQL step of
+          # test_migration_lease_billing_ties_1631.py
+          # 633 with one PDF test each in
+          # test_customer_refunds_1840.py and
+          # test_returned_checks_1841.py, which skip where WeasyPrint's
+          # native stack is absent
+          # 634 with the PostgreSQL step of
+          # test_db_definitions_migrate_1843.py (#1843)
+          # 642 with the PostgreSQL side of
+          # test_stored_figure_triggers_1843.py (6) and
+          # test_restore_triggers_1843.py (2) (#1843)
+          # 643 with the PostgreSQL step of test_cash_reading_1843.py (#1843)
+          # 644 with the PostgreSQL step of test_utc_naive_columns.py
+          # 646 with the PostgreSQL steps of
+          # test_ledger_applications_1288.py (2) (#1288)
+          # 647 with the PostgreSQL step of
+          # test_migration_cost_categories_1206.py (#1206)
+          # 648 with the PostgreSQL step of test_migration_draft_invoices.py
+          # 655 with test_realign_at_upgrade_1843.py: its PostgreSQL side (6)
+          # and the test that ends by making the Books Check PDF (1) (#1843)
+          # 657 with test_browser_stripe_invoicing_1692.py and the PostgreSQL
+          # step of test_migration_stripe_invoicing_1692.py (#1692)
+          # 659 with LedgerSync's statements and check images: the browser
+          # module test_browser_ledgersync_documents.py and the PostgreSQL
+          # step of test_migration_bank_feed_documents.py
+          # 660 with the PostgreSQL step of
+          # test_migration_whole_quantities_1885.py (#1885)
+          MAX_SKIPS: "660"
         run: |
           total=0
           for f in shards/*/skips.txt; do

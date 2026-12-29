@@ -12,13 +12,13 @@ internal hardening notes see
 
 | Component | Technology |
 |-----------|-----------|
-| Backend | Python 3.13 + FastAPI (105 routers, 1060 API operations on 860 paths) |
+| Backend | Python 3.13 + FastAPI (113 routers, 1211 API operations on 986 paths) |
 | Database | SQLite company files (desktop, Server Edition) or PostgreSQL 17 + SQLAlchemy 2.0 |
 | Migrations | Alembic; every table and column change needs one (see below) |
 | Frontend | Vanilla HTML/CSS/JS (no framework) + self-hosted Chart.js 4.4.6 for analytics |
 | PDF | WeasyPrint 70.0 + Jinja2 |
-| Bank feeds and imports | SimpleFIN, Mercury; ofxparse (OFX/QFX), CSV |
-| Payments | Stripe Checkout, PayPal and Square (hosted pages), one abstraction in `app/services/payments/` |
+| Bank feeds and imports | LedgerSync, SimpleFIN, Mercury; ofxparse (OFX/QFX), CSV |
+| Payments | Stripe Checkout, PayPal and Square (hosted pages), one abstraction in `app/services/payments/`; Stripe Invoicing over its REST API in `app/services/stripe_invoicing*.py` ([design](design/stripe-invoicing.md)) |
 | Auth | Named users in four roles, sessions, scoped API tokens |
 | Port | 3001 |
 
@@ -38,7 +38,7 @@ SlowBooks-Pro-2026/
 │   ├── main.py               # FastAPI app + the routers, role policy, startup checks
 │   ├── config.py             # Environment-based settings (CORS, origins)
 │   ├── database.py           # SQLAlchemy engine + session + table auto-creation
-│   ├── models/               # 65 model modules (119 tables)
+│   ├── models/               # 72 model modules (170 tables)
 │   │   ├── accounts.py       # Chart of Accounts (self-referencing)
 │   │   ├── contacts.py       # Customers + Vendors
 │   │   ├── items.py          # Products, services, materials, labor
@@ -71,7 +71,7 @@ SlowBooks-Pro-2026/
 │   │   ├── reseller_permit.py # Per-entity reseller permits
 │   │   └── email_templates.py # Customizable email templates
 │   ├── schemas/              # Pydantic request/response models
-│   ├── routes/               # FastAPI routers (94 modules, plus the invoices, payroll and reports packages)
+│   ├── routes/               # FastAPI routers (98 modules, plus the invoices, payroll and reports packages)
 │   ├── services/
 │   │   ├── accounting.py     # Double-entry journal entry engine
 │   │   ├── analytics.py      # Business intelligence aggregates (8 methods)

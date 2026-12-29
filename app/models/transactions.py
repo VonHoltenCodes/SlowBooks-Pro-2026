@@ -25,6 +25,7 @@ from sqlalchemy import event
 from sqlalchemy import false as sa_false
 from sqlalchemy.orm import Session, relationship, with_loader_criteria
 
+from app import cash_reading
 from app.database import Base
 
 # The three values of transaction_lines.basis.
@@ -45,7 +46,7 @@ READ_ALL = "all"
 class Transaction(Base):
     __tablename__ = "transactions"
     # Documents' entries are found by their source (a payment's invoices,
-    # the cash-basis backfill, a void): without this each lookup scans.
+    # the cash basis, a void): without this each lookup scans.
     __table_args__ = (Index("ix_transactions_source", "source_type", "source_id"),)
 
     id = Column(Integer, primary_key=True, index=True)
@@ -63,7 +64,9 @@ class Transaction(Base):
     source_id = Column(Integer, nullable=True)  # FK to the source record
     # An import's own key for the row it came from (#663): what a second
     # upload of QuickBooks Desktop's Transaction Detail by Account checks,
-    # so the reference can hold QuickBooks' Num. NULL on everything else.
+    # so the reference can hold QuickBooks' Num. On a returned check's entry
+    # (#1841) it names the invoice for the customer's fee. NULL on everything
+    # else.
     source_ref = Column(String(100), nullable=True)
     # The other program's own word for the row, kept by the same import:
     # QuickBooks' Type ("Check", "Bill Pmt -Check", "General Journal"), which
@@ -85,9 +88,9 @@ class Transaction(Base):
     replaced_by_id = Column(Integer, nullable=True)
 
     # Class tracking dimension (QB-style); NULL groups with Uncategorized
-    class_id = Column(Integer, ForeignKey("classes.id"), nullable=True)
+    class_id = Column(Integer, ForeignKey("classes.id"), nullable=True, index=True)
     # Job-costing dimension (QB "Customer:Job"); NULL = no job
-    job_id = Column(Integer, ForeignKey("jobs.id"), nullable=True)
+    job_id = Column(Integer, ForeignKey("jobs.id"), nullable=True, index=True)
     # The vendor a register entry was paid to or refunded by (#491): a
     # line added from a bank feed names its payee's vendor here, so the
     # vendor's page and payments list include it. Documents (bills,
@@ -104,6 +107,12 @@ class Transaction(Base):
     # and what lets an accountant void only what it posted. Documents'
     # postings leave it empty; the audit log names their author.
     posted_by = Column(String(100), nullable=True)
+
+    # The entry's cash-basis lines are filed (#1843): its period is closed, so
+    # the cash reading shows the lines on file instead of working them out
+    # (app/services/cash_filing.py). The closing date they were filed under;
+    # NULL = worked out.
+    cash_lines_filed = Column(Date, nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
@@ -142,9 +151,11 @@ class TransactionLine(Base):
     credit = Column(Numeric(15, 2), default=0, nullable=False)
     description = Column(String(300), nullable=True)  # split memo, 0x18
     # Per-line job / class; NULL falls back to the transaction header
-    job_id = Column(Integer, ForeignKey("jobs.id"), nullable=True)
-    class_id = Column(Integer, ForeignKey("classes.id"), nullable=True)
-    cost_code_id = Column(Integer, ForeignKey("cost_codes.id"), nullable=True)
+    job_id = Column(Integer, ForeignKey("jobs.id"), nullable=True, index=True)
+    class_id = Column(Integer, ForeignKey("classes.id"), nullable=True, index=True)
+    cost_code_id = Column(
+        Integer, ForeignKey("cost_codes.id"), nullable=True, index=True
+    )
     # The name on a register line (#606): the donor or customer a line of a
     # bank entry came from. A label, not money.
     customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True, index=True)
@@ -160,13 +171,15 @@ class TransactionLine(Base):
     # Cost billable to the job's customer; set when it is pulled onto an invoice
     is_billable = Column(Boolean, nullable=False, default=False)
     billed_invoice_line_id = Column(
-        Integer, ForeignKey("invoice_lines.id"), nullable=True
+        Integer, ForeignKey("invoice_lines.id"), nullable=True, index=True
     )
     # Bank register: a line on a bank/credit-card account is "cleared" when
     # it matches a statement line or was ticked in a reconciliation, and it
     # carries the reconciliation that closed it (then it can't be voided).
     cleared = Column(Boolean, nullable=False, default=False)
-    reconciliation_id = Column(Integer, ForeignKey("reconciliations.id"), nullable=True)
+    reconciliation_id = Column(
+        Integer, ForeignKey("reconciliations.id"), nullable=True, index=True
+    )
     # Undeposited Funds: on a payment's money-in line, the deposit (its
     # journal entry) that took it to the bank; NULL = not deposited yet, or
     # deposited before deposits kept their list (see routes/deposits.py).
@@ -175,9 +188,10 @@ class TransactionLine(Base):
     )
     # Which basis the line counts on (#483, docs/design/cash-basis.md):
     # "both" (the default: the figure is the same either way), "accrual"
-    # (an invoice, bill, credit memo... and their voids) or "cash" (the
-    # income / expense recognition a payment writes). The accrual view is
-    # both + accrual, the cash view both + cash; see LEDGER_BASIS_OPTION.
+    # (an invoice, bill, credit memo... and their voids) or "cash" (a journal
+    # entry made for the cash basis only, and what a closed period was filed
+    # with). The accrual reading is both + accrual. The cash reading is
+    # worked out (sbp_cash_ledger, #1843); see LEDGER_BASIS_OPTION.
     basis = Column(
         String(10), nullable=False, default=BASIS_BOTH, server_default=BASIS_BOTH
     )
@@ -204,22 +218,26 @@ def read_basis_of(options: dict) -> str:
 def _ledger_reads_one_basis(state) -> None:
     """Every ORM select that touches a ledger line reads one basis (#483).
 
-    Without an execution option the reading is accrual — both + accrual —
-    so each of the hundred-odd query sites that sum TransactionLine keeps
-    the figures it had before cash lines existed. A report that wants the
-    cash basis passes ``execution_options(ledger_basis="cash")``; a path
-    that needs every line (a void reversing a payment's entry) passes
-    "all". The criteria rides into joins, column sums, subqueries and
-    relationship loads alike (with_loader_criteria), which a filter at
-    each site could not promise."""
+    Without an execution option the reading is accrual, both + accrual, so
+    each of the hundred-odd query sites that sum TransactionLine keeps the
+    figures it had before cash lines existed. The criteria rides into joins,
+    column sums, subqueries and relationship loads alike
+    (with_loader_criteria), which a filter at each site could not promise.
+
+    A report that wants the cash basis passes
+    ``execution_options(ledger_basis="cash")`` and reads the ledger worked
+    out on that basis instead of the table (app/cash_reading.py, #1843). A
+    path that needs every line on file (a void copying an entry) passes
+    "all"."""
     if not state.is_select:
         return
-    reading = read_basis_of(state.execution_options)
-    if reading == READ_ALL:
+    if read_basis_of(state.execution_options) != READ_ACCRUAL:
         return
-    hidden = BASIS_CASH if reading == READ_ACCRUAL else BASIS_ACCRUAL
     state.statement = state.statement.options(
         with_loader_criteria(
-            TransactionLine, lambda cls: cls.basis != hidden, include_aliases=True
+            TransactionLine, lambda cls: cls.basis != BASIS_CASH, include_aliases=True
         )
     )
+
+
+cash_reading.register(LEDGER_BASIS_OPTION, READ_CASH)

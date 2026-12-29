@@ -12,7 +12,9 @@ so editing any other setting doesn't accidentally overwrite the real
 credential with the literal "********".
 """
 
+from tests.made_up import stripe_key
 from app.routes.settings import SECRET_KEYS, SECRET_PLACEHOLDER
+from tests.stripe_double import make_key
 
 
 def _set_settings(client, **kwargs):
@@ -28,6 +30,8 @@ def test_get_redacts_each_secret_key(client, db_session):
     writable = {
         k: f"real-{k}-value" for k in SECRET_KEYS if k not in _OAUTH_MANAGED_KEYS
     }
+    # the one secret whose shape is checked as it is saved (#1692)
+    writable["stripe_invoicing_key"] = make_key()
     _set_settings(client, **writable)
     for key in sorted(set(SECRET_KEYS) & _OAUTH_MANAGED_KEYS):
         set_setting(db_session, key, f"real-{key}-value")
@@ -50,7 +54,8 @@ def test_put_placeholder_does_not_overwrite_stored_secret(client, db_session):
     """The UI re-PUTs the GET response when the operator edits one field
     without touching the password. Receiving the placeholder must be a
     no-op rather than overwriting the real secret with "********"."""
-    _set_settings(client, stripe_secret_key="sk_live_REAL")
+    real = stripe_key(mode="live")
+    _set_settings(client, stripe_secret_key=real)
 
     # Read back, prove it's redacted, and submit the redacted value back.
     got = client.get("/api/settings").json()
@@ -64,20 +69,21 @@ def test_put_placeholder_does_not_overwrite_stored_secret(client, db_session):
     from app.services.settings_service import get_all_settings
 
     stored = get_all_settings(db_session)
-    assert stored["stripe_secret_key"] == "sk_live_REAL"
+    assert stored["stripe_secret_key"] == real
     assert stored["company_name"] == "Edited Co"
 
 
 def test_put_real_value_overwrites_secret(client, db_session):
     """The operator can still rotate credentials by submitting a new
     non-placeholder value."""
-    _set_settings(client, stripe_secret_key="sk_live_OLD")
-    _set_settings(client, stripe_secret_key="sk_live_NEW")
+    old, new = stripe_key(mode="live"), stripe_key(mode="live")
+    _set_settings(client, stripe_secret_key=old)
+    _set_settings(client, stripe_secret_key=new)
 
     from app.services.settings_service import get_all_settings
 
     stored = get_all_settings(db_session)
-    assert stored["stripe_secret_key"] == "sk_live_NEW"
+    assert stored["stripe_secret_key"] == new
 
 
 def test_non_secret_settings_pass_through(client):

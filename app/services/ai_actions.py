@@ -67,7 +67,7 @@ def _run_unpaid_invoices(
     db: Session, _s: Optional[date], _e: Optional[date]
 ) -> Dict[str, Any]:
     # Combine the three open statuses; balance_due > 0 is the truth source.
-    statuses = ("sent", "partial", "draft")
+    statuses = ("sent", "partial", "open")
     combined: list = []
     for status in statuses:
         chunk = ai_tools.search_invoices(db, status=status, limit=200)
@@ -156,12 +156,10 @@ def _run_recent_payments(db: Session, start: date, end: date) -> Dict[str, Any]:
     )
 
 
-def _run_pl_summary(
-    db: Session, _s: Optional[date], _e: Optional[date]
-) -> Dict[str, Any]:
-    # get_pl_summary uses live balances (not period-bounded). Period UI
-    # selector is currently informational for this action.
-    return ai_tools.get_pl_summary(db)
+def _run_pl_summary(db: Session, start: date, end: date) -> Dict[str, Any]:
+    return ai_tools.get_pl_summary(
+        db, start_date=start.isoformat(), end_date=end.isoformat()
+    )
 
 
 def _run_balance_sheet(
@@ -257,8 +255,11 @@ ACTIONS: Dict[str, ActionSpec] = {
         key="pl_analysis",
         label="P&L analysis",
         category="Financial Reports",
-        framing="Income, expense, COGS, and net income from current GL balances.",
-        uses_period=False,
+        framing=(
+            "Income, expense, COGS, and net income for the period, the Profit & "
+            "Loss report's totals."
+        ),
+        uses_period=True,
         runner=_run_pl_summary,
     ),
     "balance_sheet": ActionSpec(

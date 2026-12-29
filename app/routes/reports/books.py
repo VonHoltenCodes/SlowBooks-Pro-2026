@@ -56,6 +56,62 @@ def books_check_report(as_of: date = _AS_OF, db: Session = Depends(get_db)):
     return books_check(db, as_of)
 
 
+# ── what the update from an older version corrected (#1843) ──────────────
+
+
+@router.get("/books-check/update")
+def books_check_update(request: Request, db: Session = Depends(get_db)):
+    """What the update from an older version corrected in these books:
+    `version`, `at`, `changed` (how many documents, accounts and items) and
+    `paid_with_nothing_behind`, those of them stored as paid with no payment
+    or credit on record; `items` is how many are items, whose count is now
+    what their stock movements come to. `changed` is 0 when nothing was out of step.
+    `notice` is true until an administrator has read it."""
+    from app.routes.backups import _signed_in_admin
+    from app.services import realign
+
+    found = realign.record(db) or {}
+    return {
+        "version": found.get("version"),
+        "at": found.get("at"),
+        "changed": found.get("changed", 0),
+        "paid_with_nothing_behind": found.get("paid_with_nothing_behind", 0),
+        "items": found.get("items", 0),
+        "notice": bool(found) and not found["seen"] and _signed_in_admin(request),
+    }
+
+
+@router.get("/books-check/update/changes")
+def books_check_update_changes(
+    paid_with_nothing_behind: bool = Query(
+        default=False, description="Those stored as paid with no payment on record"
+    ),
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=200, ge=1, le=1000),
+    db: Session = Depends(get_db),
+):
+    """The documents, accounts and items the update corrected, each with the
+    figures that moved: what it said (`was`) and what it says (`now`)."""
+    from app.services import realign
+
+    found = realign.record(db)
+    if found is None:
+        return []
+    return realign.changes(db, found, paid_with_nothing_behind, skip, limit)
+
+
+@router.post("/books-check/update/seen")
+def books_check_update_seen(request: Request, db: Session = Depends(get_db)):
+    """An administrator has read the notice: it is not shown again. The list
+    stays on Books Check."""
+    from app.routes.backups import _require_signed_in_admin
+    from app.services import realign
+
+    _require_signed_in_admin(request)
+    realign.seen(db)
+    return {"notice": False}
+
+
 def _sections(data: dict, company_type_terms=None) -> list[dict]:
     # the rows arrive in the company's words already (#933, #944, #950)
     rows = []

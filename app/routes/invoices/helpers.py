@@ -11,7 +11,6 @@ from fastapi import HTTPException
 from fastapi.exceptions import RequestValidationError
 from sqlalchemy.orm import Session
 
-from app.models.accounts import Account
 from app.models.invoices import InvoiceStatus
 from app.models.items import Item
 from app.services.accounting import (
@@ -230,7 +229,7 @@ def confirm_credit_limit(
     (billed_balance, the A/R Aging row), and the 409 names the parent. A
     customer billed on its own is its own payer, as before. ``ask`` ends
     the question for the action at hand ("Duplicate it anyway?")."""
-    from app.models.invoices import Invoice
+    from app.models.invoices import INVOICE_NOT_POSTED, Invoice
     from app.services.contact_balances import home_amount
     from app.services.sub_customers import billed_balance, payer_for
 
@@ -243,7 +242,7 @@ def confirm_credit_limit(
     open_balance = billed_balance(db, payer.id)
     if exclude_invoice_id is not None:
         current = db.get(Invoice, exclude_invoice_id)
-        if current is not None and current.status != InvoiceStatus.VOID:
+        if current is not None and current.status not in INVOICE_NOT_POSTED:
             open_balance -= home_amount(current.balance_due, current.exchange_rate)
     after = _q(open_balance + Decimal(str(owed or 0)))
     if after <= limit:
@@ -265,14 +264,14 @@ def confirm_credit_limit(
 
 
 def opening_status(total) -> InvoiceStatus:
-    """What a new invoice starts as: a draft, unless it is for nothing —
+    """What a posted invoice starts as: open, unless it is for nothing —
     then nothing is owed and it starts paid, as QuickBooks marks a $0.00
-    invoice. A $0.00 draft or sent invoice would otherwise count as overdue
+    invoice. A $0.00 open or sent invoice would otherwise count as overdue
     on the dashboard once its due date passed, the harm the zero-total
     refusal was added for."""
     if Decimal(str(total or 0)) == 0:
         return InvoiceStatus.PAID
-    return InvoiceStatus.DRAFT
+    return InvoiceStatus.OPEN
 
 
 def _day(d: date) -> str:
@@ -295,7 +294,7 @@ def refuse_due_before_date(
         )
 
 
-def money_applied(db: Session, invoice) -> list[dict]:
+def money_applied(db: Session, invoice, history: bool = False) -> list[dict]:
     """The payments and credit memos (a write-off is one) applied to an
     invoice and still standing, oldest first, each as ``{kind, id,
     number, customer_id, customer_name, date, amount}``: ``kind`` is
@@ -303,7 +302,9 @@ def money_applied(db: Session, invoice) -> list[dict]:
     discount, #664), ``customer_name`` whose money it is ("Parent: Sub"
     for a sub-customer). A voided payment, or a
     credit memo voided (which takes its applications off), is not on the
-    invoice any more."""
+    invoice any more. Nor is one the bank returned (#1841); with `history`,
+    for the invoice's view, it is listed with a second row, "returned", that
+    takes its amount back on the day of the return."""
     from sqlalchemy import or_
 
     from app.models.credit_memos import (
@@ -312,8 +313,10 @@ def money_applied(db: Session, invoice) -> list[dict]:
         CreditMemoStatus,
     )
     from app.models.payments import Payment, PaymentAllocation
+    from app.services.returned_checks import return_dates
 
     found: dict = {}
+    returned = return_dates(db)
 
     def add(kind, doc, number, amount):
         row = found.setdefault(
@@ -338,7 +341,13 @@ def money_applied(db: Session, invoice) -> list[dict]:
             or_(Payment.is_voided.is_(False), Payment.is_voided.is_(None)),
         )
     ):
-        add("payment", payment, payment.check_number or payment.reference, amount)
+        number = payment.check_number or payment.reference
+        if payment.id in returned:
+            if not history:
+                continue
+            add("returned", payment, number, -Decimal(str(amount or 0)))
+            found[("returned", payment.id)]["date"] = returned[payment.id]
+        add("payment", payment, number, amount)
     for memo, amount in (
         db.query(CreditMemo, CreditApplication.amount)
         .join(CreditApplication, CreditApplication.credit_memo_id == CreditMemo.id)
@@ -551,6 +560,8 @@ def _build_invoice_journal_lines(
     `lines_iter` yields objects with .quantity, .rate, and .item_id.
     `face` is the document's own name (donor_documents.document_label).
     """
+    from app.services.cost_categories import line_parts
+
     journal_lines = []
     journal_lines.append(
         {
@@ -573,22 +584,26 @@ def _build_invoice_journal_lines(
             item = db.query(Item).filter(Item.id == ld.item_id).first()
             if item and item.income_account_id:
                 income_id = item.income_account_id
-        journal_lines.append(
-            {
-                "account_id": income_id,
-                # A discount line (negative) is taken off its account, the
-                # discount account of the item it is on: a debit.
-                "debit": -line_amount if line_amount < 0 else Decimal("0"),
-                "credit": line_amount if line_amount > 0 else Decimal("0"),
-                "description": (getattr(ld, "description", "") or ""),
-                "class_id": getattr(ld, "class_id", None),
-                "job_id": getattr(ld, "job_id", None),
-                "cost_code_id": getattr(ld, "cost_code_id", None),
-                # the revenue's own cost type (#1055); blank takes the
-                # code's in create_journal_entry. The account is the item's.
-                "cost_type": getattr(ld, "cost_type", None),
-            }
-        )
+        # one part, but for a cost category's line whose markup posts to
+        # another account than the cost it is on (#1206)
+        for account_id, part in line_parts(ld, line_amount):
+            journal_lines.append(
+                {
+                    "account_id": account_id or income_id,
+                    # A discount line (negative) is taken off its account,
+                    # the discount account of the item it is on: a debit.
+                    "debit": -part if part < 0 else Decimal("0"),
+                    "credit": part if part > 0 else Decimal("0"),
+                    "description": (getattr(ld, "description", "") or ""),
+                    "class_id": getattr(ld, "class_id", None),
+                    "job_id": getattr(ld, "job_id", None),
+                    "cost_code_id": getattr(ld, "cost_code_id", None),
+                    # the revenue's own cost type (#1055); blank takes the
+                    # code's in create_journal_entry. The account is the
+                    # item's.
+                    "cost_type": getattr(ld, "cost_type", None),
+                }
+            )
     if tax_amount and tax_amount > 0 and tax_account_id:
         journal_lines.append(
             {
@@ -609,6 +624,50 @@ def invoice_customer_name(invoice):
     the name the list and get answer."""
     customer = getattr(invoice, "customer", None)
     return customer.full_name if customer is not None else None
+
+
+def enter_in_books(
+    db: Session, invoice, lines, customer_name, *, journal_lines=None
+) -> None:
+    """Put a flushed invoice in the books: its entry, and for each line with
+    a stock item the quantity out of stock and its cost. What an ordinary
+    save does as the invoice is made, and what posting a draft does later,
+    on the invoice's own date either way.
+
+    `journal_lines` are the lines the entry is made from when they are not
+    `lines`: an invoice with a line in a cost category (#1206) posts from its
+    saved rows, which carry the accounts their categories post to."""
+    from app.services.donor_documents import document_label
+    from app.services.inventory_service import record_sale
+    from app.services.terminology import terms_from_db
+
+    txn = _post_invoice_journal(
+        db, invoice, lines if journal_lines is None else journal_lines, customer_name
+    )
+    # A $0.00 invoice posts no journal, so it keeps transaction_id NULL.
+    if txn is not None:
+        invoice.transaction_id = txn.id
+
+    # ---- Phase 11: inventory/COGS posting ----
+    # For each line with an inventory-tracked item, decrement qty and post
+    # a DR COGS / CR Inventory journal at the current weighted-avg cost.
+    # Services/labor/non-inventory items skip this entirely.
+    face = document_label(invoice, terms_from_db(db))
+    for line in lines:
+        if not line.item_id:
+            continue
+        item = db.query(Item).filter(Item.id == line.item_id).first()
+        if item and item.track_inventory:
+            record_sale(
+                db,
+                item,
+                quantity=Decimal(str(line.quantity)),
+                source_type="invoice",
+                source_id=invoice.id,
+                memo=document_reference(face, invoice.invoice_number),
+                txn_date=invoice.date,
+            )
+    db.flush()
 
 
 def _post_invoice_journal(
@@ -708,17 +767,15 @@ def _reverse_and_delete_journal(db: Session, transaction_id: int):
     rebuild.
     """
     from app.models.transactions import (
-        BASIS_CASH,
         LEDGER_BASIS_OPTION,
         READ_ALL,
         TransactionLine,
     )
-    from app.services.accounting import apply_balance_deltas
     from app.services.audit import audited_bulk_delete
+    from app.services.stored_figures import posted
 
     # Every basis is deleted (a cash-basis journal entry's lines are all
-    # cash lines); a cash line never moved a stored balance, so it is not
-    # reversed (#483).
+    # cash lines); the accounts' stored balances follow in the database.
     everything = {LEDGER_BASIS_OPTION: READ_ALL}
     old_lines = (
         db.query(TransactionLine)
@@ -726,28 +783,23 @@ def _reverse_and_delete_journal(db: Session, transaction_id: int):
         .execution_options(**everything)
         .all()
     )
-    # Aggregate the reversal per account and apply atomically, the same way
-    # the posting path does, so this can't lose a concurrent update.
-    balance_deltas: dict = {}
-    for ol in old_lines:
-        if ol.basis == BASIS_CASH:
-            continue
-        account = db.query(Account).filter(Account.id == ol.account_id).first()
-        if account:
-            if account.account_type.value in ("asset", "expense", "cogs"):
-                delta = -(ol.debit - ol.credit)
-            else:
-                delta = -(ol.credit - ol.debit)
-            balance_deltas[account.id] = (
-                balance_deltas.get(account.id, Decimal("0")) + delta
-            )
-    apply_balance_deltas(db, balance_deltas)
+    accounts = [ol.account_id for ol in old_lines]
+    if old_lines:
+        # a trust account's entries (#1696) are not rewritten
+        from app.services.trust import refuse_outside_a_deal
+
+        refuse_outside_a_deal(
+            db,
+            accounts,
+            old_lines[0].transaction.source_type,
+        )
     audited_bulk_delete(
         db,
         db.query(TransactionLine)
         .filter(TransactionLine.transaction_id == transaction_id)
         .execution_options(**everything),
     )
+    posted(db, accounts)
 
 
 def fill_last_emailed(db: Session, responses) -> None:

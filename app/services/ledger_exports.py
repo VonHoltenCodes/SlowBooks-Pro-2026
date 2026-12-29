@@ -1309,7 +1309,7 @@ def sales_tax_csv(data: dict, company: str) -> str:
                 i["customer_name"],
                 _money(i["subtotal"]),
                 _money(i["taxable"]),
-                rate(i["tax_rate"]),
+                i.get("tax_worked_out_by") or rate(i["tax_rate"]),
                 _money(i["tax_amount"]),
             ]
         )
@@ -1337,6 +1337,11 @@ def sales_tax_csv(data: dict, company: str) -> str:
         total(f"{name}: tax posted", ledger["tax_posted"])
         total("Difference from this report", ledger["difference"])
         total("Paid this period", ledger["payments"])
+        # only a period with a collection allowance has the row (#1830)
+        if abs(Decimal(str(ledger.get("collection_allowance") or 0))) >= Decimal(
+            "0.005"
+        ):
+            total("Collection allowance kept", ledger["collection_allowance"])
         total(f"Owed at {data['end_date']}", ledger["balance"])
     exempt = data.get("exempt_sales") or []
     if exempt:

@@ -71,6 +71,9 @@ const CCChargesPage = {
         ).join('');
         const classGroup = await classFormGroupHtml();
         const jobGroup = await jobFormGroupHtml(null);
+        // a cost on a job can be billed on to its customer (#1206)
+        const billableGroup = jobGroup ? `<div class="form-group"><label>Billable</label>
+                        <label style="font-weight:normal;"><input type="checkbox" name="is_billable"> ${Terms.text("Offer it under Add job costs on an invoice to the job's customer")}</label></div>` : '';
         const acctOpts = PurchaseAccounts.options(accounts);
         PendingFiles.reset();  // files attached before the first save (#796)
 
@@ -89,7 +92,7 @@ const CCChargesPage = {
                         <input name="amount" class="money" type="number" step="any" required></div>
                     <div class="form-group"><label>Reference</label>
                         <input name="reference"></div>
-                    ${classGroup}${Nonprofit.functionFormGroupHtml()}${jobGroup}
+                    ${classGroup}${Nonprofit.functionFormGroupHtml()}${jobGroup}${billableGroup}
                     <div class="form-group full-width"><label>Memo</label>
                         <textarea name="memo"></textarea></div>
                 </div>
@@ -134,6 +137,8 @@ const CCChargesPage = {
         Replace.set(form, 'memo', spent.description && spent.description !== payee ? spent.description : '');
         Replace.set(form, 'class_id', entry.class_id || '');
         Replace.set(form, 'job_id', entry.job_id || '');
+        const billable = form.querySelector('[name="is_billable"]');
+        if (billable) billable.checked = !!spent.is_billable;
         if (spent.function) Replace.set(form, 'function', spent.function);
         // an edit keeps its own card and is one charge: no Save & New (#1011)
         form.querySelector('[data-save-new]')?.remove();
@@ -163,6 +168,7 @@ const CCChargesPage = {
                 class_id: classIdFromForm(form),
                 ...Nonprofit.formPayload(form),
                 job_id: jobIdFromForm(form),
+                is_billable: !!(form.is_billable && form.is_billable.checked),
                 pending_attachments: PendingFiles.ids(),
             });
             PendingFiles.saved();
@@ -215,7 +221,7 @@ const CCChargesPage = {
             } else {
                 el.innerHTML = attachments.map(a =>
                     `<div style="display:flex; flex-wrap:wrap; align-items:center; gap:0 8px; padding:2px 0;">
-                        ${a.missing ? `<span>${escapeHtml(a.filename)}</span>` : `<a href="/api/attachments/download/${a.id}" target="_blank">${escapeHtml(a.filename)}</a>`}
+                        ${AttachmentPreview.link(a)}
                         ${a.file_size == null ? '' : `<span style="color:var(--gray-400);">(${formatFileSize(a.file_size)})</span>`}
                         <button data-destructive aria-label="Delete attachment" class="btn btn-sm btn-danger" onclick="CCChargesPage.deleteAttachment(${a.id},${Number(id)})" style="padding:0 4px; font-size:10px;">X</button>
                         ${storedFileNote(a)}
@@ -231,7 +237,7 @@ const CCChargesPage = {
         const formData = new FormData();
         formData.append('file', fileInput.files[0]);
         try {
-            const resp = await fetch(`/api/attachments/cc_charge/${id}`, { method: 'POST', body: formData });
+            const resp = await API.fetch(`/api/attachments/cc_charge/${id}`, { method: 'POST', body: formData });
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Upload failed'));
             toast('Attachment uploaded');
             fileInput.value = '';
@@ -240,7 +246,7 @@ const CCChargesPage = {
     },
 
     async deleteAttachment(attachmentId, id) {
-        if (!confirm('Delete this attachment?')) return;
+        if (!(await askConfirm('Delete this attachment?', { danger: true }))) return;
         try {
             await API.del(`/attachments/${attachmentId}`);
             toast('Attachment deleted');
@@ -249,7 +255,7 @@ const CCChargesPage = {
     },
 
     async voidCharge(id) {
-        if (!confirm('Void this charge? A reversing entry is posted.')) return;
+        if (!(await askConfirm('Void this charge? A reversing entry is posted.', { danger: true }))) return;
         try {
             await API.post(`/cc-charges/${id}/void`);
             toast('Charge voided');

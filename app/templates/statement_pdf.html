@@ -95,7 +95,7 @@
             <th class="r">Amount{{ in_home }}</th><th class="r">Balance{{ in_home }}</th>
         </tr></thead>
         <tbody>
-        {# One chronological list — invoices, payments and credit memos
+        {# One chronological list — invoices, payments, credit memos and refunds
            interleaved by date — with the running balance after each line
            (routes/reports/receivables.statement_activity). #}
         {% macro money(v) %}{% if v < 0 %}-{{ (-v) | currency }}{% else %}{{ v | currency }}{% endif %}{% endmacro %}
@@ -118,6 +118,9 @@
             <tr><td class="label">{{ terms('Total Invoiced') }}</td><td class="r">{{ activity.total_invoiced | currency }}</td></tr>
             <tr><td class="label">Total Payments</td><td class="r">{{ activity.total_payments | currency }}</td></tr>
             {% if activity.total_credits %}<tr><td class="label">Total Credits</td><td class="r">{{ activity.total_credits | currency }}</td></tr>{% endif %}
+            {% if activity.total_returned %}<tr><td class="label">Total Returned Checks</td><td class="r">{{ activity.total_returned | currency }}</td></tr>{% endif %}
+            {% if activity.total_refunds %}<tr><td class="label">Total Refunds</td><td class="r">{{ activity.total_refunds | currency }}</td></tr>{% endif %}
+            {% if activity.total_journal %}<tr><td class="label">Total Adjustments</td><td class="r">{{ money(activity.total_journal) }}</td></tr>{% endif %}
             <tr><td class="label grand">Balance Due</td><td class="r grand">{{ money(activity.balance_due) }}</td></tr>
             {% if activity.retainage_held %}<tr><td class="label">Retainage held, not yet due</td><td class="r">{{ money(activity.retainage_held) }}</td></tr>{% endif %}
         </table>

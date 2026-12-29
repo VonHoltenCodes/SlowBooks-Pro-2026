@@ -9,11 +9,13 @@
 # want to print invoices.
 # ============================================================================
 
+import functools
 import logging
 import math
 import os
 import re as _re
 import time as _time
+import typing
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -74,6 +76,7 @@ from app.routes import vendor_credits
 
 # Phase 3: Productivity
 from app.routes import recurring, batch_payments, memorized
+from app.routes import automatic_emails as automatic_emails_routes
 from app.routes import collections as collections_routes
 
 # Phase 4: Communication & Export
@@ -81,18 +84,20 @@ from app.routes import csv as csv_routes
 from app.routes import uploads
 
 # Phase 5: Advanced Integration
-from app.routes import bank_import, simplefin, mercury, tax, backups
+from app.routes import bank_import, ledgersync, simplefin, mercury, tax, backups
 from app.routes import company_file as company_file_routes
 from app.routes import accountants_copy as accountants_copy_routes
 from app.routes import reclassify as reclassify_routes
 from app.routes import users as users_routes
 from app.routes import api_tokens as api_tokens_routes
+from app.routes import packs as packs_routes
 from app.routes import switchboard as switchboard_routes
 from app.routes import whoami as whoami_routes
 from app.routes import classes as classes_routes
 from app.routes import jobs as jobs_routes
 from app.routes import preferences as preferences_routes
 from app.routes import cost_codes as cost_codes_routes
+from app.routes import cost_categories as cost_categories_routes
 from app.routes import job_costing as job_costing_routes
 from app.routes import nonprofit as nonprofit_routes
 from app.routes import construction as construction_routes
@@ -100,6 +105,7 @@ from app.routes import trade_packages as trade_packages_routes
 from app.routes import change_orders as change_orders_routes
 from app.routes import field_tickets as field_tickets_routes
 from app.routes import billing_schedules as billing_schedules_routes
+from app.routes import leases as leases_routes
 from app.routes import pay_applications as pay_applications_routes
 from app.routes import lien_waivers as lien_waivers_routes
 from app.routes import incoming_lien_waivers as incoming_lien_waivers_routes
@@ -114,7 +120,7 @@ from app.routes import opening_balances as opening_balances_routes
 from app.routes import companies, employees, payroll
 
 # Phase 7: Online Payments
-from app.routes import provider_payments, public
+from app.routes import provider_payments, public, stripe_invoicing
 
 # Phase 9: Forum Bug Fixes & Missing Features
 from app.routes import journal, deposits, cc_charges, checks, expenses, transfers
@@ -130,6 +136,7 @@ from app.routes import analytics
 
 # Phase 9.7: Single-user authentication
 from app.routes import auth as auth_routes
+from app.routes import oidc as oidc_routes
 
 # System info + update check (desktop installs)
 from app.routes import system as system_routes
@@ -149,6 +156,7 @@ from app.routes import union_payroll as union_payroll_routes
 from app.routes import union_labor_rate as union_labor_rate_routes
 from app.routes import local_tax as local_tax_routes
 from app.routes import certified_payroll as certified_payroll_routes
+from app.routes import brokerage as brokerage_routes
 
 # Tier 3: HR admin + employee self-service portal
 from app.routes import onboarding, portal
@@ -186,6 +194,7 @@ from app.services.audit import register_audit_hooks
 from app.services.request_context import acting_username as _acting_username
 from app.services.request_context import acting_source as _acting_source
 from app.services.request_context import import_source as _import_source
+from app.services.request_context import pay_link_hidden as _pay_link_hidden
 from app.services.request_context import (
     closing_date_password as _closing_date_password,
 )
@@ -193,6 +202,11 @@ from app.services.closing_date import (
     PASSWORD_HEADER as _CLOSING_PASSWORD_HEADER,
     password_from_header as _closing_password_from_header,
 )
+from app.services import api_packs as _api_packs
+from app.services.settings_service import (
+    ENCRYPTED_SETTINGS_KEYS as _ENCRYPTED_SETTINGS_KEYS,
+)
+from app.services import access_log as _access_log  # noqa: F401  (its filter)
 from app.services.api_token_service import ADMIN_TOKEN_REFUSAL
 from app.services.api_token_service import from_the_link_itself as _from_the_link
 from app.services.api_token_service import is_link_label as _is_link_label
@@ -619,17 +633,10 @@ def _create_missing_tables(target=None) -> None:
     Base.metadata.create_all(bind=checked)
 
 
-def _seed_payment_terms(db) -> None:
-    """A company made through company_service gets its starting payment
-    terms there (#664), and one made before 2.31.5 gets them from the
-    migration. A database that create_all built on its own (a native
-    install started without `alembic upgrade head`) has neither, and every
-    form would offer only the terms typed so far. Seeds an empty table only;
-    a list in use is never touched. Runs at startup."""
-    from app.services.payment_terms import ensure_seeded
+def _start_up_failure(name: str, exc: Exception) -> None:
+    from app.services.company_startup import log_failure
 
-    ensure_seeded(db)
-    db.commit()
+    log_failure(name, exc)
 
 
 @asynccontextmanager
@@ -639,12 +646,15 @@ async def lifespan(app: FastAPI):
     fail-hard production guard — keep them on the startup side of the yield
     so a misconfigured deploy never serves a single request."""
     _run_startup_security_checks()
+    from app.services import oidc, served_companies as oidc_companies
+
+    oidc.validate_server(FORCE_HTTPS, oidc_companies.enabled())
     try:
         from app.services.company_service import warn_if_manifest_missing
 
         warn_if_manifest_missing()
-    except Exception:
-        pass  # a diagnostic, never a reason not to boot
+    except Exception as exc:  # a diagnostic, never a reason not to boot
+        _start_up_failure("company list", exc)
     # Local templates (#1235): on, off, or a setting naming a folder that
     # cannot be used, said once. Never raises.
     from app.services import local_templates, pdf_service
@@ -672,142 +682,15 @@ async def lifespan(app: FastAPI):
                 len(gaps),
                 ", ".join(f"{n} {name}" for n, name in gaps),
             )
-    except Exception:
-        pass  # a diagnostic, never a reason not to boot
-    # The payment terms list (#664): see _seed_payment_terms.
-    try:
-        _db = SessionLocal()
-        try:
-            _seed_payment_terms(_db)
-        finally:
-            _db.close()
-    except Exception:
-        # the forms still take typed terms; never a reason not to boot
-        logging.getLogger(__name__).warning("payment terms seed skipped", exc_info=True)
-    # At-rest upgrade: encrypt any legacy plaintext credential rows (SMTP,
-    # payment, SimpleFIN secrets) on first boot after upgrading, and drop
-    # the rows of a retired integration's settings.
-    try:
-        from app.services import startup_progress
-        from app.services.settings_service import (
-            remove_retired_settings,
-            upgrade_plaintext_secrets,
-        )
+    except Exception as exc:  # a diagnostic, never a reason not to boot
+        _start_up_failure("control accounts check", exc)
+    # What an upgrade or an older file left to bring up to date: each job on
+    # its own, a failure logged by name, none of them a reason not to boot
+    # (#1843). Server Edition's other companies get the same list when they
+    # are opened (served_companies.open_engine).
+    from app.services import company_startup
 
-        _db = SessionLocal()
-        try:
-            # Log a constant message only: interpolating anything derived
-            # from the secret-touching upgrader trips CodeQL's clear-text-
-            # logging taint (alert #38), and the count isn't worth arguing.
-            if upgrade_plaintext_secrets(_db):
-                print("Encrypted legacy plaintext secret settings at rest")
-            if remove_retired_settings(_db):
-                print("Removed the settings of a retired integration")
-            # #317: invoices the retired QuickBooks Online import counted as
-            # paid twice get their paid amount, balance and status back
-            from app.services.qbo_documents import repair_double_counted_payments
-
-            if repair_double_counted_payments(_db):
-                print(
-                    "Repaired invoices the QuickBooks Online import counted as paid twice"
-                )
-            # #490: before 2.29.0 a reclassify moved the line and left the
-            # stored balance on the old account. The totals are recomputed
-            # from the ledger once here; books that agree have nothing to do.
-            from app.services.accounting import rebuild_stored_balances
-
-            # #693: the desktop launcher waits while this note changes
-            startup_progress.report("Checking account balances against the ledger")
-            fixed = rebuild_stored_balances(_db)
-            if fixed:
-                print(
-                    f"Recomputed {len(fixed)} stored account balance(s) from the ledger"
-                )
-            # #483: a file from before ledger lines carried a basis gets its
-            # accrual tags and the cash-basis lines of its payments once.
-            from app.services.cash_basis import backfill as cash_basis_backfill
-
-            done = cash_basis_backfill(_db, on_progress=startup_progress.report)
-            if done["tagged"] or done["payments"] or done["bill_payments"]:
-                print(
-                    "Cash basis: tagged %d accrual line(s), wrote cash lines for "
-                    "%d payment(s) and %d bill payment(s)"
-                    % (done["tagged"], done["payments"], done["bill_payments"])
-                )
-            if done["failed"]:
-                # each failure is logged by payment id; it is retried next start
-                logging.getLogger("uvicorn.error").warning(
-                    "Cash basis: %d payment(s) could not be given cash lines "
-                    "and were skipped; see the log above for each",
-                    done["failed"],
-                )
-            # #778: once per company file, the cash lines of payments on a
-            # document holding or releasing retainage are rewritten to the
-            # 2.31.11 rule; those on or before the closing date are kept.
-            from app.services.cash_basis import (
-                retainage_pass_sentence as cash_basis_retainage_sentence,
-                rewrite_retainage_cash_lines,
-            )
-
-            redone = rewrite_retainage_cash_lines(
-                _db, on_progress=startup_progress.report
-            )
-            if not redone["already_done"] and (
-                redone["payments"] or redone["bill_payments"] or redone["kept_closed"]
-            ):
-                print(cash_basis_retainage_sentence(redone))
-            if redone["failed"]:
-                logging.getLogger("uvicorn.error").warning(
-                    "Cash basis and retainage: the payments on %d document(s) "
-                    "could not be rewritten and were skipped; see the log above "
-                    "for each. They are tried again at the next start",
-                    redone["failed"],
-                )
-            # #821: purchase lines saved on Undeposited Funds or Inventory
-            # before #785 refused them stay until the bookkeeper moves them;
-            # say how many, printed so it reaches launcher.log like the line
-            # above. Nothing when there are none.
-            from app.services.purchase_posting import (
-                purchase_lines_on_controls,
-                purchase_lines_sentence,
-            )
-
-            try:
-                misplaced = purchase_lines_sentence(purchase_lines_on_controls(_db))
-            except Exception:
-                _db.rollback()
-                misplaced = None
-                logging.getLogger(__name__).warning(
-                    "could not count purchase lines on control accounts",
-                    exc_info=True,
-                )
-            if misplaced:
-                print(misplaced)
-                logging.getLogger(__name__).info("%s", misplaced)
-            # #897: an accrued job cost whose Reverses on date has come gets
-            # its reversing entry, once (the reversal is claimed on the entry,
-            # so the next start posts nothing); printed for launcher.log.
-            from app.services.accrued_job_costs import (
-                reversal_sentence,
-                reverse_due_accruals,
-            )
-
-            try:
-                reversed_now = reversal_sentence(reverse_due_accruals(_db))
-            except Exception:
-                _db.rollback()
-                reversed_now = None
-                logging.getLogger(__name__).warning(
-                    "could not reverse the accrued job costs due", exc_info=True
-                )
-            if reversed_now:
-                print(reversed_now)
-                logging.getLogger(__name__).info("%s", reversed_now)
-        finally:
-            _db.close()
-            startup_progress.clear()
-    except Exception:
-        pass  # never block boot on the upgrader
+    company_startup.run(SessionLocal)
     # #605 (2.31.1 gate W-66): enter what is due when the app opens, and
     # once a day while it runs. A background task; the first request is
     # not kept waiting for a backlog, and the Memorized transactions page
@@ -817,6 +700,10 @@ async def lifespan(app: FastAPI):
     from app.services import scheduler as _scheduler
 
     _auto_enter = _scheduler.start()
+    # Invoices sent through Stripe Invoicing: asked about every hour (#1692)
+    from app.services import stripe_invoicing_schedule as _stripe_schedule
+
+    _stripe_checks = _stripe_schedule.start()
     # Sign in with Google or Microsoft: a weekly refresh keeps the saved
     # sign-in from expiring while email goes unsent
     from app.services import email_oauth_keepalive as _email_keepalive
@@ -834,6 +721,7 @@ async def lifespan(app: FastAPI):
         _claude_line.stop_retry(timeout=1.0)
         _claude_line.stop_owed_retry(timeout=1.0)
         await _scheduler.stop(_auto_enter)
+        await _scheduler.stop(_stripe_checks)
         await _email_keepalive.stop(_email_keepalive_task)
         # #1538: the backup at close, when an administrator turned it on.
         # A server the desktop launcher started has usually been asked for
@@ -868,6 +756,11 @@ app = FastAPI(
         "expenses, journal entries, in-kind gifts, job costs, estimates). `DELETE` on one "
         "answers 405 and names the void route. A pledge that will not be paid "
         "is written off (`POST /api/invoices/{id}/write-off`), not voided.\n"
+        "- **A draft is not in the books.** `POST /api/invoices` posts the "
+        'invoice unless it carries `"status": "draft"`; a draft owes nothing '
+        "and takes no payment, credit or email until `POST /api/invoices/{id}/"
+        "post`, and it alone can be deleted (`DELETE /api/invoices/{id}`). An "
+        "invoice in the books and not marked sent is `open`.\n"
         "- **`tax_rate` on a document is a fraction** (0.089 = 8.9%), kept "
         "to six places (0.08875 = 8.875%); `default_tax_rate` in settings is "
         'a percent string ("8.9"). Divide by 100. A new invoice, sales '
@@ -1093,6 +986,53 @@ ECHO_LIMIT = 200
 # (#1654) sent beside a field that fails is answered as *** (a body-level
 # error echoes the whole body).
 _NEVER_ECHOED = frozenset({"ssn"})
+# ...and a key that is a credential by its name: a password, a token, a
+# secret, a bank feed's access address, a key of the kinds that are one
+# (a region's field_key and a record's id are not), and every setting that
+# is stored encrypted, whatever it is called.
+_CREDENTIAL_WORDS = ("password", "passphrase", "secret", "token", "access_url")
+_CREDENTIAL_KEYS = ("api_key", "apikey", "access_key", "private_key", "signing_key")
+
+
+def _is_credential(key) -> bool:
+    if not isinstance(key, str):
+        return False
+    name = key.lower()
+    if name.endswith("_id") or name.endswith("_ids"):
+        return False
+    return (
+        name in _ENCRYPTED_SETTINGS_KEYS
+        or name.endswith(_CREDENTIAL_KEYS)
+        or any(word in name for word in _CREDENTIAL_WORDS)
+    )
+
+
+def _never_echoed(key) -> bool:
+    return key in _NEVER_ECHOED or _is_credential(key)
+
+
+@functools.lru_cache(maxsize=None)
+def _endpoint_takes_a_credential(endpoint) -> bool:
+    try:
+        hints = typing.get_type_hints(endpoint)
+    except Exception:  # an annotation that cannot be resolved: no body model
+        return False
+    for hint in hints.values():
+        fields = getattr(hint, "model_fields", None)
+        if isinstance(fields, dict) and any(_is_credential(name) for name in fields):
+            return True
+    return False
+
+
+def _takes_a_credential(request: Request) -> bool:
+    """Whether the route's body has a field that is a credential. A refusal
+    there repeats nothing it was sent: a misspelled field holds the
+    credential all the same, and so does a body that is not an object."""
+    # Settings takes any of them, under names that are not fields of a model
+    if request.url.path.rstrip("/") == "/api/settings":
+        return True
+    endpoint = request.scope.get("endpoint")
+    return callable(endpoint) and _endpoint_takes_a_credential(endpoint)
 
 
 def _trim_echo(value):
@@ -1102,7 +1042,7 @@ def _trim_echo(value):
         return value if len(value) <= ECHO_LIMIT else value[:ECHO_LIMIT] + "…"
     if isinstance(value, dict):
         return {
-            k: ("***" if k in _NEVER_ECHOED and v not in (None, "") else _trim_echo(v))
+            k: ("***" if _never_echoed(k) and v not in (None, "") else _trim_echo(v))
             for k, v in value.items()
         }
     if isinstance(value, list):
@@ -1110,11 +1050,13 @@ def _trim_echo(value):
     return value
 
 
-def _echo_of(error: dict):
+def _echo_of(error: dict, nothing: bool = False):
     """What a 422 repeats of one error's input: trimmed, and *** for a
-    field that is never repeated (an unknown ``ssn`` field elsewhere)."""
+    field that is never repeated (an unknown ``ssn`` field elsewhere) and
+    for everything sent to a route that takes a credential (``nothing``)."""
     loc = error.get("loc") or ()
-    if loc and loc[-1] in _NEVER_ECHOED and error["input"] not in (None, ""):
+    held = error["input"] not in (None, "")
+    if held and (nothing or (loc and _never_echoed(loc[-1]))):
         return "***"
     return _trim_echo(error["input"])
 
@@ -1125,8 +1067,13 @@ async def _request_validation_handler(request: Request, exc: RequestValidationEr
     terms = _company_terms()
     wording = terms.text if terms.has_words else None
     errors = _json_safe(jsonable_encoder(exc.errors()))
+    nothing = _takes_a_credential(request)
     detail = [
-        ({**e, "input": _echo_of(e)} if isinstance(e, dict) and "input" in e else e)
+        (
+            {**e, "input": _echo_of(e, nothing)}
+            if isinstance(e, dict) and "input" in e
+            else e
+        )
         for e in with_messages(errors, wording)
     ]
     return JSONResponse(status_code=422, content={"detail": detail})
@@ -1173,7 +1120,7 @@ def _build_csp(desktop: bool) -> str:
         "img-src 'self' data: blob:; "
         "font-src 'self' data:; "
         "connect-src 'self' https://api.stripe.com; "
-        "frame-src https://js.stripe.com https://hooks.stripe.com; "
+        "frame-src blob: https://js.stripe.com https://hooks.stripe.com; "
         "frame-ancestors 'none'; "
         "form-action 'self'; "
         "base-uri 'self'; "
@@ -1358,11 +1305,17 @@ _ADMIN_WRITE_PREFIXES = (
     "/api/tokens",
     "/api/settings",
     "/api/mercury/connect",
+    "/api/stripe-invoicing/check-connection",
     # which Mercury account feeds which bank account wires the books, as
     # SimpleFIN's mapping is admin-only since 2.26.0 (#384)
     "/api/mercury/map",
     "/api/mercury/disconnect",
     "/api/mercury/webhook-settings",
+    "/api/ledgersync/connect",
+    "/api/ledgersync/map",
+    "/api/ledgersync/disconnect",
+    # which bank account a bank's statements and check images belong to
+    "/api/ledgersync/documents/link",
     "/api/backups",
     # Turning company-file encryption on or off is an administrator's
     # decision (#290); the route asks for the company's name as well.
@@ -1381,6 +1334,9 @@ _ADMIN_WRITE_PREFIXES = (
     "/api/invoice-messages",
     # The terms list is company setup too (#664): kept under Settings.
     "/api/payment-terms",
+    # Cost categories (#1206): kept under Settings, and they decide which
+    # accounts an invoice posts to.
+    "/api/cost-categories",
     # Connect to AI assistant (#1087): linking to the relay makes a token, so it is
     # an administrator's like the tokens themselves; the status is a read.
     "/api/switchboard",
@@ -1393,6 +1349,8 @@ _ADMIN_WRITE_PREFIXES = (
 # paperwork are the payroll clerk's, not the read-only reviewer's
 # (docs/server-edition.md; GHSA-pwj7-6qq3-h4fj). Every method.
 _ADMIN_ONLY_PREFIXES = (
+    "/api/time-entries/weekly",
+    "/api/time-entries/hours-report",
     "/api/payroll",
     "/api/tax-forms",
     "/api/document-audits",  # the forms' history and hash checks (#263)
@@ -1401,6 +1359,9 @@ _ADMIN_ONLY_PREFIXES = (
     "/api/onboarding",
     # union locals, rate sheets and fund rates (#1654): payroll's
     "/api/union",
+    # what each agent earns, owes and is paid (#1696)
+    "/api/brokerage",
+    "/api/reports/brokerage",
 )
 # The parts of an employee record that are a credential or a bank account:
 # the self-service portal token (a full login as that employee —
@@ -1433,6 +1394,8 @@ _ACCOUNTANT_WRITE_RE = _re.compile(
 # read-only or accountant sign-in or token never writes or sends, so it is
 # refused the read too; the customer's page at /pay/<token> stays public.
 _SENDING_READ_RE = _re.compile(r"^/api/payments/payment-link/[^/]+$")
+# a path of that shape, to ask the role rules about the link itself
+_PAY_LINK_PROBE = "/api/payments/payment-link/0"
 PAY_LINK_REFUSAL = "Copying a payment link is a bookkeeper's; ask one to send it."
 ACCOUNTANT_REFUSAL = (
     "An accountant's sign-in posts journal entries and reads everything "
@@ -1486,6 +1449,12 @@ def _role_allows(role: str, method: str, path: str) -> bool:
 # list them, download one. Restore is not here, and is refused to every
 # token before the role is asked.
 _TOKEN_BACKUP_DOWNLOAD_RE = _re.compile(r"^/api/backups/download/[^/]+$")
+BANK_DOCUMENTS_PREFIX = "/api/ledgersync/documents"
+BANK_DOCUMENTS_TOKEN_REFUSAL = (
+    "An API token cannot read bank statements or check images: they show "
+    "full account numbers and signatures, so they stay with a person signed "
+    "in to SlowBooks Pro."
+)
 TOKEN_RESTORE_REFUSAL = (
     "An API token cannot restore a backup: restoring replaces the whole "
     "company, so it stays with an administrator signed in to SlowBooks Pro."
@@ -1673,6 +1642,17 @@ def api_token_refusal(request: Request):
                 "detail": ADMIN_TOKEN_REFUSAL.format(label=token_principal["label"])
             },
         )
+    if _api_packs.pack_missing(token_principal.get("pack")):
+        # Limited to a pack this version does not define (#1792): what the
+        # limit was is unknown, so nothing is let through.
+        return token_principal, JSONResponse(
+            status_code=403,
+            content={
+                "detail": _api_packs.PACK_MISSING_REFUSAL.format(
+                    label=token_principal["label"], key=token_principal["pack"]
+                )
+            },
+        )
     return token_principal, None
 
 
@@ -1754,6 +1734,24 @@ async def _require_session(request: Request, call_next):
         token_principal, refused = api_token_refusal(request)
         if refused is not None:
             return refused
+        # A token limited to an API pack (#1792) calls the pack's operations
+        # and no others. This only takes away: what is in the pack still
+        # answers to the token's role and permissions below. The path is the
+        # one the router matches.
+        limit = token_principal.get("pack")
+        if limit is not None:
+            its_pack = _api_packs.pack(limit)
+            if not _api_packs.allows(its_pack, request.method, request.scope["path"]):
+                return JSONResponse(
+                    status_code=403,
+                    content={
+                        "detail": _api_packs.PACK_REFUSAL.format(
+                            label=token_principal["label"],
+                            title=its_pack.title,
+                            key=its_pack.key,
+                        )
+                    },
+                )
         # Tokens cannot manage identities — a leaked bookkeeper token must
         # not be able to mint itself an admin token or a user account.
         if path.startswith(("/api/users", "/api/tokens")):
@@ -1770,6 +1768,15 @@ async def _require_session(request: Request, call_next):
                 content={
                     "detail": "An API token cannot reach the AI assistant connection."
                 },
+            )
+        # A bank's statements and its check images show whole account and
+        # routing numbers and signatures: a signed-in person's to open, never
+        # a token's and so never the AI assistant's, whatever its role. The
+        # lists go with the files (payees, check numbers).
+        if _under(path, BANK_DOCUMENTS_PREFIX):
+            return JSONResponse(
+                status_code=403,
+                content={"detail": BANK_DOCUMENTS_TOKEN_REFUSAL},
             )
         # Restoring a backup replaces the whole company: a signed-in
         # administrator's, never a token's, whatever its role (#434).
@@ -1801,6 +1808,7 @@ async def _require_session(request: Request, call_next):
             "allow_payroll": allow_payroll,
             "allow_imports": allow_imports,
             "allow_tax_forms": allow_tax_forms,
+            "pack": limit,
         }
         # Permissions an administrator set on the token, on top of its role:
         # "Can make backups" (#434) makes, lists and downloads this
@@ -1830,6 +1838,9 @@ async def _require_session(request: Request, call_next):
             status_code=403,
             content={"detail": "An API token has no preferences of its own to set."},
         )
+    # an invoice answer carries its payment link's token only for a reader
+    # the link itself is open to (#822)
+    _pay_link_hidden.set(not _role_allows(role, "GET", _PAY_LINK_PROBE))
     if (
         not token_grant
         and not own_preference
@@ -2079,6 +2090,7 @@ if FORCE_HTTPS:
 
 # Phase 9.7: Auth routes MUST be included (they're exempt from the session gate)
 app.include_router(auth_routes.router)
+app.include_router(oidc_routes.router)
 
 # Original API routes
 app.include_router(dashboard.router)
@@ -2088,6 +2100,7 @@ app.include_router(jobs_routes.router)
 app.include_router(preferences_routes.router)
 app.include_router(cost_codes_routes.router)
 app.include_router(job_costing_routes.cost_types_router)
+app.include_router(cost_categories_routes.router)
 app.include_router(job_costing_routes.equipment_router)
 app.include_router(job_costing_routes.job_costs_router)
 app.include_router(nonprofit_routes.router)
@@ -2096,6 +2109,7 @@ app.include_router(trade_packages_routes.router)
 app.include_router(change_orders_routes.router)
 app.include_router(field_tickets_routes.router)
 app.include_router(billing_schedules_routes.router)
+app.include_router(leases_routes.router)
 app.include_router(pay_applications_routes.router)
 app.include_router(lien_waivers_routes.router)
 app.include_router(incoming_lien_waivers_routes.router)
@@ -2135,6 +2149,7 @@ app.include_router(vendor_credits.router)
 app.include_router(recurring.router)
 app.include_router(memorized.router)
 app.include_router(collections_routes.router)
+app.include_router(automatic_emails_routes.router)
 app.include_router(batch_payments.router)
 # Phase 4: Communication & Export
 app.include_router(csv_routes.router)
@@ -2143,10 +2158,12 @@ app.include_router(uploads.router)
 app.include_router(bank_import.router)
 app.include_router(simplefin.router)
 app.include_router(mercury.router)
+app.include_router(ledgersync.router)
 app.include_router(users_routes.router)
 app.include_router(api_tokens_routes.router)
 app.include_router(switchboard_routes.router)
 app.include_router(whoami_routes.router)
+app.include_router(packs_routes.router)
 app.include_router(tax.router)
 app.include_router(backups.router)
 app.include_router(company_file_routes.router)
@@ -2161,6 +2178,7 @@ app.include_router(payroll.router)
 app.include_router(payroll.opening_employee_router)  # opening YTD (#433)
 # Phase 7: Online Payments
 app.include_router(provider_payments.router)
+app.include_router(stripe_invoicing.router)
 app.include_router(provider_payments.legacy_stripe_router)
 app.include_router(public.router)
 # Print pages at a real address for the desktop's document windows (#823)
@@ -2200,6 +2218,7 @@ app.include_router(union_payroll_routes.router)
 app.include_router(union_labor_rate_routes.router)
 app.include_router(local_tax_routes.router)
 app.include_router(certified_payroll_routes.router)  # #1654 piece 5
+app.include_router(brokerage_routes.router)  # #1696
 app.include_router(tax_forms.router)
 
 # Tier 3: Employee onboarding workflows + self-service portal

@@ -15,6 +15,20 @@ function formatCurrency(amount) {
     return _CURRENCY.format(amount || 0);
 }
 
+// The line under a customer's or a vendor's balance when some of it is dated
+// after today (#1843): the balance counts every document, the agings and a
+// statement of today only the ones dated by today. '' when they are one figure.
+function datedAheadHtml(balance, today) {
+    if (today === null || today === undefined) return '';
+    const now = parseFloat(today) || 0;
+    const ahead = Math.round((balance - now) * 100) / 100;
+    if (!ahead) return '';
+    const said = balance > 0 && ahead > 0 && now >= 0
+        ? `of which ${formatCurrency(ahead)} is dated after today`
+        : `${formatCurrency(Math.abs(now))}${now < 0 ? ' credit' : ''} as of today, before what is dated later`;
+    return `<div class="dated-ahead" style="font-size:12px; color:var(--text-muted)">${said}</div>`;
+}
+
 // A file's size for a person: "18 bytes", "4.2 KB", "1.3 MB". Everything
 // was shown in KB to one decimal, so an 18-byte attachment read "0.0 KB"
 // (2.17.3 exploratory test, W-L7).
@@ -39,6 +53,16 @@ function storedFileNote(file, verb = 'attach') {
     }
     // flex-basis: a line of its own under the file's name in a flex row
     return text ? `<div class="stored-file-note" style="flex-basis:100%; font-size:10px; color:var(--text-muted);">${escapeHtml(text)}</div>` : '';
+}
+
+// A moment the server stored, shown in this computer's own time. The server
+// writes UTC, so a stamp with no offset is read as UTC.
+const _DATE_TIME = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+function formatDateTime(stamp) {
+    if (!stamp) return '';
+    const d = new Date(/([zZ]|[+-]\d\d:?\d\d)$/.test(stamp) ? stamp : stamp + 'Z');
+    if (Number.isNaN(d.getTime())) return String(stamp).replace('T', ' ');
+    return _DATE_TIME.format(d);
 }
 
 function formatDate(dateStr) {
@@ -73,11 +97,12 @@ function sourceWord(type, kind, doc) {
     const words = {
         invoice: () => T('Invoice'), bill: 'Bill', payment: 'Payment', bill_payment: 'Bill payment',
         vendor_credit: 'Vendor credit', credit_memo: 'Credit memo', sales_receipt: 'Sales receipt',
+        payment_refund: 'Refund', credit_memo_refund: 'Refund', payment_return: 'Returned check',
         journal: 'Journal entry', manual_journal: 'Journal entry', manual: 'Journal entry',
         expense: 'Expense', deposit: 'Deposit', cc_charge: 'Card charge', transfer: 'Transfer',
         bank_entry: 'Bank entry', opening_balance: 'Opening balance', item_opening: 'Opening inventory', check: 'Check',
         job_cost: () => `${T('Job')} cost`, job_cost_reversal: () => `${T('Job')} cost reversal`,
-        job_deposit: () => `${T('Job')} deposit`, payroll: 'Pay run', pto: 'Time off accrual',
+        job_deposit: () => `${T('Job')} deposit`, commission_closing: 'Commission closing', trust_receipt: 'Trust receipt', trust_payment: 'Trust payment', trust_commission: 'Commission from trust', trust_own_in: 'Own funds put in trust', trust_own_fee: 'Trust service charge', trust_own_out: 'Own funds out of trust', payroll: 'Pay run', pto: 'Time off accrual',
         in_kind_gift: 'In-kind gift', restriction_release: 'Release from restriction',
         functional_allocation: 'Functional allocation', late_fee: 'Late fee',
         adjustment: 'Inventory adjustment', inventory_adjustment: 'Inventory adjustment', sales_tax_payment: 'Sales tax payment',
@@ -151,6 +176,49 @@ function reversedRangeRefused(start, end, kept) {
     toast(`From (${formatDate(start)}) is after To (${formatDate(end)}) — kept ${was}`, 'error');
     return true;
 }
+
+// A date being typed into a date box (#1866). A browser reports every
+// keystroke's result as the box's date: typing 12/31/2027 over 09/30/2026
+// reads 01/30/2026 after the first digit, and the year reads 0002, 0020
+// and 0202 before it is 2027. A page that took each of those as the date
+// asked for refused the ones before From and put the old date back under
+// the typing. A page asks here first and leaves its range alone while the
+// answer is true: until the year's last digit goes in, Enter is pressed or
+// the focus leaves the box, when the box says "change" once more. A date
+// picked from the calendar, or stepped with the arrow keys, is not typing
+// and is taken at once, as before.
+function dateStillTyped(el) {
+    // (not document.activeElement: as the typing moves from the month to
+    // the day the browser reports the page's body there for a moment)
+    if (!el || !el._typing) return false;
+    const v = el.value || '';
+    if (/^[1-9]\d{3}-/.test(v) && el._halfYear) {
+        el._typing = el._halfYear = el._held = false;
+        return false;
+    }
+    if (/^0\d{3}-/.test(v)) el._halfYear = true;
+    el._held = true;
+    return true;
+}
+(function () {
+    const box = (e) => (e.target && e.target.matches && e.target.matches('input[type="date"]') ? e.target : null);
+    const said = (el) => {
+        const held = el._held;
+        el._typing = el._halfYear = el._held = false;
+        // only a box whose page was waiting says it again
+        if (held) el.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    document.addEventListener('keydown', (e) => {
+        const el = box(e);
+        if (!el) return;
+        if (/^\d$/.test(e.key)) el._typing = true;
+        else if (e.key === 'Enter' && el._typing) said(el);
+    }, true);
+    document.addEventListener('focusout', (e) => {
+        const el = box(e);
+        if (el && el._typing) said(el);
+    }, true);
+})();
 
 // Whether the company uses account numbers (Settings → Company, #567):
 // on unless the setting says "false". Off, every label, picker, report
@@ -652,39 +720,6 @@ function dialogOpener() {
     // control of its own
     const box = !bare && active.contains(p.el) && !active.matches(_PRESSED_CONTROL);
     return bare || box ? p.el : active;
-}
-
-// The browser's own question (confirm) keeps the keyboard on the control
-// that asked it (NEW-324). It gives focus back to whatever had it, and in
-// WebKit a clicked button never had it: "Void this bill?" asked with the
-// mouse and answered Cancel left the keyboard on the page. Every such
-// question in the app goes through here: the control it opened from
-// (dialogOpener, as for the app's own dialogs) takes the keyboard once the
-// question is answered, when nothing else has it and the control is still
-// on the page. Where the browser focused the clicked button (Chromium),
-// nothing changes.
-function _confirmKeepsOpener(ask, later) {
-    return function (message) {
-        const opener = dialogOpener();
-        const answer = ask(message);
-        const back = () => {
-            const active = document.activeElement;
-            const bare = !active || active === document.body || active === document.documentElement;
-            if (!bare || !opener || opener === document.body || opener === document.documentElement) return;
-            if (!document.contains(opener) || typeof opener.focus !== 'function') return;
-            try { opener.focus({ preventScroll: true }); } catch (_) { /* gone meanwhile */ }
-        };
-        back();
-        // the Mac app's window takes the keyboard back from its own panel
-        // a moment after the answer
-        if (later) later(back);
-        return answer;
-    };
-}
-if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm._keepsOpener) {
-    const kept = _confirmKeepsOpener(window.confirm.bind(window), (fn) => setTimeout(fn, 0));
-    kept._keepsOpener = true;
-    window.confirm = kept;
 }
 
 // What Tab can land on, before the browser's own rules thin it out.
@@ -1712,7 +1747,7 @@ document.addEventListener('keydown', QuickMath.handle, true);
 // "Send all email to a test address" on, every email goes to that address
 // instead of the recipient. Every place that sends says so before the send
 // (a dialog's form or block marked data-sends-email gets the notice from
-// openModal; a confirm() adds confirmText), and the answer to a send says
+// openModal; an askConfirm adds confirmText), and the answer to a send says
 // where it went (the server's `note`, or a batch's `test_mode_note`). Read
 // from the shell's copy of the settings, which a Save and a change made
 // elsewhere both refresh.
@@ -1735,7 +1770,7 @@ const EmailTestMode = {
         const text = EmailTestMode.text(settings);
         return text ? `<div class="email-test-mode-notice" role="note">${escapeHtml(text)}</div>` : '';
     },
-    // a confirm() question with the sentence under it while test mode is on
+    // an askConfirm question with the sentence under it while test mode is on
     confirmText(question, settings) {
         const text = EmailTestMode.text(settings);
         return text ? `${question}\n\n${text}` : question;
@@ -1763,6 +1798,7 @@ window.EmailTestMode = EmailTestMode;
 let _modalOnClose = null;
 let _modalOpenerPressed = false;
 function openModal(title, html, opts) {
+    AttachmentPreview.close(false);
     // A dialog drawn over an open one (a bill's Lien waivers, its hold
     // form, the bill again after a save) keeps the first one's opener:
     // the control focus is on now belongs to the dialog being replaced,
@@ -1774,7 +1810,8 @@ function openModal(title, html, opts) {
     // none (dialogOpener, NEW-320)
     const opener = dialogOpener();
     if (!replacing) {
-        _modalOpener = opener;
+        // an item of a row's More hands back to More: the menu closes
+        _modalOpener = RowMore.buttonOf(opener);
         _modalOpenerPressed = opener !== active;
     }
     // opts.onClose runs once, however the dialog closes: a button, ×, Escape
@@ -1806,9 +1843,9 @@ function openModal(title, html, opts) {
     modal.classList.toggle('modal--wide', !!(opts && opts.wide));
     // opts.fill: as large as the window allows (a report asked to fill it,
     // #1785); the overlay gives up its margin at the top for it
-    const fill = !!(opts && opts.fill);
-    modal.classList.toggle('modal--fill', fill);
-    $('#modal-overlay').classList.toggle('modal-overlay--fill', fill);
+    // Every dialog opens at its usual size and place, whatever was done to
+    // the one before it (dialog_frame.js, #1835).
+    if (typeof DialogFrame !== 'undefined') DialogFrame.opened(!!(opts && opts.fill));
     // No address of its own until the router gives it one (a document, a
     // page, a report view: App.dialogAddressed); over a plain form the
     // toolbar's Back is inert, and sits under the overlay (App.syncBack).
@@ -1860,12 +1897,12 @@ function _modalLanding() {
 // it: the page under it goes on the bar (App.dialogClosed), so the next
 // refresh, reload or Back does not reopen what was closed (NEW-23).
 function closeModal(opts) {
+    AttachmentPreview.close(false);
     const overlay = $('#modal-overlay');
     const wasOpen = !overlay.classList.contains('hidden');
     overlay.classList.add('hidden');
     $('#modal').classList.remove('modal--wide');
-    $('#modal').classList.remove('modal--fill');
-    overlay.classList.remove('modal-overlay--fill');
+    if (typeof DialogFrame !== 'undefined') DialogFrame.closed();
     delete $('#modal').dataset.address;
     if (window.App && typeof window.App.syncBack === 'function') window.App.syncBack();
     if (wasOpen) _modalCloses++;
@@ -1885,6 +1922,18 @@ function closeModal(opts) {
     if (wasOpen && !(opts && opts.keepAddress) && window.App && typeof App.dialogClosed === 'function') App.dialogClosed();
     if (wasOpen && onClose) onClose(!!(opts && opts.chosen === true));
 }
+
+// Escape closes an attachment's preview, and the dialog under it stays. On
+// the way up, so whatever has the key first (an open type-ahead list, a
+// note, a question, a date field's calendar) closes first, as it does with
+// no preview open; and before modalKeydown and app.js's Escape, below.
+function previewEscape(e) {
+    if (e.key !== 'Escape' || e.isComposing || !AttachmentPreview.active || _hasSegments(e.target)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    AttachmentPreview.close();
+}
+document.addEventListener('keydown', previewEscape);
 
 // Keys inside an open dialog. Escape closes it. Tab and Shift+Tab are
 // moved in script, through every control the browser's own Tab would
@@ -1917,7 +1966,10 @@ function modalKeydown(e) {
     // review). Fold the toast's stops into the cycle so Tab walks out to it
     // and wraps back into the form.
     const toasts = document.getElementById('toast-container');
-    const stops = _tabStops(modal, active).concat(toasts ? _tabStops(toasts, active) : []);
+    const preview = AttachmentPreview.active?.panel;
+    const stops = preview && window.matchMedia('(max-width: 899px)').matches
+        ? _tabStops(preview, active)
+        : _tabStops(modal, active).concat(toasts ? _tabStops(toasts, active) : []);
     if (!stops.length) { e.preventDefault(); modal.focus(); return; }
     const back = e.shiftKey;
     const i = stops.indexOf(active);
@@ -1946,6 +1998,65 @@ function modalKeydown(e) {
     _tabTo(next);
 }
 document.addEventListener('keydown', modalKeydown);
+
+// Whether `el` is behind something: the point at its middle belongs to
+// another part of the page. One out of the window's view counts as behind.
+function _isCovered(el) {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return !hit || !el.contains(hit);
+}
+
+// Keeps the keyboard on a layer that covers the page and is not a dialog:
+// the splash (bootstrap.js), sign-in and first-run Setup (auth.js).
+// `layer()` answers with its element while it is up and on top, else null.
+//
+// The browser's own Tab walks the layer, and is turned round at its first
+// and last stop. That alone left a hole on a Mac (#1736): with Full
+// Keyboard Access off, as macOS ships, WebKit's Tab passes over buttons and
+// links, so it never stopped on a first or last stop that is one, and went
+// on to the search box under the layer. So focus that lands on something
+// the layer covers is sent back as it lands: after a Tab to the stop next
+// along from where it was (a button takes focus from a script whatever the
+// setting), else to where it was. What opens over the layer keeps its focus.
+function keepFocusOn(layer) {
+    let tab = null;  // the Tab now down: which way, and where it was pressed
+    document.addEventListener('keydown', (e) => {
+        tab = e.key === 'Tab' ? { back: e.shiftKey, from: document.activeElement } : null;
+    }, true);
+    document.addEventListener('keyup', () => { tab = null; }, true);
+    document.addEventListener('keydown', (e) => {
+        const el = e.key === 'Tab' ? layer() : null;
+        if (!el) return;
+        const at = document.activeElement;
+        // a dialog open under the layer took this Tab (modalKeydown), and
+        // the focus it moved has been sent back already, below
+        if (e.defaultPrevented && el.contains(at)) return;
+        const stops = _tabStops(el, null);
+        if (!stops.length) return;
+        const first = stops[0], last = stops[stops.length - 1];
+        if (el.contains(at) && at !== (e.shiftKey ? first : last)) return;
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+    });
+    document.addEventListener('focusin', (e) => {
+        const el = layer();
+        if (!el || el.contains(e.target) || !_isCovered(e.target)) return;
+        const from = [tab && tab.from, e.relatedTarget].find(n => n && el.contains(n));
+        const stops = _tabStops(el, from);
+        if (!tab) {
+            const to = from || stops[0];
+            if (to) to.focus({ preventScroll: true });
+            return;
+        }
+        const after = (s) => from && s !== from
+            && !!(from.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING);
+        const to = tab.back
+            ? (from && stops.filter(s => s !== from && !after(s)).pop()) || stops[stops.length - 1]
+            : stops.find(after) || stops[0];
+        if (to) _tabTo(to);
+    }, true);
+}
 
 function statusBadge(status) {
     return `<span class="badge badge-${status}">${status}</span>`;
@@ -1988,6 +2099,10 @@ function pickerAccounts(accounts, types, keepId) {
 }
 
 function closeSearchDropdown() {
+    if (window.App) {
+        App._searchVersion++;
+        clearTimeout(App._searchTimeout);
+    }
     const dd = $('#search-results');
     if (dd) dd.classList.add('hidden');
     const input = $('#global-search');
@@ -2204,7 +2319,10 @@ function listViewHtml(opts) {
         ...opts, id, sort,
         items: opts.items || [],
         page: kept && samePath ? kept.page : 0,
-        filterValue: opts.filter ? (kept ? kept.filterValue : '') || '' : '',
+        // a list never opened starts on its filter's `initial` choice (the
+        // onboarding list's, #1828); after that, whatever was last chosen,
+        // "all" included
+        filterValue: opts.filter ? (kept ? kept.filterValue || '' : opts.filter.initial || '') : '',
         loading: !!source,
         likelyMore: !!source && !source.ended && (opts.items || []).length >= source.asked,
         seq: typeof App !== 'undefined' ? App._navSeq : 0,
@@ -2226,12 +2344,12 @@ function _listFilterHtml(filter, value) {
                 <option value="">${filter.all || 'All Statuses'}</option>${opts}</select>`;
 }
 
-function renderListPage({ title, headerHtml = '', filter = null, empty, columns, items, row, sort = null, source = null, id = null }) {
+function renderListPage({ title, headerHtml = '', filter = null, empty, columns, items, row, sort = null, source = null, id = null, noneText = null }) {
     const listId = id || (sort && sort.id);
     if (filter) filter = { ...filter, listId };
     const kept = _listSortState[listId];
     const filterHtml = filter && items.length
-        ? `<div class="page-header__filters">${_listFilterHtml(filter, kept ? kept.filterValue || '' : '')}</div>` : '';
+        ? `<div class="page-header__filters">${_listFilterHtml(filter, kept ? kept.filterValue || '' : filter.initial || '')}</div>` : '';
     const html = `
         <div class="page-header${filterHtml ? ' page-header--filters' : ''}">
             <h2>${title}</h2>
@@ -2242,7 +2360,7 @@ function renderListPage({ title, headerHtml = '', filter = null, empty, columns,
         delete _listSortState[listId];
         return html + `<div class="empty-state">${empty}</div>`;
     }
-    return html + listViewHtml({ id: listId, columns, items, row, sort, filter, source });
+    return html + listViewHtml({ id: listId, columns, items, row, sort, filter, source, noneText });
 }
 
 // The first rows of a paged list endpoint (newest first), for the list to
@@ -2583,7 +2701,16 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
  * click elsewhere closes it; one is open at a time. It opens fixed to the
  * window beside its button, under it or else over it, kept inside the
  * window, so a list's scrolling box never clips it; a scroll that moves
- * the button, or the window's resize, closes it.
+ * the button, or the window's resize, closes it. Open, it is in the
+ * window's top layer where the engine has one (a popover, shown by hand):
+ * WebKit cut a menu in a held buttons column off at the list's box, fixed
+ * or not (#1819).
+ *
+ * A row that opens on a click (Jobs, Customers, Vendors) never hears a
+ * click on its own More or in its menu: the row's call is written on the
+ * row and runs before a listener on the document can, so More opened the
+ * job (#1819). The button's click is taken on the way down, and an item's
+ * goes no further than the item once its own call has run.
  */
 let _rowMoreSeq = 0;
 function rowMenuItem(label, onclick, { cls = '', attrs = '', off = '', read = false } = {}) {
@@ -2613,6 +2740,12 @@ function rowMore(items, label = 'More') {
 const RowMore = {
     _open: null,  // { btn, menu, at: the button's place when it opened }
 
+    // the More button of an item in its menu; any other control is itself
+    buttonOf(el) {
+        const w = el && el.closest && el.closest('.row-more-menu') ? el.closest('[data-row-more]') : null;
+        return (w && w.querySelector('.row-more-btn')) || el;
+    },
+
     // the items a sign-in is offered: not hidden by the role passes
     items(menu) {
         return [...menu.querySelectorAll('[role="menuitem"]')]
@@ -2634,8 +2767,12 @@ const RowMore = {
         const items = menu ? RowMore.items(menu) : [];
         if (!items.length) return;
         menu.hidden = false;
+        RowMore.lift(menu, true);
+        items.forEach(item => item.addEventListener('click', RowMore.onItem));
         btn.setAttribute('aria-expanded', 'true');
         RowMore._open = { btn, menu, at: null };
+        // over the cells under it where the column is held (#1682)
+        if (btn.closest('td')) btn.closest('td').classList.add('row-more-open');
         RowMore.place(btn, menu);
         items[last ? items.length - 1 : 0].focus({ preventScroll: true });
     },
@@ -2644,9 +2781,33 @@ const RowMore = {
         const o = RowMore._open;
         if (!o) return;
         RowMore._open = null;
+        RowMore.lift(o.menu, false);
         o.menu.hidden = true;
         o.btn.setAttribute('aria-expanded', 'false');
+        if (o.btn.closest('td')) o.btn.closest('td').classList.remove('row-more-open');
         if (refocus && o.btn.isConnected) o.btn.focus();
+    },
+
+    // Into the window's top layer and out of it, where the engine has one.
+    // Shown by hand (popover="manual"): the keys, the click elsewhere and
+    // the focus are RowMore's own, as they are without it.
+    lift(menu, up) {
+        if (typeof menu.showPopover !== 'function') return;
+        try {
+            if (up) {
+                menu.setAttribute('popover', 'manual');
+                menu.showPopover();
+            } else if (menu.hasAttribute('popover')) {
+                // hiding one gives the focus in it back to what had it
+                // before; where the focus goes next is close()'s to say
+                const at = document.activeElement;
+                if (at && menu.contains(at)) at.blur();
+                if (menu.isConnected && menu.matches(':popover-open')) menu.hidePopover();
+                menu.removeAttribute('popover');
+            }
+        } catch (e) {
+            menu.removeAttribute('popover');
+        }
     },
 
     // Fixed to the window: under the button, its right edge at the
@@ -2717,24 +2878,45 @@ const RowMore = {
         }
     },
 
-    onClick(e) {
-        const t = e.target && e.target.closest ? e.target : null;
-        if (!t) return;
-        const btn = t.closest('.row-more-btn');
-        if (btn) {
-            const o = RowMore.current();
-            if (o && o.btn === btn) RowMore.close(true);
-            else RowMore.open(btn, false);
-            return;
-        }
-        // an item chosen (an unavailable one never gets here): its call has
-        // run; the menu closes, the focus back on More unless the call took
-        // it (a dialog)
+    press(btn) {
         const o = RowMore.current();
-        if (o && t.closest('.row-more-item') && o.menu.contains(t)) {
-            const back = !document.activeElement || document.activeElement === document.body || o.menu.contains(document.activeElement);
-            RowMore.close(back);
-        }
+        if (o && o.btn === btn) RowMore.close(true);
+        else RowMore.open(btn, false);
+    },
+
+    // The row a click would open: its call is written on the row itself
+    _rowOf(el) {
+        return el && el.closest ? el.closest('tr[onclick]') : null;
+    },
+
+    // On the way down, before a row that opens on a click hears it: More
+    // in such a row, and the menu's own edge there (not an item, whose
+    // call must run first: onItem).
+    onClickFirst(e) {
+        const t = e.target && e.target.closest ? e.target : null;
+        if (!t || !RowMore._rowOf(t)) return;
+        const btn = t.closest('.row-more-btn');
+        if (!btn && !(t.closest('.row-more-menu') && !t.closest('.row-more-item'))) return;
+        e.stopPropagation();
+        if (btn) RowMore.press(btn);
+    },
+
+    onClick(e) {
+        const btn = e.target && e.target.closest ? e.target.closest('.row-more-btn') : null;
+        if (btn) RowMore.press(btn);
+    },
+
+    // An item chosen (an unavailable one never gets here): its call has
+    // run, whether or not the call kept the click to itself; the menu
+    // closes, the focus back on More unless the call took it (a dialog).
+    // Listened for on the item, after its own call (RowMore.open).
+    onItem(e) {
+        const item = e.currentTarget;
+        if (RowMore._rowOf(item)) e.stopPropagation();
+        const o = RowMore.current();
+        if (!o || !o.menu.contains(item)) return;
+        const back = !document.activeElement || document.activeElement === document.body || o.menu.contains(document.activeElement);
+        RowMore.close(back);
     },
 
     onPointerDown(e) {
@@ -2764,6 +2946,7 @@ const RowMore = {
 if (typeof window !== 'undefined') window.RowMore = RowMore;
 if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     document.addEventListener('keydown', RowMore.onKeydown, true);
+    document.addEventListener('click', RowMore.onClickFirst, true);
     document.addEventListener('click', RowMore.onClick);
     document.addEventListener('mousedown', RowMore.onPointerDown, true);
     document.addEventListener('focusin', RowMore.onFocusIn);
@@ -2790,6 +2973,91 @@ async function fetchAllPages(path, pageSize = 1000) {
     }
     return all;
 }
+
+// A picker lists the newest page of a list. When that page came back full
+// there are older rows it cannot show, so the picker gets a box that asks
+// the server by number or name and puts what it finds in the list (#1848).
+// Each kind answers [{ value, label }, ...]; label is plain text, escaped here.
+const FindOlder = {
+    PAGE: 500,   // what a list endpoint sends when no limit is asked for
+    FOUND: 100,  // most matches asked for at a time
+    // looked up when the box is used, so a page's file can load in any order
+    kinds: {
+        fillsInvoice: (q) => PurchaseOrdersPage.findInvoices(q),
+        linkPO: (q) => InvoicesPage.findPOs(q),
+        assetDocument: (q) => FixedAssetsPage.findDocuments(q),
+    },
+    _first: new WeakMap(),   // each list as it was before anything was typed
+    _timers: new WeakMap(),
+    _asked: new WeakMap(),
+
+    // The box for the <select> with this id; nothing when the list is whole.
+    boxHtml(selectId, kind, cut, label) {
+        if (!cut) return '';
+        const id = escapeHtml(selectId);
+        return `<input type="search" class="find-older" id="${id}-find" data-find-for="${id}" data-find-kind="${escapeHtml(kind)}"
+                aria-label="${escapeHtml(label)}" placeholder="${escapeHtml(label)}" autocomplete="off" aria-describedby="${id}-found"
+                oninput="FindOlder.typed(this)" onkeydown="FindOlder.key(event, this)" style="margin-bottom:4px;">
+            <div id="${id}-found" class="find-older-status" role="status" style="font-size:10px; color:var(--gray-500);">The list shows the newest. Type here to find an older one.</div>`;
+    },
+
+    // Enter looks at once and must not save the form the box sits in.
+    key(e, box) {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        clearTimeout(FindOlder._timers.get(box));
+        FindOlder.run(box);
+    },
+
+    typed(box) {
+        clearTimeout(FindOlder._timers.get(box));
+        FindOlder._timers.set(box, setTimeout(() => FindOlder.run(box), 250));
+    },
+
+    async run(box) {
+        const select = document.getElementById(box.dataset.findFor);
+        const find = FindOlder.kinds[box.dataset.findKind];
+        if (!select || !find) return;
+        const status = document.getElementById(box.dataset.findFor + '-found');
+        const say = (text) => { if (status) status.textContent = text; };
+        if (!FindOlder._first.has(select)) FindOlder._first.set(select, select.innerHTML);
+        const chosen = select.value;
+        const q = box.value.trim();
+        const asked = (FindOlder._asked.get(box) || 0) + 1;
+        FindOlder._asked.set(box, asked);
+        if (!q) {
+            // the list as it opened, with what is chosen now still chosen
+            const kept = FindOlder._option(select, chosen);
+            select.innerHTML = FindOlder._first.get(select);
+            FindOlder._keep(select, chosen, kept);
+            say('The list shows the newest. Type here to find an older one.');
+            return;
+        }
+        let rows;
+        try { rows = await find(q, box); } catch (err) { say(err.message || 'Could not look that up.'); return; }
+        if (FindOlder._asked.get(box) !== asked) return;  // an answer to older typing
+        const kept = FindOlder._option(select, chosen);
+        const blank = FindOlder._option(select, '');
+        select.innerHTML = (blank || '') + rows
+            .map(r => `<option value="${escapeHtml(r.value)}">${escapeHtml(r.label)}</option>`).join('');
+        FindOlder._keep(select, chosen, kept);
+        if (!rows.length) say('None found.');
+        else say(`${rows.length} found.` + (rows.length >= FindOlder.FOUND ? ' There may be more: type more to narrow it.' : ''));
+    },
+
+    _option(select, value) {
+        const opt = Array.from(select.options).find(o => o.value === String(value));
+        return opt ? opt.outerHTML : null;
+    },
+
+    // What was chosen stays chosen, and stays in the list, whatever was found.
+    _keep(select, chosen, html) {
+        if (chosen && html && !Array.from(select.options).some(o => o.value === chosen)) {
+            select.insertAdjacentHTML('beforeend', html);
+        }
+        select.value = chosen;
+    },
+};
 
 function filterRows(selectId, rowSelector) {
     const status = $(`#${selectId}`)?.value;
@@ -3048,21 +3316,22 @@ const ClassWarn = {
     },
     // `lines`, for a multi-line form: { rows: '#bill-lines tr', cls: 'line-function' }
     // — the line selects are `.${cls}-fund`; a class on every line is as good
-    // as one on the header.
+    // as one on the header. `used(row)`, on a form that keeps a blank line
+    // open, says which rows are lines: a blank one has no class to choose.
     async ok(form, lines = null) {
         if (!ClassWarn.enabled()) return true;
         if (!form || !form.class_id) return true;   // no class picker on this form
         if (form.class_id.value) return true;
         if (lines) {
-            const selects = $$(lines.rows).map(r => r.querySelector(`.${lines.cls}-fund`)).filter(Boolean);
+            const selects = $$(lines.rows).filter(r => !lines.used || lines.used(r)).map(r => r.querySelector(`.${lines.cls}-fund`)).filter(Boolean);
             if (selects.length && selects.every(sel => sel.value)) return true;
         }
-        return confirm(ClassWarn.message());
+        return await askConfirm(ClassWarn.message());
     },
     // a page form with its own class select (Make Deposits)
-    okValue(value) {
+    async okValue(value) {
         if (!ClassWarn.enabled() || value) return true;
-        return confirm(ClassWarn.message());
+        return await askConfirm(ClassWarn.message());
     },
 };
 
@@ -3265,8 +3534,8 @@ const TxnWarn = {
             : (opts.editing && box && typeof box.defaultValue === 'string' ? box.defaultValue : undefined);
         const unchanged = date && (date === carried || (!!saved && date === saved));
         const message = unchanged ? null : TxnWarn.dateMessage(date);
-        if (message && !confirm(message)) return false;
-        if (opts.editing && TxnWarn._on('warn_edit_transaction') && !confirm(TxnWarn.EDIT_MESSAGE)) return false;
+        if (message && !(await askConfirm(message))) return false;
+        if (opts.editing && TxnWarn._on('warn_edit_transaction') && !(await askConfirm(TxnWarn.EDIT_MESSAGE))) return false;
         return true;
     },
 };
@@ -3295,73 +3564,170 @@ const ZeroTotal = {
     // there is something to save, {allow_zero_total: true} when the person
     // said yes, which the invoice's and credit memo's server check takes as
     // its answer, so it is asked once.
-    ask(kind, total, asSaid = false) {
+    async ask(kind, total, asSaid = false) {
         if (!ZeroTotal.isZero(total)) return {};
-        return confirm(ZeroTotal.question(kind, asSaid)) ? { allow_zero_total: true } : null;
+        return (await askConfirm(ZeroTotal.question(kind, asSaid))) ? { allow_zero_total: true } : null;
     },
 };
 window.ZeroTotal = ZeroTotal;
 
-// A question with two answers named for what they do, over whatever is
-// open: resolves true for `yes`, false for `no` (and for Escape). Focus
-// starts on `no`, the safe answer, and Tab stays between the two.
-function askChoice({ title, message, yes, no }) {
+// The app's own questions (#1706). The browser's confirm(), prompt() and
+// alert() are headed with the page's address, which in the desktop window
+// is "127.0.0.1:3001 says"; no script of the app calls them
+// (tests/test_no_native_dialogs.py). Each of these returns a promise:
+//   askConfirm(message, { danger })  true for OK, false for Cancel or Escape
+//   askText(message, value)          the text typed ('' when left blank), or
+//                                    null for Cancel or Escape
+//   sayNotice(message)               resolves once it is read
+//   askChoice({ title, message, yes, no })  two answers named for what they do
+// askConfirm starts on OK, as the browser's did, so Enter says yes; with
+// `danger` (a void, a delete) OK is red. They come one at a time: a second
+// waits for the first.
+const _questions = [];
+function _askInTurn(settings) {
     return new Promise(resolve => {
-        const overlay = document.createElement('div');
-        overlay.className = 'choice-overlay';
-        overlay.setAttribute('style', 'position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,0.45);'
-            + 'display:flex;align-items:center;justify-content:center;padding:16px;');
-        const box = document.createElement('div');
-        box.setAttribute('role', 'alertdialog');
-        box.setAttribute('aria-modal', 'true');
-        box.setAttribute('aria-labelledby', 'choice-title');
-        box.setAttribute('aria-describedby', 'choice-text');
-        box.setAttribute('style', 'background:var(--panel-bg,#fff);color:var(--text-primary,#111);'
-            + 'border:1px solid var(--panel-border,#c0c8d0);border-radius:6px;padding:18px 20px;'
-            + 'max-width:440px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,0.35);font-size:13px;');
-        const h = document.createElement('h3');
-        h.id = 'choice-title';
-        h.textContent = title;
-        h.setAttribute('style', 'margin:0 0 8px;font-size:15px;');
-        const p = document.createElement('p');
-        p.id = 'choice-text';
-        p.textContent = message;
-        p.setAttribute('style', 'margin:0 0 12px;line-height:1.45;');
-        const buttons = document.createElement('div');
-        buttons.setAttribute('style', 'display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;');
-        const noBtn = document.createElement('button');
-        noBtn.type = 'button';
-        noBtn.className = 'btn btn-secondary';
-        noBtn.textContent = no;
-        const yesBtn = document.createElement('button');
-        yesBtn.type = 'button';
-        yesBtn.className = 'btn btn-primary';
-        yesBtn.textContent = yes;
-        buttons.append(noBtn, yesBtn);
-        box.append(h, p, buttons);
-        overlay.appendChild(box);
-        const opener = dialogOpener();
-        const finish = (value) => {
-            document.removeEventListener('keydown', onKey, true);
-            overlay.remove();
-            if (opener && document.contains(opener)) focusFor(opener, _byKeyboard());
-            resolve(value);
-        };
-        // capture: Escape answers this question, not the form underneath
-        const onKey = (e) => {
-            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); return; }
-            if (e.key === 'Tab') {
-                e.preventDefault();
-                e.stopPropagation();
-                (document.activeElement === noBtn ? yesBtn : noBtn).focus();
-            }
-        };
-        document.addEventListener('keydown', onKey, true);
-        noBtn.addEventListener('click', () => finish(false));
-        yesBtn.addEventListener('click', () => finish(true));
-        document.body.appendChild(overlay);
-        noBtn.focus();
+        const show = () => _showQuestion(settings, (answer) => {
+            _questions.shift();
+            resolve(answer);
+            if (_questions.length) _questions[0]();
+        });
+        _questions.push(show);
+        if (_questions.length === 1) show();
     });
+}
+
+function askConfirm(message, { danger = false } = {}) {
+    return _askInTurn({ message, yes: 'OK', no: 'Cancel', danger, start: 'yes' }).then(a => a.yes);
+}
+
+function askText(message, value = '') {
+    return _askInTurn({ message, yes: 'OK', no: 'Cancel', text: value }).then(a => (a.yes ? a.text : null));
+}
+
+function sayNotice(message) {
+    return _askInTurn({ message, yes: 'OK', start: 'yes' }).then(() => undefined);
+}
+
+// Focus starts on `no`, the safe answer.
+function askChoice({ title, message, yes, no }) {
+    return _askInTurn({ title, message, yes, no, start: 'no' }).then(a => a.yes);
+}
+
+// One question over whatever is open, the sign-in screens included. The
+// page behind it takes no key and no click until it is answered; focus then
+// goes back to the control it was asked from. A `text` makes it a question
+// with a box to type in; no `no` leaves one button.
+function _showQuestion({ title = 'SlowBooks Pro', message, yes, no, danger, start, text }, answered) {
+    const overlay = document.createElement('div');
+    overlay.className = 'choice-overlay';
+    overlay.setAttribute('style', 'position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,0.45);'
+        + 'display:flex;align-items:center;justify-content:center;padding:16px;');
+    const box = document.createElement('div');
+    box.setAttribute('role', 'alertdialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-labelledby', 'choice-title');
+    box.setAttribute('aria-describedby', 'choice-text');
+    box.setAttribute('style', 'background:var(--panel-bg,#fff);color:var(--text-primary,#111);'
+        + 'border:1px solid var(--panel-border,#c0c8d0);border-radius:6px;padding:18px 20px;'
+        + 'max-width:440px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,0.35);font-size:13px;');
+    const h = document.createElement('h3');
+    h.id = 'choice-title';
+    h.textContent = title;
+    h.setAttribute('style', 'margin:0 0 8px;font-size:15px;');
+    const p = document.createElement('p');
+    p.id = 'choice-text';
+    p.textContent = message;
+    p.setAttribute('style', 'margin:0 0 12px;line-height:1.45;white-space:pre-line;overflow-wrap:anywhere;'
+        // of the window as it is seen: under Text size a viewport unit grows with the page
+        + 'max-height:calc(60vh / var(--ui-scale, 1));overflow-y:auto;');
+    const buttons = document.createElement('div');
+    buttons.setAttribute('style', 'display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;');
+    const button = (label, cls, answer) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `btn ${cls}`;
+        b.textContent = label;
+        b.dataset.answer = answer;
+        buttons.append(b);
+        return b;
+    };
+    const noBtn = no ? button(no, 'btn-secondary', 'no') : null;
+    const yesBtn = button(yes, danger ? 'btn-danger' : 'btn-primary', 'yes');
+    let input = null;
+    if (text !== undefined) {
+        input = document.createElement('input');
+        input.type = 'text';
+        input.autocomplete = 'off';
+        input.value = text == null ? '' : text;
+        input.setAttribute('aria-labelledby', 'choice-text');
+        input.setAttribute('style', 'width:100%;box-sizing:border-box;padding:6px 8px;margin:0 0 12px;');
+    }
+    box.append(h, p, ...(input ? [input] : []), buttons);
+    overlay.appendChild(box);
+
+    // an item of a row's More hands back to More: the menu closes
+    const opener = RowMore.buttonOf(dialogOpener());
+    const openedAt = Date.now();
+    let keyed = _byKeyboard();
+    // The key that asked the question does not answer it: until a key is
+    // pressed afresh, what is left of the last one (its repeat, its press
+    // or its release) does nothing here.
+    let fresh = false;
+    const finish = (said) => {
+        document.removeEventListener('keydown', onKey, true);
+        document.removeEventListener('keypress', onRest, true);
+        document.removeEventListener('keyup', onRest, true);
+        overlay.remove();
+        if (opener && document.contains(opener)) focusFor(opener, keyed);
+        answered({ yes: said, text: input ? input.value : null });
+    };
+    const stops = [input, noBtn, yesBtn].filter(Boolean);
+    // capture: the keys are this question's, not the form's or the page's
+    // underneath (Escape would close the form, Ctrl+S save it)
+    const onKey = (e) => {
+        const active = document.activeElement;
+        // the closing-date password came up over it: that box has the keys
+        if (active && !overlay.contains(active)
+            && (overlay.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
+        e.stopPropagation();
+        if (e.repeat && !fresh) { e.preventDefault(); return; }
+        fresh = true;
+        keyed = true;
+        if (e.isComposing) return;  // an input method's own Enter or Escape
+        if (e.key === 'Escape') { e.preventDefault(); finish(false); return; }
+        if (e.key === 'Tab') {
+            e.preventDefault();
+            const step = e.shiftKey ? -1 : 1;
+            const at = stops.indexOf(active);
+            stops[at < 0 ? 0 : (at + step + stops.length) % stops.length].focus();
+            return;
+        }
+        if (e.key === 'Enter' && input && active === input) { e.preventDefault(); finish(true); return; }
+        // focus went elsewhere (a page behind that finished loading): bring
+        // it back rather than let the key act there
+        if (!box.contains(active)) { e.preventDefault(); first.focus(); return; }
+        // the browser's own Back and Save Page, which the page keeps off
+        if (SaveKeys.isSaveS(e) || (window.App && App.isBackKey && App.isBackKey(e))) e.preventDefault();
+        if (active !== input && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) p.scrollTop += e.key === 'ArrowDown' ? 40 : -40;
+    };
+    const onRest = (e) => { if (!fresh) e.preventDefault(); };
+    document.addEventListener('keydown', onKey, true);
+    document.addEventListener('keypress', onRest, true);
+    document.addEventListener('keyup', onRest, true);
+    // a press beside the box leaves the keyboard where it is
+    overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) e.preventDefault(); });
+    overlay.addEventListener('pointerdown', () => { keyed = false; });
+    const answer = (said) => (e) => {
+        // the second click of the double-click that asked is no answer
+        if (e.detail > 1 && Date.now() - openedAt < 500) return;
+        finish(said);
+    };
+    if (noBtn) noBtn.addEventListener('click', answer(false));
+    yesBtn.addEventListener('click', answer(true));
+    document.body.appendChild(overlay);
+    const first = input || (start === 'no' && noBtn ? noBtn : yesBtn);
+    first.focus();
+    if (input) input.select();
 }
 
 // A duplicate check number (#481): the server's 409 (code
@@ -4616,7 +4982,7 @@ const PendingFiles = {
         fd.append('file', input.files[0]);
         try {
             let resp;
-            try { resp = await fetch('/api/attachments/pending', { method: 'POST', body: fd }); }
+            try { resp = await API.fetch('/api/attachments/pending', { method: 'POST', body: fd }); }
             catch (err) { throw new Error("SlowBooks Pro isn't responding (network error) — if this keeps happening, close and relaunch SlowBooks Pro."); }
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Upload failed'));
             PendingFiles._files.push(await resp.json());
@@ -4731,6 +5097,175 @@ window.ActivityPanel = ActivityPanel;
 window.activityPanelHtml = activityPanelHtml;
 
 
+// A record's existing download remains the fallback. Only preview verified
+// raster images and PDFs, never render an upload as an HTML document.
+const AttachmentPreview = {
+    active: null,
+    link(a) {
+        const name = escapeHtml(a.filename);
+        if (a.missing) return `<span>${name}</span>`;
+        const preview = ['application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(a.mime_type);
+        return `<a href="/api/attachments/download/${Number(a.id)}" target="_blank" rel="noopener"${preview ? ` data-preview-file="${escapeHtml(a.mime_type)}"` : ''}>${name}</a>`;
+    },
+    async matches(blob) {
+        const bytes = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+        const head = String.fromCharCode(...bytes);
+        switch (blob.type) {
+            case 'application/pdf': return head.startsWith('%PDF-');
+            case 'image/png': return head.startsWith('\x89PNG\r\n\x1a\n');
+            case 'image/jpeg': return head.startsWith('\xff\xd8\xff');
+            case 'image/gif': return /^GIF8[79]a/.test(head);
+            case 'image/webp': return head.startsWith('RIFF') && head.slice(8) === 'WEBP';
+            default: return false;
+        }
+    },
+    close(restore = true) {
+        const current = this.active;
+        if (!current) return;
+        this.active = null;
+        current.controller.abort();
+        current.panel.remove();
+        current.host.classList.remove('has-file-preview');
+        current.host.style.removeProperty('--preview-width');
+        window.App?.syncBack?.();
+        if (current.url) URL.revokeObjectURL(current.url);
+        if (restore && current.link.isConnected) current.link.focus();
+    },
+    inDesktop() {
+        return !!window.SlowbooksDesktop?.inShell();
+    },
+    // Whether this browser loads a blob: file in a frame here. A blob page
+    // inherits the app's frame-ancestors 'none': Chromium and Firefox load
+    // it all the same, WebKit refuses it and leaves the frame blank. The
+    // PDF's own frame can't tell, since a PDF viewer's page is as closed to
+    // the app as a refused one, so a line of text is tried first: it can be
+    // read back only where it loaded.
+    framesLoad(within) {
+        return new Promise(resolve => {
+            const url = URL.createObjectURL(new Blob(['ok'], { type: 'text/plain' }));
+            const probe = document.createElement('iframe');
+            probe.hidden = true;
+            probe.tabIndex = -1;
+            const settle = () => {
+                clearTimeout(silent);
+                let loaded = false;
+                try { loaded = probe.contentDocument.body.textContent.trim() === 'ok'; } catch (e) { /* refused */ }
+                URL.revokeObjectURL(url);
+                probe.remove();
+                resolve(loaded);
+            };
+            // a frame stopped without a word never says it loaded
+            const silent = setTimeout(settle, 3000);
+            probe.onload = settle;
+            probe.src = url;
+            within.append(probe);
+        });
+    },
+    async open(link) {
+        this.close(false);
+        const host = link.closest('#modal') || document.body;
+        const panel = document.createElement('aside');
+        panel.className = 'file-preview';
+        panel.setAttribute('aria-label', 'Attachment preview');
+        panel.innerHTML = `<header>
+            <strong></strong>
+            <button type="button" class="btn btn-secondary">Close</button>
+            <a class="btn btn-secondary" target="_blank" rel="noopener" hidden>New tab</a>
+            <a class="btn btn-secondary" target="_blank" rel="noopener">Download</a>
+            <label>Width <input type="range" min="30" max="70" value="45"></label>
+        </header><div role="status">Loading preview…</div>`;
+        const current = { host, panel, link, controller: new AbortController() };
+        this.active = current;
+        // a link whose words are an action ("View") names its file apart
+        const name = link.dataset.previewName || link.textContent;
+        panel.querySelector('strong').textContent = name;
+        const [tab, download] = panel.querySelectorAll('a');
+        download.href = link.href;
+        const close = panel.querySelector('button');
+        close.onclick = () => this.close();
+        const width = panel.querySelector('input');
+        width.oninput = () => {
+            // A plain number: the stylesheet turns it into a share of the
+            // window and divides by the text size (test_text_size).
+            host.style.setProperty('--preview-width', width.value);
+            window.App?.syncBack?.();
+        };
+        host.classList.add('has-file-preview');
+        host.append(panel);
+        window.App?.syncBack?.();
+        close.focus({ preventScroll: true });
+        const status = panel.querySelector('[role=status]');
+        try {
+            const response = await API.fetch(link.href, {
+                signal: current.controller.signal,
+                // without it the desktop window's web view takes the answer
+                // as a download and the fetch fails (desktop_shim.js)
+                headers: { 'X-Slowbooks-Desktop': '1' },
+            });
+            if (!response.ok) throw new Error();
+            const blob = await response.blob();
+            if (!await this.matches(blob)) throw new Error();
+            if (this.active !== current) return;
+            current.url = URL.createObjectURL(blob);
+            tab.href = current.url;
+            // the desktop window sends a new tab to the system browser, which
+            // can't open a file this page holds
+            tab.hidden = this.inDesktop();
+            const pdf = blob.type === 'application/pdf';
+            if (pdf && (this.inDesktop() || navigator.pdfViewerEnabled === false || !await this.framesLoad(panel))) {
+                if (this.active === current) status.textContent = 'PDF preview unavailable in this browser. Download the file to view it.';
+                return;
+            }
+            if (this.active !== current) return;
+            const view = document.createElement(pdf ? 'iframe' : 'img');
+            view.title = name;
+            // No key pressed inside a PDF viewer reaches the app, Escape
+            // included, so Tab passes it by; New tab gives it the keyboard.
+            if (pdf) view.tabIndex = -1;
+            else view.alt = name;
+            view.onerror = () => { status.textContent = 'Preview unavailable. Try downloading the file.'; };
+            view.src = current.url;
+            status.replaceChildren(view);
+        } catch {
+            if (this.active === current) status.textContent = 'Preview unavailable. Try downloading the file.';
+        }
+    },
+};
+
+// Capture before the desktop download handler. Modified clicks keep the
+// browser's normal link behavior, including opening a separate tab.
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('click', e => {
+        const link = e.target.closest?.('a[data-preview-file]');
+        // a PDF in the desktop window opens in the app's own viewer window
+        if (link?.dataset.previewFile === 'application/pdf' && AttachmentPreview.inDesktop()) return;
+        // an attachment, or a bank's statement a bank feed has kept
+        if (!link || link.origin !== location.origin
+            || !/^\/api\/(attachments\/download\/\d+|ledgersync\/documents\/statements\/\d+\/file)$/.test(link.pathname)) return;
+        if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.defaultPrevented) return;
+        e.preventDefault();
+        e.stopPropagation();
+        AttachmentPreview.open(link);
+    }, true);
+    // A PDF viewer that takes the focus as it loads would leave Escape dead:
+    // focus goes back to Close, unless the pointer put it there.
+    window.addEventListener('blur', () => setTimeout(() => {
+        const panel = AttachmentPreview.active?.panel;
+        const frame = document.activeElement;
+        if (panel && frame?.tagName === 'IFRAME' && panel.contains(frame) && !frame.matches(':hover')) {
+            panel.querySelector('button').focus({ preventScroll: true });
+        }
+    }, 0));
+    // The file on show was deleted from its record's list: nothing to show.
+    window.addEventListener('slowbooks:books-changed', e => {
+        const gone = /^\/attachments\/(\d+)$/.exec(e.detail?.path || '');
+        const shown = AttachmentPreview.active?.link;
+        if (gone && shown?.pathname.endsWith(`/download/${gone[1]}`)) AttachmentPreview.close(false);
+    });
+    window.addEventListener('hashchange', () => AttachmentPreview.close(false));
+}
+
+
 /**
  * A record's Attachments box for a view dialog (a customer payment's, a bill
  * payment's): the files kept on it, each to open or delete, and Attach
@@ -4762,7 +5297,7 @@ const RecordAttachments = {
             el.innerHTML = files.length === 0
                 ? '<span style="color:var(--text-muted);">No attachments</span>'
                 : files.map(a => `<div style="display:flex; flex-wrap:wrap; align-items:center; gap:0 8px; padding:2px 0;">
-                    ${a.missing ? `<span>${escapeHtml(a.filename)}</span>` : `<a href="/api/attachments/download/${a.id}" target="_blank">${escapeHtml(a.filename)}</a>`}
+                    ${AttachmentPreview.link(a)}
                     ${a.file_size == null ? '' : `<span style="color:var(--gray-400);">(${formatFileSize(a.file_size)})</span>`}
                     <button data-destructive data-write type="button" aria-label="Delete attachment" class="btn btn-sm btn-danger" data-attachment="${a.id}" onclick="RecordAttachments.remove(this)" style="padding:0 4px; font-size:10px;">X</button>
                 </div>`).join('');
@@ -4777,7 +5312,7 @@ const RecordAttachments = {
         fd.append('file', input.files[0]);
         try {
             let resp;
-            try { resp = await fetch(`/api/attachments/${box.dataset.type}/${box.dataset.id}`, { method: 'POST', body: fd }); }
+            try { resp = await API.fetch(`/api/attachments/${box.dataset.type}/${box.dataset.id}`, { method: 'POST', body: fd }); }
             catch (err) { throw new Error("SlowBooks Pro isn't responding (network error)."); }
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Upload failed'));
             toast('Attachment uploaded');
@@ -4787,7 +5322,7 @@ const RecordAttachments = {
     },
 
     async remove(button) {
-        if (!confirm('Delete this attachment?')) return;
+        if (!(await askConfirm('Delete this attachment?', { danger: true }))) return;
         const box = button.closest('.record-attachments');
         try {
             await API.del(`/attachments/${button.dataset.attachment}`);

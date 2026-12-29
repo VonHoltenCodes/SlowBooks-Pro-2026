@@ -40,6 +40,10 @@ def _company(db: Session) -> dict:
     return employer_block(db)
 
 
+# The employer a form asks for: its name, its address and its EIN.
+_FORM_EMPLOYER_FIELDS = ("name", "address", "city", "state", "zip", "ein")
+
+
 def _pdf(content: bytes, *name) -> Response:
     """A form's PDF, named for the form and the person it is for
     ("W-2_2026_Lena-Ortiz.pdf", "941_2026_Q3.pdf"). The names used to
@@ -56,7 +60,14 @@ def _pdf(content: bytes, *name) -> Response:
 # --- Form 941 — quarterly federal -----------------------------------------
 @router.get("/941")
 def get_941(year: TaxYear, quarter: TaxQuarter, db: Session = Depends(get_db)):
-    return form_941.compute_941(db, year, quarter)
+    """The quarter's figures, and the employer the form is for: what the PDF
+    prints at the top (#1753). Added here, not in compute_941, whose figures
+    are hashed beside the employer block (document_audit.form_content_hash)."""
+    company = _company(db)
+    return {
+        **form_941.compute_941(db, year, quarter),
+        "company": {field: company[field] for field in _FORM_EMPLOYER_FIELDS},
+    }
 
 
 @router.get("/941/pdf")
@@ -68,6 +79,14 @@ def get_941_pdf(year: TaxYear, quarter: TaxQuarter, db: Session = Depends(get_db
 # --- Form 940 — annual FUTA ------------------------------------------------
 @router.get("/940")
 def get_940(year: TaxYear, db: Session = Depends(get_db)):
+    """Form 940 (FUTA) for the year. `total_payments` is line 3;
+    `line_4_exempt_payments`, `line_5_over_wage_base` and `line_6_subtotal`
+    are lines 4, 5 and 6, and `exempt_payments` is lines 4 and 5 together;
+    `futa_taxable_wages` is line 7. `line_4_boxes` lists the boxes to check,
+    4a to 4e, each with its amount and the payments it is for.
+    `opening_payments_undivided` is the part of line 5 from opening balances
+    already at the wage base, entered as totals: exempt pay in it cannot be
+    told apart."""
     return form_940.compute_940(db, year)
 
 
@@ -134,7 +153,11 @@ def get_tax_liability(
 ):
     """What payroll tax is owed for the quarter, and when it is due. The
     year is 1900 to 9999 and the quarter 1 to 4; any other is a 422 naming
-    the bounds (#810)."""
+    the bounds (#810). A state item given a liability account of its own
+    under Settings → Payroll Accounts (#1731) has a line of its own, with
+    `accounts`: each account the quarter's runs posted it to, the `amount`
+    they put there and the account's `balance` now. "State Other" then has
+    `accounts` too, for what is still in the account they all shared."""
     return tax_liability.compute_tax_liability(db, year, quarter)
 
 
@@ -144,15 +167,19 @@ def get_1099(year: TaxYear, db: Session = Depends(get_db)):
     """The year's 1099-NEC vendors and the 1096. A 1099 vendor paid nothing
     in the year, or paid only by card (#1756), has no form to file and is left off the list and the Tax
     Forms picker; `unpaid` counts them, so the picker can say why it is
-    empty (2.31.3 gate, #813)."""
+    empty (2.31.3 gate, #813). `counted_together` is there when several
+    vendor records are one payee: a sentence for each, saying which were
+    counted together toward the threshold."""
     every = form_1099.compute_1099_data(db, year)
     paid = [v for v in every if v["total_paid"] > 0]
+    together = form_1099.counted_together_notes(db, year, "NEC")
     return {
         "year": year,
         "threshold": float(form_1099.nec_threshold(year)),
         "transmittal": form_1099.compute_1096(db, year),
         "vendors": paid,
         "unpaid": len(every) - len(paid),
+        **({"counted_together": together} if together else {}),
     }
 
 
@@ -173,3 +200,37 @@ def get_1099_pdf(vendor_id: int, year: TaxYear, db: Session = Depends(get_db)):
 def get_1096_pdf(year: TaxYear, db: Session = Depends(get_db)):
     pdf = form_1099.generate_1096_pdf(db, year, _company(db))
     return _pdf(pdf, "1096", year)
+
+
+# --- 1099-MISC / 1096 (1099-MISC) ------------------------------------------
+@router.get("/1099-misc")
+def get_1099_misc(year: TaxYear, db: Session = Depends(get_db)):
+    """The year's 1099-MISC vendors and the 1096 transmittal for them, as
+    /1099 does for the NEC: vendors paid nothing in the year are left off
+    the list and counted in `unpaid`, and `counted_together` is as there."""
+    every = form_1099.compute_1099_misc_data(db, year)
+    paid = [v for v in every if v["total_paid"] > 0]
+    together = form_1099.counted_together_notes(db, year, "MISC")
+    return {
+        "year": year,
+        "transmittal": form_1099.compute_1096_misc(db, year),
+        "vendors": paid,
+        "unpaid": len(every) - len(paid),
+        **({"counted_together": together} if together else {}),
+    }
+
+
+@router.get("/1099-misc/{vendor_id}/pdf")
+def get_1099_misc_pdf(vendor_id: int, year: TaxYear, db: Session = Depends(get_db)):
+    try:
+        pdf = form_1099.generate_1099_misc_pdf(db, year, vendor_id, _company(db))
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    vendor = db.query(Vendor).filter(Vendor.id == vendor_id).first()
+    return _pdf(pdf, "1099-MISC", year, vendor.name if vendor else None)
+
+
+@router.get("/1096-misc/pdf")
+def get_1096_misc_pdf(year: TaxYear, db: Session = Depends(get_db)):
+    pdf = form_1099.generate_1096_misc_pdf(db, year, _company(db))
+    return _pdf(pdf, "1096-MISC", year)

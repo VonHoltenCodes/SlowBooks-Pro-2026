@@ -183,7 +183,7 @@ const LienPapers = {
         const kind = cur.waiver_type || preset.waiver_type || 'unconditional_progress';
         const kindOpts = Object.entries(LienPapers.WAIVER_KINDS).map(([k, v]) => `<option value="${k}" ${k === kind ? 'selected' : ''}>${v}</option>`).join('');
         const fileRows = files.map(a => `<div style="display:flex; flex-wrap:wrap; align-items:center; gap:0 8px; padding:2px 0;">
-                ${a.missing ? `<span>${escapeHtml(a.filename)}</span>` : `<a href="/api/attachments/download/${a.id}" target="_blank">${escapeHtml(a.filename)}</a>`}
+                ${AttachmentPreview.link(a)}
                 ${a.file_size == null ? '' : `<span style="color:var(--text-muted);">(${formatFileSize(a.file_size)})</span>`}
                 <button type="button" data-destructive data-write aria-label="Delete attachment" class="btn btn-sm btn-danger" onclick="LienPapers.deletePaper(${a.id}, ${Number(id)}, 'incoming_lien_waiver')" style="padding:0 4px; font-size:10px;">X</button>
                 ${storedFileNote(a)}
@@ -268,7 +268,7 @@ const LienPapers = {
     },
 
     async deleteWaiver(id) {
-        if (!confirm('Delete this lien waiver and its signed paper?')) return;
+        if (!(await askConfirm('Delete this lien waiver and its signed paper?', { danger: true }))) return;
         const turn = modalCloseCount();
         try {
             await API.del(`/incoming-lien-waivers/${Number(id)}`);
@@ -283,7 +283,7 @@ const LienPapers = {
         if (!input || !input.files || !input.files[0]) return;
         const formData = new FormData();
         formData.append('file', input.files[0]);
-        const resp = await fetch(`/api/attachments/${kind}/${Number(recordId)}`, { method: 'POST', body: formData });
+        const resp = await API.fetch(`/api/attachments/${kind}/${Number(recordId)}`, { method: 'POST', body: formData });
         if (!resp.ok) throw new Error(await API.responseError(resp, 'Upload failed'));
     },
 
@@ -295,7 +295,7 @@ const LienPapers = {
     },
 
     async deletePaper(attachmentId, recordId, kind) {
-        if (!confirm('Delete this file?')) return;
+        if (!(await askConfirm('Delete this file?', { danger: true }))) return;
         try {
             await API.del(`/attachments/${Number(attachmentId)}`);
             toast('File deleted');
@@ -352,7 +352,7 @@ const LienPapers = {
         const kindOpts = Object.entries(LienPapers.NOTICE_KINDS).map(([k, v]) => `<option value="${k}" ${k === kind ? 'selected' : ''}>${v}</option>`).join('');
         const job = cur.job_id || jobId;
         const fileRows = files.map(a => `<div style="display:flex; flex-wrap:wrap; align-items:center; gap:0 8px; padding:2px 0;">
-                ${a.missing ? `<span>${escapeHtml(a.filename)}</span>` : `<a href="/api/attachments/download/${a.id}" target="_blank">${escapeHtml(a.filename)}</a>`}
+                ${AttachmentPreview.link(a)}
                 <button type="button" data-destructive data-write aria-label="Delete attachment" class="btn btn-sm btn-danger" onclick="LienPapers.deletePaper(${a.id}, ${Number(id)}, 'lien_notice')" style="padding:0 4px; font-size:10px;">X</button>
             </div>`).join('');
         openModal(id ? 'Lien notice received' : 'Record a lien notice received', `
@@ -416,7 +416,7 @@ const LienPapers = {
     },
 
     async deleteNotice(id) {
-        if (!confirm('Delete this lien notice and its file?')) return;
+        if (!(await askConfirm('Delete this lien notice and its file?', { danger: true }))) return;
         try {
             await API.del(`/lien-notices/${Number(id)}`);
             toast('Lien notice deleted');

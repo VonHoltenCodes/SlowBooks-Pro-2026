@@ -103,6 +103,26 @@ const FixedAssetsPage = {
         } catch (err) { toast(err.message, 'error'); }
     },
 
+    // One line of the "Bill or expense" list, as text.
+    _docOptions(bills, expenses) {
+        return bills.map(b => ({ value: `bill:${b.id}`,
+            label: `Bill ${b.bill_number} · ${b.vendor_name || ''} · ${formatDate(b.date)} · ${formatCurrency(b.total)}` }))
+            .concat(expenses.map(x => ({ value: `expense:${x.id}`,
+                label: `Expense · ${x.payee || ''} · ${formatDate(x.date)} · ${formatCurrency(x.amount)}${x.reference ? ' · ' + x.reference : ''}` })));
+    },
+
+    // The box that finds a bill or an expense older than the list shows
+    // (#1848): bills by number or vendor from the server, expenses by payee
+    // or reference from the ones already read.
+    async findDocuments(q) {
+        const bills = (await API.get(`/bills?search=${encodeURIComponent(q)}&limit=${FindOlder.FOUND}`))
+            .filter(b => b.status !== 'void' && b.status !== 'draft');
+        const words = q.toLowerCase();
+        const expenses = (FixedAssetsPage._expenses || []).filter(x =>
+            `${x.payee || ''} ${x.reference || ''}`.toLowerCase().includes(words)).slice(0, FindOlder.FOUND);
+        return FixedAssetsPage._docOptions(bills, expenses);
+    },
+
     // How the purchase reaches the books. Registering used to post nothing,
     // while depreciation credited accumulated depreciation, so net equipment
     // went negative (exploratory 2.17.3, W-M19). The form asks now.
@@ -113,11 +133,13 @@ const FixedAssetsPage = {
             API.get('/expenses'),
         ]);
         const bankOpts = banks.map(a => `<option value="${a.id}">${accountLabel(a)}</option>`).join('');
-        const docs = bills.filter(b => b.status !== 'void' && b.status !== 'draft').slice(0, 100)
-            .map(b => `<option value="bill:${b.id}">Bill ${escapeHtml(b.bill_number)} · ${escapeHtml(b.vendor_name || '')} · ${formatDate(b.date)} · ${formatCurrency(b.total)}</option>`)
-            .concat(expenses.filter(x => x.status !== 'void').slice(0, 100)
-                .map(x => `<option value="expense:${x.id}">Expense · ${escapeHtml(x.payee || '')} · ${formatDate(x.date)} · ${formatCurrency(x.amount)}${x.reference ? ' · ' + escapeHtml(x.reference) : ''}</option>`))
-            .join('');
+        const liveBills = bills.filter(b => b.status !== 'void' && b.status !== 'draft');
+        const liveExpenses = expenses.filter(x => x.status !== 'void');
+        FixedAssetsPage._expenses = liveExpenses;
+        // the list shows the newest hundred of each; the box finds the rest (#1848)
+        const cut = liveBills.length > 100 || liveExpenses.length > 100 || bills.length >= FindOlder.PAGE;
+        const docs = FixedAssetsPage._docOptions(liveBills.slice(0, 100), liveExpenses.slice(0, 100))
+            .map(o => `<option value="${escapeHtml(o.value)}">${escapeHtml(o.label)}</option>`).join('');
         return `
             <div class="form-group full-width"><label>How was it paid for? *</label>
                 <select name="acq_method" onchange="FixedAssetsPage._acqChanged(this)">
@@ -131,7 +153,8 @@ const FixedAssetsPage = {
             <div class="form-group acq acq-paid_from"><label>Check / ref #</label>
                 <input name="acq_reference" maxlength="100"></div>
             <div class="form-group full-width acq acq-document hidden"><label>Bill or expense *</label>
-                <select name="acq_document"><option value="">Choose…</option>${docs}</select>
+                ${FindOlder.boxHtml('fa-acq-document', 'assetDocument', cut, 'Find a bill or expense by number, vendor or payee')}
+                <select name="acq_document" id="fa-acq-document" aria-label="Bill or expense"><option value="">Choose…</option>${docs}</select>
                 <div style="font-size:10px; color:var(--gray-500);">Its cost moves from the expense account the bill or expense used into the asset account.</div></div>
             <div class="form-group acq acq-opening_balance hidden"><label>The day your books began</label>
                 <input name="acq_as_of" type="date"></div>
@@ -331,7 +354,7 @@ const FixedAssetsPage = {
         const formData = new FormData();
         formData.append('file', file);
         try {
-            const resp = await fetch('/api/fixed-assets/import-csv', { method: 'POST', body: formData });
+            const resp = await API.fetch('/api/fixed-assets/import-csv', { method: 'POST', body: formData });
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Import failed'));
             const data = await resp.json();
             const errs = data.errors.length ? ` (${data.errors.length} rows failed)` : '';

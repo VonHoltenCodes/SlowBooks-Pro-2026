@@ -116,7 +116,7 @@ const PayrollPage = {
         fd.append('file', form.file.files[0]);
         const q = new URLSearchParams({ dry_run: dryRun ? '1' : '0' });
         if (form.reason.value.trim()) q.append('reason', form.reason.value.trim());
-        const resp = await fetch(`/api/payroll/opening-ytd/import?${q.toString()}`,
+        const resp = await API.fetch(`/api/payroll/opening-ytd/import?${q.toString()}`,
             { method: 'POST', body: fd, headers: { 'X-Slowbooks-Desktop': '1' } });
         if (!resp.ok) throw new Error(await API.responseError(resp, 'Import failed'));
         return resp.json();
@@ -474,7 +474,7 @@ const PayrollPage = {
     // fetches rather than opening the address in a window.
     async downloadDirectDeposit(id) {
         try {
-            const res = await fetch(`/api/payroll/${id}/nacha`, { headers: { 'X-Slowbooks-Desktop': '1' } });
+            const res = await API.fetch(`/api/payroll/${id}/nacha`, { headers: { 'X-Slowbooks-Desktop': '1' } });
             if (!res.ok) throw new Error(await API.responseError(res, 'Direct deposit file failed'));
             const disposition = res.headers.get('Content-Disposition') || '';
             const match = disposition.match(/filename="?([^";]+)"?/);
@@ -496,7 +496,7 @@ const PayrollPage = {
     // creating it changed — benefit year-to-date, loan balances, the time
     // entries it paid — is undone.
     async discard(id, question) {
-        if (!confirm(question || 'Discard this draft pay run? Its stubs are deleted, and the benefit year-to-date, loan balances and time entries it took are put back as they were.')) return;
+        if (!(await askConfirm(question || 'Discard this draft pay run? Its stubs are deleted, and the benefit year-to-date, loan balances and time entries it took are put back as they were.', { danger: true }))) return;
         try {
             const res = await API.del(`/payroll/${id}`);
             const flagged = (res && res.flagged_runs) || [];
@@ -509,7 +509,7 @@ const PayrollPage = {
     },
 
     async process(id) {
-        if (!confirm('Process this pay run? This will create journal entries.')) return;
+        if (!(await askConfirm('Process this pay run? This will create journal entries.'))) return;
         // Net pay leaves the net pay account when the run is processed: the
         // one chosen under Settings → Payroll Accounts (#620), 1000 Checking
         // when none is. Ask first if that would overdraw it, as expenses and
@@ -527,7 +527,7 @@ const PayrollPage = {
         // A draft figured before an employee's opening YTD changed (#433):
         // say so, and process it as figured only when asked to; otherwise
         // offer to discard it, so the run can be created again.
-        if (stale && !confirm(`${stale}\n\nProcess it as figured anyway?`)) {
+        if (stale && !(await askConfirm(`${stale}\n\nProcess it as figured anyway?`))) {
             PayrollPage.discard(id, 'Discard this draft instead, so the run can be created again with the new figures?');
             return;
         }
@@ -547,7 +547,7 @@ const PayrollPage = {
     // the warnings; they are shown and the void is sent again with
     // confirm=true only if the user says so.
     async void(id) {
-        if (!confirm('Void this pay run? The payroll journal entry is reversed, the time entries go back to approved, and the stubs are marked void.')) return;
+        if (!(await askConfirm('Void this pay run? The payroll journal entry is reversed, the time entries go back to approved, and the stubs are marked void.', { danger: true }))) return;
         try {
             let run;
             try {
@@ -555,7 +555,7 @@ const PayrollPage = {
             } catch (err) {
                 if (!(err.status === 409 && err.detail && err.detail.code === 'confirm_void')) throw err;
                 const list = (err.detail.warnings || []).map(w => '\u2022 ' + w).join('\n\n');
-                if (!confirm('Before voiding this pay run:\n\n' + list + '\n\nVoid it anyway?')) return;
+                if (!(await askConfirm('Before voiding this pay run:\n\n' + list + '\n\nVoid it anyway?', { danger: true }))) return;
                 run = await API.post(`/payroll/${id}/void`, undefined, { query: { confirm: true } });
             }
             toast('Pay run voided');

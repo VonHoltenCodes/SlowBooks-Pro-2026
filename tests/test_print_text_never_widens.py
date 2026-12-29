@@ -38,6 +38,9 @@ TEMPLATES = Path(__file__).resolve().parents[1] / "app" / "templates"
 # what is not a printed page: the rule itself, an email's body and the web
 # page a customer pays on (the portal's pages are in a folder of their own)
 NOT_PRINTED = {"_print_text.html", "invoice_email.html", "public_pay.html"}
+# a section of a printed template, drawn inside its style block: it is drawn
+# with a long word like any other, and takes the rule from the page it is in
+PARTS = {"_invoice_cost_categories.html": "invoice_pdf.html"}
 LONG = 120
 MONEY = re.compile(r"^-?(?:[A-Z]{3} -?|\$)[\d,]+\.\d{2}$")
 
@@ -227,6 +230,35 @@ def invoice(client, acc, db, w):
             "allocations": [{"invoice_id": doc["id"], "amount": "100.00"}],
         },
     )
+    # lines under a cost category's heading, with its markup and subtotal
+    # (#1206): the heading is the category's name
+    category = send(
+        client, "post", "/api/cost-categories", {"name": w("category", 100)}
+    )
+    grouped = _lines(w, cost_category_id=category["id"])
+    grouped.append(
+        {
+            "description": "Markup " + w("markup"),
+            "quantity": 1,
+            "rate": "56.78",
+            "cost_category_id": category["id"],
+            "is_category_markup": True,
+        }
+    )
+    doc = send(
+        client,
+        "post",
+        "/api/invoices",
+        {
+            "customer_id": c,
+            "date": "2026-06-03",
+            "tax_rate": "0.08875",
+            "notes": w("notes"),
+            "lines": [{"description": w("ownline"), "quantity": 1, "rate": "9.87"}]
+            + grouped,
+        },
+    )
+    made.append(f"/api/invoices/{doc['id']}/pdf")
     return made
 
 
@@ -781,15 +813,17 @@ def payroll_forms(client, acc, db, w):
     ]
 
 
-def forms_1099(client, acc, db, w):
-    vendor = _vendor(client, w, is_1099_vendor=True, vendor_1099_type="NEC")
+def _paid_1099_vendor(client, acc, w, tag, bill_number, vendor_1099_type):
+    vendor = _vendor(
+        client, w, tag, is_1099_vendor=True, vendor_1099_type=vendor_1099_type
+    )
     doc = send(
         client,
         "post",
         "/api/bills",
         {
             "vendor_id": vendor,
-            "bill_number": "N-1",
+            "bill_number": bill_number,
             "date": "2026-05-01",
             "lines": [
                 {
@@ -812,9 +846,17 @@ def forms_1099(client, acc, db, w):
             "allocations": [{"bill_id": doc["id"], "amount": 2700}],
         },
     )
+    return vendor
+
+
+def forms_1099(client, acc, db, w):
+    nec = _paid_1099_vendor(client, acc, w, "vend", "N-1", "NEC")
+    misc = _paid_1099_vendor(client, acc, w, "misc", "M-1", "MISC")
     return [
-        f"/api/tax-forms/1099/{vendor}/pdf?year=2026",
+        f"/api/tax-forms/1099/{nec}/pdf?year=2026",
         "/api/tax-forms/1096/pdf?year=2026",
+        f"/api/tax-forms/1099-misc/{misc}/pdf?year=2026",
+        "/api/tax-forms/1096-misc/pdf?year=2026",
     ]
 
 
@@ -1024,6 +1066,128 @@ def local_tax_report(client, acc, db, w):
     ]
 
 
+def commission_papers(client, acc, db, w):
+    """A deal's commission statement and disbursement instruction (#1696), its
+    earnest money receipt, and the reports that print several tables a page,
+    every name in them as long as the form takes."""
+    send(client, "put", "/api/settings", {"company_type": "real_estate"})
+    send(client, "post", "/api/brokerage/teams", {"name": w("team")})
+    outside, payee = _vendor(client, w, "outside"), _vendor(client, w, "payee")
+    plan = send(
+        client,
+        "post",
+        "/api/brokerage/plans",
+        {
+            "name": w("plan"),
+            "agent_percent": 70,
+            "fees": [
+                {"name": w("feekept"), "amount": 100},
+                {"name": w("feepaid"), "percent": 5, "payee_vendor_id": payee},
+            ],
+        },
+    )["id"]
+    agent = send(
+        client,
+        "post",
+        "/api/brokerage/agents",
+        {
+            "vendor_id": _vendor(client, w, "agent"),
+            "license_number": w("license"),
+            "plan_id": plan,
+        },
+    )["id"]
+    send(
+        client,
+        "post",
+        f"/api/brokerage/agents/{agent}/charges",
+        {"date": "2026-01-05", "description": w("charge"), "amount": 50},
+    )
+    deal = send(
+        client,
+        "post",
+        "/api/brokerage/deals",
+        {
+            "customer_id": _customer(client, w),
+            "property_address": w("property"),
+            "property_city": w("propcity"),
+            "property_zip": w("propzip"),
+            "side": "listing",
+            "price": 400000,
+            "commission_percent": 3,
+            "closing_company": w("closer"),
+            "closing_company_address": w("closeraddr"),
+            "closing_file_number": w("file"),
+            "agents": [
+                {"agent_id": agent, "share_percent": 100, "paid_at_closing": True}
+            ],
+            "referrals": [
+                {"vendor_id": outside, "percent": 10, "paid_at_closing": True}
+            ],
+        },
+    )["id"]
+    bank = {"name": w("trustbank"), "account_type": "asset", "bank_kind": "bank"}
+    trust = send(client, "post", "/api/accounts", bank)["id"]
+    marked = send(
+        client, "post", "/api/brokerage/trust-accounts", {"account_id": trust}
+    )["id"]
+    entry = {
+        "account_id": trust,
+        "date": "2026-05-01",
+        "party": w("party"),
+        "reference": w("trustref"),
+        "memo": w("trustmemo"),
+    }
+    url = f"/api/brokerage/deals/{deal}/trust"
+    received = {"kind": "receipt", "amount": 9000, "on_behalf_of": w("behalf")}
+    got = send(client, "post", url, {**entry, **received})
+    receipt = got["trust"]["ledgers"][0]["entries"][0]["id"]
+    send(client, "post", url, {**entry, "kind": "refund", "amount": 1000})
+    send(
+        client,
+        "post",
+        f"/api/brokerage/deals/{deal}/earnest-money",
+        {
+            "holder_kind": "other_brokerage",
+            "holder_name": w("holder"),
+            "amount": 100,
+            "delivered_date": "2026-05-01",
+        },
+    )
+    # the records Illinois' rule asks for, and what they print
+    send(client, "put", "/api/brokerage/trust-rules", {"state": "IL"})
+    parties = {"seller_names": w("sellers"), "buyer_names": w("buyers")}
+    send(client, "put", f"/api/brokerage/deals/{deal}/escrow", parties)
+    url = f"/api/brokerage/trust-accounts/{marked}"
+    bank = {"bank_name": w("bank"), "bank_address": w("bankaddr"), "deal_id": deal}
+    send(client, "put", url, bank)
+    checking = {"name": w("operating"), "account_type": "asset", "bank_kind": "bank"}
+    checking = send(client, "post", "/api/accounts", checking)["id"]
+    own = {"kind": "in", "date": "2026-05-02", "amount": 100, "reference": w("ownref")}
+    send(client, "post", f"{url}/own-funds", {**own, "other_account_id": checking})
+    on = "?on=2026-06-15"
+    report = "/api/reports/brokerage-"
+    record = f"{report}state-record/pdf?account_id={trust}&{{}}&record="
+    period = record.format("start_date=2026-05-01&end_date=2026-05-31")
+    day = "as_of=2026-06-15"
+    return [
+        f"/api/brokerage/deals/{deal}/statement/pdf{on}",
+        f"/api/brokerage/deals/{deal}/disbursement/pdf{on}",
+        f"/api/brokerage/trust/{receipt}/receipt/pdf",
+        f"{report}agent-statement/pdf?agent_id={agent}"
+        "&start_date=2026-01-01&end_date=2026-12-31",
+        f"{report}earnest-money/pdf?{day}",
+        f"{report}trust-ledger/pdf?deal_id={deal}",
+        f"{report}trust-reconciliation/pdf?account_id={trust}&{day}",
+        f"{report}trust-balances/pdf?account_id={trust}&{day}",
+        f"{period}journal",
+        f"{period}ledgers",
+        f"{record.format('as_of=2026-06-15')}reconciliation",
+        f"{report}state-record/pdf?record=log",
+        f"{report}pending/pdf",
+        f"{report}agents/pdf?start_date=2026-01-01&end_date=2026-12-31",
+    ]
+
+
 _CERTIFIED_BOOKS = {}
 
 
@@ -1178,6 +1342,7 @@ MAKERS = {
     "reports": reports,
     "union fund report": union_fund_report,
     "local tax report": local_tax_report,
+    "commission statement": commission_papers,
     "certified payroll": certified_payroll,
     "union labor rate sheet": union_labor_rate,
 }
@@ -1449,6 +1614,7 @@ def test_every_printed_template_carries_the_rule():
         p.name
         for p in sorted(TEMPLATES.glob("*.html"))
         if p.name not in NOT_PRINTED
+        and p.name not in PARTS
         and not any(
             taken in p.read_text(encoding="utf-8")
             # a report page takes it in with the report theme
@@ -1456,6 +1622,14 @@ def test_every_printed_template_carries_the_rule():
         )
     ]
     assert missing == [], missing
+    # a section is taken in by the printed page it belongs to, and nowhere else
+    for part, page in PARTS.items():
+        takers = [
+            p.name
+            for p in sorted(TEMPLATES.glob("*.html"))
+            if f'"{part}"' in p.read_text(encoding="utf-8")
+        ]
+        assert takers == [page], (part, takers)
 
 
 # --- the long words ----------------------------------------------------------

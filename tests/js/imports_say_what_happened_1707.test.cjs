@@ -30,6 +30,8 @@ function iif(answers = []) {
             return a.detail ? { ok: false, detail: a.detail } : { ok: true, json: async () => (a.wait ? a.wait : a) };
         },
     };
+    // the page's own uploads go through API.fetch, which is fetch() here
+    if (ctx.API && !ctx.API.fetch) ctx.API.fetch = (...a) => ctx.fetch(...a);
     vm.createContext(ctx);
     vm.runInContext(read('app/static/js/hint.js'), ctx);
     vm.runInContext(read('app/static/js/iif.js') + '\nthis.IIFPage = IIFPage;', ctx);

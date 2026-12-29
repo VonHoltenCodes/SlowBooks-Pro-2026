@@ -1,3 +1,4 @@
+import uuid
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -11,7 +12,7 @@ from app.schemas.credit_memos import CreditMemoResponse
 from datetime import date as dt_date
 from app.database import get_db
 from app.models.accounts import Account
-from app.models.invoices import Invoice, InvoiceLine, InvoiceStatus
+from app.models.invoices import INVOICE_OPEN, Invoice, InvoiceLine, InvoiceStatus
 from app.models.items import Item
 from app.schemas.invoices import InvoiceResponse, ZeroTotalConfirmation
 from app.services.accounting import (
@@ -34,12 +35,17 @@ from app.routes.invoices.helpers import (
     _post_invoice_journal,
     confirm_credit_limit,
     confirm_zero_total,
+    enter_in_books,
     opening_status,
     refuse_negative_sale,
+    warn_or_refuse_oversell,
 )
 from app.services.donor_documents import document_label, invoice_name
+from app.services.draft_invoices import is_draft, refuse_if_draft
 from app.services.sub_customers import invoice_addresses
 from app.services.terminology import document_reference, said, terms_from_db
+from app.services.stored_figures import settled
+from app.services import whole_quantities
 
 
 @router.post("/{invoice_id}/void", response_model=InvoiceResponse)
@@ -75,6 +81,7 @@ def void_invoice_unchecked(invoice_id: int, db: Session, commit: bool = True):
             status_code=400,
             detail=said("{} already voided", invoice_name(invoice, terms_from_db(db))),
         )
+    refuse_if_draft(db, invoice, "be voided", " Delete it instead.")
     # Voiding an invoice with payments applied would reverse the full A/R
     # while the payment's cash-receipt JE + allocations stay on the books —
     # double-counting cash and reversing A/R twice. Require the payment(s)
@@ -105,6 +112,12 @@ def void_invoice_unchecked(invoice_id: int, db: Session, commit: bool = True):
             invoice.invoice_number,
         ),
     )
+
+    # An invoice Stripe sent is voided there first (#1692); refused here when
+    # Stripe did not, with nothing posted yet.
+    from app.services import stripe_invoicing
+
+    stripe_invoicing.void_first(db, invoice)
 
     # An invoice or sales receipt the QuickBooks Online import created has
     # no posting of its own: the ledger import's posting for it is reversed
@@ -239,11 +252,9 @@ def void_invoice_unchecked(invoice_id: int, db: Session, commit: bool = True):
             )
 
     invoice.status = InvoiceStatus.VOID
-    invoice.balance_due = Decimal("0")
+    settled(db, invoice)
     if commit:
         db.commit()
-    else:
-        db.flush()
     db.refresh(invoice)
     resp = InvoiceResponse.model_validate(invoice)
     DocumentTerms(db, "invoice").fill(resp, invoice)
@@ -256,13 +267,14 @@ def void_invoice_unchecked(invoice_id: int, db: Session, commit: bool = True):
 
 @router.post("/{invoice_id}/send", response_model=InvoiceResponse)
 def mark_invoice_sent(invoice_id: int, db: Session = Depends(get_db)):
-    """Mark the invoice as sent."""
+    """Mark a posted invoice as sent. A draft is posted first."""
     invoice = db.query(Invoice).filter(Invoice.id == invoice_id).first()
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
-    if invoice.status != InvoiceStatus.DRAFT:
+    refuse_if_draft(db, invoice, "be marked sent")
+    if invoice.status != InvoiceStatus.OPEN:
         raise HTTPException(
-            status_code=400, detail="Only draft invoices can be marked as sent"
+            status_code=400, detail="Only open invoices can be marked as sent"
         )
     invoice.status = InvoiceStatus.SENT
     db.commit()
@@ -273,6 +285,132 @@ def mark_invoice_sent(invoice_id: int, db: Session = Depends(get_db)):
         resp.customer_name = invoice_customer_name(invoice)
     fill_last_emailed(db, [resp])
     return resp
+
+
+@router.post("/{invoice_id}/post", response_model=InvoiceResponse)
+def post_draft_invoice(
+    invoice_id: int,
+    data: Optional[ZeroTotalConfirmation] = None,
+    db: Session = Depends(get_db),
+):
+    """Post a draft: put it in the books, on its own date and under the
+    number it has, as an ordinary save of the same invoice would. What a
+    save asks is asked here: the closing date (403), a $0.00 total (409
+    "zero_total", unless ``allow_zero_total``), the customer's credit limit
+    (409 "credit_limit", unless ``allow_over_credit_limit``), the stock on
+    hand, and the job costs it bills, which another invoice may have billed
+    since. Refused, it stays the draft it was. The posted invoice is open;
+    409 when it is posted already."""
+    from app.services import job_cost_billing
+    from app.services.accounting import compute_line_totals
+    from app.services.contact_balances import home_amount
+    from app.services.currency import home_currency
+    from app.services.jobs_service import refuse_other_customers_jobs
+    from app.services.tax_exemption import note_certificate
+
+    invoice = _locked_invoice(db, invoice_id)
+    if not invoice:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    words = terms_from_db(db)
+    if not is_draft(invoice):
+        raise HTTPException(
+            status_code=409,
+            detail=said(
+                "{} {} is not a draft, so there is nothing to post.",
+                invoice_name(invoice, words),
+                invoice.invoice_number,
+            ),
+        )
+    check_closing_date(db, invoice.date)
+    noun = document_label(invoice, words).lower()
+    customer = invoice.customer
+    lines = list(invoice.lines)
+    refuse_other_customers_jobs(
+        db, invoice.customer_id, invoice.job_id, lines, noun, words
+    )
+    home = home_currency(db)
+    job_cost_billing.check_links(
+        db,
+        customer_id=invoice.customer_id,
+        lines=lines,
+        currency_is_home=(invoice.currency or home).upper() == home,
+        invoice_id=invoice.id,
+    )
+    # from the lines as stored, so the entry's two sides are the same sum
+    subtotal, tax_amount, total = compute_line_totals(lines, invoice.tax_rate)
+    refuse_negative_sale(lines, invoice.tax_rate, total, noun)
+    confirm_zero_total(
+        total,
+        bool(data and data.allow_zero_total),
+        noun,
+        "posting it",
+        question=f"This {noun} adds up to $0.00. Post it anyway?",
+    )
+    confirm_credit_limit(
+        db,
+        customer,
+        home_amount(total, invoice.exchange_rate),
+        bool(data and data.allow_over_credit_limit),
+        noun,
+        ask="Post it anyway?",
+    )
+    stock_warnings = warn_or_refuse_oversell(db, lines)
+    # the draft's lines were checked when it was saved, and stand (#1885)
+    whole_quantities.quantities_stand(db)
+
+    invoice.subtotal = subtotal
+    invoice.tax_amount = tax_amount
+    invoice.total = total
+    invoice.status = opening_status(total)
+    # in the books, it can be paid: the pay token every new invoice gets
+    if not invoice.no_online_payment:
+        invoice.payment_token = str(uuid.uuid4())
+    db.flush()
+    enter_in_books(db, invoice, lines, invoice_customer_name(invoice) or "")
+    settled(db, invoice)
+    db.commit()
+    db.refresh(invoice)
+    resp = InvoiceResponse.model_validate(invoice)
+    DocumentTerms(db, "invoice").fill(resp, invoice)
+    resp.customer_name = invoice_customer_name(invoice)
+    resp.contact_name = printed_name(invoice)
+    resp.warnings = stock_warnings
+    note_certificate(
+        db, resp, customer, invoice.date, invoice.job_id, bool(invoice.tax_exempt)
+    )
+    return resp
+
+
+@router.delete("/{invoice_id}")
+def delete_draft_invoice(invoice_id: int, db: Session = Depends(get_db)):
+    """Delete a draft, with its lines and attached files. It was never in
+    the books, so nothing is reversed; the audit log keeps what it said, and
+    its number is not given to another invoice. A posted invoice is voided,
+    never deleted (405)."""
+    from app.models.purchase_orders import PurchaseOrder
+    from app.services.file_store import delete_record_attachments
+
+    invoice = _locked_invoice(db, invoice_id)
+    if not invoice:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    number = invoice.invoice_number
+    if not is_draft(invoice):
+        # 405, as every posted document's DELETE answers; the app's handler
+        # names the void route (main._method_not_allowed_handler)
+        raise HTTPException(
+            status_code=405,
+            detail=(
+                "Posted documents are voided, not deleted: use POST "
+                f"/api/invoices/{invoice.id}/void"
+            ),
+        )
+    # the purchase orders bought to fill it stay, and name no invoice
+    for po in db.query(PurchaseOrder).filter(PurchaseOrder.invoice_id == invoice.id):
+        po.invoice_id = None
+    delete_record_attachments(db, "invoice", invoice.id)
+    db.delete(invoice)
+    db.commit()
+    return {"status": "deleted", "invoice_number": number}
 
 
 @router.post("/apply-late-fees")
@@ -295,8 +433,9 @@ def apply_late_fees(db: Session = Depends(get_db)):
     overdue = (
         db.query(Invoice)
         .filter(
-            # DRAFT invoices are unsent — never charge late fees on an
-            # invoice the customer hasn't received.
+            # OPEN invoices are not marked sent, and drafts are not posted:
+            # never charge late fees on an invoice the customer hasn't
+            # received.
             Invoice.status.in_([InvoiceStatus.SENT, InvoiceStatus.PARTIAL])
         )
         .filter(Invoice.balance_due > 0)
@@ -327,8 +466,14 @@ def apply_late_fees(db: Session = Depends(get_db)):
             status_code=400, detail="Accounts Receivable (1100) not found"
         )
 
+    from app.services.stripe_invoicing import held
+
     applied = 0
     for inv in overdue:
+        # Stripe holds the total of an invoice it sent (#1692): a fee added
+        # here would never be asked for
+        if held(db, inv.id):
+            continue
         # Check if late fee already applied (look for journal entry with source_type=late_fee, source_id=inv.id)
         existing = (
             db.query(Transaction)
@@ -381,7 +526,7 @@ def apply_late_fees(db: Session = Depends(get_db)):
         # Update invoice totals (add to subtotal too so total == subtotal + tax_amount)
         inv.subtotal += fee_amount
         inv.total += fee_amount
-        inv.balance_due += fee_amount
+        settled(db, inv)
         applied += 1
 
     db.commit()
@@ -437,10 +582,8 @@ def post_applied_credit(
         CreditMemoLine,
         CreditMemoStatus,
     )
-    from app.services import cash_basis
     from app.services.numbering import next_credit_memo_number
 
-    balance = Decimal(str(inv.balance_due or 0))
     ar_id = get_ar_account_id(db)
     cm = None
     for _ in range(10):
@@ -453,8 +596,6 @@ def post_applied_credit(
             tax_rate=Decimal("0"),
             tax_amount=Decimal("0"),
             total=amount,
-            amount_applied=amount,
-            balance_remaining=Decimal("0"),
             notes=memo,
             class_id=class_id or inv.class_id,
             job_id=inv.job_id,
@@ -509,14 +650,7 @@ def post_applied_credit(
                 "description": memo,
                 "class_id": class_id,
             },
-        ]
-        # An early-payment discount reads on the cash basis too (#664):
-        # it settles that part of the invoice as a payment would.
-        + (
-            cash_basis.discount_cash_lines(db, ar_id, inv, amount, account_id, memo)
-            if discount_payment_id is not None
-            else []
-        ),
+        ],
         source_type="credit_memo",
         source_id=cm.id,
         class_id=inv.class_id,
@@ -524,9 +658,7 @@ def post_applied_credit(
     )
     cm.transaction_id = txn.id
     db.add(CreditApplication(credit_memo_id=cm.id, invoice_id=inv.id, amount=amount))
-    inv.amount_paid = Decimal(str(inv.amount_paid or 0)) + amount
-    inv.balance_due = balance - amount
-    inv.status = InvoiceStatus.PAID if inv.balance_due == 0 else InvoiceStatus.PARTIAL
+    settled(db, inv, cm)
     return cm
 
 
@@ -565,6 +697,7 @@ def write_off_invoice(
             status_code=400,
             detail=said("{} is void", invoice_name(inv, terms_from_db(db))),
         )
+    refuse_if_draft(db, inv, "be written off")
     balance = Decimal(str(inv.balance_due or 0))
     if balance <= 0:
         raise HTTPException(
@@ -575,7 +708,13 @@ def write_off_invoice(
         raise HTTPException(
             status_code=400, detail="Write-off must be between 0 and the open balance"
         )
+    # an invoice Stripe sent is marked uncollectible there first (#1692)
+    from app.services.stripe_invoicing import write_off_first
+
+    at_stripe = write_off_first(db, inv, amount)
     cm = _post_write_off(db, inv, data.date, amount, data.memo)
+    if at_stripe is not None:
+        at_stripe.write_off_memo_id = cm.id
     db.commit()
     db.refresh(cm)
     resp = CreditMemoResponse.model_validate(cm)
@@ -584,8 +723,6 @@ def write_off_invoice(
 
 
 # ── small balances, from A/R Aging (#255) ────────────────────────────────────
-
-_OPEN = (InvoiceStatus.DRAFT, InvoiceStatus.SENT, InvoiceStatus.PARTIAL)
 
 
 def _small_balances(db: Session, under: Decimal, as_of: dt_date) -> list:
@@ -597,7 +734,9 @@ def _small_balances(db: Session, under: Decimal, as_of: dt_date) -> list:
     invoices = (
         db.query(Invoice)
         .filter(
-            Invoice.status.in_(_OPEN), Invoice.balance_due > 0, Invoice.date <= as_of
+            Invoice.status.in_(INVOICE_OPEN),
+            Invoice.balance_due > 0,
+            Invoice.date <= as_of,
         )
         .all()
     )
@@ -659,6 +798,7 @@ def write_off_batch(data: WriteOffBatchRequest, db: Session = Depends(get_db)):
     if under <= 0:
         raise HTTPException(status_code=400, detail="under must be more than zero")
     from app.services.contact_balances import home_amount
+    from app.services.stripe_invoicing import held
 
     written, skipped = [], []
     for invoice_id in dict.fromkeys(data.invoice_ids):
@@ -671,11 +811,19 @@ def write_off_batch(data: WriteOffBatchRequest, db: Session = Depends(get_db)):
         if inv.status == InvoiceStatus.VOID:
             skipped.append({**row, "reason": "void"})
             continue
-        if balance <= 0 or inv.status not in _OPEN:
+        if is_draft(inv):
+            skipped.append({**row, "reason": "a draft, not posted"})
+            continue
+        if balance <= 0 or inv.status not in INVOICE_OPEN:
             skipped.append({**row, "reason": "already paid"})
             continue
         if home_amount(balance, inv.exchange_rate) >= under:
             skipped.append({**row, "reason": "the balance changed since it was listed"})
+            continue
+        if held(db, inv.id):
+            skipped.append(
+                {**row, "reason": "sent by Stripe; write it off on the invoice"}
+            )
             continue
         cm = _post_write_off(db, inv, data.date, _q(balance), data.memo)
         written.append(
@@ -703,7 +851,8 @@ def duplicate_invoice(
     and each line's item, job, class and cost code. Each line's tax is the
     customer's as they stand today, and the copy is billed as of today
     too: the Bill To is the payer's now and the ship-to the customer's now
-    (2.31.1 gate, W-73). It posts the way a new invoice does.
+    (2.31.1 gate, W-73). It posts the way a new invoice does; the copy of
+    a draft is a draft.
 
     The copy used to drop the currency and rate, so a EUR 850.00 invoice's
     duplicate was a $850.00 invoice (and posted $850 where the original
@@ -711,6 +860,7 @@ def duplicate_invoice(
     cost code, so the copy was missing from job costing (found integrating
     the 2.17.3 exploratory fixes)."""
     from app.services.accounting import compute_line_totals, taxed_copy_lines
+    from app.services.cost_categories import copied_fields
     from app.services.inventory_hooks import post_sale_for_invoice
 
     words = terms_from_db(db)
@@ -718,6 +868,9 @@ def duplicate_invoice(
     if not original:
         raise HTTPException(status_code=404, detail="Invoice not found")
 
+    from app.services.stripe_invoicing import held
+
+    at_stripe = held(db, original.id)
     today = date.today()
     # the copy keeps the original's Tax exempt switch (#864)
     from app.services.tax_exemption import settle_tax_exempt
@@ -732,33 +885,36 @@ def duplicate_invoice(
     # already be past its lines; refused in a sentence, not a 500 at the
     # posting
     refuse_negative_sale(copied, original.tax_rate, total, noun)
-    confirm_zero_total(
-        total,
-        bool(data and data.allow_zero_total),
-        noun,
-        "duplicating it",
-        question=f"This {noun} adds up to $0.00. Duplicate it anyway?",
-    )
+    draft = is_draft(original)
+    if not draft:
+        confirm_zero_total(
+            total,
+            bool(data and data.allow_zero_total),
+            noun,
+            "duplicating it",
+            question=f"This {noun} adds up to $0.00. Duplicate it anyway?",
+        )
     # Past the payer's credit limit? Asked as a new invoice is (2.31.1
     # gate, W-79): the same 409 "credit_limit", and the copy is made with
     # allow_over_credit_limit, as create takes it. The copy owes its whole
     # total, at the rate it carries.
     from app.services.contact_balances import home_amount
 
-    confirm_credit_limit(
-        db,
-        original.customer,
-        home_amount(total, original.exchange_rate),
-        bool(data and data.allow_over_credit_limit),
-        noun,
-        ask="Duplicate it anyway?",
-    )
+    if not draft:
+        confirm_credit_limit(
+            db,
+            original.customer,
+            home_amount(total, original.exchange_rate),
+            bool(data and data.allow_over_credit_limit),
+            noun,
+            ask="Duplicate it anyway?",
+        )
 
     left_off: list[str] = []
     new_invoice = Invoice(
         invoice_number=next_invoice_number(db),
         customer_id=original.customer_id,
-        status=opening_status(total),
+        status=InvoiceStatus.DRAFT if draft else opening_status(total),
         date=today,
         # the copy keeps the term the original was saved under (#664), or
         # the old reading of its text when it was saved under none
@@ -773,12 +929,14 @@ def duplicate_invoice(
         tax_rate=original.tax_rate,
         tax_amount=tax_amount,
         total=total,
-        balance_due=total,
         currency=original.currency,
         exchange_rate=original.exchange_rate,
         is_pledge=original.is_pledge,
-        # a copy of an invoice kept off online payment is kept off too (#1295)
-        no_online_payment=original.no_online_payment,
+        # a copy of an invoice kept off online payment is kept off too (#1295);
+        # one kept off only because Stripe sent it is not (#1692)
+        no_online_payment=(
+            at_stripe.was_kept_off_online if at_stripe else original.no_online_payment
+        ),
         fair_value_amount=original.fair_value_amount,
         fair_value_description=original.fair_value_description,
         notes=original.notes,
@@ -814,6 +972,7 @@ def duplicate_invoice(
             cost_type=oline.cost_type,
             is_taxable=cline.is_taxable,
             line_order=oline.line_order,
+            **copied_fields(db, oline),
         )
         db.add(line)
         new_lines.append(line)
@@ -821,17 +980,21 @@ def duplicate_invoice(
     # The posting a new invoice gets: DR A/R, CR income per line with its
     # job / class / cost code, CR sales tax — converted to home currency at
     # the copy's rate.
-    txn = _post_invoice_journal(
-        db, new_invoice, new_lines, invoice_customer_name(original) or ""
-    )
-    # A duplicated $0.00 invoice posts no journal, so it keeps no transaction.
-    new_invoice.transaction_id = txn.id if txn is not None else None
+    if not draft:
+        txn = _post_invoice_journal(
+            db, new_invoice, new_lines, invoice_customer_name(original) or ""
+        )
+        # A duplicated $0.00 invoice posts no journal, so it keeps no
+        # transaction.
+        new_invoice.transaction_id = txn.id if txn is not None else None
 
-    # Phase 11 (audit fix): a duplicated invoice is a FRESH sale, so it
-    # must hit the inventory ledger just like create_invoice does.
-    db.flush()
-    db.refresh(new_invoice)
-    post_sale_for_invoice(db, new_invoice, txn_date=today)
+        # Phase 11 (audit fix): a duplicated invoice is a FRESH sale, so it
+        # must hit the inventory ledger just like create_invoice does.
+        db.flush()
+        db.refresh(new_invoice)
+        # the copy carries the original's quantities as saved (#1885)
+        whole_quantities.quantities_stand(db)
+        post_sale_for_invoice(db, new_invoice, txn_date=today)
 
     db.commit()
     db.refresh(new_invoice)

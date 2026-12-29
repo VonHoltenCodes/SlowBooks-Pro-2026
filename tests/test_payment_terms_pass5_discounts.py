@@ -12,6 +12,7 @@ can still be taken.
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 from app.main import app
 from app.models.audit import AuditLog
@@ -31,6 +32,9 @@ from tests.test_payment_terms_664 import (
     _term,
     _vendor,
 )
+
+# every figure stored is its definition at the end of each test (#1843)
+pytestmark = pytest.mark.usefixtures("figures_agree")
 
 
 @pytest.fixture
@@ -465,22 +469,21 @@ def test_a_late_discount_over_the_balance_is_refused_and_nothing_posts(
 def test_a_closed_period_keeps_a_discounts_cash_lines(
     client, db_session, seed_accounts, seed_customer
 ):
-    """recompute_discount_cash_lines skips a discount on or before the
-    closing date, so a later line edit can't rewrite its cash lines inside
-    the closed period. A taxed invoice, so the discount posts cash lines."""
-    from app.models.invoices import Invoice
-    from app.models.transactions import READ_ALL
+    """Closing the period files what the discount recognized (#1843), so a
+    later change to the invoice can't move it. A taxed invoice, so the
+    discount has cash lines."""
+    from app.models.transactions import READ_CASH
     from app.services import cash_basis
 
-    def _cash_ids():
+    def _lines():
         return sorted(
-            ln.id
+            (ln.account_id, ln.debit, ln.credit)
             for ln in db_session.query(TransactionLine)
             .filter(
                 TransactionLine.transaction_id == cm.transaction_id,
                 TransactionLine.basis == BASIS_CASH,
             )
-            .execution_options(**cash_basis.reading(READ_ALL))
+            .execution_options(**cash_basis.reading(READ_CASH))
         )
 
     _term(client, **TWO_TEN)
@@ -508,17 +511,18 @@ def test_a_closed_period_keeps_a_discounts_cash_lines(
         .filter(CreditMemo.discount_payment_id.isnot(None))
         .one()
     )
-    before = _cash_ids()
-    assert before  # the discount posted cash lines
+    before = _lines()
+    assert before
 
     assert (
         client.put("/api/settings", json={"closing_date": "2026-12-31"}).status_code
         == 200
     )
-    invoice = db_session.get(Invoice, inv["id"])
-    n = cash_basis.recompute_discount_cash_lines(db_session, invoice, invoice=True)
-    assert n == 0  # skipped — the discount is inside the closed period
-    assert _cash_ids() == before  # the same rows, not deleted and rewritten
+    assert _lines() == before
+    # the documents changed underneath it: the filed lines stand
+    db_session.execute(text("UPDATE credit_memos SET total = total - 1"))
+    assert _lines() == before
+    db_session.rollback()
 
 
 def test_a_discount_on_the_last_day_is_taken_and_the_next_day_is_refused(

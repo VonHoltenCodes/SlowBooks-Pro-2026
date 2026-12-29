@@ -32,8 +32,10 @@ const ReportsPage = {
         'past-customers':       { label: () => Terms.text('Past customers'), open: (p) => ReportsPage.pastCustomers(p) },
         'sales-by-item':        { label: 'Sales by Item',      open: (p) => ReportsPage.salesByItem(p) },
         'purchases-by-item':    { label: 'Purchases by Item',  open: (p) => ReportsPage.purchasesByItem(p) },
+        'item-lines':           { label: 'Item Lines',         open: (p) => ReportsPage.itemLines(p) },
         'trial-balance':        { label: 'Trial Balance',      open: (p) => ReportsPage.trialBalance(p) },
         'books-check':          { label: 'Books Check',        open: (p) => ReportsPage.booksCheck(p), asOf: true },
+        'books-check-update':   { label: 'Corrected by the update', open: () => ReportsPage.booksCheckUpdate() },
         'adjusting-entries':    { label: 'Adjusting Journal Entries', open: (p) => ReportsPage.adjustingEntries(p) },
         'closing-date-exceptions': { label: 'Closing Date Exceptions', open: (p) => ReportsPage.closingDateExceptions(p) },
         'accountants-package':  { label: "Accountant's Package", open: (p) => ReportsPage.accountantsPackage(p) },
@@ -55,11 +57,22 @@ const ReportsPage = {
         'field-ticket-log':     { label: 'Field Ticket Log',   open: (p) => ReportsPage.fieldTicketLog(p), asOf: true, construction: true },
         'retainage':            { label: 'Retainage',          open: (p) => ReportsPage.retainage(p), asOf: true, construction: true },
         'compliance':           { label: 'Sub Compliance',     open: (p) => ReportsPage.subCompliance(p), asOf: true, construction: true },
+        // Brokerage (#1696): a real estate company's
+        'brokerage-agents':     { label: 'Agent Production',   open: (p) => ReportsPage.brokerageAgents(p), realEstate: true },
+        'brokerage-pending':    { label: 'Pending Closings',   open: (p) => ReportsPage.brokeragePending(p), realEstate: true },
+        'brokerage-sources':    { label: 'Commission by Lead Source or Office', open: (p) => ReportsPage.brokerageSources(p), realEstate: true, keep: ['by'] },
+        'brokerage-agent-statement': { label: 'Agent Statement', open: (p) => ReportsPage.brokerageAgentStatement(p), realEstate: true, keep: ['agent_id'] },
+        'brokerage-earnest-money': { label: 'Earnest Money by Holder', open: (p) => ReportsPage.brokerageEarnestMoney(p), asOf: true, realEstate: true },
+        'brokerage-trust-balances': { label: 'Trust Balances by Deal', open: (p) => ReportsPage.brokerageTrustBalances(p), asOf: true, realEstate: true, keep: ['account_id', 'include_zero'] },
+        'brokerage-trust-ledger': { label: 'Trust Ledger', open: (p) => ReportsPage.brokerageTrustLedger(p), realEstate: true, keep: ['deal_id'] },
+        'brokerage-trust-reconciliation': { label: 'Three-Way Reconciliation', open: (p) => ReportsPage.brokerageTrustReconciliation(p), asOf: true, realEstate: true, keep: ['account_id'] },
+        'brokerage-state-record': { label: 'State Trust Records', open: (p) => ReportsPage.brokerageStateRecord(p), realEstate: true, keep: ['record', 'account_id', 'full_numbers'] },
         'estimate-closing-rate': { label: 'Estimate Closing Rate', open: (p) => ReportsPage.estimateClosingRate(p), keep: ['customer_id', 'job_type', 'before_tax'] },
         'budget-vs-actual':     { label: 'Budget vs Actual',   open: (p) => { if (/^\d{4}$/.test(p.year || '')) { BudgetsPage._year = parseInt(p.year, 10); BudgetsPage._fyChosen = true; } else if (/^\d{4}$/.test(p.fiscal_year || '')) { BudgetsPage._year = parseInt(p.fiscal_year, 10); BudgetsPage._fyChosen = true; } return BudgetsPage.showVariance(p); } },
         'financial-statements': { label: 'Financial Statements Pack', open: (p) => ReportsPage.financialStatementsPdf(p) },
         'fixed-asset-reconciliation': { label: 'Fixed Asset Reconciliation', open: () => ReportsPage.fixedAssetReconciliation() },
         'reconciliation-reports': { label: 'Reconciliation Reports', open: () => ReportsPage.reconciliationReports() },
+        'reconciliation-report': { label: 'Reconciliation', open: (p) => ReportsPage.reconciliationReport(p) },
         'customer-statement':   { label: () => T('Customer Statement'), open: () => ReportsPage.customerStatementPicker() },
         '1099-summary':         { label: '1099 Summary',       open: (p) => ReportsPage.report1099(p) },
         'statement-of-financial-position': { label: 'Statement of Financial Position', open: (p) => ReportsPage.statementOfFinancialPosition(p), asOf: true },
@@ -303,6 +316,12 @@ const ReportsPage = {
             toast(`${typeof view.label === 'function' ? view.label() : view.label} is a construction-mode report. Set Company Type to Construction under Settings → Company to use it.`, 'error');
             return;
         }
+        // Likewise a brokerage report outside a Real Estate company (#1696).
+        if (view.realEstate && !Terms.isRealEstate()) {
+            ReportsPage._addressReportCenter();
+            toast(`${view.label} is for real estate companies. Set Company Type to Real Estate under Settings → Company to use it.`, 'error');
+            return;
+        }
         try {
             await view.open(params || {});
         } catch (err) {
@@ -471,6 +490,21 @@ const ReportsPage = {
                 card('compliance', 'Sub Compliance', Terms.text('Subs with an expired or expiring certificate of insurance, no W-9 on file, or a paid bill with no lien waiver')),
             );
         }
+        // Brokerage's (#1696), a real estate company's; the server keeps
+        // them, as it keeps Brokerage, for an administrator.
+        if (Terms.isRealEstate && Terms.isRealEstate() && (typeof App === 'undefined' || !App.isAdmin || App.isAdmin())) {
+            cards.push(
+                card('brokerage-agents', 'Agent Production', 'Each agent\'s sides, volume and commission earned, the company\'s share and progress toward the cap'),
+                card('brokerage-pending', 'Pending Closings', 'Deals not closed yet, by expected closing date, with the commission each would bring'),
+                card('brokerage-sources', 'Commission by Lead Source or Office', 'Commission on closed deals and the company\'s share, by where the client came from or by office'),
+                card('brokerage-agent-statement', 'Agent Statement', 'One agent\'s commissions, charges and payments for a period'),
+                card('brokerage-earnest-money', 'Earnest Money by Holder', 'Who holds earnest money on which deals: your trust accounts and everyone else'),
+                card('brokerage-trust-balances', 'Trust Balances by Deal', 'What each deal has in a trust account on a day'),
+                card('brokerage-trust-ledger', 'Trust Ledger', 'One deal\'s receipts and payments in trust, with a running balance'),
+                card('brokerage-trust-reconciliation', 'Three-Way Reconciliation', 'A trust account\'s bank statement, its book balance and the deals\' ledgers side by side, with every difference explained'),
+                card('brokerage-state-record', 'State Trust Records', 'The trust account records your state\'s rule requires, to print, for the states that are here'),
+            );
+        }
         // In their sections (#936), the sections in their fixed order, each
         // section's cards alphabetical by the title shown (the company's
         // own words), ignoring case. A report of an area the company turned
@@ -491,6 +525,7 @@ const ReportsPage = {
             { key: 'customers', head: T('Customers & Sales') },
             { key: 'vendors', head: 'Vendors & Purchases' },
             { key: 'jobs', head: T('Jobs') },
+            { key: 'brokerage', head: 'Brokerage' },
             { key: 'payroll', head: 'Payroll & Tax' },
             { key: 'books', head: 'Books Tools' },
         ];
@@ -514,6 +549,10 @@ const ReportsPage = {
         'buyout': 'jobs', 'job-cost-by-vendor': 'jobs', 'equipment-earnings': 'jobs', 'cost-to-complete-forecast': 'jobs',
         'commitment-status': 'jobs', 'field-ticket-log': 'jobs', 'retainage': 'jobs',
         'compliance': 'jobs',
+        'brokerage-agents': 'brokerage', 'brokerage-pending': 'brokerage', 'brokerage-sources': 'brokerage',
+        'brokerage-agent-statement': 'brokerage', 'brokerage-earnest-money': 'brokerage',
+        'brokerage-trust-balances': 'brokerage', 'brokerage-trust-ledger': 'brokerage',
+        'brokerage-trust-reconciliation': 'brokerage', 'brokerage-state-record': 'brokerage',
     },
 
     // A card and its view, for arranging: its section (#936), its title as
@@ -707,7 +746,7 @@ const ReportsPage = {
     },
 
     async saveCurrent(reportType, params) {
-        const name = prompt('Name for this saved report:');
+        const name = await askText('Name for this saved report:');
         if (!name || !name.trim()) return;
         try {
             await API.post('/saved-reports', {
@@ -722,7 +761,7 @@ const ReportsPage = {
     },
 
     async deleteSaved(id) {
-        if (!confirm('Delete this saved report?')) return;
+        if (!(await askConfirm('Delete this saved report?', { danger: true }))) return;
         try {
             await API.del(`/saved-reports/${id}`);
             toast('Deleted');
@@ -1488,12 +1527,16 @@ const ReportsPage = {
         return ReportsPage.getDateRange(period).end;
     },
 
-    customRangeHtml(initialStart, initialEnd) {
+    // A report of one day (a balance sheet, an aging, Books Check) has one
+    // date box, named for what it is. It used to show From and To, and only
+    // To was read (#1882). The From box stays in the page, out of sight and
+    // out of the tab order, for the code that reads both.
+    customRangeHtml(initialStart, initialEnd, oneDay = false) {
         return `
             <div id="report-custom-range" style="display:none; margin:4px 0 12px 0; font-size:11px; align-items:center; gap:8px;">
-                <label for="report-custom-start">From:</label>
-                <input id="report-custom-start" type="date" value="${initialStart}">
-                <label for="report-custom-end">To:</label>
+                <label for="report-custom-start"${oneDay ? ' style="display:none;"' : ''}>From:</label>
+                <input id="report-custom-start" type="date" value="${initialStart}"${oneDay ? ' style="display:none;"' : ''}>
+                <label for="report-custom-end">${oneDay ? 'As of:' : 'To:'}</label>
                 <input id="report-custom-end" type="date" value="${initialEnd}">
             </div>`;
     },
@@ -1522,33 +1565,25 @@ const ReportsPage = {
     _fillLabel(fills) { return fills ? 'Smaller window' : 'Fill window'; },
     // The button, for a report's row of buttons: the shared shell's, and
     // the few reports that draw their own dialog (the 1099 Summary, Past
-    // customers, Reconciliation Reports, Fixed Asset Reconciliation,
-    // Year-End Giving Statements). Each passes { fill: _fills() } to
-    // openModal beside it.
+    // customers, Reconciliation Reports and a reconciliation's own report,
+    // Fixed Asset Reconciliation, Year-End Giving Statements). Each passes
+    // { fill: _fills() } to openModal beside it.
     _fillButton(fills) {
         return `<button type="button" class="btn btn-secondary" id="report-fill-btn" onclick="ReportsPage.toggleFill()"
                     title="${ReportsPage._FILL_HELP}">${ReportsPage._fillLabel(fills)}</button>`;
     },
-    toggleFill() {
-        const fills = !ReportsPage._fills();
+    // The dialog's own fill (dialog_frame.js), which the button in its title
+    // bar and a double-click there use too; it calls keepFill for a report.
+    toggleFill() { DialogFrame.toggleFill(); },
+    keepFill(fills) {
         try {
             if (fills) window.localStorage.setItem(ReportsPage._FILL_KEY, '1');
             else window.localStorage.removeItem(ReportsPage._FILL_KEY);
         } catch (e) {
             // storage refused (private mode): the size lasts this report only
         }
-        const modal = document.getElementById('modal');
-        const overlay = document.getElementById('modal-overlay');
-        if (modal) modal.classList.toggle('modal--fill', fills);
-        if (overlay) overlay.classList.toggle('modal-overlay--fill', fills);
         const btn = document.getElementById('report-fill-btn');
         if (btn) btn.textContent = ReportsPage._fillLabel(fills);
-        // the dialog's size changed as a window's does: the sidebar is
-        // raised only beside a dialog clear of it, and a wide report's
-        // grid and sticky scrollbar are sized to the room
-        if (window.App && typeof window.App.syncBack === 'function') window.App.syncBack();
-        ReportsPage._gridFit();
-        ReportsPage._resizeSticky();
     },
 
     // A wide report's sticky scrollbar (stickyScrollbars, utils.js) is
@@ -1635,9 +1670,9 @@ const ReportsPage = {
         const fills = ReportsPage._fills();
         openModal(title, `
             ${toolbarRow}
-            ${showDates ? ReportsPage.customRangeHtml(defaultCustomStart, defaultCustomEnd) : ''}
+            ${showDates ? ReportsPage.customRangeHtml(defaultCustomStart, defaultCustomEnd, useAsOfOnly) : ''}
             <div id="report-content">
-                <div style="font-size:11px; color:var(--gray-500);">Loading report...</div>
+                <div id="report-loading" style="font-size:11px; color:var(--gray-500);">Loading report...</div>
             </div>
             <div class="form-actions">
                 <span id="report-refreshed" role="status" aria-live="polite" style="margin-right:auto; align-self:center; font-size:11px; color:var(--text-muted);"></span>
@@ -1703,7 +1738,8 @@ const ReportsPage = {
                 }
             }
             if (again) content.setAttribute('aria-busy', 'true');
-            else content.innerHTML = `<div style="font-size:11px; color:var(--gray-500);">Loading report...</div>`;
+            else content.innerHTML = `<div id="report-loading" style="font-size:11px; color:var(--gray-500);">Loading report...</div>`;
+            const calm = ReportsPage._cashNotice();
             try {
                 const period = select ? select.value : initialPeriod;
                 if (useAsOfOnly) {
@@ -1742,6 +1778,7 @@ const ReportsPage = {
             } catch (err) {
                 content.innerHTML = `<div class="empty-state"><p>${escapeHtml(err.message)}</p></div>`;
             } finally {
+                calm();
                 content.removeAttribute('aria-busy');
             }
             first = false;
@@ -1787,8 +1824,9 @@ const ReportsPage = {
         ReportsPage._live = { view, params: paramsObj, render, select, step, content, fileOnly: !!opts.fileOnly };
 
         if (select) select.addEventListener("change", () => { stepUnit = null; render(); });
-        if (startInput) startInput.addEventListener("change", () => { stepUnit = null; if (select.value === "custom" && !useAsOfOnly) render(); });
-        if (endInput) endInput.addEventListener("change", () => { stepUnit = null; if (select.value === "custom") render(); });
+        // not on a date half typed (#1866)
+        if (startInput) startInput.addEventListener("change", () => { if (dateStillTyped(startInput)) return; stepUnit = null; if (select.value === "custom" && !useAsOfOnly) render(); });
+        if (endInput) endInput.addEventListener("change", () => { if (dateStillTyped(endInput)) return; stepUnit = null; if (select.value === "custom") render(); });
 
         if (reportType) {
             const sb = $("#report-save-btn");
@@ -2172,6 +2210,36 @@ const ReportsPage = {
         const b = params && params.basis;
         return b === 'cash' || b === 'accrual' ? `&basis=${b}` : '';
     },
+    // The cash basis is worked out from the accrual entries each time the
+    // books change (#1843). On a very large company the first cash report
+    // after a change takes a few seconds, so a report still working after a
+    // moment says why. Nothing is said for a report that answers at once,
+    // or for one on the accrual basis.
+    _CASH_WORKING: 'Working out the cash basis. On a large company the first report after a change can take a few seconds.',
+    _CASH_WORKING_AFTER_MS: 1500,
+    // Whether the report in the dialog runs on the cash basis: its own
+    // Basis choice, or the company's when nothing is chosen. A report with
+    // no Basis choice has no cash reading.
+    _onCash() {
+        const pick = document.querySelector('#report-basis-select, #gl-basis, #drill-basis');
+        if (!pick) return false;
+        return (pick.value || ReportsPage._companyBasis()) === 'cash';
+    },
+    // Starts the notice for a report being drawn; the function it returns
+    // calls it off, and is called when the report has answered or failed.
+    _cashNotice() {
+        if (!ReportsPage._onCash()) return () => {};
+        const said = () => document.getElementById('report-loading') || document.getElementById('report-refreshed');
+        const timer = setTimeout(() => {
+            const line = said();
+            if (line) line.textContent = T(ReportsPage._CASH_WORKING);
+        }, ReportsPage._CASH_WORKING_AFTER_MS);
+        return () => {
+            clearTimeout(timer);
+            const line = document.getElementById('report-refreshed');
+            if (line && line.textContent === T(ReportsPage._CASH_WORKING)) line.textContent = '';
+        };
+    },
     // The company's own basis (Settings → Company → Reports), which a
     // report with no basis chosen runs on. The shell re-reads the settings
     // before each page draws (App.refreshSettings), so this is current.
@@ -2363,7 +2431,7 @@ const ReportsPage = {
                     <td>${escapeHtml(i.customer_name)}</td>
                     <td class="amount">${formatCurrency(i.subtotal)}</td>
                     <td class="amount">${formatCurrency(i.taxable)}</td>
-                    <td class="amount">${i.tax_rate == null ? '—' : SalesLines.taxPercent(i.tax_rate) + '%'}</td>
+                    <td class="amount">${i.tax_worked_out_by ? escapeHtml(i.tax_worked_out_by) : i.tax_rate == null ? '—' : SalesLines.taxPercent(i.tax_rate) + '%'}</td>
                     <td class="amount">${formatCurrency(i.tax_amount)}</td>
                 </tr>`
             ).join("");
@@ -2375,7 +2443,7 @@ const ReportsPage = {
                         ${agrees
                             ? '— agrees with this report.'
                             : `— <span style="color:var(--danger); font-weight:700;">differs from this report by ${formatCurrency(ledger.difference)}</span>. Something other than a sale or credit memo posted to the account in these dates (tax on a bill, a journal entry, a void of an earlier sale).`}
-                        <div>Paid this period: ${formatCurrency(ledger.payments)} · Owed at ${formatDate(data.end_date)}: <strong>${formatCurrency(ledger.balance)}</strong></div>
+                        <div>Paid this period: ${formatCurrency(ledger.payments)}${Math.abs(ledger.collection_allowance || 0) >= 0.005 ? ` · Collection allowance kept: ${formatCurrency(ledger.collection_allowance)}` : ''} · Owed at ${formatDate(data.end_date)}: <strong>${formatCurrency(ledger.balance)}</strong></div>
                         ${Math.abs(ledger.purchase_tax_to_date || 0) >= 0.005 ? `<div style="margin-top:6px;">
                             Sales tax paid to suppliers on bills entered before SlowBooks Pro 2.18 was posted to ${escapeHtml(ledger.account_name)}, lowering that balance by <strong>${formatCurrency(ledger.purchase_tax)}</strong> this period; since 2.18 that tax is part of what the purchase cost. To correct it, post one journal entry: debit the expense or cost-of-goods account those purchases used, and credit ${accountLabel(ledger, ledger.account_name, ' ')} <strong>${formatCurrency(ledger.purchase_tax_to_date)}</strong> (the total to ${formatDate(data.end_date)}).</div>` : ''}
                     </div>` : '';
@@ -2739,19 +2807,57 @@ const ReportsPage = {
             <select id="${id}" onchange="ReportsPage.setParam('${param}', this.value)">${opts}</select></div>`;
     },
 
-    // The documents behind one item row, in a modal; each line opens its
-    // own document. `kind` is 'sales' or 'purchases', `itemKey` an id or
-    // 'none' (the No item row).
-    async openItemLines(kind, itemKey, name, qs) {
-        const path = kind === 'sales' ? 'sales-by-item' : 'purchases-by-item';
+    // The documents behind one item row: a view with an address of its own
+    // (#/reports/item-lines?kind=sales&item_id=12&start_date=…), opened
+    // through the router as a row's hop to a customer's page is
+    // (ReportsPage.openCustomer). It was a plain dialog drawn over the
+    // report with no address, so the toolbar's Back did nothing over it and
+    // Close left the report as well as the lines (#1790's check of the other
+    // reports). `kind` is 'sales' or 'purchases', `itemKey` an id, 'none'
+    // (the No item row) or 'unapplied' (cash basis: payments not applied
+    // yet); `qs` the report's own dates and narrowing, which the lines keep;
+    // `from` the row's link, where Back puts focus.
+    openItemLines(kind, itemKey, qs, from) {
+        ReportsPage._leaveFrom(from);
+        App.navigate(ReportsPage.viewUrl('item-lines', { kind, item_id: itemKey, ...Object.fromEntries(new URLSearchParams(qs || '')) }));
+    },
+
+    // What the address may carry besides the kind and the item: the dates
+    // and the narrowing its report has (a customer for sales, a vendor for
+    // purchases), each kept only when it is one.
+    _itemLinesParams(kind, p) {
+        const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : null);
+        const id = (v) => (/^[1-9]\d*$/.test(v || '') ? v : null);
+        const out = { start_date: day(p.start_date), end_date: day(p.end_date) };
+        if (kind === 'sales') out.customer_id = id(p.customer_id); else out.vendor_id = id(p.vendor_id);
+        out.class_id = id(p.class_id);
+        out.job_id = id(p.job_id);
+        if (kind === 'sales' && (p.basis === 'cash' || p.basis === 'accrual')) out.basis = p.basis;
+        return out;
+    },
+
+    async itemLines(p) {
+        p = p || {};
+        const kind = p.kind === 'sales' || p.kind === 'purchases' ? p.kind : null;
+        const itemKey = /^([1-9]\d*|none|unapplied)$/.test(p.item_id || '') && (kind === 'sales' || p.item_id !== 'unapplied') ? p.item_id : null;
+        if (!kind || !itemKey) {
+            toast('Choose an item from Sales by Item or Purchases by Item', 'error');
+            return;
+        }
+        const report = kind === 'sales' ? 'sales-by-item' : 'purchases-by-item';
         const partyHead = kind === 'sales' ? T('Customer') : 'Vendor';
-        const data = await API.get(`/reports/${path}/lines?item_id=${encodeURIComponent(itemKey)}&${qs}`);
-        const rows = (data.lines || []).map(l => {
+        const keep = ReportsPage._itemLinesParams(kind, p);
+        const qs = new URLSearchParams({ item_id: itemKey });
+        for (const [k, v] of Object.entries(keep)) if (v) qs.set(k, v);
+        const data = await API.get(`/reports/${report}/lines?${qs.toString()}`);
+        // a line's document opens at its own address; the lines keep
+        // theirs on the entry left behind, so Back returns to them
+        const rows = (data.lines || []).map((l, n) => {
             const href = (ReportsPage._ITEM_DOC[l.link.type] || '#/') + l.link.id;
-            const open = escapeHtml(`closeModal();App.navigate(${JSON.stringify(href)})`);
+            const open = escapeHtml(`ReportsPage._leaveFrom(this);App.navigate(${JSON.stringify(href)})`);
             return `<tr>
                 <td>${formatDate(l.date)}</td>
-                <td><a href="javascript:void(0)" style="color:var(--text-link); text-decoration:none;" onclick="${open}">${escapeHtml(l.doc_type)} ${escapeHtml(l.number || '')}</a></td>
+                <td><a href="javascript:void(0)" style="color:var(--text-link); text-decoration:none;" data-row-key="line:${n}" onclick="${open}">${escapeHtml(l.doc_type)} ${escapeHtml(l.number || '')}</a></td>
                 <td>${escapeHtml(l.party || '')}</td>
                 <td>${escapeHtml(l.description || '')}</td>
                 <td class="amount">${l.quantity === null || l.quantity === undefined ? '' : l.quantity}</td>
@@ -2759,13 +2865,22 @@ const ReportsPage = {
                 <td class="amount">${formatCurrency(l.amount)}</td>
             </tr>`;
         }).join('');
+        // The dates the server ran on are the address's (an address with
+        // none gets the report's default dates), put there in the task
+        // that opens the dialog so the mark is the view's own
+        // (App.dialogAddressed).
+        const shown = { ...keep, start_date: data.start_date, end_date: data.end_date };
+        ReportsPage.setAddress('item-lines', { kind, item_id: itemKey, ...shown });
+        const fills = ReportsPage._fills();
         // openModal sets the title as text: the name as it is ("Nuts & Bolts")
-        openModal(name, `
+        openModal(data.item_name || 'Item', `
             <div class="table-container"><table>
                 <thead><tr><th scope="col">Date</th><th scope="col">Document</th><th scope="col">${partyHead}</th><th scope="col">Description</th><th scope="col" class="amount">Qty</th><th scope="col" class="amount">Rate</th><th scope="col" class="amount">Amount</th></tr></thead>
                 <tbody>${rows || '<tr><td colspan="7" style="text-align:center; color:var(--gray-400);">No lines</td></tr>'}</tbody>
             </table></div>
-            <div class="form-actions"><button class="btn btn-secondary" onclick="closeModal()">Close</button></div>`, { wide: true });
+            <div class="form-actions">${ReportsPage._backButton(report, shown)}
+                ${ReportsPage._fillButton(fills)}
+                <button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`, { wide: true, fill: fills });
     },
 
     async salesByItem(prefill) {
@@ -2791,9 +2906,9 @@ const ReportsPage = {
             const pct = (v) => v === null || v === undefined ? '—' : `${v.toFixed(1)}%`;
             let rows = data.items.map(i => {
                 const key = i.item_id === null ? 'none' : i.item_id;
-                const open = escapeHtml(`ReportsPage.openItemLines('sales', ${JSON.stringify(key)}, ${JSON.stringify(i.item_name)}, ${JSON.stringify(qs)})`);
+                const open = escapeHtml(`ReportsPage.openItemLines('sales', ${JSON.stringify(key)}, ${JSON.stringify(qs)}, this)`);
                 return `<tr>
-                    <td><a href="javascript:void(0)" style="color:var(--text-link); text-decoration:none;" onclick="${open}">${escapeHtml(i.item_name)}</a></td>
+                    <td><a href="javascript:void(0)" style="color:var(--text-link); text-decoration:none;" data-row-key="item:${key}" onclick="${open}">${escapeHtml(i.item_name)}</a></td>
                     <td>${escapeHtml(i.item_type || '')}</td>
                     <td class="amount">${i.quantity}</td>
                     <td class="amount">${formatCurrency(i.amount)}</td>
@@ -2807,9 +2922,9 @@ const ReportsPage = {
             // income on the cash P&L that no item sold, on its own row in
             // the total (W-194)
             if (data.unapplied_amount !== null && data.unapplied_amount !== undefined) {
-                const open = escapeHtml(`ReportsPage.openItemLines('sales', 'unapplied', ${JSON.stringify(data.unapplied_label)}, ${JSON.stringify(qs)})`);
+                const open = escapeHtml(`ReportsPage.openItemLines('sales', 'unapplied', ${JSON.stringify(qs)}, this)`);
                 rows += `<tr class="sbi-unapplied">
-                    <td><a href="javascript:void(0)" style="color:var(--text-link); text-decoration:none;" onclick="${open}">${escapeHtml(data.unapplied_label)}</a>
+                    <td><a href="javascript:void(0)" style="color:var(--text-link); text-decoration:none;" data-row-key="item:unapplied" onclick="${open}">${escapeHtml(data.unapplied_label)}</a>
                         ${hint(escapeHtml(Terms.text('Money a customer paid that is not applied to an invoice yet. The cash Profit & Loss counts it as income on the day it came in, and no item sold it, so it has a row of its own.')), data.unapplied_label)}</td>
                     <td></td><td class="amount"></td>
                     <td class="amount">${formatCurrency(data.unapplied_amount)}</td>
@@ -2852,9 +2967,9 @@ const ReportsPage = {
             const money = (v) => v === null || v === undefined ? '—' : formatCurrency(v);
             let rows = data.items.map(i => {
                 const key = i.item_id === null ? 'none' : i.item_id;
-                const open = escapeHtml(`ReportsPage.openItemLines('purchases', ${JSON.stringify(key)}, ${JSON.stringify(i.item_name)}, ${JSON.stringify(qs)})`);
+                const open = escapeHtml(`ReportsPage.openItemLines('purchases', ${JSON.stringify(key)}, ${JSON.stringify(qs)}, this)`);
                 return `<tr>
-                    <td><a href="javascript:void(0)" style="color:var(--text-link); text-decoration:none;" onclick="${open}">${escapeHtml(i.item_name)}</a></td>
+                    <td><a href="javascript:void(0)" style="color:var(--text-link); text-decoration:none;" data-row-key="item:${key}" onclick="${open}">${escapeHtml(i.item_name)}</a></td>
                     <td>${escapeHtml(i.item_type || '')}</td>
                     <td class="amount">${i.quantity}</td>
                     <td class="amount">${formatCurrency(i.amount)}</td>
@@ -2962,6 +3077,7 @@ const ReportsPage = {
                         <button class="btn btn-sm btn-secondary" onclick="ReportsPage.writeOffSmall('${params.as_of_date}')">List them…</button>
                     </span>
                 </div>
+                ${typeof AutomaticEmails !== 'undefined' ? AutomaticEmails.noticeHtml('letters') : ''}
                 <div class="table-container"><table>
                     <thead><tr>
                         <th scope="col">${T('Customer')}</th><th scope="col" class="amount">Current</th><th scope="col" class="amount">1-30</th>
@@ -3346,6 +3462,10 @@ const ReportsPage = {
             const total = (title, amount) => `<tr style="font-weight:600; background:var(--gray-50);"><td>Total ${title}</td><td class="amount">${formatCurrency(amount)}</td></tr>`;
             const adjustments = data.adjustments || [];
             const workingCapital = data.working_capital || [];
+            // what moved no cash (equipment bought on a loan), below the
+            // statement and in none of its totals (#1796); its rows are the
+            // statement's own words, with no account to open
+            const noncash = data.noncash || [];
             const operating = `${head('Operating Activities')}
                 <tr><td style="padding-left:24px;">${T('Net Income')}</td><td class="amount">${formatCurrency(data.net_income)}</td></tr>
                 ${adjustments.length ? head('Adjustments for non-cash items', 24) + rows(adjustments, 48) : ''}
@@ -3364,6 +3484,8 @@ const ReportsPage = {
                         </tr>
                         <tr><td>Cash at beginning of period</td><td class="amount">${formatCurrency(data.beginning_cash)}</td></tr>
                         <tr style="font-weight:700;"><td>Cash at end of period</td><td class="amount">${formatCurrency(data.ending_cash)}</td></tr>
+                        ${noncash.length ? `<tr class="cf-noncash-head"><td><strong>Noncash investing and financing activities</strong>
+                            ${hint('What changed a long-term asset and a loan or equity without money moving: equipment bought on a loan, for one. It is in none of the totals above.', 'Noncash investing and financing activities')}</td><td></td></tr>${rows(noncash, 24)}` : ''}
                     </tbody>
                 </table></div>`;
         }, "Dates", false, { reportType: 'cash_flow', view: 'cash-flow', prefill });
@@ -3411,21 +3533,29 @@ const ReportsPage = {
                 `<tr${i.above_threshold ? ' style="background:var(--primary-light);"' : ''}>
                     <td>${i.vendor_id ? ReportsPage._rowLink(`ReportsPage.openVendor(${i.vendor_id}, this)`, i.vendor_name, `vendor:${i.vendor_id}`) : escapeHtml(i.vendor_name)}</td>
                     <td>${escapeHtml(i.tax_id)}</td>
-                    <td>${escapeHtml(i.vendor_1099_type)}</td>
+                    <td>${(i.vendor_1099_type || '').toUpperCase() === 'MISC' && i.vendor_1099_misc_box ? escapeHtml(`MISC · Box ${i.vendor_1099_misc_box}${i.vendor_1099_misc_box_title ? ' ' + i.vendor_1099_misc_box_title : ''}`) : escapeHtml(i.vendor_1099_type)}</td>
                     <td class="amount">${formatCurrency(i.total_paid)}</td>
                     <td>${i.w9_on_file ? 'On file' : (i.above_threshold ? '<span style="color:var(--danger); font-weight:700;">No W-9</span>' : 'No')}</td>
                     <td>${i.above_threshold ? '<span style="color:var(--danger); font-weight:700;">REPORT</span>' : ''}</td>
                 </tr>`
             ).join('');
+            // each 1099-MISC box has its own threshold, so with one listed no
+            // single figure describes the count
+            const misc = data.items.some(i => (i.vendor_1099_type || '').toUpperCase() === 'MISC');
+            // records of one payee are counted together, so a vendor to report
+            // may be under the figure by itself: the sentences say which
+            const together = data.counted_together || [];
+            const reportable = `${data.vendors_above_threshold} vendor(s) ${misc || together.length ? 'to report' : `above $${data.threshold}`}`;
             rows += `<tr style="font-weight:700; background:var(--gray-50);">
                 <td colspan="3">TOTAL</td><td class="amount">${formatCurrency(data.total)}</td>
                 <td>${data.vendors_missing_w9 ? `${data.vendors_missing_w9} with no W-9` : ''}</td>
-                <td>${data.vendors_above_threshold} vendor(s) above $${data.threshold}</td></tr>`;
+                <td>${reportable}</td></tr>`;
             content.innerHTML = `
                 <div class="table-container"><table>
                     <thead><tr><th scope="col">Vendor</th><th scope="col">Tax ID</th><th scope="col">Type</th><th scope="col" class="amount">Total Paid</th><th scope="col">W-9</th><th scope="col">Status</th></tr></thead>
                     <tbody>${rows}</tbody>
-                </table></div>`;
+                </table></div>${together.map(said => `
+                <p style="font-size:11px; margin:8px 0 0;">${escapeHtml(said)}</p>`).join('')}`;
             const restored = ReportsPage._refocusRow(content);
             ReportsPage._spotlight(content, { vendor_id: vendorId }, first && !restored);
         } catch (err) { content.innerHTML = `<div style="color:var(--danger);">${escapeHtml(err.message)}</div>`; }
@@ -3481,7 +3611,7 @@ const ReportsPage = {
     },
 
     async applyLateFees() {
-        if (!confirm('Apply late fees to all overdue invoices past the grace period?')) return;
+        if (!(await askConfirm('Apply late fees to all overdue invoices past the grace period?'))) return;
         try {
             const result = await API.post('/invoices/apply-late-fees');
             toast(`Late fees applied to ${result.applied} of ${result.total_overdue} overdue invoices`);
@@ -3491,7 +3621,7 @@ const ReportsPage = {
     async batchEmailStatements() {
         const ask = 'Email statements to all customers with overdue invoices?';
         // while test mode is on (#1556) the question says where they will go
-        if (!confirm(typeof EmailTestMode !== 'undefined' ? EmailTestMode.confirmText(ask) : ask)) return;
+        if (!(await askConfirm(typeof EmailTestMode !== 'undefined' ? EmailTestMode.confirmText(ask) : ask))) return;
         try {
             const result = await API.post('/reports/batch-email-statements');
             if (!result.sent && !result.failed) {
@@ -3545,7 +3675,7 @@ const ReportsPage = {
     async sendCollectionLetters() {
         const letterType = $('#collection-letter-type')?.value || '30';
         const ask = `Send ${letterType}-day collection letters to all qualifying customers?`;
-        if (!confirm(typeof EmailTestMode !== 'undefined' ? EmailTestMode.confirmText(ask) : ask)) return;
+        if (!(await askConfirm(typeof EmailTestMode !== 'undefined' ? EmailTestMode.confirmText(ask) : ask))) return;
         try {
             const result = await API.post('/reports/collection-letters', {
                 letter_type: letterType,
@@ -4234,7 +4364,7 @@ ReportsPage.reconciliationReports = async function () {
             <td class="amount">${r.cleared_total === null ? '' : formatCurrency(r.cleared_total)}</td>
             <td>${r.completed_at ? formatDate(r.completed_at) : ''}</td>
             <td class="actions" style="white-space:nowrap;">
-                <button type="button" class="btn btn-sm btn-secondary" onclick="BankingPage.showReconReport(${r.id}, ReportsPage.reconciliationReports)">View</button>
+                <button type="button" class="btn btn-sm btn-secondary" data-row-key="reconciliation:${r.id}" onclick="ReportsPage.openReconciliation(${r.id}, this)">View</button>
                 <button type="button" class="btn btn-sm btn-secondary" onclick="window.open('/api/banking/reconciliations/${r.id}/print', '_blank')">Print</button>
                 <button type="button" class="btn btn-sm btn-secondary" onclick="window.open('/api/banking/reconciliations/${r.id}/pdf', '_blank')">Save PDF</button>
             </td>
@@ -4243,6 +4373,26 @@ ReportsPage.reconciliationReports = async function () {
     openModal('Reconciliation Reports', `${body}
         <div class="form-actions">${ReportsPage._fillButton(ReportsPage._fills())}
             <button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`, { fill: ReportsPage._fills() });
+};
+
+// One reconciliation's report, from the list above: a view with an address
+// of its own (#/reports/reconciliation-report?id=4), opened through the
+// router as a row's hop to a customer's page is (ReportsPage.openCustomer).
+// It was a plain dialog drawn over the list, with no address: the toolbar's
+// Back did nothing over it, though it was a report being read and not a
+// form being filled in (#1790). Now Back returns to the list and puts focus
+// on the row's View, and the report can be reloaded or bookmarked.
+ReportsPage.openReconciliation = function (id, from) {
+    ReportsPage._leaveFrom(from);
+    App.navigate(ReportsPage.viewUrl('reconciliation-report', { id }));
+};
+ReportsPage.reconciliationReport = async function (p) {
+    const id = /^[1-9]\d*$/.test(String((p || {}).id ?? '')) ? parseInt(p.id, 10) : null;
+    if (!id) {
+        toast('Choose a reconciliation from Reconciliation Reports', 'error');
+        return;
+    }
+    await BankingPage.showReconReport(id, { view: true });
 };
 
 // Financial statements pack — one PDF with P&L, Balance Sheet, Trial Balance,
@@ -4444,10 +4594,10 @@ ReportsPage.packOptionsHtml = function () {
 // placeholders the pack fills in, and the optional paragraphs ticked. It
 // replaces the text in the box (asked first when there is some); nothing
 // is saved until Save choices.
-ReportsPage.packStandardWording = function () {
+ReportsPage.packStandardWording = async function () {
     const p = ReportsPage._pack;
     const box = document.getElementById('pack-report-text');
-    if (box && box.value.trim() && !confirm("Replace the report's text with the standard wording?")) return;
+    if (box && box.value.trim() && !(await askConfirm("Replace the report's text with the standard wording?"))) return;
     const gaap = 'accounting principles generally accepted in the United States of America';
     const named = (p.basis_wording || 'income tax basis').trim().toLowerCase().replace(/\s+of accounting$/, '');
     const framework = p.other_basis ? `the ${named} of accounting` : gaap;
@@ -4722,7 +4872,7 @@ ReportsPage.wipSchedule = async function (prefill) {
 // Post the WIP adjusting entry for the date (and its next-day reversal), or
 // void what was posted so the date can be posted again; the report redraws.
 ReportsPage._postWip = async function (asOf) {
-    if (!confirm(`Post the WIP adjusting entry as of ${asOf}? It is reversed on the next day.`)) return;
+    if (!(await askConfirm(`Post the WIP adjusting entry as of ${asOf}? It is reversed on the next day.`))) return;
     try {
         await API.post(`/reports/wip-schedule/post?as_of=${encodeURIComponent(asOf)}`);
         toast('WIP adjusting entry posted', 'success');
@@ -4731,7 +4881,7 @@ ReportsPage._postWip = async function (asOf) {
 };
 
 ReportsPage._voidWip = async function (asOf) {
-    if (!confirm(`Void the WIP adjusting entry posted as of ${asOf} and its reversal?`)) return;
+    if (!(await askConfirm(`Void the WIP adjusting entry posted as of ${asOf} and its reversal?`, { danger: true }))) return;
     try {
         await API.post(`/reports/wip-schedule/void?as_of=${encodeURIComponent(asOf)}`);
         toast('WIP adjusting entry voided', 'success');
@@ -4969,6 +5119,166 @@ ReportsPage.equipmentEarnings = async function (prefill) {
     }, "Dates", false, { view: 'equipment-earnings', prefill, params, toolbar, wide: true, spotlight: false });
 };
 
+// ── Brokerage (#1696) ──
+// Every one of these is drawn here from the server's own shape
+// (app/services/brokerage_reports.py): notes, then sections of columns, rows
+// and a total. A row's `link` is what it came from.
+ReportsPage._brokerageHtml = function (name, data, qs) {
+    const plain = (v) => escapeHtml(v === null || v === undefined ? '' : String(v));
+    const cell = (r, c) => {
+        const v = r[c.key];
+        if (c.kind === 'money') return `<td class="amount">${ReportsPage._money(v)}</td>`;
+        if (c.kind === 'int' || c.kind === 'num') return `<td class="amount">${v === null || v === undefined ? '' : Number(v)}</td>`;
+        return `<td>${c.kind === 'date' && /^\d{4}-/.test(v || '') ? formatDate(v) : plain(v)}</td>`;
+    };
+    const table = (s) => {
+        // the link goes on the row's property, else on what it is
+        const on = (s.columns.find(c => c.key === 'property') || s.columns.find(c => c.key === 'what') || {}).key;
+        const row = (r) => {
+            const style = r.style === 'subtotal' ? ' style="font-weight:600"' : r.style === 'void' ? ' class="row--dim"' : '';
+            return `<tr${style}>${s.columns.map(c => (r.link && c.key === on
+                ? `<td><a href="${escapeHtml(r.link.replace(/^\/#/, '#'))}">${plain(r[c.key])}</a></td>` : cell(r, c))).join('')}</tr>`;
+        };
+        const total = s.total && s.rows.length ? `<tr style="font-weight:700; background:var(--gray-50);">${s.columns.map(c => cell(s.total, c)).join('')}</tr>` : '';
+        // a heading over the sections of one kind, and a line about one
+        const at = data.sections.indexOf(s);
+        const group = s.group && (!at || data.sections[at - 1].group !== s.group)
+            ? `<h3 style="margin:20px 0 0; font-size:15px;">${plain(s.group)}</h3>` : '';
+        return `${group}${data.sections.length > 1 ? `<h3 style="margin:16px 0 6px; font-size:13px;">${plain(s.title)}</h3>` : ''}
+            ${(s.notes || []).map(n => `<p style="margin:0 0 6px;">${plain(n)}</p>`).join('')}
+            <div class="table-container"><table aria-label="${plain(s.title)}">
+                <thead><tr>${s.columns.map(c => `<th scope="col"${['money', 'int', 'num'].includes(c.kind) ? ' class="amount"' : ''}>${plain(c.label)}</th>`).join('')}</tr></thead>
+                <tbody>${s.rows.map(row).join('') || `<tr><td colspan="${s.columns.length}">${plain(s.empty)}</td></tr>`}${total}</tbody>
+            </table></div>`;
+    };
+    return `${ReportsPage._exportButtons(name, qs)}
+        <p style="margin:0 0 8px;"><strong>${plain(data.title)}</strong>, ${plain(data.period)}</p>
+        ${(data.notes || []).map(n => `<p role="note" style="margin:0 0 8px;">${plain(n)}</p>`).join('')}
+        ${data.sections.map(table).join('')}`;
+};
+
+// A choice in one of these reports' toolbars, kept in the address.
+ReportsPage._brokeragePick = function (id, label, key, rows, value) {
+    return `<div class="form-group"><label for="${id}">${label}</label>
+        <select id="${id}" onchange="ReportsPage.setParam('${key}', this.value)">${rows.map(r =>
+            `<option value="${escapeHtml(String(r.id))}"${String(r.id) === String(value) ? ' selected' : ''}>${escapeHtml(r.name)}</option>`).join('')}</select></div>`;
+};
+
+// The one asked for when it is on the list, else the first.
+ReportsPage._brokerageChosen = function (rows, asked) {
+    const row = rows.find(r => String(r.id) === String(asked)) || rows[0];
+    return row ? String(row.id) : '';
+};
+
+ReportsPage._brokerageNone = (words, href, link) =>
+    `<div class="empty-state"><p>${escapeHtml(words)} <a href="${href}">${escapeHtml(link)}</a></p></div>`;
+
+ReportsPage.brokerageAgents = async function (prefill) {
+    await ReportsPage.openPeriodModal('Agent Production', ReportsPage.defaultPeriod(), async (_period, range) => {
+        const qs = `start_date=${range.start}&end_date=${range.end}`;
+        return ReportsPage._brokerageHtml('brokerage-agents', await API.get(`/reports/brokerage-agents?${qs}`), qs);
+    }, 'Dates', false, { view: 'brokerage-agents', prefill, wide: true, spotlight: false });
+};
+
+ReportsPage.brokeragePending = async function (prefill) {
+    await ReportsPage.openPeriodModal('Pending Closings', ReportsPage.defaultPeriod(), async () =>
+        ReportsPage._brokerageHtml('brokerage-pending', await API.get('/reports/brokerage-pending'), ''),
+    'Dates', false, { view: 'brokerage-pending', prefill, hideDates: true, wide: true, spotlight: false });
+};
+
+ReportsPage.brokerageSources = async function (prefill) {
+    const params = { by: prefill && prefill.by === 'office' ? 'office' : 'lead_source' };
+    const toolbar = ReportsPage._brokeragePick('brk-report-by', 'By', 'by',
+        [{ id: 'lead_source', name: 'Lead source' }, { id: 'office', name: 'Office' }], params.by);
+    await ReportsPage.openPeriodModal('Commission by Lead Source or Office', ReportsPage.defaultPeriod(), async (_period, range, p) => {
+        const qs = `start_date=${range.start}&end_date=${range.end}&by=${p.by}`;
+        return ReportsPage._brokerageHtml('brokerage-sources', await API.get(`/reports/brokerage-sources?${qs}`), qs);
+    }, 'Dates', false, { view: 'brokerage-sources', prefill, params, toolbar, wide: true, spotlight: false });
+};
+
+ReportsPage.brokerageAgentStatement = async function (prefill) {
+    const agents = await API.get('/brokerage/agents?include_inactive=true');
+    const params = { agent_id: ReportsPage._brokerageChosen(agents, prefill && prefill.agent_id) };
+    const toolbar = agents.length ? ReportsPage._brokeragePick('brk-report-agent', 'Agent', 'agent_id', agents, params.agent_id) : '';
+    await ReportsPage.openPeriodModal('Agent Statement', ReportsPage.defaultPeriod(), async (_period, range, p) => {
+        if (!p.agent_id) return ReportsPage._brokerageNone('No agents yet.', '#/brokerage/agents', 'Add an agent');
+        const qs = `agent_id=${Number(p.agent_id)}&start_date=${range.start}&end_date=${range.end}`;
+        return ReportsPage._brokerageHtml('brokerage-agent-statement', await API.get(`/reports/brokerage-agent-statement?${qs}`), qs);
+    }, 'Dates', false, { view: 'brokerage-agent-statement', prefill, params, toolbar, wide: true, spotlight: false });
+};
+
+ReportsPage.brokerageEarnestMoney = async function (prefill) {
+    await ReportsPage.openPeriodModal('Earnest Money by Holder', ReportsPage.defaultPeriod(), async (_period, day) => {
+        const qs = `as_of=${day.as_of_date}`;
+        return ReportsPage._brokerageHtml('brokerage-earnest-money', await API.get(`/reports/brokerage-earnest-money?${qs}`), qs);
+    }, 'As Of', true, { view: 'brokerage-earnest-money', prefill, wide: true, spotlight: false });
+};
+
+// The trust accounts, for the two reports that take one.
+ReportsPage._brokerageAccounts = async function (prefill) {
+    const rows = (await API.get('/brokerage/trust-accounts')).map(a => ({ id: a.account_id, name: a.name }));
+    const params = { account_id: ReportsPage._brokerageChosen(rows, prefill && prefill.account_id) };
+    return { params, toolbar: rows.length ? ReportsPage._brokeragePick('brk-report-account', 'Trust account', 'account_id', rows, params.account_id) : '' };
+};
+ReportsPage._noTrustAccount = () => ReportsPage._brokerageNone('No bank account is marked as a trust account.', '#/brokerage/trust', 'Trust Accounts');
+
+ReportsPage.brokerageTrustBalances = async function (prefill) {
+    const { params, toolbar } = await ReportsPage._brokerageAccounts(prefill);
+    if (prefill && prefill.include_zero) params.include_zero = 'true';
+    const zero = `<div class="form-group"><label><input type="checkbox" id="brk-report-zero" style="width:auto;"${params.include_zero ? ' checked' : ''}
+        onchange="ReportsPage.setParam('include_zero', this.checked ? 'true' : null)"> Include deals back to zero</label></div>`;
+    await ReportsPage.openPeriodModal('Trust Balances by Deal', ReportsPage.defaultPeriod(), async (_period, day, p) => {
+        if (!p.account_id) return ReportsPage._noTrustAccount();
+        const qs = `as_of=${day.as_of_date}&account_id=${Number(p.account_id)}${p.include_zero ? '&include_zero=true' : ''}`;
+        return ReportsPage._brokerageHtml('brokerage-trust-balances', await API.get(`/reports/brokerage-trust-balances?${qs}`), qs);
+    }, 'As Of', true, { view: 'brokerage-trust-balances', prefill, params, toolbar: toolbar + zero, wide: true, spotlight: false });
+};
+
+ReportsPage.brokerageTrustLedger = async function (prefill) {
+    const deals = (await API.get('/brokerage/deals')).map(d => ({ id: d.id, name: `${d.property_address}, ${d.customer_name}` }));
+    const params = { deal_id: ReportsPage._brokerageChosen(deals, prefill && prefill.deal_id) };
+    const toolbar = deals.length ? ReportsPage._brokeragePick('brk-report-deal', 'Deal', 'deal_id', deals, params.deal_id) : '';
+    await ReportsPage.openPeriodModal('Trust Ledger', ReportsPage.defaultPeriod(), async (_period, _range, p) => {
+        if (!p.deal_id) return ReportsPage._brokerageNone('No deals yet.', '#/brokerage/deals', 'Deals');
+        const qs = `deal_id=${Number(p.deal_id)}`;
+        return ReportsPage._brokerageHtml('brokerage-trust-ledger', await API.get(`/reports/brokerage-trust-ledger?${qs}`), qs);
+    }, 'Dates', false, { view: 'brokerage-trust-ledger', prefill, params, toolbar, hideDates: true, wide: true, spotlight: false });
+};
+
+ReportsPage.brokerageTrustReconciliation = async function (prefill) {
+    const { params, toolbar } = await ReportsPage._brokerageAccounts(prefill);
+    await ReportsPage.openPeriodModal('Three-Way Reconciliation', ReportsPage.defaultPeriod(), async (_period, day, p) => {
+        if (!p.account_id) return ReportsPage._noTrustAccount();
+        const qs = `account_id=${Number(p.account_id)}&as_of=${day.as_of_date}`;
+        return ReportsPage._brokerageHtml('brokerage-trust-reconciliation', await API.get(`/reports/brokerage-trust-reconciliation?${qs}`), qs);
+    }, 'As Of', true, { view: 'brokerage-trust-reconciliation', prefill, params, toolbar, wide: true, spotlight: false });
+};
+
+// The records a state's trust account rule requires. The rule says which there
+// are; a state that is not here says so. The work sheet is of the last
+// statement reconciled by the end of the dates chosen.
+ReportsPage.brokerageStateRecord = async function (prefill) {
+    const rules = await API.get('/brokerage/trust-rules');
+    const records = rules.records.map(r => ({ id: r.key, name: r.title }));
+    const { params: account, toolbar: accounts } = await ReportsPage._brokerageAccounts(prefill);
+    const params = { record: ReportsPage._brokerageChosen(records, prefill && prefill.record), ...account };
+    if (prefill && prefill.full_numbers) params.full_numbers = 'true';
+    const toolbar = records.length ? ReportsPage._brokeragePick('brk-report-record', 'Record', 'record', records, params.record) + accounts : '';
+    await ReportsPage.openPeriodModal('State Trust Records', ReportsPage.defaultPeriod(), async (_period, range, p) => {
+        if (!p.record) return ReportsPage._brokerageNone(rules.sentence, '#/brokerage/trust', 'Trust Accounts');
+        if (!p.account_id) return ReportsPage._noTrustAccount();
+        const takes = rules.records.find(r => r.key === p.record).takes;
+        const qs = [`record=${encodeURIComponent(p.record)}`,
+            takes.includes('account') && `account_id=${Number(p.account_id)}`,
+            takes.includes('period') && `start_date=${range.start}&end_date=${range.end}`,
+            takes.includes('as_of') && `as_of=${range.end}`,
+            takes.includes('numbers') && p.full_numbers && 'full_numbers=true'].filter(Boolean).join('&');
+        const numbers = takes.includes('numbers') ? `<div class="form-group"><label><input type="checkbox" id="brk-report-numbers" style="width:auto;"${p.full_numbers ? ' checked' : ''}
+            onchange="ReportsPage.setParam('full_numbers', this.checked ? 'true' : null)"> Print whole account numbers</label> ${hint('The printed page and the PDF then show each account number in full. The screen and the CSV file always show the last four digits.', 'Print whole account numbers')}</div>` : '';
+        return numbers + ReportsPage._brokerageHtml('brokerage-state-record', await API.get(`/reports/brokerage-state-record?${qs}`), qs);
+    }, 'Dates', false, { view: 'brokerage-state-record', prefill, params, toolbar, wide: true, spotlight: false });
+};
+
 ReportsPage.costToCompleteForecast = async function (prefill) {
     await ReportsPage.openPeriodModal('Cost-to-Complete Forecast', ReportsPage.defaultPeriod(), async (_period, params) => {
         const data = await API.get(`/reports/cost-to-complete-forecast?as_of=${params.as_of_date}`);
@@ -5044,8 +5354,8 @@ ReportsPage.commitmentStatus = async function (prefill) {
 };
 
 
-// Unbilled Job Costs (#1206): per customer and job, the bill lines and
-// expense lines marked billable that still have something to bill. A job's
+// Unbilled Job Costs (#1206): per customer and job, the bill lines, expense
+// lines and card charges marked billable that still have something to bill. A job's
 // heading opens the job, where Bill job costs starts its invoice.
 ReportsPage.unbilledJobCosts = async function (prefill) {
     await ReportsPage.openPeriodModal(`Unbilled ${T('Job')} Costs`, ReportsPage.defaultPeriod(), async (_period, params) => {
@@ -5056,14 +5366,14 @@ ReportsPage.unbilledJobCosts = async function (prefill) {
             const head = `<tr ${ReportsPage._jobRowOpen(job.job_id)} style="font-weight:600; background:var(--gray-50); cursor:pointer;"><td colspan="8">${escapeHtml(name)}</td></tr>`;
             const rows = job.costs.map(c => `<tr>
                 <td>${escapeHtml(c.date)}</td><td>${escapeHtml(c.vendor_name)}</td>
-                <td>${escapeHtml(`${c.source === 'bill' ? 'Bill' : 'Expense'} ${c.number || ''}`.trim())}</td>
+                <td>${escapeHtml(InvoicesPage.jobCostDoc(c))}</td>
                 <td>${escapeHtml(c.account_name)}</td><td>${escapeHtml(c.description)}</td>
                 <td class="amount">${m(c.amount)}</td><td class="amount">${m(c.billed)}</td><td class="amount">${m(c.unbilled)}</td></tr>`).join('');
             const total = `<tr style="font-weight:600;"><td colspan="5">Total ${escapeHtml(name)}</td><td class="amount">${m(job.amount)}</td><td class="amount">${m(job.billed)}</td><td class="amount">${m(job.unbilled)}</td></tr>`;
             return head + rows + total;
         }).join('');
         return `${ReportsPage._exportButtons('unbilled-job-costs', `as_of=${params.as_of_date}`)}
-            <div style="font-size:11px; color:var(--gray-500); margin-bottom:8px;">Costs dated by ${escapeHtml(data.as_of)} that are marked billable and not yet billed in full. ${hint(Terms.text("A bill line or an expense line with Billable ticked, on a job. Billed is what invoices dated by then have put on the customer's invoices; an invoice that is voided lets its costs go. Add job costs on an invoice bills them."), `Unbilled ${T('Job')} Costs`)}</div>
+            <div style="font-size:11px; color:var(--gray-500); margin-bottom:8px;">Costs dated by ${escapeHtml(data.as_of)} that are marked billable and not yet billed in full. ${hint(Terms.text("A bill line, an expense line or a card charge with Billable ticked, on a job. Billed is what invoices dated by then have put on the customer's invoices; an invoice that is voided lets its costs go. Add job costs on an invoice bills them."), `Unbilled ${T('Job')} Costs`)}</div>
             <div class="table-container"><table>
                 <thead><tr><th scope="col">Date</th><th scope="col">Vendor</th><th scope="col">Document</th><th scope="col">Account</th><th scope="col">Memo</th>
                 <th scope="col" class="amount">Cost</th><th scope="col" class="amount">Billed</th><th scope="col" class="amount">Unbilled</th></tr></thead>
@@ -5195,7 +5505,7 @@ ReportsPage.givingStatements = function (prefill) {
 ReportsPage.emailGivingStatements = async function () {
     const year = parseInt($('#gs-year').value);
     const ask = `Email ${year} giving statements to every ${T('customer')} with a gift that year?`;
-    if (!confirm(typeof EmailTestMode !== 'undefined' ? EmailTestMode.confirmText(ask) : ask)) return;
+    if (!(await askConfirm(typeof EmailTestMode !== 'undefined' ? EmailTestMode.confirmText(ask) : ask))) return;
     const box = $('#gs-result');
     box.textContent = 'Sending…';
     try {
@@ -5294,7 +5604,7 @@ ReportsPage.possibleDuplicates = async function (prefill) {
 };
 
 ReportsPage.voidDuplicate = async function (path) {
-    if (!confirm('Void this entry? A reversing entry is posted; the original stays in the ledger.')) return;
+    if (!(await askConfirm('Void this entry? A reversing entry is posted; the original stays in the ledger.', { danger: true }))) return;
     try {
         await API.post(path);
         toast('Voided');
@@ -5674,7 +5984,7 @@ ReportsPage._booksCheckKind = function (kind, label) {
     const words = {
         credit_memo: 'Credit memo', bill: 'Bill', bill_payment: 'Bill payment', payment: 'Payment',
         vendor_credit: 'Vendor credit', deposit: 'Deposit', journal: 'Journal entry', pay_run: 'Pay run',
-        expense: 'Expense', cc_charge: 'Card charge', vendor: 'Vendor', item: 'Item',
+        expense: 'Expense', cc_charge: 'Card charge', vendor: 'Vendor', item: 'Item', account: 'Account',
     };
     // the server's label first (#950): it already carries the company's
     // words, and an invoice-kind document's own face (Invoice, Pledge, Sales
@@ -5682,10 +5992,11 @@ ReportsPage._booksCheckKind = function (kind, label) {
     // would overwrite
     return label || own[kind] || words[kind] || String(kind || '').replace(/_/g, ' ');
 };
-// The address a named document opens at; an item opens the Item List, a
-// job-less row ("No job") opens nothing.
+// The address a named document opens at; an item opens the Item List, an
+// account the Chart of Accounts, a job-less row ("No job") opens nothing.
 ReportsPage.booksCheckHref = function (doc) {
     if (doc.type === 'item') return '#/items';
+    if (doc.type === 'account') return '#/accounts';
     const page = ReportsPage._BOOKS_CHECK_PAGES[doc.type];
     return page && doc.id !== null && doc.id !== undefined ? `#${page}/${doc.id}` : null;
 };
@@ -5715,14 +6026,15 @@ ReportsPage.booksCheckBody = function (data) {
     const rows = data.rows.map(r => `<tr class="books-check-row books-check-${escapeHtml(r.status)}" data-check="${escapeHtml(r.key)}">
             <td><strong>${escapeHtml(r.name)}</strong>
                 <div style="font-size:12px; color:var(--gray-500); margin-top:2px;">${escapeHtml(r.sentence)}</div>
-                ${r.documents.length ? `<ul class="books-check-documents" style="font-size:12px; margin:4px 0 0 0; padding-left:18px;">${r.documents.map((d, i) => docRow(r, d, i)).join('')}${r.more_documents ? `<li>… and ${r.more_documents} more</li>` : ''}</ul>` : ''}</td>
+                ${r.documents.length ? `<ul class="books-check-documents" style="font-size:12px; margin:4px 0 0 0; padding-left:18px;">${r.documents.map((d, i) => docRow(r, d, i)).join('')}${r.more_documents ? `<li>… and ${r.more_documents} more</li>` : ''}</ul>` : ''}
+                ${r.key.startsWith('update_') ? `<div style="font-size:12px; margin-top:4px;">${ReportsPage._rowLink("ReportsPage.openBooksCheckDocument('#/reports/books-check-update', this)", 'Open the whole list', `books:${r.key}:all`)}</div>` : ''}</td>
             <td class="amount">${r.subledger_label ? money(r.subledger) : ''}</td>
             <td class="amount">${r.control_label ? money(r.control) : ''}</td>
             <td class="amount">${result(r)}</td>
         </tr>`).join('');
     const ok = !data.differences;
     return `${ReportsPage._exportButtons('books-check', `as_of=${data.as_of}`)}
-        <p style="margin-bottom:6px; color:var(--gray-500);">As of ${formatDate(data.as_of)} · accrual basis</p>
+        <p style="margin-bottom:6px; color:var(--gray-500);">As of ${formatDate(data.as_of)}: each row compares two figures as they stood at the end of that day. Accrual basis, except the row about the cash basis.</p>
         <p class="books-check-summary" style="margin-bottom:12px; font-weight:600; color:${ok ? 'var(--text-success)' : 'var(--text-warning)'};">${escapeHtml(data.summary)}</p>
         <div class="table-container"><table>
             <thead><tr><th scope="col">Check</th><th scope="col" class="amount">Subledger</th><th scope="col" class="amount">Control account</th><th scope="col" class="amount">Result</th></tr></thead>
@@ -5734,4 +6046,52 @@ ReportsPage.booksCheck = async function (prefill) {
         const data = await API.get(`/reports/books-check?as_of=${params.as_of_date}`);
         return ReportsPage.booksCheckBody(data);
     }, 'As Of', true, { view: 'books-check', prefill });
+};
+
+// What the update from an older version corrected (#1843): every document,
+// account and item, with what it said and what it says now. Those stored as
+// paid with no payment on record have a list of their own, first.
+ReportsPage.booksCheckUpdateRow = function (c) {
+    const href = ReportsPage.booksCheckHref({ type: c.type, id: c.document_id });
+    const name = `${c.type_label}${c.number ? ` ${c.number}` : ''}`;
+    const link = href && c.document_id !== null
+        ? ReportsPage._rowLink(`ReportsPage.openBooksCheckDocument(${JSON.stringify(href)}, this)`, name, `update:${c.id}`)
+        : escapeHtml(name);
+    const cell = (which) => c.figures.map(f => `${escapeHtml(f.label)}: ${escapeHtml(f[which])}`).join('<br>');
+    return `<tr>
+        <td>${link}</td>
+        <td style="white-space:nowrap">${c.date ? formatDate(c.date) : ''}</td>
+        <td>${cell('was')}</td>
+        <td>${cell('now')}</td>
+    </tr>`;
+};
+ReportsPage.booksCheckUpdate = async function () {
+    ReportsPage.setAddress('books-check-update', {});
+    const path = '/reports/books-check/update';
+    const done = await API.get(path);
+    const unpaid = done.paid_with_nothing_behind;
+    const read = (behind, count) => (count ? listSource(`/reports/books-check/update/changes?paid_with_nothing_behind=${behind}`) : null);
+    // both read before either is drawn: a list reads its later pages once
+    // its box is in the document
+    const [first, others] = await Promise.all([read(true, unpaid), read(false, done.changed - unpaid)]);
+    const list = (id, heading, source, count) => (source ? `<h3 id="${id}-h" style="margin:16px 0 8px;font-size:14px;">${escapeHtml(heading)} (${count.toLocaleString('en-US')})</h3>
+            ${listViewHtml({
+                id,
+                name: heading.toLowerCase(),
+                labelledBy: `${id}-h`,
+                columns: [{ label: 'Record', key: 'number' }, { label: 'Date', key: 'date' }, 'It said', 'It says now'],
+                sort: { id, column: null },
+                items: source.rows,
+                source,
+                row: ReportsPage.booksCheckUpdateRow,
+            })}` : '');
+    const body = done.changed
+        ? `<p style="margin-bottom:6px;">${escapeHtml(`The update to ${done.version} set these stored figures to what the payments, credits, entries and stock movements behind them make them. An older version had left them out of step. Nothing in the ledger changed.`)}</p>
+            ${done.items ? '<p style="margin-bottom:6px;">An item\'s count is now what its stock movements come to. Before 2.27.0 a starting quantity typed on a new item was not recorded as one: where the shelf holds more than the item says, enter it with Adjust Quantity.</p>' : ''}
+            ${list('books-update-unpaid', 'Stored as paid, with no payment on record', first, unpaid)}
+            ${list('books-update-others', 'Other figures corrected', others, done.changed - unpaid)}`
+        : '<div class="empty-state"><p>The update found every stored figure right. There is nothing to list.</p></div>';
+    openModal('Corrected by the Update', `${body}
+        <div class="form-actions">${ReportsPage._backButton('books-check', {})}
+            <button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`, { wide: true });
 };

@@ -175,6 +175,14 @@ class _PrintedTemplate(Template):
     long words set to break (see LONG_WORD)."""
 
     def render(self, *args, **kwargs):
+        # A page is drawn from the company's settings with every credential
+        # replaced, as an email is: a local template (#1235) is a file on
+        # the server, and one that printed `company` would put a key on
+        # paper.
+        if isinstance(kwargs.get("company"), dict):
+            from app.services.settings_service import redact_secrets
+
+            kwargs["company"] = redact_secrets(kwargs["company"])
         token = _local_drawn.set([])
         try:
             html = super().render(*args, **kwargs)
@@ -1351,6 +1359,7 @@ def render_invoice_html(invoice, company_settings: dict) -> str:
     """Use the same invoice face and logo preference for PDF and Print."""
     from sqlalchemy.orm import object_session
 
+    from app.services.cost_categories import sections
     from app.services.donor_documents import invoice_pdf_context
     from app.services.pay_applications import (
         invoice_is_release_only,
@@ -1374,6 +1383,8 @@ def render_invoice_html(invoice, company_settings: dict) -> str:
         # what a line-less pay application invoice bills, in place of an
         # empty table (#815)
         retainage_lines=invoice_retainage_lines(invoice, number),
+        # the lines by cost category (#1206); None prints them as ever
+        cost_sections=sections(invoice.lines),
         discount_line=document_discount_line(invoice),
         # the discount already taken, shown in place of the offer (#664)
         discount_taken=taken,
@@ -1655,15 +1666,27 @@ def render_credit_memo_html(credit_memo, company_settings: dict) -> str:
     Invoice #:" line names the original invoice by its own document on a
     nonprofit (a program-fee invoice is an Invoice, a pledge a Pledge, a
     donation receipt a Donation Receipt), as the window's line does; any
-    other company's reads "Invoice", as it always has."""
+    other company's reads "Invoice", as it always has. One paid back to the
+    customer (#1840) says how much, so its figures still add up."""
+    from sqlalchemy.orm import object_session
+    from sqlalchemy.orm.exc import UnmappedInstanceError
+
+    from app.services.customer_refunds import CREDIT_MEMO_REFUND, refunded_amount
     from app.services.donor_documents import invoice_name
     from app.services.terminology import terms_for
 
     original = getattr(credit_memo, "original_invoice", None)
+    try:
+        db = object_session(credit_memo)
+    except UnmappedInstanceError:
+        db = None  # a sample memo, not a row
     return _render(
         "credit_memo_pdf.html",
         company_settings,
         cm=credit_memo,
+        refunded=(
+            refunded_amount(db, CREDIT_MEMO_REFUND, credit_memo.id) if db else None
+        ),
         for_label=(
             invoice_name(original, terms_for(company_settings)) if original else None
         ),

@@ -2,11 +2,11 @@
 
 The model declares transaction_lines(transaction_id) and (account_id)
 indexed, but no migration created them, so a file built by migrations had
-neither and the cash-basis backfill read the whole table once per payment.
+neither and a catch-up of cash-basis lines read the whole table per payment.
 The launcher then stopped the server after two minutes, every time. These
 tests build the file the way a customer's is built (alembic, not
-create_all), check the launcher waits while the start-up reports progress,
-and check the backfill reports it."""
+create_all) and check the launcher waits while the start-up reports
+progress."""
 
 import json
 from pathlib import Path
@@ -265,31 +265,3 @@ def test_the_note_reads_as_a_sentence(tmp_path, monkeypatch):
     )
     startup_progress.clear()
     assert not (tmp_path / startup_progress.FILENAME).exists()
-
-
-# ---------------------------------------------------------------------------
-# the backfill reports its counts
-# ---------------------------------------------------------------------------
-
-
-def test_the_backfill_reports_its_counts(
-    client, db_session, seed_accounts, seed_customer
-):
-    from app.services import cash_basis
-    from tests.test_cash_basis import _invoice, _payment, _strip_cash_lines
-
-    cust = seed_customer.id
-    for day in range(10, 13):
-        inv = _invoice(client, cust, "2026-03-01", [{"rate": 10}])
-        _payment(client, cust, f"2026-03-{day}", 10, [(inv["id"], 10)])
-    _strip_cash_lines(db_session)
-
-    notes = []
-    done = cash_basis.backfill(db_session, on_progress=lambda *note: notes.append(note))
-    assert done["payments"] == 3
-    counted = [n for n in notes if n[0] == "Catching up cash-basis lines (payments)"]
-    assert [(d, t) for _, d, t in counted] == [(0, 3), (1, 3), (2, 3), (3, 3)]
-    # nothing left, nothing counted
-    notes.clear()
-    cash_basis.backfill(db_session, on_progress=lambda *note: notes.append(note))
-    assert all(n[1] is None for n in notes)

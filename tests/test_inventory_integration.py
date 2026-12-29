@@ -15,8 +15,13 @@ Regression tests for the 10 integration gaps found by the spiderweb audit:
 
 from decimal import Decimal
 
+import pytest
+
 from app.models.items import Item, ItemType, InventoryMovement, MovementType
 from app.models.contacts import Vendor
+
+# every figure stored is its definition at the end of each test (#1843)
+pytestmark = pytest.mark.usefixtures("figures_agree")
 
 # -------- Helpers --------
 

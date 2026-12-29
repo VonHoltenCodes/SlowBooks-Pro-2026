@@ -12,8 +12,10 @@ from typing import Optional
 
 from app.database import get_db
 from app.models.payments import Payment, PaymentAllocation
-from app.models.invoices import Invoice, InvoiceStatus
+from app.models.invoices import Invoice
+from app.services.draft_invoices import refuse_if_draft
 from app.models.contacts import Customer
+from app.services.stripe_invoicing import refuse_payment
 from app.services.sub_customers import pays_for
 from app.services.donor_documents import invoice_name
 from app.services.terminology import said, terms_from_db
@@ -22,9 +24,9 @@ from app.services.accounting import (
     get_ar_account_id,
     get_undeposited_funds_id,
 )
-from app.services import cash_basis
 from app.services.closing_date import check_closing_date
 from app.services.undeposited_funds import refuse_inactive_deposit_account
+from app.services.stored_figures import settled
 
 router = APIRouter(prefix="/api/batch-payments", tags=["batch_payments"])
 
@@ -130,6 +132,7 @@ def create_batch_payment(data: BatchPaymentCreate, db: Session = Depends(get_db)
                 raise HTTPException(
                     status_code=404, detail=f"Invoice {alloc.invoice_id} not found"
                 )
+            refuse_if_draft(db, invoice)
             # Each line's payment is recorded for its customer_id, so the
             # invoice must be that customer's (#189). The batch is one commit:
             # a refused line writes nothing for any customer.
@@ -143,6 +146,7 @@ def create_batch_payment(data: BatchPaymentCreate, db: Session = Depends(get_db)
                         customer.name,
                     ),
                 )
+            refuse_payment(db, invoice)
             inv_currency = document_currency(invoice, db)
             if inv_currency != home:
                 raise HTTPException(
@@ -176,8 +180,7 @@ def create_batch_payment(data: BatchPaymentCreate, db: Session = Depends(get_db)
                 )
             )
             applied_home.append((invoice, Decimal(str(alloc.amount))))
-            invoice.amount_paid += Decimal(str(alloc.amount))
-            invoice.balance_due -= Decimal(str(alloc.amount))
+            settled(db, invoice)
             if invoice.balance_due < 0:
                 raise HTTPException(
                     status_code=409,
@@ -187,10 +190,6 @@ def create_batch_payment(data: BatchPaymentCreate, db: Session = Depends(get_db)
                         invoice.invoice_number,
                     ),
                 )
-            if invoice.balance_due <= 0:
-                invoice.status = InvoiceStatus.PAID
-            else:
-                invoice.status = InvoiceStatus.PARTIAL
 
         # Journal entry
         deposit_id = data.deposit_to_account_id or get_undeposited_funds_id(db)
@@ -209,14 +208,6 @@ def create_batch_payment(data: BatchPaymentCreate, db: Session = Depends(get_db)
                     "description": f"Batch payment from {customer.name}",
                 },
             ]
-            # the cash-basis reading of the payment (#483)
-            journal_lines += cash_basis.customer_payment_cash_lines(
-                db,
-                ar_id,
-                applied_home,
-                Decimal("0"),
-                f"Batch payment from {customer.name}",
-            )
             txn = create_journal_entry(
                 db,
                 txn_date,

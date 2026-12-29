@@ -164,7 +164,7 @@ def test_hold_ui_uses_the_apps_dialog_and_theme_classes():
     bills_js = (JS / "bills.js").read_text(encoding="utf-8")
     start = bills_js.index("isHeld(b) {")
     hold = bills_js[start : bills_js.index("async afterHold(id, turn) {")]
-    assert "prompt(" not in hold
+    assert "prompt(" not in hold and "askText(" not in hold
     assert '<label for="bill-hold-reason">Reason (optional)</label>' in hold
     assert '<input id="bill-hold-reason" name="reason" maxlength="500"' in hold
     assert 'onclick="BillsPage.view(${bill.id})">Cancel</button>' in hold
@@ -475,7 +475,7 @@ def test_the_migration_is_the_head_on_budgets_by_period():
 
     script = ScriptDirectory.from_config(_cfg("sqlite://"))
     assert script.get_revision(REVISION).down_revision == BELOW
-    assert script.get_heads() == ["d94b7c2e1755"]  # tokens read tax forms (#1755)
+    assert len(script.get_heads()) == 1  # one chain; test_migration_chain_770 walks it
 
 
 def test_the_migration_on_a_sqlite_file(tmp_path):

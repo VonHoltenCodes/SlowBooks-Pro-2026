@@ -90,6 +90,7 @@ from app.services.migration_common import (
 )
 from app.services.safe_errors import DataProblem
 from app.services.two_tense import TwoTense, as_done
+from app.services.stored_figures import settled
 
 LABEL = "QuickBooks Online export"
 SOURCE_TYPE = "qbo_export_import"
@@ -2127,8 +2128,6 @@ def _import_carried(db: Session, plan: dict) -> tuple[int, int]:
             tax_rate=Decimal("0"),
             tax_amount=Decimal("0"),
             total=total,
-            amount_paid=Decimal("0"),
-            balance_due=total,
             notes=(
                 "Carried over from QuickBooks Online's A/R Aging Detail report: "
                 + (
@@ -2189,8 +2188,7 @@ def _import_carried(db: Session, plan: dict) -> tuple[int, int]:
                     payment_id=payment.id, invoice_id=invoice.id, amount=paid
                 )
             )
-            invoice.amount_paid = paid
-            invoice.balance_due = amount
+            settled(db, invoice)
             payment_posting(payment, who, paid, "Paid part carried over")
     for spec in plan["payments"]:
         who = customer(spec["customer"])
@@ -3347,8 +3345,6 @@ def _import_carried_payables(db: Session, plan: dict) -> tuple[int, int, int]:
             tax_rate=Decimal("0"),
             tax_amount=Decimal("0"),
             total=total,
-            amount_paid=paid,
-            balance_due=amount,
             notes=(
                 f"{_AP_CARRIED}: "
                 + (
@@ -3400,6 +3396,7 @@ def _import_carried_payables(db: Session, plan: dict) -> tuple[int, int, int]:
                     bill_payment_id=payment.id, bill_id=bill.id, amount=paid
                 )
             )
+            settled(db, bill)
     for spec in plan["credits"]:
         who = vendor(spec["vendor"])
         amount = -spec["open"]
@@ -3412,8 +3409,6 @@ def _import_carried_payables(db: Session, plan: dict) -> tuple[int, int, int]:
             tax_rate=Decimal("0"),
             tax_amount=Decimal("0"),
             total=amount,
-            amount_applied=Decimal("0"),
-            balance_remaining=amount,
             notes=(
                 f"{_AP_CARRIED}: "
                 + (
@@ -4212,10 +4207,6 @@ def run_import(db: Session, bundle: dict) -> dict:
         except Exception:
             db.rollback()
             raise
-        # the payments it created get their cash-basis lines now (#483)
-        from app.services.cash_basis import backfill_after_import
-
-        backfill_after_import(db)
     else:
         customers = vendors = employees = 0
     result["imported_customers"] = customers

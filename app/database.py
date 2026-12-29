@@ -46,7 +46,11 @@ def _pool_size(default: int = THREAD_POOL_SIZE) -> int:
 
 def engine_kwargs(url: str) -> dict:
     """The create_engine keyword arguments for a database URL (#959)."""
-    kwargs = dict(pool_pre_ping=True)
+    # hide_parameters: a database error names its statement and not the
+    # values it was run with. Those are the books' own rows (a bank
+    # transaction's payee, an employee's pay), and the error's text goes to
+    # the log, whose tail a person can send to support.
+    kwargs = dict(pool_pre_ping=True, hide_parameters=True)
     if not url.startswith("sqlite"):
         kwargs.update(
             pool_size=_pool_size(),

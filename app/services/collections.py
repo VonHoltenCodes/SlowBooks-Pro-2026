@@ -41,6 +41,10 @@ The rules, in one place:
   (``customer_statements``), the month taken from today's local date, so a
   statement sent on the evening of the 31st is that month's, whatever the
   clock reads in UTC.
+* A kind paused under Automatic Emails (#1680, app/services/email_pause.py)
+  is asked about before each email of a run: the automatic run does nothing
+  and does not claim the day, a run someone presses is refused with the
+  reason, and a run under way stops. Remind now, one invoice by hand, goes.
 """
 
 import html
@@ -62,7 +66,7 @@ from app.models.collections import (
 from app.models.contacts import Customer
 from app.models.credit_memos import CreditMemo, CreditMemoStatus
 from app.models.email_log import EmailLog
-from app.models.invoices import Invoice, InvoiceStatus
+from app.models.invoices import INVOICE_NOT_POSTED, Invoice, InvoiceStatus
 from app.models.payments import Payment
 from app.models.settings import Settings
 from app.services.contacts import send_addresses, send_to
@@ -70,6 +74,13 @@ from app.services.donor_documents import (
     document_label,
     invoice_doc_kind,
     invoice_name,
+)
+from app.services.email_pause import (
+    REMINDERS,
+    STATEMENTS,
+    EmailPaused,
+    is_paused,
+    stopped_line,
 )
 from app.services.email_service import send_email
 from app.services.local_templates import LocalTemplateError
@@ -539,6 +550,7 @@ def preview_reminders(db: Session, invoice_ids=None) -> dict:
 
     return {
         "as_of_date": today.isoformat(),
+        "paused": is_paused(db, REMINDERS),
         "items": [
             {
                 "invoice_id": s["invoice"].id,
@@ -777,7 +789,10 @@ def run_reminders(
 ) -> dict:
     """Send every reminder due today (see plan_reminders) and report the
     counts. Raises EmailNotSetUp when something would send and mail is not
-    set up. A reminder another window claimed first counts as skipped."""
+    set up, EmailPaused when a run someone pressed finds reminders paused.
+    A reminder another window claimed first counts as skipped."""
+    if trigger != "auto" and is_paused(db, REMINDERS):
+        raise EmailPaused(REMINDERS)
     _release_stale(db, InvoiceReminder)
     today = date.today()
     settings = get_all_settings(db)
@@ -789,7 +804,11 @@ def run_reminders(
 
     home = home_currency(db)
     sent, taken, errors, notes = 0, 0, [], []
-    for plan in sends:
+    held = 0
+    for done, plan in enumerate(sends):
+        if is_paused(db, REMINDERS):  # paused while this run was sending
+            held = len(sends) - done
+            break
         result = _send_one(db, plan, settings, words, home, trigger, admin)
         if result is None:
             sent += 1
@@ -802,11 +821,14 @@ def run_reminders(
             errors.append(result)
     from app.services.email_errors import with_notes
 
+    failed = len(errors)
+    if held:
+        errors.append(stopped_line(REMINDERS))
     return with_notes(
         {
             "sent": sent,
-            "failed": len(errors),
-            "skipped": len(skipped) + taken,
+            "failed": failed,
+            "skipped": len(skipped) + taken + held,
             "taken": taken,
             "errors": errors,
             "ran_on": today.isoformat(),
@@ -845,10 +867,13 @@ def _claim_day(db: Session, today: date) -> bool:
 def run_if_due(db: Session, today: date) -> dict:
     """The once-a-day automatic run. The date is claimed before sending so
     a crash does not retry on every page load, but not when mail is not
-    set up, so the run happens the day it is."""
+    set up, nor while reminders are paused, so the run happens the day it
+    is, or the day they are resumed."""
     settings = get_all_settings(db)
     if settings.get("invoice_reminders_auto") != "true":
         return {"ran": False, "reason": "off"}
+    if is_paused(db, REMINDERS):
+        return {"ran": False, "reason": "paused"}
     if settings.get(LAST_RUN_KEY) == today.isoformat():
         return {"ran": False, "reason": "already_today"}
     sends, _ = plan_reminders(db, today, settings=settings)
@@ -1028,6 +1053,41 @@ def invoice_rows(
 
 
 # ---------------------------------------------------------------------------
+# Collection letters
+# ---------------------------------------------------------------------------
+
+LETTER_DAYS = {"30": 30, "60": 60, "90": 90}
+
+
+def letter_invoices(
+    db: Session, today: date, min_days: int, customer_ids=None
+) -> dict[int, list[Invoice]]:
+    """customer id -> the invoices its letter lists: sent, owing and at
+    least `min_days` overdue. The letters (Reports) and the Automatic Emails
+    page read the one list. Grouped by the customer the invoice is billed
+    to: a parent's letter lists the invoices of the sub-customers billed
+    with it (#638). A draft was never sent, so it can't be overdue."""
+    q = (
+        db.query(Invoice)
+        .filter(Invoice.status.in_([InvoiceStatus.SENT, InvoiceStatus.PARTIAL]))
+        .filter(Invoice.balance_due > 0)
+        .filter(Invoice.due_date <= today - timedelta(days=min_days))
+    )
+    if customer_ids:
+        # a parent picked covers the sub-customers billed with it (#638)
+        wanted = set(customer_ids)
+        for cid in customer_ids:
+            wanted.update(s.id for s in billed_subs(db, cid))
+        q = q.filter(Invoice.customer_id.in_(wanted))
+    invoices = q.all()
+    owners = billed_to(db, {inv.customer_id for inv in invoices})
+    by_customer: dict[int, list[Invoice]] = {}
+    for inv in invoices:
+        by_customer.setdefault(owners[inv.customer_id], []).append(inv)
+    return by_customer
+
+
+# ---------------------------------------------------------------------------
 # Monthly statements
 # ---------------------------------------------------------------------------
 
@@ -1053,16 +1113,20 @@ def _month_rows(db: Session, period: str) -> dict:
     }
 
 
-def statement_candidates(db: Session, today: date) -> list[dict]:
+def statement_candidates(db: Session, today: date, release: bool = True) -> list[dict]:
     """Customers on monthly statements who owe something or had activity in
     the last month, with whether this month's statement has gone. What a
     customer owes, and its activity, take in the sub-customers billed with
     it: a property whose tenants owe is on the list though it owes nothing
-    of its own."""
-    _release_stale(db, CustomerStatement)
+    of its own. `release` False leaves a send that never finished as it is,
+    for a page that only looks."""
+    if release:
+        _release_stale(db, CustomerStatement)
     since = today - timedelta(days=STATEMENT_ACTIVITY_DAYS)
     recent = (
-        _active_ids(db, Invoice, since, today, Invoice.status != InvoiceStatus.VOID)
+        _active_ids(
+            db, Invoice, since, today, Invoice.status.notin_(INVOICE_NOT_POSTED)
+        )
         | _active_ids(
             db,
             Payment,
@@ -1131,6 +1195,7 @@ def statements_due(db: Session) -> dict:
     )
     return {
         "as_of_date": today.isoformat(),
+        "paused": is_paused(db, STATEMENTS),
         "items": [{k: c[k] for k in keys} for c in statement_candidates(db, today)],
     }
 
@@ -1194,7 +1259,10 @@ def _claim_statement(db: Session, cand: dict, period: str, force: bool):
 def run_statements(db: Session, force: bool = False, admin: bool = False) -> dict:
     """Email each customer's statement PDF as of today. `force` also resends
     to those who already had one this month; a customer with no email is
-    never sent. A statement another window is sending counts as skipped."""
+    never sent. A statement another window is sending counts as skipped.
+    Raises EmailPaused while monthly statements are paused."""
+    if is_paused(db, STATEMENTS):
+        raise EmailPaused(STATEMENTS)
     from app.routes.reports.receivables import statement_activity
 
     today = date.today()
@@ -1213,7 +1281,11 @@ def run_statements(db: Session, force: bool = False, admin: bool = False) -> dic
         raise EmailNotSetUp("statements")
     company_name = settings.get("company_name", "") or ""
     sent = failed = 0
-    for c in todo:
+    for done, c in enumerate(todo):
+        if is_paused(db, STATEMENTS):  # paused while this run was sending
+            skipped += len(todo) - done
+            errors.append(stopped_line(STATEMENTS))
+            break
         customer = c["customer"]
         row = _claim_statement(db, c, period, force)
         if row is None:

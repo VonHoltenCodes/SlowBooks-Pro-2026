@@ -4,7 +4,7 @@
 empty one. Tested the way the other startup checks are, on the helper the
 lifespan calls."""
 
-from app.main import _seed_payment_terms
+from app.services.company_startup import _seed_payment_terms
 from app.models.payment_terms import PaymentTerm
 from app.services import payment_terms as parser
 
@@ -27,5 +27,7 @@ def test_the_lifespan_calls_the_seed():
     import inspect
 
     import app.main as main
+    from app.services import company_startup
 
-    assert "_seed_payment_terms(_db)" in inspect.getsource(main.lifespan)
+    assert "company_startup.run(SessionLocal)" in inspect.getsource(main.lifespan)
+    assert _seed_payment_terms in [job for _, job in company_startup.PASSES]

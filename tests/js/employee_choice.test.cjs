@@ -33,6 +33,8 @@ function iif(role) {
         API: { responseError: async () => 'failed' },
         fetch: async () => ({ ok: true, json: async () => ({ dry_run: true, detected: 'time', time_entries: 1, errors: [], warnings: [] }) }),
     };
+    // the page's own uploads go through API.fetch, which is fetch() here
+    if (ctx.API && !ctx.API.fetch) ctx.API.fetch = (...a) => ctx.fetch(...a);
     vm.createContext(ctx);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../../app/static/js/hint.js'), 'utf8'), ctx);  // hint(), hintList() (#977)
     vm.runInContext(read('app/static/js/iif.js') + '\nthis.IIFPage = IIFPage;', ctx);
@@ -101,6 +103,8 @@ function migrate() {
         $, escapeHtml, toast() {},
         API: { get: async () => [], responseError: async () => 'failed' },
     };
+    // the page's own uploads go through API.fetch, which is fetch() here
+    if (ctx.API && !ctx.API.fetch) ctx.API.fetch = (...a) => ctx.fetch(...a);
     vm.createContext(ctx);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../../app/static/js/hint.js'), 'utf8'), ctx);  // hint(), hintList() (#977)
     vm.runInContext(read('app/static/js/migration.js') + '\nthis.MigrationPage = MigrationPage;', ctx);

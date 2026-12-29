@@ -9,7 +9,12 @@ actual sales tax deposited straight to Checking.
 """
 
 from decimal import Decimal
+import pytest
+
 from pathlib import Path
+
+# every figure stored is its definition at the end of each test (#1843)
+pytestmark = pytest.mark.usefixtures("figures_agree")
 
 FIXTURE = (
     Path(__file__).parent / "fixtures" / "qb_transaction_detail_sales_receipts.csv"

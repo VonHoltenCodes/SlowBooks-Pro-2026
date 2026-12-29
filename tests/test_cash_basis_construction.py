@@ -2,8 +2,7 @@
 cash basis*): retainage held on a sub's bill or an owner's pay application
 is not expense or income until the release is paid, and then lands on the
 held document's own accounts, jobs and cost codes, not on 6990 / 4950; an
-owner deposit is income when applied, not when received; and the start-up
-backfill gives an existing book the same cash lines as fresh postings.
+owner deposit is income when applied, not when received.
 
 The owner figures: pay
 applications billing 157,711.89 / 140,002.49 / 103,631.89 at 10% retainage
@@ -14,10 +13,12 @@ the first two) and 1150 showed as a cash asset.
 
 from decimal import Decimal
 
+import pytest
+
 from app.models.transactions import (
     BASIS_CASH,
     LEDGER_BASIS_OPTION,
-    READ_ALL,
+    READ_CASH,
     TransactionLine,
 )
 from app.services import cash_basis
@@ -30,8 +31,10 @@ from tests.test_cash_basis import (
     _each_entry_balances_on_every_basis,
     _payment,
     _pl,
-    _strip_cash_lines,
 )
+
+# every figure stored is its definition at the end of each test (#1843)
+pytestmark = pytest.mark.usefixtures("figures_agree")
 
 D = Decimal
 
@@ -234,7 +237,7 @@ def _cash_lines(db_session):
     rows = (
         db_session.query(TransactionLine)
         .filter(TransactionLine.basis == BASIS_CASH)
-        .execution_options(**{LEDGER_BASIS_OPTION: READ_ALL})
+        .execution_options(**{LEDGER_BASIS_OPTION: READ_CASH})
         .all()
     )
     return sorted(
@@ -293,7 +296,7 @@ def test_paying_a_sub_retainage_release_recognizes_the_held_expense_on_the_job(
             TransactionLine.basis == BASIS_CASH,
             TransactionLine.recognizes_bill_id.isnot(None),
         )
-        .execution_options(**{LEDGER_BASIS_OPTION: READ_ALL})
+        .execution_options(**{LEDGER_BASIS_OPTION: READ_CASH})
         .all()
     )
     by_code = {}
@@ -454,38 +457,3 @@ def test_a_deposit_is_a_liability_on_the_cash_basis_until_applied(
     july, bs_july, _ = _assert_cash_invariant(client, "2026-07-01", "2026-07-31")
     assert _bs_amount(bs_july, "2210") == 0
     assert D("0") < _income(july) < D("20000.00")
-
-
-# ---------------------------------------------------------------------------
-# the backfill writes what fresh postings write
-# ---------------------------------------------------------------------------
-
-
-def test_the_backfill_gives_the_construction_book_the_same_cash_lines(
-    client, db_session, seed_accounts, seed_customer
-):
-    job, _invoices = _owner_side(client, db_session, seed_customer.id)
-    _sub_side(client, seed_accounts, job["id"])
-    fresh = _cash_lines(db_session)
-    reports = [
-        _pl(client, "2026-01-01", "2026-09-30", "cash"),
-        _pl(client, "2026-10-01", "2026-12-31", "cash"),
-        _bs(client, "2026-09-30", "cash"),
-        _bs(client, "2026-12-31", "cash"),
-    ]
-
-    _strip_cash_lines(db_session)
-    assert _cash_lines(db_session) == []
-    done = cash_basis.backfill(db_session)
-    assert done["failed"] == 0
-    assert done["payments"] == 5 and done["bill_payments"] == 5
-
-    assert _cash_lines(db_session) == fresh
-    assert [
-        _pl(client, "2026-01-01", "2026-09-30", "cash"),
-        _pl(client, "2026-10-01", "2026-12-31", "cash"),
-        _bs(client, "2026-09-30", "cash"),
-        _bs(client, "2026-12-31", "cash"),
-    ] == reports
-    assert not cash_basis.pending_backfill(db_session)
-    _each_entry_balances_on_every_basis(db_session)

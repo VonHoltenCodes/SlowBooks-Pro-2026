@@ -2,7 +2,8 @@
  * A new chart account made from the picker that needs it, without leaving
  * the form (#485). Factored out of the register's category quick add
  * (#386): the register's quick row and + Entry form, the Account cell on
- * bill, vendor credit and purchase order lines and the expense's account
+ * bill, vendor credit and purchase order lines, the expense's account, a
+ * journal entry's lines and the account on "+ Add item" (item_quick_add.js)
  * all use it.
  *
  * An Add button beside the select opens a small panel — name, type, an
@@ -25,6 +26,8 @@
  *   change       the select's change event fires once the new account is
  *                picked, for a page that saves a pick as it is made
  *   compact      a stacked panel for a table cell, not a form grid
+ *   lines        the page's line grid, when an account made elsewhere on a
+ *                line (by "+ Add item") belongs on its pickers too: share()
  * ctx is the extra value the page passed to picker()/button() (the
  * register's own account id).
  *
@@ -203,6 +206,17 @@ const AccountQuickAdd = {
         if (next) focusFor(next, true);
         else AccountQuickAdd._focusPicker(select);
         return made;
+    },
+
+    // An account made inside a line of some page's grid, by a picker that is
+    // not that page's own: put on the page's list and its pickers.
+    share(made, inside) {
+        Object.values(AccountQuickAdd._profiles).forEach(cfg => {
+            if (!cfg.lines || !inside.closest(cfg.lines)) return;
+            const chart = cfg.chart && cfg.chart(null);
+            if (Array.isArray(chart) && !chart.some(a => a.id === made.id)) chart.push(made);
+            if (cfg.added) cfg.added(made, null, null);
+        });
     },
 
     // The purchase pickers (bill, vendor credit and purchase order lines,

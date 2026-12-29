@@ -30,7 +30,9 @@ class CheckoutSession:
 
 @dataclass
 class PaymentResult:
-    status: Literal["paid", "pending", "cancelled", "unknown"]
+    # "stripe_invoice": not a checkout; external_id names an invoice Stripe
+    # sent, to be asked about (#1692)
+    status: Literal["paid", "pending", "cancelled", "unknown", "stripe_invoice"]
     external_id: str  # idempotency key (session id / order id)
     amount: Optional[Decimal] = None  # gross amount actually captured
     invoice_id: Optional[int] = None  # set when the provider payload carries it

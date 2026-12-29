@@ -640,6 +640,69 @@ def db_session(TestSession):
 
 
 @pytest.fixture
+def figures_agree(cash_reading_agrees, db_session):
+    """At the end of the test, every figure stored on a row is the one its
+    definition gives (app/db_definitions.py, #1843), every customer's
+    statement ends on their balance, every vendor's balance is their aging's,
+    and every entry holds on the cash basis. For scenarios whose rows the
+    app itself wrote; asked for by a file with `pytestmark`."""
+    yield
+    from datetime import date
+
+    from app.services import books_check, stored_figures
+    from app.services.terminology import terms_from_db
+
+    db_session.flush()
+    db_session.expire_all()
+    off = [
+        f"{kind} {d.row.id} {d.column}: stored {d.stored}, defined {d.defined}"
+        for kind, found in stored_figures.every(db_session).items()
+        for d in found
+    ]
+    today, terms = date.today(), terms_from_db(db_session)
+    for row in (
+        books_check.check_customer_statements(db_session, today, today, terms),
+        books_check.check_vendor_aging_rows(db_session, today, today, terms),
+        books_check.check_cash_basis(db_session, date.max, terms),
+    ):
+        off += [f"{row.key}: {d['type']} {d['id']} {d['why']}" for d in row.documents]
+    assert not off, "\n".join(off)
+
+
+@pytest.fixture
+def cash_reading_agrees(db_session):
+    """At the end of the test, the cash basis the database works out
+    (sbp_cash_ledger, #1843) is the one the same rule gives worked out in
+    Python (cash_rule.py): entry by entry and so date by date, on each
+    account, class, job, cost code, cost type and function, to the cent. And
+    every entry balances on it."""
+    yield
+    from tests import cash_rule
+    from sqlalchemy import text
+
+    db_session.flush()
+    db_session.expire_all()
+    wanted, got = cash_rule.expected(db_session), cash_rule.defined(db_session)
+    off = [
+        f"entry {key[0]} {dict(zip(cash_rule.DIMENSIONS, key[1:]))}: "
+        f"expected {wanted.get(key, 0)}, defined {got.get(key, 0)}"
+        for key in sorted({*wanted, *got}, key=str)
+        if wanted.get(key, 0) != got.get(key, 0)
+    ]
+    off += [
+        f"entry {entry} is out of balance on the cash basis by {net}"
+        for entry, net in db_session.execute(
+            text(
+                "SELECT transaction_id, ROUND(SUM(debit - credit), 2) "
+                "FROM sbp_cash_ledger GROUP BY transaction_id "
+                "HAVING ABS(SUM(debit - credit)) > 0.004"
+            )
+        )
+    ]
+    assert not off, "\n".join(off)
+
+
+@pytest.fixture
 def legacy_admin_token(db_session):
     """make(label) → the secret of an admin-role API token, written to the
     database the way one made before 2.29.0 is. None are made now (#434),
@@ -835,12 +898,15 @@ def books_fixture(client, seed_accounts, db_session):
     ensure_seeded(db_session)
     db_session.commit()
     books = seed_books(client, seed_accounts)
-    # Union Payroll is the one area off until a company turns it on (#1654):
-    # on here, so the sweeps that open every page (read-only, bookkeeper,
+    # Union Payroll (#1654) and Employee Timesheets (#1805) are the areas off
+    # until a company turns them on: on here, so the sweeps that open every page (read-only, bookkeeper,
     # field names, contrast, the Fast Rack) open its page as they do every
     # other area's, rather than its "turned off" notice. The bakery has no
     # union local, so no pay is figured differently
     # (tests/test_union_pay_unchanged_1654.py).
-    r = client.put("/api/settings", json={"feature_union_payroll": "true"})
+    r = client.put(
+        "/api/settings",
+        json={"feature_union_payroll": "true", "feature_portal_timesheets": "true"},
+    )
     assert r.status_code == 200, r.text
     return books

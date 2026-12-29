@@ -10,8 +10,15 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.services.terminology import said
 from app.database import get_db
-from app.models.bills import Bill, BillStatus, BillPayment, BillPaymentAllocation
+from app.models.bills import (
+    Bill,
+    BillPayment,
+    BillPaymentAllocation,
+    BillPaymentLedgerApplication,
+    BillStatus,
+)
 from app.models.contacts import Vendor
+from app.models.transactions import TransactionLine
 from app.schemas.bills import (
     BillPaymentCreate,
     BillPaymentDiscountAdd,
@@ -28,14 +35,14 @@ from app.services.accounting import (
     get_checking_account_id,
     void_line_memo,
 )
-from app.services import cash_basis
 from app.services.check_numbers import refuse_duplicate
 from app.services.closing_date import check_closing_date
 from app.services.dimensions import require_dimensions
 from app.services import request_keys
 from app.services.audit import _actor
 from app.services.bill_holds import held_message, refuse_if_draft, refuse_if_held
-from app.services import program_holds
+from app.services.stored_figures import settled
+from app.services import ledger_applications, program_holds
 from app.schemas.common import BIGINT_MAX
 
 router = APIRouter(prefix="/api/bill-payments", tags=["bill_payments"])
@@ -48,7 +55,11 @@ def list_bill_payments(
     """`?bill_id=` lists the payments applied to one bill (its view offers
     Void on each — a paid bill's payment could not be voided on screen)."""
     q = db.query(BillPayment).options(
-        joinedload(BillPayment.vendor), selectinload(BillPayment.allocations)
+        joinedload(BillPayment.vendor),
+        selectinload(BillPayment.allocations),
+        selectinload(BillPayment.ledger_applications)
+        .joinedload(BillPaymentLedgerApplication.line)
+        .joinedload(TransactionLine.transaction),
     )
     if vendor_id:
         q = q.filter(BillPayment.vendor_id == vendor_id)
@@ -237,6 +248,9 @@ def create_bill_payment(
     alloc_total = sum(a.amount for a in data.allocations)
     if alloc_total > data.amount:
         raise HTTPException(status_code=400, detail="Allocations exceed payment amount")
+    ledger_applications.refuse_over_amount(
+        data.amount, alloc_total, data.ledger_applications
+    )
     # The early-payment discounts we took (#664) and where they post,
     # checked before anything is written.
     from app.services import early_pay_discounts
@@ -393,17 +407,12 @@ def create_bill_payment(
             )
         )
 
-        bill.amount_paid += Decimal(str(alloc_data.amount))
-        bill.balance_due -= Decimal(str(alloc_data.amount))
+        settled(db, bill)
         if bill.balance_due < 0:
             raise HTTPException(
                 status_code=409,
                 detail=f"Bill {bill.bill_number} would be over-applied",
             )
-        if bill.balance_due <= 0:
-            bill.status = BillStatus.PAID
-        else:
-            bill.status = BillStatus.PARTIAL
         if discount > 0:
             early_pay_discounts.refuse_foreign(
                 bill, bill_currency, home_currency(db), bill.bill_number, "bill"
@@ -440,7 +449,7 @@ def create_bill_payment(
         unallocated = Decimal(str(data.amount)) - Decimal(str(alloc_total))
         ap_home = sum(ap_home_debits, Decimal("0")) + to_home(unallocated, pay_rate)
         # The payment's class (#686) goes on its own lines, not the
-        # header: the cash-basis lines below keep the bills' classes.
+        # header: the cash basis keeps the bills' classes.
         journal_lines = [
             {
                 "account_id": ap_id,
@@ -471,16 +480,6 @@ def create_bill_payment(
                     "class_id": payment.class_id,
                 }
             )
-        # The cash-basis reading of this payment (#483): the bills' expense,
-        # cost and inventory lines prorated by what was applied, the
-        # remainder as unapplied cash expense, balanced on A/P.
-        journal_lines += cash_basis.bill_payment_cash_lines(
-            db,
-            ap_id,
-            applied_bills,
-            to_home(unallocated, pay_rate),
-            f"Bill payment to {vendor.name}",
-        )
         txn = create_journal_entry(
             db,
             data.date,
@@ -492,6 +491,8 @@ def create_bill_payment(
         payment.transaction_id = txn.id
 
     db.flush()
+    # and the journal lines it settles (#1288): nothing more posts
+    ledger_applications.apply(db, payment, data.ledger_applications)
     db.refresh(payment)
     # a Sub paid without an unconditional waiver on file: its other open
     # bills on the job wait for it, in a company that lets SlowBooks Pro
@@ -685,7 +686,8 @@ def void_bill_payment(bill_payment_id: int, db: Session = Depends(get_db)):
     Mirror of /api/payments/{id}/void for the AP side. Posts a reversing
     journal entry dated to the original payment, walks each allocation,
     and restores the bill's amount_paid / balance_due / status to its
-    pre-payment values.
+    pre-payment values. The journal lines it settled (#1288) open again with
+    it: an application counts while its payment stands.
     """
     # Row-lock the payment so two concurrent voids can't both pass the
     # is_voided guard and post duplicate reversing JEs.
@@ -719,6 +721,7 @@ def void_bill_payment(bill_payment_id: int, db: Session = Depends(get_db)):
                 "description": void_line_memo(ol.description),
                 "class_id": ol.class_id,
                 "job_id": ol.job_id,
+                "customer_id": ol.customer_id,
                 "cost_code_id": ol.cost_code_id,
                 "cost_type": ol.cost_type,
                 "function": ol.function,
@@ -756,22 +759,20 @@ def void_bill_payment(bill_payment_id: int, db: Session = Depends(get_db)):
 
     void_vendor_discounts(db, payment)
 
-    # Reverse allocations. Lock each bill row so a concurrent create or
-    # second void can't race the read-modify-write of amount_paid /
-    # balance_due / status.
-    for alloc in payment.allocations:
-        bill = db.query(Bill).filter(Bill.id == alloc.bill_id).with_for_update().first()
-        if bill:
-            bill.amount_paid -= alloc.amount
-            bill.balance_due += alloc.amount
-            if bill.balance_due >= bill.total:
-                bill.status = BillStatus.UNPAID
-            elif bill.amount_paid > 0:
-                bill.status = BillStatus.PARTIAL
-            else:
-                bill.status = BillStatus.UNPAID
-
+    # The bills it paid are owed again. Each is locked first, so a payment
+    # being entered on one at the same moment waits and reads what this left.
+    bills = [
+        bill
+        for alloc in payment.allocations
+        if (
+            bill := db.query(Bill)
+            .filter(Bill.id == alloc.bill_id)
+            .with_for_update()
+            .first()
+        )
+    ]
     payment.is_voided = True
+    settled(db, *bills)
     db.commit()
     db.refresh(payment)
     resp = _validated(db, payment)

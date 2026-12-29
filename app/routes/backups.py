@@ -334,11 +334,14 @@ def restore(data: RestoreRequest, request: Request, db: Session = Depends(get_db
     # The restoring administrator is signed out here, so the page's reload
     # lands on the sign-in screen.
     _sign_out_here(request)
-    # #778: the start-up's cash-basis catch-up for the restored file (the
-    # backfill, then the retainage pass a backup from before 2.31.14 has not
-    # had), so it reads right without a restart. It never fails the restore.
-    from app.services.cash_basis import catch_up_after_restore
+    # The start-up's pass over closed periods, for the restored file, so it
+    # reads right on the cash basis without a restart (#1843). It never fails
+    # the restore.
+    from app.services import realign
+    from app.services.cash_filing import catch_up_after_restore
 
+    # a backup an older version made: its stored figures, as at an upgrade
+    realign.after_restore(db)
     catch_up_after_restore(db)
     # The books now carry the backup's company name. The company list (the
     # picker) kept the name from before the restore, so a backup made before
@@ -499,6 +502,7 @@ def _put_back(
     ended; the books keep this company's id (company_id)."""
     back = restore_backup(db, safety_name)
     if back.get("success"):
+        backup_service.bring_restored_books_up_to_date()
         backup_service.put_back_backup_records(records, _actor(db))
         return
     logger.error("Could not put the books back from %s", safety_name)

@@ -44,6 +44,8 @@ from app.models.items import (
 from app.models.accounts import Account, AccountType
 from app.models.transactions import TransactionLine
 from app.services.accounting import _q, create_journal_entry, quantize_to
+from app.services import whole_quantities
+from app.services.stored_figures import settled
 
 logger = logging.getLogger(__name__)
 
@@ -217,10 +219,17 @@ def _append_movement(
     reverses_movement_id: Optional[int] = None,
     sale_ahead: bool = False,
 ) -> InventoryMovement:
-    """Write one movement row and update the denormalized Item cache.
+    """Write one movement row, and the average cost it leaves. The item's
+    quantity on hand is moved by the database (app/db_triggers.py); the
+    average depends on the order of the movements, so it is worked out here.
 
     Caller is responsible for posting any corresponding journal entries.
     """
+    # the backstop for whole-only items (#1885): a fraction no check let
+    # through is refused here, a void or reversal of an older one is not
+    whole_quantities.refuse_fractional_movement(
+        db, item, quantity, movement_type, reverses_movement_id
+    )
     # Update running balances BEFORE writing the row so balance_* reflects
     # the post-movement state (standard ledger convention). The average is
     # _pool_after's; the residue it reports is _append_at_cost's to post,
@@ -231,7 +240,6 @@ def _append_movement(
         old_qty, old_avg, quantity, unit_cost, sale_ahead=sale_ahead
     )
 
-    item.quantity_on_hand = new_qty
     item.avg_cost = new_avg
 
     mv = InventoryMovement(
@@ -248,7 +256,7 @@ def _append_movement(
         reverses_movement_id=reverses_movement_id,
     )
     db.add(mv)
-    db.flush()
+    settled(db, item)
     return mv
 
 

@@ -35,8 +35,12 @@ from app.services.payroll_documents import (
     employer_block_from,
 )
 from app.services.settings_service import get_all_settings
-from app.services.tax_forms.form_940 import compute_940
-from app.services.tax_forms.form_941 import compute_941, without_line_1
+from app.services.tax_forms.form_940 import compute_940, without_lines_4_to_6
+from app.services.tax_forms.form_941 import (
+    compute_941,
+    without_line_1,
+    without_months,
+)
 from app.services.tax_forms.w2_w3 import compute_w2, compute_w3
 from app.services.w2_box12 import without_box12
 
@@ -191,8 +195,89 @@ def _line_1_since(figures: dict) -> str:
         "SlowBooks Pro counts line 1 differently now: employees on the payroll "
         "for the pay period that includes the 12th of the quarter's last month, "
         f"which is {now}. It was generated with everyone paid in the quarter, "
-        f"which is {then}. No tax on the form changes."
+        f"which is {then}."
     )
+
+
+def _line_2_since(then: dict, now: dict) -> str:
+    """What a 941 says now that line 2 leaves out the employees' pre-tax
+    deductions, as W-2 box 1 does."""
+    return (
+        "SlowBooks Pro figures line 2 differently now: the wages in box 1 of the "
+        f"W-2s, which is ${now['total_wages']:,.2f}. It was generated with "
+        "employees' pre-tax deductions, such as 401(k) deferrals, still in line "
+        f"2, which is ${then['total_wages']:,.2f}. If it was filed, check whether "
+        "a corrected form is needed."
+    )
+
+
+def _lines_3_4_since(then: dict, now: dict) -> str:
+    """What a 940 says now that lines 3 and 4 have what the employer paid
+    into employees' benefits."""
+    paid = now["total_payments"] - then["total_payments"]
+    return (
+        "Lines 3 and 4 now also have what the company paid into employees' "
+        f"benefits, such as a 401(k) match: ${paid:,.2f} on each, which the form "
+        "was generated without. The taxable wages and the tax are the same."
+    )
+
+
+def _lines_4_to_6_since(now: dict) -> str:
+    """What a 940 says now that lines 4 and 5 are figured apart. Empty when
+    both are zero, as the form then reads as it did."""
+    if not now["exempt_payments"]:
+        return ""
+    return (
+        "The form now has lines 4, 5 and 6 apart and names the boxes to check on "
+        "line 4. It was generated with lines 4 and 5 as one figure on line 4: "
+        f"re-figured today, line 4 is ${now['line_4_exempt_payments']:,.2f} and "
+        f"line 5 is ${now['line_5_over_wage_base']:,.2f}. No tax on the form "
+        "changes."
+    )
+
+
+def _generated_without(doc_type: str, form: str, figures: dict, before: dict) -> list:
+    """Today's figures as earlier releases had them, newest first: each with
+    what the form has gained since left out, and the sentence that says so.
+    `before` is the form with its lines figured as the releases before it
+    figured them; the same as `figures` when these books show no difference."""
+    if doc_type == "941":
+        out = []
+        since = ""
+        if before != figures:
+            since = _line_2_since(before, figures)
+            out.append((before, since))
+        no_months = without_months(before)
+        months = (
+            "The form now also lists the tax by month (line 16), which it was "
+            "generated without. No tax on the form changes."
+        )
+        line_1 = _line_1_since(figures)
+        return out + [
+            (no_months, f"{since} {months}".strip()),
+            (
+                without_line_1(no_months),
+                " ".join(said for said in (since, line_1, months) if said),
+            ),
+        ]
+    if doc_type == "940":
+        one_line = without_lines_4_to_6(figures)
+        lines = _lines_4_to_6_since(figures)
+        out = [(one_line, lines)]
+        if before != one_line:
+            out.append((before, f"{_lines_3_4_since(before, figures)} {lines}"))
+        return out
+    no_box12 = without_box12(figures)
+    if no_box12 is None:
+        return []
+    return [
+        (
+            no_box12,
+            f"Re-figured today the {form} also has box 12 amounts, from the W-2 "
+            "box 12 codes on the benefit codes, which it was generated without. "
+            "If it was filed, check whether a corrected form is needed.",
+        )
+    ]
 
 
 def recheck(db: Session, audit: DocumentAudit) -> dict:
@@ -240,13 +325,26 @@ def recheck(db: Session, audit: DocumentAudit) -> dict:
     # A W-2 or W-3 generated without boxes 12 and 13 (#1728: before benefit
     # codes had a box 12 code) matches with those boxes left out: the pay
     # runs behind it did not move, and the sentence says what is new.
-    # A 941 generated before line 1 had its own count (#1752) matches the
-    # same way, with that count left out.
-    without_new = without_line_1 if audit.doc_type == "941" else without_box12
-    earlier = None if matches else without_new(figures)
-    added_since = False
-    if earlier and form_content_hash(company, earlier) == audit.content_hash:
-        matches = added_since = True
+    # A 941 generated before it had the tax by month (#1753), or before line
+    # 1 had its own count (#1752), matches the same way, with them left out.
+    # So does one generated before line 2 followed box 1 of the W-2, and a
+    # 940 generated before lines 3 and 4 had the employer's benefit payments,
+    # or before lines 4 and 5 were figured apart.
+    earlier = []
+    if not matches:
+        before = figures
+        if audit.doc_type == "941":
+            before = compute_941(
+                db, parsed["year"], parsed["quarter"], pretax_on_line_2=True
+            )
+        elif audit.doc_type == "940":
+            before = compute_940(db, parsed["year"], employer_paid=False)
+        earlier = _generated_without(audit.doc_type, form, figures, before)
+    since = ""  # what the form has now that it was generated without
+    for then, sentence in earlier:
+        if form_content_hash(company, then) == audit.content_hash:
+            matches, since = True, sentence
+            break
     # A form generated before 2.29.0 was figured the earlier way (each
     # paycheck's gross toward the wage bases, one state line, the 2026
     # Social Security base for every year). Figured that way from today's
@@ -266,8 +364,11 @@ def recheck(db: Session, audit: DocumentAudit) -> dict:
             if form_content_hash(block, figures) == audit.content_hash:
                 employer_then = block
                 break
-            if earlier and form_content_hash(block, earlier) == audit.content_hash:
-                employer_then, added_since = block, True
+            for then, sentence in earlier:
+                if form_content_hash(block, then) == audit.content_hash:
+                    employer_then, since = block, sentence
+                    break
+            if employer_then is not None:
                 break
             if form_content_hash(block, legacy) == audit.content_hash:
                 employer_then, figured_then = block, True
@@ -286,14 +387,6 @@ def recheck(db: Session, audit: DocumentAudit) -> dict:
         "out differently. If it was filed, check whether a corrected form is "
         "needed."
     )
-    if audit.doc_type == "941":
-        since = _line_1_since(figures)
-    else:
-        since = (
-            f"Re-figured today the {form} also has box 12 amounts, from the W-2 "
-            "box 12 codes on the benefit codes, which it was generated without. "
-            "If it was filed, check whether a corrected form is needed."
-        )
     if employer_then is not None:
         fields = _changed_employer_fields(employer_then, company)
         out["message"] = (
@@ -302,14 +395,14 @@ def recheck(db: Session, audit: DocumentAudit) -> dict:
         )
         if figured_then:
             out["message"] += " " + figured_differently
-        elif added_since and since:
+        elif since:
             out["message"] += " " + since
     elif figured_then:
         out["message"] = (
             f"Matches the books: the pay runs behind the {form} for {subject} are "
             f"as they were when it was generated{by}. " + figured_differently
         )
-    elif added_since and since:
+    elif since:
         out["message"] = (
             f"Matches the books: the pay runs behind the {form} for {subject} are "
             f"as they were when it was generated{by}. " + since
@@ -322,9 +415,11 @@ def recheck(db: Session, audit: DocumentAudit) -> dict:
     else:
         letters = (
             ", or a benefit code's W-2 box 12 code,"
-            if earlier and audit.doc_type != "941"
+            if earlier and audit.doc_type in ("w2", "w3")
             else ""
         )
+        if audit.doc_type == "940" and figures["line_4_boxes"]:
+            letters = ", or a benefit code's name or settings,"
         out["message"] = (
             f"No longer matches: re-figured today, the {form} for {subject} comes "
             f"out differently from when it was generated{by} — the pay runs "

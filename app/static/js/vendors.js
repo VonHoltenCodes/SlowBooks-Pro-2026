@@ -3,6 +3,29 @@
  * share their layout on purpose.
  */
 const VendorsPage = {
+    // The 1099-MISC boxes by the IRS's own names, which read the same in
+    // every company type, as they do on the form's PDF.
+    MISC_BOXES: [
+        ['1', 'Rents'],
+        ['2', 'Royalties'],
+        ['3', 'Other Income'], // literal face
+        ['5', 'Fishing Boat Proceeds'],
+        ['6', 'Medical and Health Care Payments'],
+        ['8', 'Substitute Payments in Lieu of Dividends or Interest'],
+        ['9', 'Crop Insurance Proceeds'],
+        ['10', 'Gross Proceeds Paid to an Attorney'],
+        ['11', 'Fish Purchased for Resale'],
+        ['12', 'Section 409A Deferrals'],
+        ['15', 'Nonqualified Deferred Compensation'],
+    ],
+
+    // A vendor with no box stored files in Box 1, so blank shows as Box 1.
+    miscBoxOptions(stored) {
+        const box = stored || '1';
+        return VendorsPage.MISC_BOXES.map(([value, name]) =>
+            `<option value="${value}" ${value === box ? 'selected' : ''}>${value} — ${name}</option>`).join('');
+    },
+
     async render() {
         const vendors = await API.get(`/vendors${ActiveLists.query('vendors')}`);
         ActiveLists.remember('vendors', vendors);
@@ -163,6 +186,7 @@ const VendorsPage = {
                     <div style="font-size:22px;font-weight:700;color:${balance > 0 ? 'var(--text-danger)' : (balance < 0 ? 'var(--text-success)' : 'var(--text-primary)')}">
                         ${formatCurrency(Math.abs(balance))}
                     </div>
+                    ${datedAheadHtml(balance, vendor.balance_today)}
                     <div style="margin-top:8px">
                         <button class="btn btn-sm btn-primary" data-write onclick="closeModal({ keepAddress: true });BillsPage._startVendor=${id};BillsPage.showForm()">Enter Bill</button>
                         <button class="btn btn-sm btn-secondary" data-write onclick="closeModal({ keepAddress: true });BillsPage.showPayForm(${id})">Pay Bills</button>
@@ -376,7 +400,7 @@ const VendorsPage = {
         let v = { name:'', company:'', email:'', phone:'', fax:'', website:'',
             address1:'', address2:'', city:'', state:'', zip:'', country:'US',
             terms:'Net 30', tax_id:'', account_number:'', default_expense_account_id:'',
-            is_1099_vendor:false, vendor_1099_type:'', w9_on_file:false,
+            is_1099_vendor:false, vendor_1099_type:'', vendor_1099_misc_box:'', w9_on_file:false,
             vendor_type:'', license_number:'', coi_carrier:'', coi_policy_number:'', coi_expires:'',
             notes:'' };
         if (id) v = await API.get(`/vendors/${id}`);
@@ -446,15 +470,19 @@ const VendorsPage = {
                             <option value="true" ${v.is_1099_vendor ? 'selected' : ''}>Yes</option>
                         </select></div>
                     <div class="form-group"><label>1099 Type</label>
-                        <select name="vendor_1099_type" ${v.is_1099_vendor ? '' : 'disabled'} title="Set 1099 Vendor to Yes to choose a type">
+                        <select name="vendor_1099_type" ${v.is_1099_vendor ? '' : 'disabled'} onchange="VendorsPage.toggle1099MiscBox(this)" title="Set 1099 Vendor to Yes to choose a type">
                             <option value="" ${!v.vendor_1099_type ? 'selected' : ''}>-- None --</option>
                             <option value="NEC" ${v.vendor_1099_type==='NEC' ? 'selected' : ''}>NEC (Non-Employee Comp)</option>
                             <option value="MISC" ${v.vendor_1099_type==='MISC' ? 'selected' : ''}>MISC</option>
                             <option value="INT" ${v.vendor_1099_type==='INT' ? 'selected' : ''}>INT (Interest)</option>
                             <option value="DIV" ${v.vendor_1099_type==='DIV' ? 'selected' : ''}>DIV (Dividends)</option>
                         </select></div>
+                    <div class="form-group" id="vendor-1099-misc-box-group" style="${v.is_1099_vendor && String(v.vendor_1099_type || '').toUpperCase() === 'MISC' ? '' : 'display:none'}"><label>1099-MISC Box</label>
+                        <select name="vendor_1099_misc_box" ${v.is_1099_vendor && String(v.vendor_1099_type || '').toUpperCase() === 'MISC' ? '' : 'disabled'} title="Set 1099 Type to MISC to choose a box">
+                            ${VendorsPage.miscBoxOptions(v.vendor_1099_misc_box)}
+                        </select></div>
                     <div class="form-group"><label>W-9 on file</label>
-                        <select name="w9_on_file" title="The 1099-NEC prints this; the 1099 Summary names a reportable vendor without one">
+                        <select name="w9_on_file" title="The 1099-NEC and the 1099-MISC print this; the 1099 Summary names a reportable vendor without one">
                             <option value="false" ${!v.w9_on_file ? 'selected' : ''}>No</option>
                             <option value="true" ${v.w9_on_file ? 'selected' : ''}>Yes</option>
                         </select></div>
@@ -495,6 +523,24 @@ const VendorsPage = {
         const on = select.value === 'true';
         type.disabled = !on;
         if (!on) type.value = '';
+        VendorsPage.toggle1099MiscBox(select);
+    },
+
+    // The MISC box describes a 1099-MISC vendor only: it shows and enables
+    // when 1099 Vendor is Yes and the type is MISC, and hides and disables
+    // otherwise, so a hidden select does not submit a stale box.
+    toggle1099MiscBox(select) {
+        const form = select && select.form;
+        if (!form) return;
+        const is1099 = form.elements.namedItem('is_1099_vendor');
+        const type = form.elements.namedItem('vendor_1099_type');
+        const box = form.elements.namedItem('vendor_1099_misc_box');
+        if (!box) return;
+        const show = !!is1099 && is1099.value === 'true' && !!type &&
+            String(type.value || '').toUpperCase() === 'MISC';
+        box.disabled = !show;
+        const wrapper = box.closest ? box.closest('.form-group') : null;
+        if (wrapper) wrapper.style.display = show ? '' : 'none';
     },
 
     // The license and COI fields describe a subcontractor only: they show
@@ -521,6 +567,7 @@ const VendorsPage = {
                 if (el) el.value = '';
             });
         }
+        VendorsPage.toggle1099MiscBox(select);
     },
 
     async save(e, id, force) {
@@ -534,6 +581,7 @@ const VendorsPage = {
         data.bank_feed_rule = data.bank_feed_rule === 'true' && !!data.default_expense_account_id;
         data.is_1099_vendor = data.is_1099_vendor === 'true';
         data.vendor_1099_type = data.vendor_1099_type || null;
+        if (data.vendor_1099_misc_box !== undefined) data.vendor_1099_misc_box = data.vendor_1099_misc_box || null;
         if ('w9_on_file' in data) data.w9_on_file = data.w9_on_file === 'true';
         if ('is_active' in data) data.is_active = data.is_active === 'true';
         // Sub fields: a blank select or date is cleared, not "" (#431).

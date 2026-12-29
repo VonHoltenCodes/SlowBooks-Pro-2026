@@ -265,6 +265,10 @@ def test_collector_finds_something():
 _INTENTIONAL_BACKEND_ONLY: set[tuple[str, str]] = {
     ("POST", "/api/mercury/webhook"),  # signed balance events from Mercury
     ("POST", "/api/stripe/webhook"),  # legacy alias for provider webhook
+    # Stripe Invoicing (#1692): the round the app makes by itself every
+    # hour, for a program to ask for at once; on screen each invoice has its
+    # own Check Stripe
+    ("POST", "/api/stripe-invoicing/check-all"),
     # Forgot your password (#719): the desktop launcher posts this for its
     # own window with a secret the page never sees; the page only calls
     # window.pywebview.api.reset_admin_password.
@@ -276,6 +280,10 @@ _INTENTIONAL_BACKEND_ONLY: set[tuple[str, str]] = {
     # The backup at close (#1538): the launcher asks the company's server for
     # it, with its close secret, before it stops the server.
     ("POST", "/api/auth/company-closing"),
+    # One API pack by its key (#1792): for the outside program a token is
+    # limited to, which reads what its pack holds. Settings reads the whole
+    # list (GET /api/packs) and needs no single one.
+    ("GET", "/api/packs/{key}"),
     # A garnishment order is ended, never deleted; DELETE stays so an API
     # client is told why (405) and where to go (POST .../end).
     ("DELETE", "/api/deductions/garnishments/{order_id}"),
@@ -292,6 +300,8 @@ _INTENTIONAL_BACKEND_ONLY: set[tuple[str, str]] = {
     # (company_logo_url, logo_url in /api/companies) that the sign-in
     # screen and Company Files put in an <img src>, not a literal.
     ("GET", "/api/auth/company-logo"),
+    # The identity provider redirects the browser here after authorization.
+    ("GET", "/api/auth/oidc/callback"),
     # The installed app's manifest (2.33.0): its address comes as a value
     # (app_manifest_url in /api/auth/status) that pwa.js puts in the page's
     # <link rel="manifest">, and the browser fetches it, not a literal.
@@ -333,9 +343,8 @@ _INTENTIONAL_BACKEND_ONLY: set[tuple[str, str]] = {
     # The Weekly Revenue card comes through /api/dashboard/data like every
     # card; this one answers any month (?month=YYYY-MM) for API readers.
     ("GET", "/api/dashboard/weekly-revenue"),
-    # Employee self-service "submit timecard" — meant to be called from
-    # the employee portal, not the admin TimeEntriesPage (which uses
-    # /approve and /reject). Portal time-entry UI is future work.
+    # Legacy individual time-entry submission for API users; the employee
+    # portal now submits its own entire week via /portal/timesheets/data.
     ("POST", "/api/time-entries/{entry_id}/submit"),
     # Year-end PTO carryover — annual admin batch job, scheduled via
     # cron or run manually by the operator at fiscal year-end.

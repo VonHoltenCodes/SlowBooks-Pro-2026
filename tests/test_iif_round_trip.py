@@ -20,7 +20,12 @@ amounts) survive the round-trip without corruption.
 """
 
 import io
+import pytest
+
 from decimal import Decimal
+
+# every figure stored is its definition at the end of each test (#1843)
+pytestmark = pytest.mark.usefixtures("figures_agree")
 
 
 def _import_iif_text(client, content: str):

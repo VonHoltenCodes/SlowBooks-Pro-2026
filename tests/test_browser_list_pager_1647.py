@@ -31,6 +31,7 @@ import pytest
 
 from app.models.contacts import Customer, Vendor
 from app.models.invoices import Invoice, InvoiceStatus
+from tests.older_books import paid as paid_on
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
@@ -93,10 +94,11 @@ def _invoices(db, n=260):
                 status=InvoiceStatus.PAID if paid else InvoiceStatus.SENT,
                 subtotal=Decimal(10 + i),
                 total=Decimal(10 + i),
-                amount_paid=Decimal(10 + i) if paid else Decimal(0),
-                balance_due=Decimal(0) if paid else Decimal(10 + i),
             )
         )
+    db.flush()
+    for inv in db.query(Invoice).filter(Invoice.status == InvoiceStatus.PAID):
+        paid_on(db, inv, inv.total)
     db.commit()
 
 
@@ -379,7 +381,7 @@ def _mixed_invoices(db):
     ids = {}
     for n, (status, paid) in enumerate(
         [
-            (InvoiceStatus.DRAFT, 0),
+            (InvoiceStatus.OPEN, 0),
             (InvoiceStatus.SENT, 0),
             (InvoiceStatus.PAID, 100),
             (InvoiceStatus.VOID, 0),
@@ -393,12 +395,10 @@ def _mixed_invoices(db):
             status=status,
             subtotal=Decimal(100),
             total=Decimal(100),
-            amount_paid=Decimal(paid),
-            balance_due=Decimal(
-                0 if status in (InvoiceStatus.PAID, InvoiceStatus.VOID) else 100
-            ),
         )
         db.add(inv)
+        if paid:
+            paid_on(db, inv, Decimal(paid))
         db.commit()
         ids[status.value] = str(inv.id)
     return ids
@@ -423,7 +423,7 @@ def test_invoices_row_buttons_line_up_and_say_why_one_is_unavailable(
             for rid, buttons in rows.items()
         }
         assert off == {
-            ids["draft"]: {},
+            ids["open"]: {},
             ids["sent"]: {"Mark Sent": "This invoice is already sent"},
             ids["paid"]: {
                 "Mark Sent": "This invoice is already sent",

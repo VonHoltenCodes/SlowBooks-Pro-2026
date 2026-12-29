@@ -342,7 +342,9 @@ FACTS = [
 # 26 with Unbilled Job Costs' note on what counts as billed (#1206)
 # 27 and 10: the Pending Change Order Log and the job's pending line and
 # Sent to field (#1570); 28: Equipment Earnings and Cost (#1568)
-TORTOISES = {"reports.js": 28, "jobs.js": 10, "job_costs.js": 5}
+# 29: the Cash Flow statement's noncash investing and financing note (#1796)
+# 30: Print whole account numbers on a brokerage's state records (#1696)
+TORTOISES = {"reports.js": 30, "jobs.js": 10, "job_costs.js": 5}
 
 
 def _src(name):

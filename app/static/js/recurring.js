@@ -65,7 +65,49 @@ const RecurringPage = {
     _customers: [],
     lineCount: 0,
 
-    async showForm(id = null) {
+    // Opens the form for a new schedule filled in from a saved invoice
+    // (#1391): InvoicesPage.makeRecurring. Nothing is saved until Save.
+    async fromInvoice(inv) {
+        // a schedule's lines cannot be below zero, so a discount line stays off, and the form says so
+        const below = l => Number(l.quantity) < 0 || Number(l.rate) < 0;
+        const lines = inv.lines || [];
+        await RecurringPage.showForm(null, {
+            customer_id: inv.customer_id,
+            start_date: RecurringPage.monthAfter(inv.date),
+            terms: inv.terms || '',
+            payment_term_id: inv.payment_term_id,
+            tax_rate: Number(inv.tax_rate) || 0,
+            notes: inv.notes || '',
+            class_id: inv.class_id,
+            job_id: inv.job_id,
+            no_online_payment: !!inv.no_online_payment,
+            lines: lines.filter(l => !below(l)).map(l => ({
+                item_id: l.item_id,
+                description: l.description,
+                // the form reads a quantity of 0 as 1, so a line that billed nothing keeps to that by its rate
+                quantity: Number(l.quantity) || 1,
+                rate: Number(l.quantity) ? l.rate : 0,
+                is_taxable: inv.tax_exempt ? false : l.is_taxable,
+            })),
+            left_off: lines.filter(below).map(l => l.description || l.item_name || 'a line with no description'),
+        });
+    },
+
+    // One month after `iso`, or today when that is past: the invoice the form
+    // is filled from has billed its own month. The 31st of a short month is its last day.
+    monthAfter(iso) {
+        const [y, m, d] = String(iso || '').split('-').map(Number);
+        const today = todayISO();
+        if (!y || !m || !d) return today;
+        const year = m === 12 ? y + 1 : y;
+        const month = m === 12 ? 1 : m + 1;
+        const day = Math.min(d, new Date(year, month, 0).getDate());
+        const next = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        return next > today ? next : today;
+    },
+
+    // `prefill`: values a new schedule starts from, in place of the defaults.
+    async showForm(id = null, prefill = null) {
         const [customers, items, settings] = await Promise.all([
             API.get('/customers?active_only=true&tree=1'),
             API.get('/items?active_only=true'),
@@ -86,10 +128,14 @@ const RecurringPage = {
             lines: [],
         };
         if (id) rec = await API.get(`/recurring/${id}`);
-        if (id) await ItemQuickAdd.hold(items, rec.lines);  // an item made inactive since stays on its line
+        if (!id && prefill) rec = { ...rec, ...prefill };
+        if (id || prefill) await ItemQuickAdd.hold(items, rec.lines);  // an item made inactive since stays on its line
         // the terms list (#664); each invoice's due date follows its rule
         await PaymentTerms.load();
         const classGroup = await classFormGroupHtml(rec.class_id);
+        // the invoice's job comes along, in sight, so it can be changed or cleared
+        const jobGroup = !id && rec.job_id ? await jobFormGroupHtml(rec.job_id, 'rec-customer-select') : '';
+        const leftOff = (!id && rec.left_off) || [];
         if (rec.lines.length === 0) rec.lines = [{ item_id: '', description: '', quantity: 1, rate: 0 }];
         RecurringPage.lineCount = rec.lines.length;
 
@@ -98,8 +144,13 @@ const RecurringPage = {
         // neither); sending them made every Update a 422.
         const locked = id ? 'disabled title="A saved schedule keeps its customer and start date"' : '';
 
+        // One that bills a lease (#1631): how often, until when, and the
+        // lease's own lines are the lease's; the server refuses them here.
+        const ofLease = rec.lease_id ? 'disabled title="Set on the lease"' : '';
+
         openModal(id ? `Edit ${T('Recurring Invoices').replace(/s$/, '')}` : `New ${T('Recurring Invoices').replace(/s$/, '')}`, `
             <form id="rec-form" ${id ? `data-exempt-as-of="${escapeHtml(rec.next_due || '')}" data-exempt-job="${escapeHtml(rec.job_id == null ? '' : rec.job_id)}"` : ''} onsubmit="RecurringPage.save(event, ${id})">
+                ${ofLease ? '<p id="rec-lease-note" style="margin-bottom:8px;">This bills a lease. Its rent, its recoveries and when it stops are set on the lease, under <a href="#/leases" onclick="closeModal()">Leases</a>.</p>' : ''}
                 <div class="form-grid">
                     <div class="form-group"><label>${T('Customer')} *</label>
                         <select name="customer_id" id="rec-customer-select" required ${locked} onchange="RecurringPage.customerSelected(this.value)"><option value="">Select...</option>${custOpts}</select></div>
@@ -111,18 +162,20 @@ const RecurringPage = {
                     <div class="form-group"><label>Start Date *</label>
                         <input name="start_date" type="date" required ${locked} value="${rec.start_date}"></div>
                     <div class="form-group"><label>End Date</label>
-                        <input name="end_date" type="date" value="${rec.end_date || ''}"></div>
+                        <input name="end_date" type="date" ${ofLease} value="${rec.end_date || ''}"></div>
                     <div class="form-group"><label>Terms</label>
                         <select name="terms" id="recurring-terms">
-                            ${PaymentTerms.optionsHtml(rec.terms, null, !id || rec.payment_term_id != null)}
+                            ${PaymentTerms.optionsHtml(rec.terms, null, (!id && !prefill) || rec.payment_term_id != null)}
                         </select></div>
                     <div class="form-group"><label>Sales Tax Rate (%)</label>
                         <input name="tax_rate" type="number" step="0.0001" value="${+((rec.tax_rate || 0) * 100).toFixed(4)}" oninput="RecurringPage.recalc()"></div>
                     ${classGroup}
+                    ${jobGroup}
                     ${noOnlinePaymentGroupHtml(rec.no_online_payment, `Each ${T('invoice')} it makes is paid some other way: no pay link, and no Pay Online in its emails.`)}
                     ${id ? `<div class="form-group"><label style="font-weight:normal"><input type="checkbox" name="is_active" ${rec.is_active !== false ? 'checked' : ''}> Active</label></div>` : ''}
                 </div>
                 <h3 style="margin:12px 0 8px;font-size:14px;">Line Items</h3>
+                ${leftOff.length ? `<p class="hint" id="rec-left-off">Left off, because a recurring ${T('invoice')} takes no line below zero: ${escapeHtml(leftOff.join('; '))}.</p>` : ''}
                 <table class="line-items-table">
                     <thead><tr><th scope="col">Item</th><th scope="col">Description</th><th scope="col" class="col-qty">Qty</th><th scope="col" class="col-rate">Rate</th><th scope="col" title="Sales tax applies to this line">Tax</th><th scope="col" class="col-amount">Amount</th><th scope="col" class="col-actions"></th></tr></thead>
                     <tbody id="rec-lines">
@@ -143,20 +196,22 @@ const RecurringPage = {
                 </div>
             </form>`);
         typeof LineOrder !== 'undefined' && LineOrder.attach('#rec-lines', { add: () => RecurringPage.addLine(), changed: () => RecurringPage.recalc() });
-        if (!id && rec.customer_id) RecurringPage.customerSelected(rec.customer_id);
+        if (ofLease) $('#rec-form [name="frequency"]').disabled = true;
+        if (!id && !prefill && rec.customer_id) RecurringPage.customerSelected(rec.customer_id);
         RecurringPage.recalc();
     },
 
     // One schedule line, priced from the item the way an invoice line is.
     lineRowHtml(idx, line) {
+        const own = line.lease_role ? ' disabled title="Set on the lease"' : '';
         return `<tr data-recline="${idx}">
-                <td><select class="line-item" onchange="RecurringPage.itemSelected(${idx})">${ItemQuickAdd.options(RecurringPage._items, line.item_id)}</select></td>
+                <td><select class="line-item"${own} onchange="RecurringPage.itemSelected(${idx})">${ItemQuickAdd.options(RecurringPage._items, line.item_id)}</select></td>
                 <td><input class="line-desc" value="${escapeHtml(line.description || '')}"></td>
-                <td><input class="line-qty" type="number" step="0.0001" value="${line.quantity || 1}" oninput="RecurringPage.recalc()"></td>
-                <td><input class="line-rate money" type="number" step="0.0001" min="0" value="${Number(line.rate) || 0}" oninput="RecurringPage.recalc()"></td>
+                <td><input class="line-qty" type="number" step="0.0001" value="${line.quantity || 1}" oninput="RecurringPage.recalc()"${own}></td>
+                <td><input class="line-rate money" type="number" step="0.0001" min="0" value="${Number(line.rate) || 0}" oninput="RecurringPage.recalc()"${own}></td>
                 <td style="text-align:center"><input type="checkbox" class="line-taxable" title="Sales tax applies to this line" ${TaxDefault.checked(line)} onchange="RecurringPage.recalc()"></td>
                 <td class="col-amount line-amount">$0.00</td>
-                <td><button type="button" class="btn btn-sm btn-danger" aria-label="Remove line" onclick="RecurringPage.removeLine(${idx})">X</button></td>
+                <td>${own ? '' : `<button type="button" class="btn btn-sm btn-danger" aria-label="Remove line" onclick="RecurringPage.removeLine(${idx})">X</button>`}</td>
             </tr>`;
     },
 
@@ -229,8 +284,9 @@ const RecurringPage = {
         if (!id) {
             data.customer_id = parseInt(form.customer_id.value);
             data.start_date = form.start_date.value;
+            if (form.job_id) data.job_id = jobIdFromForm(form);
         }
-        if (!ZeroTotal.ask('Recurring ' + T('Invoice'), RecurringPage.recalc().total)) return;
+        if (!(await ZeroTotal.ask('Recurring ' + T('Invoice'), RecurringPage.recalc().total))) return;
         if (!(await ClassWarn.ok(form))) return;
         try {
             if (id) { await API.put(`/recurring/${id}`, data); toast('Recurring updated'); }
@@ -247,7 +303,7 @@ const RecurringPage = {
     },
 
     async del(id) {
-        if (!confirm('Delete this recurring invoice?')) return;
+        if (!(await askConfirm('Delete this recurring invoice?', { danger: true }))) return;
         try {
             await API.del(`/recurring/${id}`);
             toast('Deleted');

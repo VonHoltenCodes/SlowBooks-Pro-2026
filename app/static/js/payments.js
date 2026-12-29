@@ -31,7 +31,7 @@ const PaymentsPage = {
                 return `<tr data-id="${Number(p.id)}">
                     <td>${formatDate(p.date)}</td>
                     <td>${escapeHtml(p.customer_name || '')}</td>
-                    <td>${escapeHtml(p.method || '')}${p.is_voided ? ' <span style="color:var(--danger);font-weight:700;">[VOID]</span>' : ''}</td>
+                    <td>${escapeHtml(p.method || '')}${p.is_voided ? ' <span style="color:var(--danger);font-weight:700;">[VOID]</span>' : ''}${p.returned ? ' <span style="color:var(--danger);font-weight:700;">[RETURNED]</span>' : ''}</td>
                     <td>${escapeHtml(p.reference || p.check_number || '')}</td>
                     <td class="amount">${formatCurrency(p.amount)}</td>
                     <td class="amount">${unapplied > 0 ? formatCurrency(unapplied) : ''}</td>
@@ -48,7 +48,7 @@ const PaymentsPage = {
         // Nonprofit: a pledge payment or an unapplied gift gets a letter; a
         // receipt's own payment does not (the receipt is acknowledged).
         let ack = null;
-        if (Terms.isNonprofit() && !p.is_voided) {
+        if (Terms.isNonprofit() && !p.is_voided && !p.returned) {
             try { ack = await API.get(`/donors/gifts/payment/${id}/acknowledgment/preview`); } catch (e) { ack = null; }
         }
         // Every invoice and credit memo named here opens its own document
@@ -65,11 +65,19 @@ const PaymentsPage = {
                 // a discount not taken with the payment can be taken now, but
                 // only where the server says it still can (#665); an older
                 // response without the field still offers it
-                const take = !p.is_voided && !discounted.has(a.invoice_id) && a.can_take_discount !== false
+                const take = !p.is_voided && !p.returned && !discounted.has(a.invoice_id) && a.can_take_discount !== false
                     ? ` <button type="button" class="btn btn-sm btn-secondary" data-write onclick="PaymentsPage.showTakeDiscount(${p.id}, ${a.invoice_id})">Take discount</button>` : '';
                 allocHtml += `<tr><td>${invoiceLink(a.invoice_id, a.invoice_number)}</td><td class="amount">${formatCurrency(a.amount)}${take}</td></tr>`;
             }
             allocHtml += `</tbody></table></div>`;
+        }
+        // the journal lines it settles (#1288), each opening its entry
+        if ((p.ledger_applications || []).length) {
+            allocHtml += `<h4 style="margin:12px 0 8px;">Applied to Journal Entries</h4>
+                <div class="table-container"><table><thead><tr>
+                <th scope="col">Date</th><th scope="col">Journal Entry</th><th scope="col">Description</th><th scope="col" class="amount">Amount</th></tr></thead><tbody>
+                ${p.ledger_applications.map(a => `<tr><td>${formatDate(a.date)}</td><td><a href="#/journal/${Number(a.transaction_id)}" data-row-open style="color:var(--text-link); text-decoration:none;">${escapeHtml(a.reference || `#${Number(a.transaction_id)}`)}</a></td><td>${escapeHtml(a.description || '')}</td><td class="amount">${formatCurrency(a.amount)}</td></tr>`).join('')}
+                </tbody></table></div>`;
         }
         // the early-payment discounts the customer took with it (#664)
         if ((p.discounts || []).length) {
@@ -83,7 +91,9 @@ const PaymentsPage = {
         if (p.discount_override_note) {
             allocHtml += `<div class="terms-note" style="margin:8px 0; padding:6px 10px; border-radius:4px; background:#fff4d6; color:#7a5500;">${escapeHtml(p.discount_override_note)}</div>`;
         }
-        const unapplied = p.is_voided ? 0 : (parseFloat(p.unapplied) || 0);
+        // what was paid back to the customer from it (#1840)
+        if ((p.refunds || []).length) allocHtml += CustomerRefunds.listHtml('payment', p);
+        const unapplied = p.is_voided || p.returned ? 0 : (parseFloat(p.unapplied) || 0);
 
         // No "Print Check" here: this is money the customer paid US. A
         // check is printed for money going out (a bill payment).
@@ -102,17 +112,20 @@ const PaymentsPage = {
             </div>
             ${allocHtml}
             ${unapplied > 0 ? `<div style="margin:12px 0; padding:8px 10px; border-radius:4px; background:#fff4d6; color:#7a5500;">
-                ${formatCurrency(unapplied)} of this payment is not applied to any ${Terms.text('invoice')} yet; it is a credit for this ${Terms.text('customer')}.
+                ${formatCurrency(unapplied)} of this payment is not applied to any ${Terms.text('invoice')}${(p.ledger_applications || []).length ? ' or journal entry' : ''} yet; it is a credit for this ${Terms.text('customer')}.
                 <button class="btn btn-sm btn-primary" style="margin-left:8px;" onclick="PaymentsPage.showApplyCredit('payment', ${p.id}, ${p.customer_id})">Apply to ${T('Invoices')}</button>
+                <button class="btn btn-sm btn-secondary" data-write onclick="CustomerRefunds.show('payment', ${p.id})">Refund</button>
             </div>` : ''}
             ${p.is_voided ? '<div style="color:var(--danger);font-weight:700;margin:12px 0;">This payment has been voided.</div>' : ''}
+            ${p.returned ? ReturnedChecks.noticeHtml(p) : ''}
             ${typeof Replace === 'undefined' ? '' : Replace.links(p, 'payment', n => `#/payments/${n}`)}
             ${typeof RecordAttachments === 'undefined' ? '' : RecordAttachments.html('payment', p.id)}
             ${typeof activityPanelHtml === 'undefined' ? '' : activityPanelHtml('payment', p.id)}
             <div class="form-actions">
                 ${ack && ack.eligible ? `<button class="btn btn-secondary" onclick="window.open('/api/donors/gifts/payment/${p.id}/acknowledgment/pdf','_blank')">Acknowledgment (PDF)</button>
                 <button class="btn btn-secondary" onclick="Donors.emailAcknowledgment('payment', ${p.id})">Email Acknowledgment</button>` : ''}
-                ${!p.is_voided ? `<button data-destructive class="btn btn-danger" onclick="PaymentsPage.void(${p.id}, ${p.has_provider_fee ? 'true' : 'false'})">Void Payment</button>` : ''}
+                ${!p.is_voided && !p.returned ? `<button class="btn btn-secondary" data-write onclick="ReturnedChecks.show(${p.id})">Returned Check</button>
+                <button data-destructive class="btn btn-danger" onclick="PaymentsPage.void(${p.id}, ${p.has_provider_fee ? 'true' : 'false'})">Void Payment</button>` : ''}
                 <button class="btn btn-secondary" onclick="closeModal()">Close</button>
             </div>`);
         if (typeof RecordAttachments !== 'undefined') RecordAttachments.load($('#modal-body'));
@@ -167,7 +180,7 @@ const PaymentsPage = {
         const send = () => API.post(`/payments/${paymentId}/discount`, body);
         try {
             try { await send(); } catch (err) {
-                if (!PaymentTerms.asksOverride(err, body)) throw err;
+                if (!(await PaymentTerms.asksOverride(err, body))) throw err;
                 body.allow_discount_override = true;
                 await send();
             }
@@ -193,7 +206,7 @@ const PaymentsPage = {
                 </div>`);
             return;
         }
-        if (!confirm(`Void this payment? ${T('Invoice')} balances will be restored.`)) return;
+        if (!(await askConfirm(`Void this payment? ${T('Invoice')} balances will be restored.`, { danger: true }))) return;
         await PaymentsPage.doVoid(id, false);
     },
 
@@ -214,12 +227,12 @@ const PaymentsPage = {
 
     _invoices: [],
 
-    // Every invoice still owing — drafts included: a draft already posts to
-    // A/R, so a customer can pay it — oldest first, the order money is
-    // applied in.
+    // Every invoice still owing, one not marked sent included: it is in the
+    // books, so a customer can pay it. A draft is not. Oldest first, the
+    // order money is applied in.
     _openInvoices(invoices) {
         return invoices
-            .filter(i => i.status !== 'void' && (parseFloat(i.balance_due) || 0) > 0)
+            .filter(i => i.status !== 'void' && i.status !== 'draft' && (parseFloat(i.balance_due) || 0) > 0)
             .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id));
     },
 
@@ -250,6 +263,9 @@ const PaymentsPage = {
         // (null): the form leaves that question to the server's answer.
         const homeCur = String((typeof App !== 'undefined' && App.settings && App.settings.home_currency) || 'USD').toUpperCase();
         const foreignPay = !!p.currency && String(p.currency).toUpperCase() !== homeCur;
+        // what it has on journal entries (#1288) stays there on Save
+        const onLedger = (p.ledger_applications || []).reduce((sum, a) => sum + PaymentsPage._cents(a.amount), 0);
+        PaymentsPage._onLedger = onLedger ? { customer: String(p.customer_id), cents: onLedger } : null;
         PaymentsPage._giveBackDeposit = {
             id: String(p.deposit_to_account_id || ''),
             unapplied: PaymentsPage._cents(p.unapplied),
@@ -287,12 +303,22 @@ const PaymentsPage = {
         if (parseFloat(p.processing_fee) > 0) {
             form.insertAdjacentHTML('afterbegin', `<p id="payment-fee-note" style="font-size:12px; margin:0 0 8px;">${formatCurrency(p.processing_fee)} of this payment is a processing fee, and stays one when you save. To change the fee, void the payment and receive it again from its bank line.</p>`);
         }
+        if (onLedger) {
+            form.insertAdjacentHTML('afterbegin', `<p id="payment-ledger-note" style="font-size:12px; margin:0 0 8px;">${formatCurrency(onLedger / 100)} of this payment is applied to journal entries, and stays applied when you save. To take it off, void the payment and receive it again.</p>`);
+        }
         // an edit is one payment: no Save & New (#1006)
         form.querySelector('[data-save-new]')?.remove();
         Replace.mark(form, 'payment', id);
     },
     _giveBack: null,
     _giveBackDeposit: null,
+    // An edited payment's part on journal entries (#1288): the server keeps
+    // it on the new payment while the customer is the same.
+    _onLedger: null,
+    _ledgerCents() {
+        const kept = PaymentsPage._onLedger;
+        return kept && String($('#payment-form [name="customer_id"]')?.value) === kept.customer ? kept.cents : 0;
+    },
     // Customer deposit and retainer accounts on the open form (#1237)
     _retainerIds: new Set(),
 
@@ -305,6 +331,7 @@ const PaymentsPage = {
         PaymentsPage._requestKey = null; // a new form, a new key (#292)
         PaymentsPage._giveBack = null;
         PaymentsPage._giveBackDeposit = null;
+        PaymentsPage._onLedger = null;
         const [customers, accounts] = await Promise.all([
             API.get('/customers?active_only=true&tree=1'),
             API.get('/accounts'),
@@ -403,12 +430,12 @@ const PaymentsPage = {
     // amount rounded a cent apart): the same question, true on Yes. Once
     // the override was sent it is never asked again.
     OVERDRAW: 'confirm applying more than it holds',
-    _asksOverdraw(err, data) {
+    async _asksOverdraw(err, data) {
         const msg = String((err && err.message) || '');
         if (data.allow_overdraw || err?.status !== 422 || !msg.includes(PaymentsPage.OVERDRAW)) return false;
         const at = msg.indexOf(' Lower the amount');
         const why = at > 0 ? msg.slice(0, at) : msg;
-        return confirm(`${why} Apply it anyway?`);
+        return await askConfirm(`${why} Apply it anyway?`);
     },
 
     // Edit's own Deposit To when no list above offers it (#1237): the
@@ -482,7 +509,7 @@ const PaymentsPage = {
             </tr></thead><tbody>`;
         for (const inv of PaymentsPage._invoices) {
             html += `<tr>
-                <td>#${escapeHtml(inv.invoice_number)}${inv.status === 'draft' ? ' <span style="color:var(--text-muted);">(draft)</span>' : ''}</td>
+                <td>#${escapeHtml(inv.invoice_number)}${inv.status === 'open' ? ' <span style="color:var(--text-muted);">(not marked sent)</span>' : ''}</td>
                 <td>${formatDate(inv.date)}</td>
                 <td>${formatDate(inv.due_date)}</td>
                 <td class="amount">${PaymentsPage._fmt(inv.balance_due)}</td>
@@ -569,7 +596,7 @@ const PaymentsPage = {
     _autoApply() {
         const host = $('#payment-invoices');
         const inputs = host ? [...host.querySelectorAll('.alloc-amount')] : [];
-        let left = PaymentsPage._cents($('[name="amount"]')?.value);
+        let left = PaymentsPage._cents($('[name="amount"]')?.value) - PaymentsPage._ledgerCents();
         for (const input of inputs) {
             // what is left to pay once the discount on it is taken (#664):
             // the one the person typed, else the one the terms suggest
@@ -669,7 +696,7 @@ const PaymentsPage = {
 
     _remainingCents() {
         const total = PaymentsPage._cents($('[name="amount"]')?.value);
-        let allocated = 0;
+        let allocated = PaymentsPage._ledgerCents();
         // Scope to the invoice table so we never pick up a stray .alloc-amount
         // from another view that happens to be in the DOM.
         const host = $('#payment-invoices');
@@ -1071,7 +1098,7 @@ const PaymentsPage = {
             const held = PaymentsPage._cents(retainer.balance) + keptHome;
             const wanted = Math.round(data.amount * (foreign ? rate : 1) * 100);
             if (wanted > held && !(keptHere && wanted <= keptHome)) {
-                if (!confirm(`${retainer.name} holds ${PaymentsPage._fmt(held / 100)}, less than the ${PaymentsPage._fmt(wanted / 100)} applied from it. Apply it anyway?`)) return;
+                if (!(await askConfirm(`${retainer.name} holds ${PaymentsPage._fmt(held / 100)}, less than the ${PaymentsPage._fmt(wanted / 100)} applied from it. Apply it anyway?`))) return;
                 data.allow_overdraw = true;
             }
         }
@@ -1101,10 +1128,10 @@ const PaymentsPage = {
                 } catch (err) {
                     // a discount the terms don't offer is the person's call:
                     // asked, and sent again with the override (#664)
-                    if (PaymentTerms.asksOverride(err, data)) data.allow_discount_override = true;
+                    if (await PaymentTerms.asksOverride(err, data)) data.allow_discount_override = true;
                     // more than a retainer account holds, by the server's
                     // own rounding (#1237): asked, and sent again with it
-                    else if (retainer && PaymentsPage._asksOverdraw(err, data)) data.allow_overdraw = true;
+                    else if (retainer && await PaymentsPage._asksOverdraw(err, data)) data.allow_overdraw = true;
                     else throw err;
                     PaymentsPage._requestKey = App.requestKey ? App.requestKey() : 'k-' + Date.now();
                 }

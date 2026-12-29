@@ -19,8 +19,10 @@ from pathlib import Path
 
 from app.models.contacts import Customer, Vendor
 from app.models.transactions import Transaction, TransactionLine
+from app.services.accounting import rebuild_stored_balances
 from app.services.books_check import _doc_words, _words, books_check
 from app.services.terminology import Terms
+from tests.older_books import triggers_off
 
 
 def _rows(db):
@@ -92,6 +94,7 @@ def _entry(
         ]
     )
     db.commit()
+    rebuild_stored_balances(db)  # as a posting keeps them (#1843)
     return txn
 
 
@@ -131,7 +134,7 @@ def test_a_named_entry_dated_ahead_is_no_difference(client, db_session, seed_acc
     assert _all_pass(rows) == [], {k: rows[k]["sentence"] for k in _all_pass(rows)}
 
 
-def test_a_customer_whose_balance_drifted_is_named(client, db_session, seed_accounts):
+def test_an_invoice_whose_balance_drifted_is_named(client, db_session, seed_accounts):
     from app.models.invoices import Invoice, InvoiceStatus
 
     customer = Customer(name="Oakview Terrace HOA", is_active=True)
@@ -141,18 +144,15 @@ def test_a_customer_whose_balance_drifted_is_named(client, db_session, seed_acco
     inv = db_session.get(Invoice, inv_id)
     inv.status = InvoiceStatus.SENT
     db_session.commit()
-    # a balance moved by hand: the row names the customer and the invoice
-    inv.balance_due = Decimal(str(inv.balance_due)) + Decimal("50")
+    # a balance moved by hand is named on the invoice it is stored on; the
+    # customer's own balance reads the payments and is right (#1843)
+    with triggers_off(db_session):
+        inv.balance_due = Decimal(str(inv.balance_due)) + Decimal("50")
     db_session.commit()
-    row = _rows(db_session)["customer_balances"]
-    assert row["status"] == "difference", row
-    # the drifted invoice is named; the customer's balance and their aging
-    # row both read the moved balance due, so no customer row is listed, and
-    # every document listed carries a name (no bare "Customer")
-    assert [
-        (d["type"], d["number"]) for d in row["documents"] if d["type"] == "invoice"
-    ] == [("invoice", "1001")]
-    assert all(d["number"] for d in row["documents"]), row["documents"]
+    rows = _rows(db_session)
+    assert _all_pass(rows) == ["invoice_balances"]
+    row = rows["invoice_balances"]
+    assert [(d["type"], d["number"]) for d in row["documents"]] == [("invoice", "1001")]
 
 
 # ── #932 ───────────────────────────────────────────────────────────────────
@@ -217,9 +217,8 @@ def test_a_nonprofit_reads_one_way_in_the_json_and_the_csv(
     rows = _rows(db_session)
     row = rows["ar_aging"]
     assert row["status"] == "difference", row
-    assert "an pledge" not in row["sentence"] and "a pledge" in row["sentence"], row[
-        "sentence"
-    ]
+    assert "an pledge" not in row["sentence"], row["sentence"]
+    assert "names no donor" in row["sentence"], row["sentence"]
     doc = next(d for d in row["documents"] if d["type"] == "journal")
     assert "names no donor" in doc["why"] and "a pledge" in doc["why"], doc["why"]
     assert "an pledge" not in doc["why"] and "customer" not in doc["why"]

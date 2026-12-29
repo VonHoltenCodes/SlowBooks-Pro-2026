@@ -235,7 +235,7 @@ def test_money_in_a_transfer_and_a_void_are_refused(client, seed_accounts):
         check_number=None,
     )
     r = client.get(f"/api/checks/print?transaction_id={transfer['id']}")
-    assert r.status_code == 400 and "neither" in r.json()["detail"]
+    assert r.status_code == 400 and "none of them" in r.json()["detail"]
     assert (
         _register_row(client, seed_accounts["1000"], transfer["id"])["printable"]
         is False

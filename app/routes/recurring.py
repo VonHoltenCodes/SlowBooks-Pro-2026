@@ -20,6 +20,8 @@ from app.schemas.recurring import (
     RecurringResponse,
     RecurringUpdate,
 )
+from app.services import leases
+from app.services import whole_quantities
 from app.services.accounting import compute_line_totals
 from app.services.jobs_service import (
     refuse_other_customers_jobs,
@@ -120,6 +122,7 @@ def create_recurring(data: RecurringCreate, db: Session = Depends(get_db)):
     # Refused here rather than skipped at every run: a template that adds up
     # to nothing generated $0.00 invoices that then showed as overdue.
     resolve_line_taxable(db, data.lines, customer)
+    whole_quantities.refuse_fractional_lines(db, data.lines)
     # No rate sent: the company's Default Tax Rate, as the form starts a
     # schedule (#1129); a rate sent, 0 included, is kept.
     if data.tax_rate is None:
@@ -181,16 +184,21 @@ def update_recurring(rec_id: int, data: RecurringUpdate, db: Session = Depends(g
         RecurringInvoice,
         empty_tax_rate_is_zero(data.model_dump(exclude_unset=True, exclude={"lines"})),
     )
+    leases.refuse_schedule_edit(rec, changes)
     # A changed job must be the schedule's customer's (NEW-36); a job sent
     # unchanged, or left alone, is not judged (the lines carry none).
     refuse_other_customers_jobs_on_edit(db, rec, changes, None, _schedule_noun(db))
 
     if data.lines is not None:
         resolve_line_taxable(db, data.lines, rec.customer)
+        # a line sent back as it was saved stands (#1885)
+        whole_quantities.refuse_fractional_lines(db, data.lines, rec.lines)
         tax_rate = changes.get("tax_rate", rec.tax_rate)
-        refuse_zero_total(
-            compute_line_totals(data.lines, tax_rate)[2], _schedule_noun(db)
-        )
+        # a lease's may be in a month of free rent
+        if rec.lease_id is None:
+            refuse_zero_total(
+                compute_line_totals(data.lines, tax_rate)[2], _schedule_noun(db)
+            )
 
     was_active = rec.is_active
     stored_end = rec.end_date
@@ -224,10 +232,17 @@ def update_recurring(rec_id: int, data: RecurringUpdate, db: Session = Depends(g
         # next due date in the same request is what makes it active again.
         if rec.end_date and rec.next_due > rec.end_date:
             detail = _ended_on_resume(stored_end, rec.end_date, rec.next_due)
+            if rec.lease_id is not None:
+                detail = (
+                    "The lease this bills has ended: its move-out date is "
+                    f"{rec.end_date.isoformat()}. Clear or change that date on "
+                    "the lease to bill it again."
+                )
             db.rollback()
             raise HTTPException(status_code=409, detail=detail)
 
     if data.lines is not None:
+        roles = leases.carried_roles(rec, data.lines)
         db.query(RecurringInvoiceLine).filter(
             RecurringInvoiceLine.recurring_invoice_id == rec_id
         ).delete()
@@ -245,6 +260,7 @@ def update_recurring(rec_id: int, data: RecurringUpdate, db: Session = Depends(g
                         else True
                     ),
                     line_order=i,
+                    lease_role=roles[i],
                 )
             )
 

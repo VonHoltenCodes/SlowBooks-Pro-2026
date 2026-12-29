@@ -14,6 +14,7 @@ from datetime import date, datetime, timedelta, timezone
 from app.models.api_tokens import TOKEN_PREFIX, ApiToken
 from app.models.users import ROLE_ADMIN
 from app.models.users import VALID_ROLES  # noqa: F401 — re-exported for routes
+from app.services.api_packs import pack_missing
 
 # last_used_at is best-effort telemetry; throttle writes so a chatty agent
 # doesn't turn every GET into a DB write.
@@ -118,7 +119,12 @@ def _maker_still_admin(db, created_by: str | None) -> bool:
 
     A company with no user rows at all is a single-operator company from
     before sign-ins had names; its operator ("operator") is its
-    administrator by definition, as the gate treats such a sign-in."""
+    administrator by definition, as the gate treats such a sign-in.
+
+    Someone who signs in through an identity provider is an administrator
+    only on that provider's word: a refused sign-in takes the role away
+    (oidc_users.synchronize), and with that provider no longer in use here
+    nothing vouches for them."""
     from app.models.users import User
 
     username = (created_by or "").strip().lower()
@@ -129,6 +135,11 @@ def _maker_still_admin(db, created_by: str | None) -> bool:
         return username == "operator" and db.query(User.id).first() is None
     if not user.is_active or user.role != ROLE_ADMIN:
         return False
+    if user.auth_source == "oidc":
+        from app.services import oidc
+
+        if not oidc.can_sign_in_here(user):
+            return False
     expires_on = getattr(user, "expires_on", None)
     return expires_on is None or date.today() <= expires_on
 
@@ -175,7 +186,8 @@ def _link_hashes() -> frozenset:
 
 def resolve(bearer: str) -> dict | None:
     """Bearer secret → {"label", "role", "allow_backups", "allow_payroll",
-    "allow_imports", "allow_tax_forms", "link", "ends_with_maker"} for an active token;
+    "allow_imports", "allow_tax_forms", "pack", "link", "ends_with_maker"} for an
+    active token ("pack": the key of the API pack it is limited to, or None);
     {"revoked": True, "label"} for one an administrator turned off (so the
     401 can say so, #434); {"maker_gone": True, "label"} for an AI
     assistant's token whose maker is no longer an administrator here; None
@@ -211,12 +223,19 @@ def resolve(bearer: str) -> dict | None:
         last = row.last_used_at
         if last is not None and last.tzinfo is None:
             last = last.replace(tzinfo=timezone.utc)
-        # An admin-role token is refused at the door (#659): "last used"
+        # An admin-role token is refused at the door (#659), and so is one
+        # limited to a pack this version does not have (#1792): "last used"
         # would read as if it got in, so it is not stamped.
-        if row.role != ROLE_ADMIN and (
-            last is None or (now - last) > _LAST_USED_RESOLUTION
+        if (
+            row.role != ROLE_ADMIN
+            and not pack_missing(row.pack)
+            and (last is None or (now - last) > _LAST_USED_RESOLUTION)
         ):
-            row.last_used_at = now
+            # Naive UTC, as SQLite keeps it and as it is read back above.
+            # Given a time with its zone, PostgreSQL stores the server's
+            # local time in this column, so on a server outside UTC the
+            # stamp read back hours off and was written on every request.
+            row.last_used_at = now.replace(tzinfo=None)
             db.commit()
         return {
             "label": row.label,
@@ -225,6 +244,7 @@ def resolve(bearer: str) -> dict | None:
             "allow_payroll": bool(row.allow_payroll),
             "allow_imports": bool(row.allow_imports),
             "allow_tax_forms": bool(row.allow_tax_forms),
+            "pack": row.pack,
             "link": link,
             "ends_with_maker": ends_with_maker,
         }

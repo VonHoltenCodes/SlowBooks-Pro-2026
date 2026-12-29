@@ -35,7 +35,7 @@ const ctx = {
   // a business: the duplicate's toast names the document by its word
   Terms: { isNonprofit: () => false, text: (s) => s },
   formatCurrency: (n) => '$' + (Number(n) || 0).toFixed(2),
-  confirm: (msg) => { asked.push(msg); return answer; },
+  askConfirm: (msg) => { asked.push(msg); return answer; },
   toast: (msg) => { toasts.push(msg); },
   closeModal: () => {},
   API: {

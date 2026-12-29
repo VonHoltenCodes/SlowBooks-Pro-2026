@@ -45,12 +45,13 @@ statement lines wait **To review** (0 when none do). A row is a link to the
 account's register: click it, or Tab to it and press Enter or Space.
 `GET /api/banking/overview` returns the same rows.
 
-**Bank feeds.** Connecting a SimpleFIN or Mercury feed, choosing the account
+**Bank feeds.** Connecting a LedgerSync, SimpleFIN or Mercury feed, choosing the account
 each of its accounts imports into and the rest of a feed's setup are in
 **Settings → Connections → Bank Feeds** (since 2.33.0; they were on the
 page itself before). The Bank Accounts page keeps what is done with a
-connected feed day to day (Sync Now, Fetch older history…, Sync Mercury) and
-a **Bank feed setup** link that opens that section. See
+connected feed day to day (Sync Now, Fetch older history…, Sync LedgerSync, Sync
+Mercury) and a **Bank feed setup** link that opens that section. See
+[setup-ledgersync.md](setup-ledgersync.md),
 [setup-bank-feeds.md](setup-bank-feeds.md) and [setup-mercury.md](setup-mercury.md).
 
 ## One sign rule
@@ -273,7 +274,8 @@ vendor. A linked entry counts toward that vendor's 1099-NEC, and the 1099
 Summary, beside its bill payments (QuickBooks counts a register check the
 same way; a bill paid from a credit card account is left out of both, #1756), subject to the same vendor rules — a 1099 vendor of NEC type, the
 IRS reporting threshold ($600 for payments through 2025, $2,000 for
-payments from 2026 on), voided entries left out, and only an entry paid from a bank
+payments from 2026 on; 1099 vendor records with the same tax ID, form and
+box are counted together toward it), voided entries left out, and only an entry paid from a bank
 account (not a credit card) counts, by its expense and cost-of-goods lines; a refund linked to the vendor nets
 off. A bank-feed line linked to a vendor counts the same, and so does an expense
 entered for one (Enter Expense, #1814). A transfer, and
@@ -684,7 +686,8 @@ or card account posts as a transfer and keeps its class and job.
 
 ## Bank feeds and file imports: the review queue
 
-A statement line arriving by a bank feed (SimpleFIN, [setup-bank-feeds.md](setup-bank-feeds.md),
+A statement line arriving by a bank feed (LedgerSync,
+[setup-ledgersync.md](setup-ledgersync.md), SimpleFIN, [setup-bank-feeds.md](setup-bank-feeds.md),
 or Mercury, [setup-mercury.md](setup-mercury.md)), or an OFX/QFX/QBO or CSV
 import. A feed's **Imports into** list offers every bank and card account in
 the chart, and picking one makes the feed for it (2.31.1). CSV
@@ -779,7 +782,9 @@ uncategorised and is categorised in the review queue.
 3. **Auto-match**: the line looks for the one ledger line on the account with
    its amount on its side within ±5 days; a check number narrows to entries
    carrying it as reference. Exactly one nearest candidate → linked and the
-   ledger line is cleared. Two equal candidates → the line waits.
+   ledger line is cleared. Two equal candidates → the line waits. The check
+   number comes from a CSV's Check # column, from an OFX/QFX/QBO file's
+   `<CHECKNUM>`, or from a feed that gives one.
 4. Everything else is **To review** on the account. Beside the category a
    row takes a **Class** (once the company has a class of its own), a
    **Job** (once it has a job) and a **Name**: a vendor for money out, a

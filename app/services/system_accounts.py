@@ -39,7 +39,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from functools import lru_cache
 
-from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.accounts import Account, AccountType
@@ -62,7 +62,11 @@ def roles() -> dict[str, Role]:
     """Every role, keyed by the name its record is stored under. Built on
     first use from the feature modules' own tables, so a role and the
     feature that posts to it cannot drift apart."""
-    from app.services.accounting import CONSTRUCTION_ACCOUNTS, NONPROFIT_ACCOUNTS
+    from app.services.accounting import (
+        BROKERAGE_ACCOUNTS,
+        CONSTRUCTION_ACCOUNTS,
+        NONPROFIT_ACCOUNTS,
+    )
     from app.services.cash_basis import UNAPPLIED_EXPENSE, UNAPPLIED_INCOME
     from app.services.job_costing import JOB_COSTS_FALLBACK, OFFSET_ACCOUNTS
     from app.services.payments.clearing import (
@@ -76,6 +80,8 @@ def roles() -> dict[str, Role]:
         out[nonprofit(number)] = Role(number, name, atype)
     for number, name, atype, detail in CONSTRUCTION_ACCOUNTS:
         out[construction(number)] = Role(number, name, atype, detail)
+    for number, name, atype, detail in BROKERAGE_ACCOUNTS:
+        out[brokerage(number)] = Role(number, name, atype, detail)
     out[UNAPPLIED_INCOME_ROLE] = Role(*UNAPPLIED_INCOME)
     out[UNAPPLIED_EXPENSE_ROLE] = Role(*UNAPPLIED_EXPENSE)
     for provider, (number, name) in CLEARING_ACCOUNTS.items():
@@ -99,6 +105,10 @@ def nonprofit(number: str) -> str:
 
 def construction(number: str) -> str:
     return f"construction_{number}"
+
+
+def brokerage(number: str) -> str:
+    return f"brokerage_{number}"
 
 
 def clearing(provider: str) -> str:
@@ -363,10 +373,32 @@ EVIDENCE: dict[str, Evidence] = {
         ("wip_adjustment",),
         "debit",
     ),
+    # services/brokerage_closing: a deal's closing entry and its bills
+    brokerage("4500"): Evidence(
+        "the commissions deals bring in", ("commission_closing",), "credit"
+    ),
+    brokerage("4510"): Evidence(
+        "the charges taken out of agents' commissions",
+        ("commission_closing",),
+        "credit",
+    ),
+    # services/trust: money taken in for others, and a commission moved out
+    brokerage("2250"): Evidence(
+        "the money held in trust for others", ("trust_receipt",), "credit"
+    ),
+    brokerage("1250"): Evidence(
+        "the commissions still to come out of trust", ("trust_commission",), "credit"
+    ),
     # services/cash_basis: a payment's unapplied remainder, and its apply
     UNAPPLIED_INCOME_ROLE: Evidence(
         "customer payments not yet applied, on the cash basis",
-        ("payment", "payment_apply"),
+        (
+            "payment",
+            "payment_apply",
+            "payment_refund",
+            "credit_memo_refund",
+            "payment_return",
+        ),
         None,
         cash_unlinked=True,
     ),
@@ -389,6 +421,12 @@ _CHOSEN = (
     "one account with no split"
 )
 
+_DEAL_BILL = (
+    "a deal's closing posts to it mostly through the agents' and outside "
+    "brokerages' bills, and a bill entered by hand may use any account, so a "
+    "bill there does not show which account the app made"
+)
+
 # Every other role, and why its postings cannot tell a split.
 NOT_DETECTED: dict[str, str] = {
     construction("1350"): "the app makes it at setup but never posts to it",
@@ -399,6 +437,9 @@ NOT_DETECTED: dict[str, str] = {
     "applied_equipment": _COST_TYPE,
     "applied_overhead": _COST_TYPE,
     JOB_COSTS: _COST_TYPE,
+    brokerage("5700"): _DEAL_BILL,
+    brokerage("5710"): _DEAL_BILL,
+    brokerage("5720"): _DEAL_BILL,
     clearing("stripe"): _CHOSEN,
     clearing("paypal"): _CHOSEN,
     clearing("square"): _CHOSEN,
@@ -459,47 +500,44 @@ def _role_accounts(db: Session) -> tuple[dict[str, Account], dict[str, int]]:
 
 def _evidence_by_account(db: Session, as_of) -> dict[int, list[tuple]]:
     """{account id: [(source type, cash and unlinked, debits, credits)]}
-    for every line an EVIDENCE source type wrote to `as_of`: one grouped
-    query over the whole ledger, both bases."""
+    for every line an EVIDENCE source type wrote to `as_of`, and for money on
+    no document yet, which only the cash reading shows: a grouped query of
+    each."""
     from app.models.transactions import (
         BASIS_CASH,
         LEDGER_BASIS_OPTION,
-        READ_ALL,
+        READ_ACCRUAL,
+        READ_CASH,
         Transaction,
         TransactionLine,
     )
 
     sources = sorted({s for ev in EVIDENCE.values() for s in ev.sources})
-    unlinked = case(
-        (
-            and_(
-                TransactionLine.basis == BASIS_CASH,
-                TransactionLine.recognizes_invoice_id.is_(None),
-                TransactionLine.recognizes_bill_id.is_(None),
-            ),
-            1,
-        ),
-        else_=0,
-    )
-    rows = (
-        db.query(
-            TransactionLine.account_id,
-            Transaction.source_type,
-            unlinked,
-            func.coalesce(func.sum(TransactionLine.debit), 0),
-            func.coalesce(func.sum(TransactionLine.credit), 0),
-        )
-        .join(Transaction, TransactionLine.transaction_id == Transaction.id)
-        .filter(Transaction.source_type.in_(sources), Transaction.date <= as_of)
-        .group_by(TransactionLine.account_id, Transaction.source_type, unlinked)
-        .execution_options(**{LEDGER_BASIS_OPTION: READ_ALL})
-        .all()
+    unlinked = (
+        TransactionLine.basis == BASIS_CASH,
+        TransactionLine.recognizes_invoice_id.is_(None),
+        TransactionLine.recognizes_bill_id.is_(None),
     )
     out: dict[int, list[tuple]] = {}
-    for account_id, source, cash_unlinked, debits, credits in rows:
-        out.setdefault(account_id, []).append(
-            (source, bool(cash_unlinked), Decimal(str(debits)), Decimal(str(credits)))
+    for reading, only in ((READ_ACCRUAL, ()), (READ_CASH, unlinked)):
+        rows = (
+            db.query(
+                TransactionLine.account_id,
+                Transaction.source_type,
+                func.coalesce(func.sum(TransactionLine.debit), 0),
+                func.coalesce(func.sum(TransactionLine.credit), 0),
+            )
+            .join(Transaction, TransactionLine.transaction_id == Transaction.id)
+            .filter(
+                Transaction.source_type.in_(sources), Transaction.date <= as_of, *only
+            )
+            .group_by(TransactionLine.account_id, Transaction.source_type)
+            .execution_options(**{LEDGER_BASIS_OPTION: reading})
         )
+        for account_id, source, debits, credits in rows:
+            out.setdefault(account_id, []).append(
+                (source, bool(only), Decimal(str(debits)), Decimal(str(credits)))
+            )
     return out
 
 
@@ -538,7 +576,7 @@ def findings(db: Session, as_of) -> tuple[list[Split], list[WrongType]]:
     one carrying the role's own postings) and the role accounts of a type
     the role cannot be (a person's own same-named account of another type
     the app posts to), as of `as_of`. Reads only: records, adopts and makes
-    nothing; four queries whatever the size of the books."""
+    nothing; five queries whatever the size of the books."""
     specs = roles()
     accounts, recorded = _role_accounts(db)
     taken = {a.id for a in accounts.values()} | set(recorded.values())

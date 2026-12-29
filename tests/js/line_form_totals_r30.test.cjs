@@ -21,10 +21,9 @@ function utils() {
     const ctx = {
         window: {}, App: { settings: {} }, document: { addEventListener() {} },
         Event: class { constructor(type) { this.type = type; } },
-        confirm: (q) => ctx.confirmWith(q),
     };
     vm.createContext(ctx);
-    vm.runInContext(read('utils.js') + '\nthis.headingName = headingName; this.ZeroTotal = ZeroTotal;', ctx);
+    vm.runInContext(read('utils.js') + '\nthis.headingName = headingName; this.ZeroTotal = ZeroTotal; askConfirm = (q) => this.confirmWith(q);', ctx);
     return ctx;
 }
 

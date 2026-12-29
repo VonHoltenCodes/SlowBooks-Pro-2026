@@ -238,7 +238,8 @@ def test_941_quarter_of_as_of_reports_it_later_quarters_seed_the_wage_base(
     q1 = compute_941(db_session, 2026, 1)
     assert q1["total_wages"] == Decimal("0") and q1["num_employees"] == 0
     q2 = compute_941(db_session, 2026, 2)
-    assert q2["total_wages"] == SS_WAGE_BASE - 1000
+    # line 2 is box 1 of the W-2: the opening's gross less its $1,500 of pre-tax
+    assert q2["total_wages"] == SS_WAGE_BASE - 1000 - 1500
     assert q2["num_employees"] == 1 and q2["num_stubs"] == 0
     assert q2["federal_income_tax_withheld"] == Decimal("3100.00")
     assert q2["social_security_wages"] == SS_WAGE_BASE - 1000
@@ -551,7 +552,7 @@ def test_employee_page_has_the_opening_ytd_block_and_the_reason_path():
     assert "/opening-ytd" in js
     # the reason is an inline field, never window.prompt
     assert "emp-opening-reason-${id}" in js and "body.reason = r.reason" in js
-    assert "prompt(" not in js
+    assert "prompt(" not in js and "askText(" not in js
     assert "Locked: a pay run dated" in js
 
 

@@ -16,6 +16,7 @@ from decimal import Decimal
 from app.models.contacts import Customer, Vendor
 from app.models.invoices import Invoice, InvoiceStatus
 from app.services.books_check import books_check
+from tests.older_books import triggers_off
 
 
 def _rows(db):
@@ -159,11 +160,12 @@ def test_a_nonprofits_program_fee_invoice_keeps_its_face(
         inv.status = InvoiceStatus.SENT
     pledge.is_pledge = True
     db_session.commit()
-    # both drift by hand, so the A/R rows name them
-    fee.balance_due = Decimal(str(fee.balance_due)) + Decimal("1")
-    pledge.balance_due = Decimal(str(pledge.balance_due)) + Decimal("2")
+    # both drift by hand, so the row for them names them
+    with triggers_off(db_session):
+        fee.balance_due = Decimal(str(fee.balance_due)) + Decimal("1")
+        pledge.balance_due = Decimal(str(pledge.balance_due)) + Decimal("2")
     db_session.commit()
-    row = _rows(db_session)["customer_balances"]
+    row = _rows(db_session)["invoice_balances"]
     labels = {
         d["id"]: d["type_label"] for d in row["documents"] if d["type"] == "invoice"
     }
@@ -171,4 +173,4 @@ def test_a_nonprofits_program_fee_invoice_keeps_its_face(
     csv_text = client.get("/api/reports/books-check/csv").text
     assert "Invoice" in csv_text and "Pledge" in csv_text
     # the sentences stay in the company's words
-    assert "a pledge" in row["sentence"] and "an pledge" not in row["sentence"]
+    assert "2 pledges are" in row["sentence"] and "invoice" not in row["sentence"]

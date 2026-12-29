@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from app.models.bills import Bill, BillStatus
+from app.models.bills import Bill, BillPayment, BillPaymentAllocation, BillStatus
 from app.models.contacts import Customer, Vendor
 from app.services.ledger_exports import aging_section
 from app.services.settings_service import set_setting
@@ -54,21 +54,29 @@ def _pay(client, cid, inv, amount, applied, day="2026-09-10"):
 
 
 def _bill(db_session, vendor, amount, days_old, paid="0"):
-    db_session.add(
-        Bill(
-            vendor_id=vendor.id,
-            bill_number=f"B-{vendor.id}-{days_old}",
-            date=date.fromisoformat(AS_OF) - timedelta(days=days_old),
-            due_date=None,
-            terms="Net 30",
-            subtotal=Decimal(amount),
-            tax_amount=Decimal("0"),
-            total=Decimal(amount),
-            amount_paid=Decimal(paid),
-            balance_due=Decimal(amount) - Decimal(paid),
-            status=BillStatus.PAID if Decimal(paid) else BillStatus.UNPAID,
-        )
+    bill = Bill(
+        vendor_id=vendor.id,
+        bill_number=f"B-{vendor.id}-{days_old}",
+        date=date.fromisoformat(AS_OF) - timedelta(days=days_old),
+        due_date=None,
+        terms="Net 30",
+        subtotal=Decimal(amount),
+        tax_amount=Decimal("0"),
+        total=Decimal(amount),
+        amount_paid=Decimal(paid),
+        balance_due=Decimal(amount) - Decimal(paid),
+        status=BillStatus.PAID if Decimal(paid) else BillStatus.UNPAID,
     )
+    db_session.add(bill)
+    if Decimal(paid):
+        payment = BillPayment(vendor_id=vendor.id, date=bill.date, amount=Decimal(paid))
+        db_session.add(payment)
+        db_session.flush()
+        db_session.add(
+            BillPaymentAllocation(
+                bill_payment_id=payment.id, bill_id=bill.id, amount=Decimal(paid)
+            )
+        )
 
 
 @pytest.fixture

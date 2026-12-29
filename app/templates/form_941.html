@@ -69,6 +69,16 @@
             <tr><td class="box">6</td><td>Total taxes before adjustments</td><td class="r">{{ data.total_tax_before_adjustments | currency }}</td></tr>
             <tr><td class="box">7</td><td>Current quarter's adjustment for fractions of cents</td><td class="r">{% if data.fractions_of_cents < 0 %}-{{ (0 - data.fractions_of_cents) | currency }}{% else %}{{ data.fractions_of_cents | currency }}{% endif %}</td></tr>
             <tr class="total"><td class="box">12</td><td>Total taxes after adjustments</td><td class="r">{{ data.total_tax_liability | currency }}</td></tr>
+            {% for month in months %}
+            <tr><td class="box">16</td><td>Tax liability for {{ month }}
+                {%- if loop.first %}
+                <div class="note">For monthly schedule depositors, by the date wages were paid.{% if not data.opening_liability %} The three months add up to line 12.{% endif %}</div>
+                {%- endif %}</td><td class="r">{{ data.month_liability[loop.index0] | currency }}</td></tr>
+            {% endfor %}
+            {% if data.opening_liability %}
+            <tr><td class="box">16</td><td>Not in a month above: from opening balances
+                <div class="note">This and the three months add up to line 12. Opening balances are kept by quarter: use the earlier payroll's records to add this tax to the months its wages were paid in.</div></td><td class="r">{{ data.opening_liability | currency }}</td></tr>
+            {% endif %}
         </tbody>
     </table>
 

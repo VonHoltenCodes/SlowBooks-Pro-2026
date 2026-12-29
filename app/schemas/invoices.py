@@ -65,8 +65,8 @@ class BilledCostIn(StrictModel):
     )
     transaction_line_id: Optional[int] = Field(
         None,
-        description="The cost when it is a line of an expense: the id the "
-        "unbilled costs list gives.",
+        description="The cost when it is a line of an expense or a "
+        "card charge: the id the unbilled costs list gives.",
     )
     amount: Decimal = Field(
         description="How much of the cost this line bills, at cost (before "
@@ -120,8 +120,8 @@ class BilledCostOut(BaseModel):
 
 BILLED_COSTS_DESCRIPTION = (
     "Bill job costs (#1206): the job costs this line bills to the customer, "
-    "each a bill line or an expense line marked billable on one of this "
-    "customer's jobs (GET /api/jobs/{job_id}/unbilled-costs lists them). "
+    "each a bill line, an expense line or a card charge marked billable on "
+    "one of this customer's jobs (GET /api/jobs/{job_id}/unbilled-costs lists them). "
     "The line is put on the cost's job. Saving records each cost as billed "
     "for the amount given, so it is not offered again past what is left; "
     "nothing is posted for it beyond the line itself. On an edit that sends "
@@ -164,6 +164,20 @@ class InvoiceLineCreate(StrictModel):
     billed_costs: Optional[list[BilledCostIn]] = Field(
         None, description=BILLED_COSTS_DESCRIPTION
     )
+    cost_category_id: Optional[int] = Field(
+        None,
+        description="The cost category the line is in (GET "
+        "/api/cost-categories, #1206). It prints under the category's "
+        "heading, and a cost it bills posts as the category says. null is "
+        "none. Left out, a line sent back on an edit keeps its category, "
+        "and a new line takes the one its costs or its item start in.",
+    )
+    is_category_markup: Optional[bool] = Field(
+        None,
+        description="true when the line is the category's markup on a line "
+        "of its own: it prints after the category's subtotal and posts to "
+        "the category's markup account. It bills no cost itself.",
+    )
 
     _cost_type = field_validator("cost_type")(clean_line_cost_type)
 
@@ -203,6 +217,13 @@ class InvoiceLineResponse(BaseModel):
     cost_type: Optional[str] = None
     is_taxable: bool = True
     line_order: int
+    cost_category_id: Optional[int] = None
+    cost_category_name: Optional[str] = Field(
+        None,
+        description="The heading the line prints under: its cost category's "
+        "name when the line was saved (#1206).",
+    )
+    is_category_markup: bool = False
     billed_costs: list[BilledCostOut] = Field(
         default_factory=list,
         description="Bill job costs (#1206): the job costs this line bills, "
@@ -223,6 +244,16 @@ NO_ONLINE_PAYMENT_DESCRIPTION = (
     "A payment entered in the app or through POST /api/payments applies to "
     "it by its invoice id as usual. False (the default) is an ordinary "
     "invoice; turned off again, the invoice gets a new link."
+)
+
+
+NEW_STATUS_DESCRIPTION = (
+    'Left out (or "open"), the invoice is posted to the books as it is saved, '
+    'as always. "draft" saves it without posting: it takes its number, and '
+    "nothing is owed, no income, tax, stock or job cost moves, and it can be "
+    "edited or deleted until POST /api/invoices/{invoice_id}/post posts it on "
+    "its own date. The other statuses come from what happens to the invoice "
+    "and are not taken here."
 )
 
 
@@ -251,6 +282,7 @@ class InvoiceCreate(StrictModel):
     # The Ship To's country; left out, the customer's ship country, as a
     # ship street left out is the customer's (2.31.1 gate, round 3).
     ship_to_country: Optional[str] = Field(None, max_length=100)
+    status: Optional[InvoiceStatus] = Field(None, description=NEW_STATUS_DESCRIPTION)
     tax_rate: NewTaxRate = None
     notes: Optional[str] = None
     class_id: Optional[int] = None
@@ -279,6 +311,16 @@ class InvoiceCreate(StrictModel):
     # Files attached on the form before this first save (#881, as #796):
     # the ids POST /api/attachments/pending gave.
     pending_attachments: PendingAttachmentIds = []
+
+    @field_validator("status")
+    @classmethod
+    def _draft_or_open(cls, v):
+        if v not in (None, InvoiceStatus.DRAFT, InvoiceStatus.OPEN):
+            raise ValueError(
+                'a new invoice\'s status is "draft" (saved, not posted) or left '
+                "out (posted)"
+            )
+        return v
 
     @field_validator("lines")
     @classmethod
@@ -386,7 +428,9 @@ class LinkedPurchaseOrder(BaseModel):
 
 class AppliedMoney(BaseModel):
     """A payment, credit memo, write-off or early-payment discount applied
-    to an invoice (#1653): enough for the view to link to the document."""
+    to an invoice (#1653): enough for the view to link to the document. A
+    payment the bank returned (#1841) has a second row, kind "returned", with
+    its amount less than zero."""
 
     kind: str
     id: int
@@ -500,6 +544,8 @@ class InvoiceResponse(BaseModel):
     no_online_payment: bool = Field(False, description=NO_ONLINE_PAYMENT_DESCRIPTION)
     payment_token: Optional[str] = None
     checkout_provider: Optional[str] = None
+    # Stripe's own number for an invoice sent through Stripe Invoicing (#1692)
+    stripe_invoice_number: Optional[str] = None
     lines: list[InvoiceLineResponse] = []
     # From the terms (#664): the early-payment discount the terms offer and
     # the last day to take it, as the document prints it; and a sentence
@@ -528,6 +574,15 @@ class InvoiceResponse(BaseModel):
     updated_at: datetime
 
     model_config = {"from_attributes": True}
+
+    @field_serializer("payment_token")
+    def _payment_token(self, value):
+        # The token is the whole of the invoice's payment link, which a
+        # read-only or an accountant reader is refused (#822): they are not
+        # handed it here either.
+        from app.services.request_context import pay_link_hidden
+
+        return None if pay_link_hidden.get() else value
 
     @field_serializer("last_emailed_at")
     def _last_emailed_at(self, value):

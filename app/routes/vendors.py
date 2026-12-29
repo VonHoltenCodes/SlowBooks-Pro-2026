@@ -18,6 +18,7 @@ from app.schemas.contacts import (
     VendorUpdate,
 )
 from app.routes._helpers import get_or_404, reject_null_updates
+from app.services import api_packs
 from app.services.contact_balances import ZERO, vendor_balances
 from app.services.contacts import (
     apply_contact,
@@ -27,7 +28,11 @@ from app.services.contacts import (
     send_addresses,
 )
 from app.services.duplicate_detection import find_duplicates
-from app.services.form_1099 import clear_type_unless_1099
+from app.services.form_1099 import (
+    clear_misc_box_unless_misc,
+    clear_type_unless_1099,
+    normalize_misc_box,
+)
 from app.services.vendor_bank_rule import set_vendor_rule, vendor_rules
 from app.services.vendor_payments import bank_entries_for, vendor_payment_history
 
@@ -78,11 +83,27 @@ def _responses(db: Session, vendors: list[Vendor]) -> list[VendorResponse]:
 
 
 def _response(db: Session, vendor: Vendor) -> VendorResponse:
-    return _responses(db, [vendor])[0]
+    """One vendor, with the balance as of today beside the balance: the two
+    differ when a document is dated ahead, and the page says so (#1843)."""
+    resp = _responses(db, [vendor])[0]
+    resp.balance_today = vendor_balances(db, [vendor.id], as_of=date.today()).get(
+        vendor.id, ZERO
+    )
+    return resp
+
+
+def _for_caller(request: Request, vendors: list[VendorResponse]) -> list:
+    """A token limited to a pack that withholds the tax ID (receipt capture,
+    #1829) reads vendors without it."""
+    if api_packs.withheld(request, api_packs.VENDOR_TAX_ID):
+        for v in vendors:
+            v.tax_id = None
+    return vendors
 
 
 @router.get("", response_model=list[VendorResponse])
 def list_vendors(
+    request: Request,
     active_only: bool = False,
     inactive_only: bool = False,
     search: str = None,
@@ -106,7 +127,7 @@ def list_vendors(
                 Vendor.id.in_(contact_matches(db, Contact.vendor_id, like)),
             )
         )
-    return _responses(db, q.order_by(Vendor.name).all())
+    return _for_caller(request, _responses(db, q.order_by(Vendor.name).all()))
 
 
 @router.get("/check-duplicate")
@@ -119,13 +140,15 @@ def check_duplicate(
 
 
 @router.get("/{vendor_id}", response_model=VendorResponse)
-def get_vendor(vendor_id: int, db: Session = Depends(get_db)):
-    return _response(db, get_or_404(db, Vendor, vendor_id))
+def get_vendor(vendor_id: int, request: Request, db: Session = Depends(get_db)):
+    vendor = _response(db, get_or_404(db, Vendor, vendor_id))
+    return _for_caller(request, [vendor])[0]
 
 
 @router.post("", response_model=VendorResponse, status_code=201)
 def create_vendor(
     data: VendorCreate,
+    request: Request,
     force: bool = Query(False, description="Bypass duplicate-name warning"),
     db: Session = Depends(get_db),
 ):
@@ -141,7 +164,14 @@ def create_vendor(
                     "duplicates": dupes,
                 },
             )
-    vendor = Vendor(**data.model_dump())
+    payload = data.model_dump()
+    try:
+        payload["vendor_1099_misc_box"] = normalize_misc_box(
+            payload.get("vendor_1099_misc_box")
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    vendor = Vendor(**payload)
     # A new vendor marked a Sub turns on 1099-NEC, unless the client set the
     # 1099 answer itself — the form always does, and an API caller may say
     # "false" for an incorporated sub. Only an API create that leaves the
@@ -149,6 +179,7 @@ def create_vendor(
     if "is_1099_vendor" not in data.model_dump(exclude_unset=True):
         nec_for_sub(vendor)
     clear_type_unless_1099(vendor)
+    clear_misc_box_unless_misc(vendor)
     clear_sub_fields_unless_sub(vendor)
     db.add(vendor)
     if data.bank_feed_rule:
@@ -156,7 +187,7 @@ def create_vendor(
         set_vendor_rule(db, vendor, True)
     db.commit()
     db.refresh(vendor)
-    return _response(db, vendor)
+    return _for_caller(request, [_response(db, vendor)])[0]
 
 
 @router.put("/{vendor_id}", response_model=VendorResponse)
@@ -164,6 +195,13 @@ def update_vendor(vendor_id: int, data: VendorUpdate, db: Session = Depends(get_
     vendor = get_or_404(db, Vendor, vendor_id)
     was_sub = vendor.vendor_type == "sub"
     update_data = reject_null_updates(Vendor, data.model_dump(exclude_unset=True))
+    if "vendor_1099_misc_box" in update_data:
+        try:
+            update_data["vendor_1099_misc_box"] = normalize_misc_box(
+                update_data["vendor_1099_misc_box"]
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
     for key, val in update_data.items():
         setattr(vendor, key, val)
     # Marking a vendor a Sub for the first time turns on 1099-NEC (blank type
@@ -172,6 +210,7 @@ def update_vendor(vendor_id: int, data: VendorUpdate, db: Session = Depends(get_
     if "vendor_type" in update_data and not was_sub:
         nec_for_sub(vendor)
     clear_type_unless_1099(vendor)
+    clear_misc_box_unless_misc(vendor)
     clear_sub_fields_unless_sub(vendor)
     if data.bank_feed_rule is not None:
         set_vendor_rule(db, vendor, data.bank_feed_rule)

@@ -18,7 +18,7 @@ from sqlalchemy import (
     func,
     true,
 )
-from sqlalchemy.orm import backref, relationship
+from sqlalchemy.orm import backref, relationship, validates
 
 from app.database import Base
 
@@ -82,11 +82,23 @@ class Customer(Base):
     monthly_statement = Column(
         Boolean, nullable=False, default=False, server_default=false()
     )
+    # This customer in the company's own Stripe account (#1692), and whether
+    # a live or a test key made it there; the flag is NULL for an id typed in.
+    stripe_customer_id = Column(String(100), nullable=True)
+    stripe_customer_livemode = Column(Boolean, nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+    @validates("stripe_customer_id")
+    def _stripe_account_unknown(self, _key, value):
+        """An id typed in says nothing of which account it is in; the send
+        that makes one says so after (stripe_invoicing)."""
+        if value != self.stripe_customer_id:
+            self.stripe_customer_livemode = None
+        return value
 
     parent = relationship(
         "Customer",
@@ -143,6 +155,7 @@ class Vendor(Base):
     )
     is_1099_vendor = Column(Boolean, default=False)
     vendor_1099_type = Column(String(10), nullable=True)
+    vendor_1099_misc_box = Column(String(2), nullable=True)
     # 1099-NEC workflow (Tier 1.6)
     is_1099_eligible = Column(Boolean, default=False)
     w9_on_file = Column(Boolean, default=False)

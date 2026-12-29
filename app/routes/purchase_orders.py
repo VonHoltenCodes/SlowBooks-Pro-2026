@@ -12,6 +12,7 @@ from pydantic import Field
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy.exc import IntegrityError
 
@@ -31,6 +32,7 @@ from app.schemas.purchase_orders import (
 )
 from app.schemas.common import StrictModel
 from app.schemas.pay_applications import ReleaseRetainageRequest
+from app.services import whole_quantities
 from app.services.accounting import _q, compute_line_totals, refuse_total_past_column
 from app.services.field_tickets import (
     delivery_tickets_on,
@@ -119,10 +121,14 @@ def _retotal_commitment(po: PurchaseOrder) -> None:
 def list_pos(
     vendor_id: int = None,
     status: str = None,
+    search: str = None,
     skip: int = 0,
     limit: int = 500,
     db: Session = Depends(get_db),
 ):
+    """Newest first, a page at a time (500 by default, at most 1,000).
+    search: the orders whose number or vendor's name holds the words, so a
+    picker can reach one older than its newest page (#1848)."""
     skip, limit = clamp_pagination(skip, limit)
     # Eager-load to avoid N+1 on .vendor and .lines during model_validate.
     q = db.query(PurchaseOrder).options(
@@ -135,6 +141,14 @@ def list_pos(
         q = q.filter(PurchaseOrder.vendor_id == vendor_id)
     if status:
         q = q.filter(PurchaseOrder.status == status)
+    if search and search.strip():
+        like = f"%{search.strip()}%"
+        q = q.filter(
+            or_(
+                PurchaseOrder.po_number.ilike(like),
+                PurchaseOrder.vendor.has(Vendor.name.ilike(like)),
+            )
+        )
     pos = (
         q.order_by(PurchaseOrder.date.desc(), PurchaseOrder.id.desc())
         .offset(skip)
@@ -167,6 +181,8 @@ def create_po(data: POCreate, db: Session = Depends(get_db)):
     vendor_id = vendor.id
     # the invoice it fills (#986), checked before anything is written
     invoice_id = invoice_to_fill(db, data.invoice_id).id if data.invoice_id else None
+    # a whole-only item's quantity (#1885)
+    whole_quantities.refuse_fractional_lines(db, data.lines)
     subtotal, tax_amount, total = compute_line_totals(data.lines, data.tax_rate)
     refuse_total_past_column(subtotal, tax_amount, total)
 
@@ -255,6 +271,10 @@ def update_po(po_id: int, data: POUpdate, db: Session = Depends(get_db)):
     if vendor_after is None:
         raise HTTPException(status_code=404, detail="Vendor not found")
     attention.check_edit(db, po, vendor_after, update_data)
+    if data.lines is not None:
+        # a whole-only item's quantity (#1885): a line sent back as it was
+        # saved stands
+        whole_quantities.refuse_fractional_lines(db, data.lines, po.lines)
     # A new invoice to fill (#986) must be one a link can be made to; the
     # one it already fills, or none, is always allowed.
     if update_data.get("invoice_id") not in (None, po.invoice_id):
@@ -792,7 +812,6 @@ def release_retainage(
         tax_amount=Decimal("0"),
         total=amount,
         retainage_released=amount,
-        balance_due=amount,
         notes=f"Retainage release — {po.po_number}",
         job_id=po.job_id,
     )
@@ -1067,7 +1086,6 @@ def convert_to_bill(
         tax_amount=tax_amount,
         total=total,
         retainage_held=retainage_held,
-        balance_due=_q(total - retainage_held),
         notes=f"From {po.po_number}",
         job_id=po.job_id,
     )
@@ -1164,6 +1182,8 @@ def convert_to_bill(
         bill.transaction_id = txn.id
 
     # Write inventory movement rows for tracked receipts
+    # the bill carries the order's quantities as saved (#1885)
+    whole_quantities.quantities_stand(db)
     for item, qty, unit_cost in inv_receipts:
         record_purchase(
             db,

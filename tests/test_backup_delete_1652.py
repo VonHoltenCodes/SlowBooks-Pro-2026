@@ -20,15 +20,9 @@ from app.main import app
 from app.models.audit import AuditLog
 from app.models.backups import Backup
 from app.services import backup_service
+from tests.restored_engine import KeepTheTestConnection
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-class _KeepTheTestConnection:
-    """The suite's engine must stay open (see test_backups_per_company)."""
-
-    def dispose(self):
-        pass
 
 
 def _make_books(path, company, value="original"):
@@ -59,7 +53,7 @@ def books(tmp_path, monkeypatch, client):
     backups.mkdir()
     monkeypatch.setattr(backup_service, "DATABASE_URL", "sqlite:///" + live.as_posix())
     monkeypatch.setattr(backup_service, "BACKUP_DIR", backups)
-    monkeypatch.setattr(db_module, "engine", _KeepTheTestConnection())
+    monkeypatch.setattr(db_module, "engine", KeepTheTestConnection())
     r = client.put("/api/settings", json={"company_name": "Harbor Light Bakery"})
     assert r.status_code == 200, r.text
     return SimpleNamespace(live=live, backups=backups)
@@ -138,4 +132,4 @@ def test_settings_offers_delete_beside_download_and_restore():
     assert ">Delete</button>" in listing
     delete = js[js.index("async deleteBackup(filename) {") :]
     assert "API.del(`/backups/${encodeURIComponent(filename)}`)" in delete
-    assert "confirm(" in delete.split("API.del", 1)[0]
+    assert "askConfirm(" in delete.split("API.del", 1)[0]

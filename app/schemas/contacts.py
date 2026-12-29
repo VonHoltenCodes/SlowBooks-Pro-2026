@@ -1,3 +1,4 @@
+import re
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal, Optional
@@ -33,6 +34,19 @@ CreditLimit = Annotated[
     Optional[Decimal],
     BeforeValidator(whole_cents("A credit limit")),
     AfterValidator(_check_credit_limit),
+]
+
+
+def _check_stripe_customer(value):
+    if value and not re.fullmatch(r"cus_[A-Za-z0-9]+", value):
+        raise ValueError("A Stripe customer id starts with cus_.")
+    return value
+
+
+StripeCustomerId = Annotated[
+    Optional[Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]],
+    BeforeValidator(_blank_to_none),
+    AfterValidator(_check_stripe_customer),
 ]
 
 
@@ -182,6 +196,8 @@ class CustomerCreate(StrictModel):
     bill_with_parent: bool = False
     invoice_reminders_enabled: bool = True
     monthly_statement: bool = False
+    # this customer in the company's own Stripe account (#1692)
+    stripe_customer_id: StripeCustomerId = None
 
 
 class CustomerUpdate(StrictModel):
@@ -215,6 +231,8 @@ class CustomerUpdate(StrictModel):
     send_year_end_statement: Optional[bool] = None
     invoice_reminders_enabled: Optional[bool] = None
     monthly_statement: Optional[bool] = None
+    # this customer in the company's own Stripe account (#1692)
+    stripe_customer_id: StripeCustomerId = None
     is_active: Optional[bool] = None
     parent_customer_id: Optional[int] = None
     bill_with_parent: Optional[bool] = None
@@ -235,6 +253,9 @@ class CustomerResponse(BaseModel):
     * ``rollup_balance`` is set on a parent only: its own balance plus
       every sub-customer's, billed with it or not, what the property has
       open altogether (its page's roll-up). None otherwise.
+    * ``balance_today`` is ``billed_balance`` without the documents dated
+      after today, the figure the A/R Aging and a statement of today show.
+      Set where one customer is read, None on a list (#1843).
     """
 
     id: int
@@ -272,6 +293,8 @@ class CustomerResponse(BaseModel):
     send_year_end_statement: bool = True
     invoice_reminders_enabled: bool = True
     monthly_statement: bool = False
+    # this customer in the company's own Stripe account (#1692)
+    stripe_customer_id: Optional[str] = None
 
     # Sub-customers (#638). full_name is "Parent: Sub" for a sub-customer
     # (the pickers' spelling) and the name itself otherwise; parent_name
@@ -284,6 +307,7 @@ class CustomerResponse(BaseModel):
     sub_count: int = 0
     billed_balance: Decimal = Decimal("0")
     rollup_balance: Optional[Decimal] = None
+    balance_today: Optional[Decimal] = None
     # the people at the customer (#1231), inactive ones too, the primary
     # contact first
     contacts: list[ContactResponse] = []
@@ -310,6 +334,7 @@ class VendorCreate(StrictModel):
     default_expense_account_id: Optional[int] = None
     is_1099_vendor: bool = False
     vendor_1099_type: Optional[str] = Field(None, max_length=10)
+    vendor_1099_misc_box: Optional[str] = Field(None, max_length=2)
     # The W-9 the 1099-NEC prints "on file: Yes/No" for; nothing could set
     # it until 2.22.2 (#257), so every form said No.
     w9_on_file: bool = False
@@ -348,6 +373,7 @@ class VendorUpdate(StrictModel):
     default_expense_account_id: Optional[int] = None
     is_1099_vendor: Optional[bool] = None
     vendor_1099_type: Optional[str] = Field(None, max_length=10)
+    vendor_1099_misc_box: Optional[str] = Field(None, max_length=2)
     w9_on_file: Optional[bool] = None
     vendor_type: Optional[Literal["sub"]] = None
     license_number: Optional[str] = Field(None, max_length=100)
@@ -383,6 +409,7 @@ class VendorResponse(BaseModel):
     default_expense_account_id: Optional[int] = None
     is_1099_vendor: bool = False
     vendor_1099_type: Optional[str] = None
+    vendor_1099_misc_box: Optional[str] = None
     w9_on_file: bool = False
     vendor_type: Optional[str] = None
     license_number: Optional[str] = None
@@ -392,6 +419,9 @@ class VendorResponse(BaseModel):
     notes: Optional[str]
     is_active: bool
     balance: Decimal
+    # the balance without the documents dated after today, the A/P Aging's
+    # figure; set where one vendor is read, None on a list (#1843)
+    balance_today: Optional[Decimal] = None
     created_at: datetime
     updated_at: datetime
     # the vendor's active bank rule, if it has one (#493)

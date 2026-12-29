@@ -59,6 +59,8 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
 from app.models.preferences import UserPreference  # noqa: E402
+from tests.app_questions import on_question
+from tests.splash import NO_SPLASH  # noqa: E402
 from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     REDIRECTS,
     _ok,
@@ -68,7 +70,6 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     company_fixture,
     settle,
 )
-from tests.splash import NO_SPLASH  # noqa: E402
 
 JS = Path(__file__).resolve().parents[1] / "app" / "static" / "js"
 USER_PW = "long-enough-pw"
@@ -250,7 +251,17 @@ SWEEP = r"""(root) => {
     // section it explains, so where a sign-in may not see a section it may
     // not see its help either. Neither a write offered nor a read lost.
     if (el.matches('[data-hint]')) continue;
-    if (!el.getClientRects().length || getComputedStyle(el).visibility === 'hidden') continue;
+    // A list too wide for its box folds each row's buttons under one More
+    // (table_fit.js, #1682). They are the same controls reached another
+    // way, and whether a list folds depends on the window, the fonts and
+    // how many of the row's buttons this sign-in has: an administrator's
+    // list folded where a bookkeeper's, with fewer buttons, did not, and
+    // the More read as a control the bookkeeper had lost. So a folded row
+    // is read as an unfolded one is: by its own buttons, and not by the
+    // More that stands in for them or the copies of them in its menu.
+    if (el.closest('[data-tf-more]')) continue;
+    const folded = typeof TableFit !== 'undefined' && TableFit.folded(el);
+    if (!folded && (!el.getClientRects().length || getComputedStyle(el).visibility === 'hidden')) continue;
     if (el.disabled || el.closest('fieldset:disabled')) continue;
     if (el.matches('input, textarea') && el.readOnly) continue;
     const handler = HANDLERS.map(a => el.getAttribute(a)).find(Boolean) || '';
@@ -588,6 +599,21 @@ ADMIN_ONLY_READS = ("/api/backups/download/", "/api/csv/export/employees")
 OWN_RACK_ROWS = ("FastRack.move(", "FastRack.remove(")
 
 
+def _check_weekly_access(admin, restricted):
+    """The server reserves weekly review and hours reports for administrators."""
+    page = "#/hr/time-entries"
+    controls = {"Weekly Review", "Hours Report"}
+    assert controls <= {c["text"] for c in admin[page]}
+    assert controls.isdisjoint(c["text"] for c in restricted[page])
+    return {**admin, page: [c for c in admin[page] if c["text"] not in controls]}
+
+
+# What an administrator's page says to anyone else. The books swept are a
+# Business company's, where the brokerage pages (#1696) are nobody's: they
+# say whose company type they are for before they say whose sign-in.
+WHOSE_PAGE = ("is for administrators", "is for real estate companies")
+
+
 def _lost_reads(admin, reader):
     """The reads the admin is offered that the read-only user is not."""
     out = {}
@@ -649,7 +675,7 @@ def test_no_page_offers_a_read_only_sign_in_a_write(
     assert {
         route: ro_run["headings"][route]
         for route in hr
-        if not ro_run["headings"][route].endswith("is for administrators")
+        if not ro_run["headings"][route].endswith(WHOSE_PAGE)
     } == {}
     assert all(admin_run["headings"][r] for r in hr)
     # the audit log is a read the server refuses it, and the page says so
@@ -661,7 +687,7 @@ def test_no_page_offers_a_read_only_sign_in_a_write(
         for route, c in admin.items()
         if route not in hr and route not in REFUSED_READS
     }
-    assert _lost_reads(kept, ro) == {}
+    assert _lost_reads(_check_weekly_access(kept, ro), ro) == {}
     # the forms on a page are shown locked, with the sentence that says why
     assert ro_run["notes"] == {
         "#/settings": 1,
@@ -716,7 +742,7 @@ def test_a_read_only_sign_in_leaves_settings_unasked(
     reader = _reader(company, db_session)
     page, handled = _signed_in(browser, reader, "readonly")
     asked = []
-    page.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    on_question(page, lambda d: (asked.append(d.message), d.dismiss()))
     try:
         # the order of a first page: Settings is in before the role is known
         page.evaluate(
@@ -762,8 +788,9 @@ KEEPER_NOTES = {
         "Company settings are changed by an administrator.",
         # bank feed setup, the first section of Connections (#1322; the
         # sentence was on Banking's feed cards). Once on each feed's card,
-        # SimpleFIN's and Mercury's: each has a connect form of its own
+        # LedgerSync's, SimpleFIN's and Mercury's: each has a connect form of its own
         # that a bookkeeper is not offered, and says so where it was
+        "An administrator connects the bank feed.",
         "An administrator connects the bank feed.",
         "An administrator connects the bank feed.",
         "AI settings are changed by an administrator.",
@@ -792,12 +819,18 @@ def test_no_page_offers_a_bookkeeper_an_administrators_control(
     assert {
         route: keeper_run["headings"][route]
         for route in only
-        if not keeper_run["headings"][route].endswith("is for administrators")
+        if not keeper_run["headings"][route].endswith(WHOSE_PAGE)
     } == {}
     # everything else stays: Settings' lists, every other page's reads and
     # writes
     assert (
-        _lost_to_keeper({r: c for r, c in admin.items() if r not in only}, kept) == {}
+        _lost_to_keeper(
+            _check_weekly_access(
+                {r: c for r, c in admin.items() if r not in only}, kept
+            ),
+            kept,
+        )
+        == {}
     )
     # a sentence says why, where the controls were
     assert {r: keeper_run["admin_notes"][r] for r in KEEPER_NOTES} == KEEPER_NOTES
@@ -813,6 +846,41 @@ def test_no_page_offers_a_bookkeeper_an_administrators_control(
     } <= set(keeper_run["sidebar"])
 
 
+FOLDS = """() => [...document.querySelectorAll('#page-content .tf-fold')].length"""
+
+
+def test_the_sweep_reads_a_folded_list_as_it_reads_an_unfolded_one(
+    browser, company, books
+):
+    """A list whose rows fold their buttons under More (#1682) offers the
+    sign-in what it offered before it folded, so the sweep's answer may not
+    turn on the window's width: the administrator's Settings folded on one
+    run in several, and its More was counted against the bookkeeper."""
+    page, handled = _signed_in(browser, company, "admin")
+    try:
+        # the books' items: each row has more than one button
+        _visit(page, handled, "#/items")
+        assert page.evaluate(FOLDS) == 0
+        assert page.evaluate(
+            "() => document.querySelectorAll("
+            "'#page-content tbody td:last-child button').length"
+        )
+        wide = {c["key"] for c in _sweep(page, "#page-content")}
+
+        # the smallest window the desktop app opens: the list folds
+        page.set_viewport_size({"width": 900, "height": 600})
+        page.wait_for_function(f"{FOLDS} > 0")
+        settle(page, handled)
+        assert page.evaluate(
+            "() => [...document.querySelectorAll('#page-content .row-more-btn')]"
+            ".some(b => b.getClientRects().length > 0)"
+        )
+        narrow = {c["key"] for c in _sweep(page, "#page-content")}
+        assert narrow == wide, sorted(narrow ^ wide)
+    finally:
+        page.close()
+
+
 def test_a_bookkeeper_on_a_first_page_of_settings(browser, company, books, db_session):
     """Settings drawn before the role is known (a bookmarked #/settings): once
     it arrives, the company settings are locked with the sentence and the
@@ -822,7 +890,7 @@ def test_a_bookkeeper_on_a_first_page_of_settings(browser, company, books, db_se
     keeper = _keeper(company, db_session)
     page, handled = _signed_in(browser, keeper, "bookkeeper")
     asked = []
-    page.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    on_question(page, lambda d: (asked.append(d.message), d.dismiss()))
     try:
         # the order of a first page: Settings is in before the role is known
         page.evaluate("""() => { if (App._roleObserver) App._roleObserver.disconnect();

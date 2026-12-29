@@ -444,6 +444,8 @@ const LineOrder = {
     // the choice the line had, which a copy alone drops.
     cloneRow(row) {
         const clone = row.cloneNode(true);
+        // an open new-account panel stays with the line it was opened on
+        clone.querySelectorAll('.aqa-panel').forEach(panel => panel.remove());
         clone.querySelectorAll('.cbx').forEach(wrap => {
             const sel = wrap.querySelector('select');
             if (!sel) { wrap.remove(); return; }

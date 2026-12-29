@@ -367,7 +367,7 @@ const BillingSchedulePage = {
     async remove() {
         const s = BillingSchedulePage._schedule;
         if (!s) return;
-        if (!confirm('Delete this billing schedule, its milestones and its attachments?')) return;
+        if (!(await askConfirm('Delete this billing schedule, its milestones and its attachments?', { danger: true }))) return;
         try {
             await API.del(`/billing-schedules/${s.id}`);
             toast('Billing schedule deleted', 'success');
@@ -375,8 +375,8 @@ const BillingSchedulePage = {
         } catch (err) { toast(err.message, 'error'); }
     },
 
-    _askDate(question) {
-        const typed = prompt(question, todayISO());
+    async _askDate(question) {
+        const typed = await askText(question, todayISO());
         if (typed === null) return null;
         const value = typed.trim() || todayISO();
         if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -388,7 +388,7 @@ const BillingSchedulePage = {
 
     async complete(id) {
         const s = BillingSchedulePage._schedule;
-        const on = BillingSchedulePage._askDate('The day this milestone was reached (YYYY-MM-DD):');
+        const on = await BillingSchedulePage._askDate('The day this milestone was reached (YYYY-MM-DD):');
         if (on === null) return;
         try {
             await API.post(`/billing-schedules/${s.id}/milestones/${id}/complete`, { completed_on: on });
@@ -399,7 +399,7 @@ const BillingSchedulePage = {
 
     async reopen(id) {
         const s = BillingSchedulePage._schedule;
-        if (!confirm('Take back this milestone’s completion? It will wait on its event again.')) return;
+        if (!(await askConfirm('Take back this milestone’s completion? It will wait on its event again.'))) return;
         try {
             await API.post(`/billing-schedules/${s.id}/milestones/${id}/reopen`, {});
             toast('Milestone reopened', 'success');
@@ -415,7 +415,7 @@ const BillingSchedulePage = {
         if (!m) return;
         // "any": a tax-exempt customer or job is charged none
         const tax = m.is_taxable ? ' plus any sales tax' : '';
-        const date = BillingSchedulePage._askDate(`Invoice this milestone for ${formatCurrency(m.amount)}${tax}? Invoice date (YYYY-MM-DD):`);
+        const date = await BillingSchedulePage._askDate(`Invoice this milestone for ${formatCurrency(m.amount)}${tax}? Invoice date (YYYY-MM-DD):`);
         if (date === null) return;
         try {
             const made = await SalesLines.sendAllowingZero(

@@ -29,6 +29,7 @@ from app.models.payments import Payment
 from app.models.qbo_mapping import QBOMapping
 from app.models.transactions import Transaction
 from app.services.qbo_common import CHANGED_HERE, HERE, ledger_posting
+from app.services.stored_figures import align
 
 # The QBO transaction type the ledger import posts each document kind under.
 LEDGER_TYPE = {
@@ -402,22 +403,6 @@ def adopt_invoice(db: Session, invoice) -> bool:
     return True
 
 
-def post_adopted_cash_lines(db: Session, invoice) -> None:
-    """The cash-basis lines (#483) of the payments an adoption posted. Called
-    once the adopted invoices have their own entries, because a payment's
-    cash lines are prorated from the invoice's posting, which does not exist
-    yet when post_payment_journal runs."""
-    from app.services import cash_basis
-
-    for alloc in list(invoice.payment_allocations):
-        payment = alloc.payment
-        if payment and not payment.is_voided and payment.transaction_id is not None:
-            cash_basis.add_payment_cash_lines(db, payment)
-    # a payment that already had cash lines for other documents has none for
-    # this one yet: its income was on the ledger posting (both), now accrual
-    cash_basis.recompute_invoice_cash_lines(db, invoice, adopted=True)
-
-
 def adopt_unposted_payments(db: Session, invoice) -> None:
     """The QBO payments on an invoice that becomes ours, when they have no
     posting at all (the ledger import never posted them): ours too, and
@@ -498,6 +483,7 @@ def repair_double_counted_payments(db: Session) -> int:
 
     from app.models.credit_memos import CreditApplication, CreditMemo, CreditMemoStatus
     from app.models.payments import PaymentAllocation
+    from app.services.returned_checks import returned_ids
 
     imported = [
         sid
@@ -511,7 +497,7 @@ def repair_double_counted_payments(db: Session) -> int:
         db.query(PaymentAllocation.invoice_id, func.sum(PaymentAllocation.amount))
         .join(Payment, Payment.id == PaymentAllocation.payment_id)
         .filter(PaymentAllocation.invoice_id.in_(imported))
-        .filter(Payment.is_voided.isnot(True))
+        .filter(Payment.is_voided.isnot(True), Payment.id.notin_(returned_ids()))
         .group_by(PaymentAllocation.invoice_id)
     )
     credited = dict(
@@ -521,7 +507,7 @@ def repair_double_counted_payments(db: Session) -> int:
         .filter(CreditMemo.status != CreditMemoStatus.VOID)
         .group_by(CreditApplication.invoice_id)
     )
-    repaired = 0
+    twice = []
     for invoice in db.query(Invoice).filter(Invoice.id.in_(imported)):
         if invoice.status == InvoiceStatus.VOID:
             continue
@@ -531,12 +517,8 @@ def repair_double_counted_payments(db: Session) -> int:
             continue
         if Decimal(str(invoice.amount_paid or 0)) - credits != applied * 2:
             continue
-        invoice.amount_paid = applied + credits
-        invoice.balance_due = Decimal(str(invoice.total or 0)) - invoice.amount_paid
-        invoice.status = (
-            InvoiceStatus.PAID if invoice.balance_due <= 0 else InvoiceStatus.PARTIAL
-        )
-        repaired += 1
-    if repaired:
+        twice.append(invoice)
+    if twice:
+        align(db, Invoice, twice)
         db.commit()
-    return repaired
+    return len(twice)

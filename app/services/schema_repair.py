@@ -107,7 +107,7 @@ def repair(url: str, dry_run: bool = False) -> RepairResult:
     """
     from alembic import command
 
-    engine = create_engine(url)
+    engine = create_engine(url, hide_parameters=True)
     try:
         started = _current_revision(engine)
         result = RepairResult(ok=False, started_at=started, now_at=started)
@@ -169,8 +169,7 @@ def repair(url: str, dry_run: bool = False) -> RepairResult:
                         )
                         return result
                     logger.warning("schema repair: dropping empty table %s", table)
-                    with engine.begin() as conn:
-                        conn.execute(text(f'DROP TABLE "{table}"'))
+                    _drop_table(engine, table)
                     result.dropped.append(table)
             except Exception:
                 # The retry loop can still get there; do not fail the repair
@@ -222,14 +221,24 @@ def repair(url: str, dry_run: bool = False) -> RepairResult:
                     return result
 
                 logger.warning("schema repair: dropping empty table %s", table)
-                with engine.begin() as conn:
-                    conn.execute(text(f'DROP TABLE "{table}"'))
+                _drop_table(engine, table)
                 result.dropped.append(table)
 
         result.message = f"gave up after {MAX_ROUNDS} rounds; dropped {result.dropped}"
         return result
     finally:
         engine.dispose()
+
+
+def _drop_table(engine, table: str) -> None:
+    """Drop a table, and the views and triggers first (app/db_definitions.py):
+    the upgrade that follows drops them anyway, and nothing is written to
+    the file with triggers it came with."""
+    from app import db_definitions
+
+    with engine.begin() as conn:
+        db_definitions.drop(conn)
+        conn.execute(text(f'DROP TABLE "{table}"'))
 
 
 _CREATE_TABLE = re.compile(r"""op\.create_table\(\s*["']([A-Za-z_][A-Za-z0-9_]*)["']""")

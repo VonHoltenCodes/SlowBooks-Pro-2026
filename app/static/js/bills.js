@@ -159,7 +159,15 @@ const BillsPage = {
                 <td class="actions"><button class="btn btn-sm btn-secondary" onclick="BillsPage.view(${a.bill_id})">View Bill</button> ${rowAction('Take discount', `BillsPage.showTakeDiscount(${p.id}, ${a.bill_id})`, { attrs: 'type="button" data-write', off: BillsPage.takeDiscountOff(p, a) })}</td>
             </tr>`;
         }).join('');
-        const applied = allocations.reduce((sum, a) => sum + Number(a.amount), 0);
+        // the journal lines it settles (#1288), each opening its entry
+        const entries = p.ledger_applications || [];
+        const entryRows = entries.map(a => `<tr>
+                <td>${formatDate(a.date)}</td>
+                <td><a href="#/journal/${Number(a.transaction_id)}" style="color:var(--text-link); text-decoration:none;">${escapeHtml(a.reference || `#${Number(a.transaction_id)}`)}</a></td>
+                <td>${escapeHtml(a.description || '')}</td>
+                <td class="amount">${formatCurrency(a.amount)}</td>
+            </tr>`).join('');
+        const applied = [...allocations, ...entries].reduce((sum, a) => sum + Number(a.amount), 0);
         const ahead = Math.round((Number(p.amount) - applied) * 100) / 100;
         const how = [p.method ? p.method.replace('_', ' ') : '', p.check_number ? `#${p.check_number}` : ''].filter(Boolean).join(' ');
         const firstBill = allocations.length ? allocations[0].bill_id : null;
@@ -177,6 +185,9 @@ const BillsPage = {
             ${rows ? `<div class="table-container"><table>
                 <thead><tr><th scope="col">Bill #</th><th scope="col">Date</th><th scope="col" class="amount">Applied</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${rows}</tbody></table></div>` : ''}
+            ${entryRows ? `<h4 style="margin:12px 0 8px;">Applied to Journal Entries</h4><div class="table-container"><table>
+                <thead><tr><th scope="col">Date</th><th scope="col">Journal Entry</th><th scope="col">Description</th><th scope="col" class="amount">Applied</th></tr></thead>
+                <tbody>${entryRows}</tbody></table></div>` : ''}
             ${(p.discounts || []).length ? `<p style="font-size:12px; margin:8px 0;"><strong>Discounts taken:</strong> ${p.discounts.map(d =>
                 `${formatCurrency(d.amount)} on bill ${escapeHtml(d.bill_number || String(d.bill_id))} (vendor credit ${escapeHtml(d.credit_number)}${d.override ? ', against the terms' : ''})`).join('; ')}</p>` : ''}
             ${p.discount_override_note ? `<div class="terms-note" style="margin:8px 0; padding:6px 10px; border-radius:4px; background:#fff4d6; color:#7a5500;">${escapeHtml(p.discount_override_note)}</div>` : ''}
@@ -368,7 +379,7 @@ const BillsPage = {
         const accountId = parseInt(document.getElementById('batch-account').value);
         const send = async (q) => {
             // two plain literals so the wiring audit reads the method
-            const res = await fetch(q ? '/api/checks/print-batch?allow_duplicate_check_number=true' : '/api/checks/print-batch', {
+            const res = await API.fetch(q ? '/api/checks/print-batch?allow_duplicate_check_number=true' : '/api/checks/print-batch', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-Slowbooks-Desktop': '1' },
                 body: JSON.stringify({ bank_account_id: accountId, checks }),
@@ -1049,7 +1060,7 @@ const BillsPage = {
         // A bill for $0.00 is asked about like every document's, and then
         // refused (item picks used to leave the rate at 0 and save one
         // silently — W-M1).
-        if (!ZeroTotal.ask('Bill', BillsPage.recalc())) return;
+        if (!(await ZeroTotal.ask('Bill', BillsPage.recalc()))) return;
         if (BillsPage.recalc() <= 0) {
             toast('Enter what the vendor charged: an amount, or a quantity and rate, on at least one line.', 'error');
             return;
@@ -1106,7 +1117,7 @@ const BillsPage = {
     },
 
     async void(id) {
-        if (!confirm('Void this bill?')) return;
+        if (!(await askConfirm('Void this bill?', { danger: true }))) return;
         try {
             const voided = await API.post(`/bills/${id}/void`);
             toast('Bill voided');
@@ -1179,12 +1190,21 @@ const BillsPage = {
             if (disc && !disc.disabled) disc.value = Number(d.amount).toFixed(2);
         }
         BillsPage.payDiscountChanged();
+        // what it has on journal entries (#1288) stays there on Save, on top
+        // of the bills ticked
+        const onLedger = (p.ledger_applications || []).reduce((sum, a) => sum + Math.round(Number(a.amount) * 100), 0);
+        if (onLedger) {
+            BillsPage._onLedger = { vendor: Number(p.vendor_id), cents: onLedger };
+            form.insertAdjacentHTML('afterbegin', `<p id="bill-payment-ledger-note" style="font-size:12px; margin:0 0 8px;">${formatCurrency(onLedger / 100)} of this payment is applied to journal entries, and stays applied when you save: the payment is the bills you tick plus that amount. To take it off, void the payment and pay the bills again.</p>`);
+        }
         Replace.mark(form, 'bill_payment', id);
     },
     _giveBack: null,
+    _onLedger: null,
 
     async showPayForm(vendorId = null) {
         BillsPage._payKey = null; // a new form, a new key (#292)
+        BillsPage._onLedger = null;
         // a company that lets SlowBooks Pro hold bills from the paperwork
         // (#1569): the holds due now are placed before the list is read.
         // Pay Bills opens even when this fails: the payment itself places
@@ -1382,6 +1402,9 @@ const BillsPage = {
             if (!discountAccountId) { toast('Pick the account the discount posts to.', 'error'); return; }
             PaymentTerms.rememberDiscountAccount('purchases', discountAccountId);
         }
+        // an edited payment's part on journal entries is paid with the bills
+        const kept = BillsPage._onLedger;
+        if (kept && byVendor.has(kept.vendor)) byVendor.get(kept.vendor).total += kept.cents / 100;
         const checkNumber = form.check_number.value || null;
         if (checkNumber && byVendor.size > 1) {
             toast('One check number cannot pay several vendors. Pay one vendor at a time, or leave Check # blank.', 'error');
@@ -1396,7 +1419,7 @@ const BillsPage = {
         const expired = [...byVendor.values()].filter(v => v.coiExpires && v.coiExpires < form.date.value);
         if (expired.length) {
             const who = expired.map(v => `${v.name} (expired ${v.coiExpires})`).join(', ');
-            if (!confirm(`Certificate of insurance expired: ${who}.\n\nA sub without a current certificate leaves you exposed if someone is hurt on the job. Pay anyway? The payment will be recorded as paid with an expired COI.`)) return;
+            if (!(await askConfirm(`Certificate of insurance expired: ${who}.\n\nA sub without a current certificate leaves you exposed if someone is hurt on the job. Pay anyway? The payment will be recorded as paid with an expired COI.`))) return;
         }
         if (!(await TxnWarn.ok(form))) return;
         if (!(await ClassWarn.ok(form))) return;
@@ -1435,7 +1458,7 @@ const BillsPage = {
                 // call: asked, and sent again with the override (#664)
                 const send = async q => {
                     try { return await post(q); } catch (err) {
-                        if (!PaymentTerms.asksOverride(err, body)) throw err;
+                        if (!(await PaymentTerms.asksOverride(err, body))) throw err;
                         body.allow_discount_override = true;
                         return post(q);
                     }
@@ -1506,7 +1529,7 @@ const BillsPage = {
         const send = () => API.post(`/bill-payments/${paymentId}/discount`, body);
         try {
             try { await send(); } catch (err) {
-                if (!PaymentTerms.asksOverride(err, body)) throw err;
+                if (!(await PaymentTerms.asksOverride(err, body))) throw err;
                 body.allow_discount_override = true;
                 await send();
             }
@@ -1519,7 +1542,7 @@ const BillsPage = {
     // From the bill's view: the payment is reversed and every bill it paid
     // is open again; the view comes back showing the new balance.
     async voidBillPayment(id, billId) {
-        if (!confirm('Void this bill payment? A reversing entry is posted, and every bill it paid is open again.')) return;
+        if (!(await askConfirm('Void this bill payment? A reversing entry is posted, and every bill it paid is open again.', { danger: true }))) return;
         try {
             await API.post(`/bill-payments/${id}/void`);
             toast('Bill payment voided');
@@ -1539,7 +1562,7 @@ const BillsPage = {
             } else {
                 el.innerHTML = attachments.map(a =>
                     `<div style="display:flex; flex-wrap:wrap; align-items:center; gap:0 8px; padding:2px 0;">
-                        ${a.missing ? `<span>${escapeHtml(a.filename)}</span>` : `<a href="/api/attachments/download/${a.id}" target="_blank">${escapeHtml(a.filename)}</a>`}
+                        ${AttachmentPreview.link(a)}
                         ${a.file_size == null ? '' : `<span style="color:var(--gray-400);">(${formatFileSize(a.file_size)})</span>`}
                         <button data-destructive aria-label="Delete attachment" class="btn btn-sm btn-danger" onclick="BillsPage.deleteAttachment(${a.id},${billId})" style="padding:0 4px; font-size:10px;">X</button>
                         ${storedFileNote(a)}
@@ -1555,7 +1578,7 @@ const BillsPage = {
         const formData = new FormData();
         formData.append('file', fileInput.files[0]);
         try {
-            const resp = await fetch(`/api/attachments/bill/${billId}`, { method: 'POST', body: formData });
+            const resp = await API.fetch(`/api/attachments/bill/${billId}`, { method: 'POST', body: formData });
             if (!resp.ok) throw new Error(await API.responseError(resp, 'Upload failed'));
             toast('Attachment uploaded');
             fileInput.value = '';
@@ -1564,7 +1587,7 @@ const BillsPage = {
     },
 
     async deleteAttachment(attachId, billId) {
-        if (!confirm('Delete this attachment?')) return;
+        if (!(await askConfirm('Delete this attachment?', { danger: true }))) return;
         try {
             await API.del(`/attachments/${attachId}`);
             toast('Attachment deleted');
@@ -1772,6 +1795,7 @@ if (typeof AccountQuickAdd !== 'undefined') {
     AccountQuickAdd.register('bill', {
         types: AccountQuickAdd.PURCHASE_TYPES,
         compact: true,
+        lines: '#bill-lines',
         chart: () => BillsPage._accounts,
         added: () => AccountQuickAdd.refillPurchase($$('#bill-lines select.line-account'), BillsPage._accounts),
     });

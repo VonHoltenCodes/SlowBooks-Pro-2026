@@ -37,9 +37,11 @@ EXPECTED = {
         "settings-h-giving-statement",
         "settings-h-collections",
         "settings-h-bill-job-costs",
+        "settings-h-cost-categories",  # #1206
     ],
     "email": [
         "settings-h-email-smtp",
+        "settings-h-automatic-emails",
         "settings-h-email-templates",
         "settings-h-email-recent-sends",
     ],
@@ -115,7 +117,7 @@ def test_the_groups_are_the_nine_in_order_with_their_names():
 def test_every_section_carries_a_known_group():
     known = {key for key, _ in _groups()}
     tags = _section_tags()
-    assert len(tags) == 44  # every section of the page, the conditional ones too
+    assert len(tags) == 46  # every section of the page, the conditional ones too
     missing = [t for t in tags if 'data-group="' not in t]
     assert missing == [], "a section with no data-group: " + "; ".join(missing)
     unknown = [

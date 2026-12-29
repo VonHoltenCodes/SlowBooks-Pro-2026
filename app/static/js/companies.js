@@ -18,7 +18,7 @@ const CompaniesPage = {
     },
 
     async switchCompany() {
-        if (!confirm('Sign out of this company and choose another?')) return;
+        if (!(await askConfirm('Sign out of this company and choose another?'))) return;
         try {
             await API.post('/auth/logout', {});
         } catch (e) {
@@ -69,6 +69,7 @@ const CompaniesPage = {
                     ${!ac.is_copy ? '<button class="btn btn-secondary" data-admin data-write onclick="CompaniesPage.showApplyChanges()">Apply accountant\'s changes…</button> ' : ''}
                     ${CompaniesPage._isDesktop() && !ac.is_copy ? '<button class="btn btn-secondary" data-admin data-write onclick="CompaniesPage.showOpenCopy()">Open accountant\'s copy…</button> ' : ''}
                     ${!ac.is_copy ? '<button class="btn btn-secondary" data-admin data-write onclick="CompaniesPage.trySample(this)">Try a sample company</button> ' : ''}
+                    ${!ac.is_copy ? '<button class="btn btn-secondary" data-admin data-write onclick="CompaniesPage.makeSandbox(this)">Make a developer sandbox</button> ' : ''}
                     <button class="btn btn-primary" data-admin onclick="CompaniesPage.showCreate()">+ New Company</button>
                 </div>
             </div>
@@ -84,11 +85,12 @@ const CompaniesPage = {
             for (const c of companies) {
                 const fileLabel = c.file || c.database_name || '';
                 html += `<div class="card">
-                    ${CompaniesPage._logoHTML(c)}<div class="card-header">${escapeHtml(c.name)}${c.sample ? ' <span class="badge badge-draft" data-sample style="font-size:9px;">Sample</span>' : ''}${c.is_current ? ' <span style="font-size:9px;color:var(--text-success);">(currently open)</span>' : ''}</div>
+                    ${CompaniesPage._logoHTML(c)}<div class="card-header">${escapeHtml(c.name)}${c.sample ? ' <span class="badge badge-draft" data-sample style="font-size:9px;">Sample</span>' : ''}${c.sandbox ? ' <span class="badge badge-draft" data-sandbox style="font-size:9px;">Sandbox</span>' : ''}${c.is_current ? ' <span style="font-size:9px;color:var(--text-success);">(currently open)</span>' : ''}</div>
                     <div style="font-size:10px;color:var(--text-muted);">${escapeHtml(fileLabel)}</div>
                     ${c.description ? `<div style="font-size:11px;margin-top:4px;">${escapeHtml(c.description)}</div>` : ''}
                     ${c.last_accessed ? `<div style="font-size:9px;color:var(--text-light);margin-top:4px;">Last accessed: ${new Date(c.last_accessed).toLocaleDateString()}</div>` : ''}
                     ${serves && c.file && !c.is_current ? `<div style="margin-top:8px;"><button class="btn btn-sm btn-secondary" data-file="${escapeHtml(c.file)}" aria-label="Open ${escapeHtml(c.name || c.file)}" onclick="App.switchServedCompany(this.dataset.file)">Open</button></div>` : ''}
+                    ${c.sandbox && !c.is_current && !c.missing && !ac.is_copy ? `<div style="margin-top:8px;"><button class="btn btn-sm btn-secondary" data-admin data-write data-company="${escapeHtml(fileLabel)}" data-name="${escapeHtml(c.name || fileLabel)}" aria-label="Reset ${escapeHtml(c.name || fileLabel)}" onclick="CompaniesPage.resetSandbox(this)">Reset sandbox</button></div>` : ''}
                 </div>`;
             }
             html += '</div>';
@@ -177,7 +179,7 @@ const CompaniesPage = {
         fd.append('file', form.file.files[0]);
         fd.append('passphrase', form.passphrase.value);
         try {
-            const res = await fetch('/api/accountants-copy/open', { method: 'POST', body: fd });
+            const res = await API.fetch('/api/accountants-copy/open', { method: 'POST', body: fd });
             if (!res.ok) throw new Error(await API.responseError(res, 'Opening the copy failed'));
             const r = await res.json();
             toast(`${r.name} is on the picker. Switch company… opens it.`);
@@ -209,7 +211,7 @@ const CompaniesPage = {
         const form = document.querySelector('#modal-body form');
         const fd = new FormData();
         fd.append('file', form.file.files[0]);
-        const res = await fetch(path, { method: 'POST', body: fd });
+        const res = await API.fetch(path, { method: 'POST', body: fd });
         if (!res.ok) throw new Error(await API.responseError(res, 'Reading the changes file failed'));
         return res.json();
     },
@@ -252,19 +254,55 @@ const CompaniesPage = {
         toast("Setting up Henry Brown's Auto Body Shop — this takes a few seconds.");
         try {
             const made = await API.post('/companies/sample', {});
-            let serves = false;
-            if (made && made.file && !CompaniesPage._isDesktop()) {
-                try { serves = ((await API.get('/auth/status')).companies || []).length > 1; } catch (err) { /* said below */ }
-            }
-            toast(CompaniesPage._isDesktop()
-                ? `${made.name} is on the picker. Switch company… opens it.`
-                : serves
-                ? `${made.name} is ready. Open it here; this company is left as it was.`
-                : `${made.name} was created as its own database${made.database_name ? ` (${made.database_name})` : ''}. To open it, run a second server pointed at that database, or point this one at it and restart (docs/operations.md, "Several companies on a server").`);
+            await CompaniesPage._sayMade(made);
             App.navigate('#/companies');
         } catch (err) {
             toast(err.message, 'error');
             if (btn) { btn.disabled = false; btn.textContent = 'Try a sample company'; }
+        }
+    },
+
+    // Where a company just made is opened from: the sample's and the
+    // sandbox's.
+    async _sayMade(made) {
+        let serves = false;
+        if (made && made.file && !CompaniesPage._isDesktop()) {
+            try { serves = ((await API.get('/auth/status')).companies || []).length > 1; } catch (err) { /* said below */ }
+        }
+        toast(CompaniesPage._isDesktop()
+            ? `${made.name} is on the picker. Switch company… opens it.`
+            : serves
+            ? `${made.name} is ready. Open it here; this company is left as it was.`
+            : `${made.name} was created as its own database${made.database_name ? ` (${made.database_name})` : ''}. To open it, run a second server pointed at that database, or point this one at it and restart (docs/operations.md, "Several companies on a server").`);
+    },
+
+    // The developer sandbox (#1792): a made-up company with a closed 2026,
+    // for building a program against (docs/sandbox.md).
+    async makeSandbox(btn) {
+        if (btn) { btn.disabled = true; btn.textContent = 'Making the sandbox…'; }
+        toast("Entering a year of made-up books. This can take a minute.");
+        try {
+            await CompaniesPage._sayMade(await API.post('/companies/sandbox', {}));
+            App.navigate('#/companies');
+        } catch (err) {
+            toast(err.message, 'error');
+            if (btn) { btn.disabled = false; btn.textContent = 'Make a developer sandbox'; }
+        }
+    },
+
+    async resetSandbox(btn) {
+        const { company, name } = btn.dataset;
+        if (!(await askConfirm(`Put ${name} back to its starting state? Everything entered in it is erased, its users and API tokens included. No other company is touched.`, { danger: true }))) return;
+        btn.disabled = true;
+        btn.textContent = 'Resetting…';
+        try {
+            await API.post('/companies/sandbox/reset', { company });
+            toast(`${name} is back to its starting state.`);
+            App.navigate('#/companies');
+        } catch (err) {
+            toast(err.message, 'error');
+            btn.disabled = false;
+            btn.textContent = 'Reset sandbox';
         }
     },
 

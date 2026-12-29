@@ -36,6 +36,8 @@ function load({ confirmed = true, overview = [] } = {}) {
         T: s => s, Terms: { text: s => s, isNonprofit: () => false, isConstruction: () => false },
         toast: (m) => seen.toasts.push(m), closeModal() {},
         confirm: (m) => { seen.asked.push(m); return confirmed; },
+        // on the release candidate a question is the app's own box (#1706)
+        askConfirm: async (m) => { seen.asked.push(m); return confirmed; },
         openModal: (title, html) => seen.modals.push([title, html]),
         App: { navigate: async () => {}, settings: {} },
         AmountProblem: { show() {} },

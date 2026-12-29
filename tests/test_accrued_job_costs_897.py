@@ -402,8 +402,11 @@ def test_an_accrual_posts_reads_in_wip_and_reverses_once_on_its_date(
 
 
 def test_the_start_up_pass_runs_the_reversals():
-    src = (ROOT / "app/main.py").read_text(encoding="utf-8")
-    assert "reverse_due_accruals(_db)" in src and "reversal_sentence" in src
+    from app.services import company_startup
+
+    assert company_startup._reverse_accruals in [
+        job for _, job in company_startup.PASSES
+    ]
 
 
 def test_two_passes_racing_post_one_reversal(client, job, seed_accounts, db_session):
@@ -694,7 +697,7 @@ def test_the_accrual_migration_is_its_own_step(tmp_path):
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
     assert script.get_revision("d897a2c4e6f1").down_revision == "c894a1e7d2b3"
-    assert script.get_heads() == ["d94b7c2e1755"]  # tokens read tax forms (#1755)
+    assert len(script.get_heads()) == 1  # one chain; test_migration_chain_770 walks it
     command.upgrade(cfg, "c894a1e7d2b3")  # the step below it
     with sqlite3.connect(db) as conn:
         conn.execute(

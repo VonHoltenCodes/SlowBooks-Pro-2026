@@ -34,7 +34,7 @@ from app.models.document_audit import DocumentAudit
 from app.models.email_log import EmailLog
 from app.services.audit_redaction import REDACTED
 from app.services.entry_text import BANK_ENTRY_HEADER
-from app.services.request_context import IMPORT_SOURCE_PREFIX
+from app.services.request_context import IMPORT_SOURCE_PREFIX, UPDATE_SOURCE_PREFIX
 from app.services.terminology import terms_from_db
 
 
@@ -151,7 +151,14 @@ DOC_TYPES: dict[str, DocType] = {
         "Bill Payment",
         "bill_payments",
         (),
-        (Related("bill_payment_allocations", "bill_payment_id", "bill_payment_paid"),),
+        (
+            Related("bill_payment_allocations", "bill_payment_id", "bill_payment_paid"),
+            Related(
+                "bill_payment_ledger_applications",
+                "bill_payment_id",
+                "journal_line_settled",
+            ),
+        ),
         ("bill_payment",),
         number_fields=("check_number",),
     ),
@@ -159,7 +166,12 @@ DOC_TYPES: dict[str, DocType] = {
         "Payment",
         "payments",
         (),
-        (Related("payment_allocations", "payment_id", "payment_used"),),
+        (
+            Related("payment_allocations", "payment_id", "payment_used"),
+            Related(
+                "payment_ledger_applications", "payment_id", "journal_line_settled"
+            ),
+        ),
         ("payment",),
         email_types=("acknowledgment_payment",),
         number_fields=("check_number", "reference"),
@@ -318,6 +330,8 @@ _QUIET_FIELDS = {
     "payment_token",
     "stripe_checkout_session_id",
     "checkout_external_id",
+    "stripe_customer_id",
+    "stripe_customer_livemode",
     "posted_by",
     "replaced_by_id",
     "replaces_id",
@@ -327,6 +341,11 @@ _QUIET_FIELDS = {
     "last_emailed_to",
     "reversal_transaction_id",
     # who is billed follows the customer, and the flag follows the amount:
+    # a line's cost category is named by its id; what was kept with it (its
+    # heading, its place, the accounts it posts to) follows (#1206)
+    "cost_category_name",
+    "cost_category_order",
+    "post_account_id",
     # set by the save, never typed
     "bill_to_customer_id",
     "bill_to_name",
@@ -404,6 +423,11 @@ _FIELD_WORDS = {
     "job_id": "Job",
     "class_id": "Class",
     "cost_code_id": "Cost code",
+    "cost_category_id": "Cost category",
+    "is_category_markup": "Category markup",
+    "markup_account_id": "Markup account",
+    "markup_own_line": "Markup on its own line",
+    "markup_pct": "Markup %",
     "is_taxable": "Taxable",
     "tax_exempt": "Tax exempt",
     "method": "Method",
@@ -424,6 +448,7 @@ _FIELD_WORDS = {
     "is_1099_vendor": "1099 vendor",
     "is_1099_eligible": "1099 eligible",
     "vendor_1099_type": "1099 type",
+    "vendor_1099_misc_box": "1099-MISC box",
     "w9_on_file": "W-9 on file",
     "coi_carrier": "Insurance carrier",
     "coi_policy_number": "Insurance policy number",
@@ -480,6 +505,7 @@ _NAMED_TABLES = {
     "class_id": ("classes", ("name",)),
     "item_id": ("items", ("name",)),
     "cost_code_id": ("cost_codes", ("code", "name")),
+    "cost_category_id": ("cost_categories", ("name",)),
     "payment_term_id": ("payment_terms", ("name",)),
     "invoice_id": ("invoices", ("invoice_number",)),
     "debit_account_id": ("accounts", ("account_number", "name")),
@@ -502,6 +528,7 @@ _ROW_WORDS = {
     "classes": "Class",
     "items": "item",
     "cost_codes": "cost code",
+    "cost_categories": "cost category",
     "payment_terms": "payment term",
     "invoices": "Invoice",
     "trade_packages": "trade package",
@@ -783,6 +810,8 @@ class _Words:
             import_name = source[len(IMPORT_SOURCE_PREFIX) :]
             ran = "" if name in ("the system", "") else f", run by {name}"
             return f"the system, in the {import_name} import{ran}"
+        if source and source.startswith(UPDATE_SOURCE_PREFIX):
+            return f"{name}, in the update to {source[len(UPDATE_SOURCE_PREFIX) :]}"
         return name
 
     def _person(self, username: str | None) -> str:
@@ -1251,9 +1280,10 @@ def _job_cost_words(words: _Words, values: dict) -> str:
     line = _row(words.db, "transaction_lines", values.get("transaction_line_id"))
     txn = _row(words.db, "transactions", line.get("transaction_id")) if line else {}
     if not txn:
-        return f"an expense line, {amount}"
+        return f"an expense or card charge line, {amount}"
     ref = f" {words.data(txn['reference'])}" if txn.get("reference") else ""
-    return f"Expense{ref} of {txn.get('date')}, {amount}"
+    what = "Card charge" if txn.get("source_type") == "cc_charge" else "Expense"
+    return f"{what}{ref} of {txn.get('date')}, {amount}"
 
 
 def _job_cost_details(words: _Words, group: list[AuditLog], kinds: dict) -> list[str]:
@@ -1379,6 +1409,15 @@ def _related_sentence(
             f"{amount} applied to {doc}{num}"
             if adding
             else f"{amount} unapplied from {doc}{num}"
+        )
+    if kind == "journal_line_settled":  # (#1288)
+        line = _row(words.db, "transaction_lines", values.get("transaction_line_id"))
+        entry = _row(words.db, "transactions", line.get("transaction_id"))
+        ref = f" {words.data(entry['reference'])}" if entry.get("reference") else ""
+        return (
+            f"{amount} applied to journal entry{ref}"
+            if adding
+            else f"{amount} unapplied from journal entry{ref}"
         )
     if kind == "bill_paid":
         bp = _row(words.db, "bill_payments", values.get("bill_payment_id"))
@@ -2549,6 +2588,13 @@ def _audit_events(
                                 head = ("status", f"Marked lost by {who}")
                                 if lost:
                                     reasons[id(head)] = lost
+                            elif (
+                                dt.table == "invoices"
+                                and after == "open"
+                                and _status_words(old.get("status")) == "draft"
+                            ):
+                                # Post Invoice: the draft went in the books
+                                head = ("status", f"Posted by {who}")
                             else:
                                 head = (
                                     "status",

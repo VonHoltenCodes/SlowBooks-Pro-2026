@@ -62,6 +62,10 @@ or Alt+D.*
   Escape closes the dialog, so an unsaved form is not lost to one key
   (v2.22.0). No dialog opens with focus on Void or Delete: one whose first
   control is destructive takes focus itself, and reads its title (v2.22.0).
+- **A dialog moves without a mouse** (v2.34.0, #1835): its title bar can be
+  dragged and its edges pulled, and the move button in the title bar does the
+  same with the arrow keys. **Fill window** beside it makes the dialog as
+  large as the window, and puts it back. Focus stays on the button.
 - **The keyboard's place is visible** (v2.22.0): every link, button,
   checkbox and radio, and whatever else the keyboard reaches, draws a gold
   ring when it takes focus from the keyboard, in both themes, so Tab can be
@@ -213,6 +217,9 @@ Tab.*
 | Alt+Shift+Enter (⌥⇧Return on a Mac), on a document's line | Insert a blank line above that line (v2.33.0, #1411) |
 | Alt+Shift+↓ (⌥⇧↓ on a Mac), on a document's line | Move that line down one place, the keyboard staying on the field it was on (#1458) |
 | Alt+Shift+↑ (⌥⇧↑ on a Mac), on a document's line | Move that line up one place (#1458) |
+| ← ↑ → ↓, on the move button in a dialog's title bar | Move the dialog (v2.34.0, #1835) |
+| Shift+← ↑ → ↓, on the same button | Make the dialog narrower, shorter, wider or taller |
+| Home, on the same button | Put the dialog back to its usual size and place |
 | Escape | Close the dialog (in a date field: leave the field first) |
 
 The insert keys work from any field or button on a line of a document's

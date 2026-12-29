@@ -567,10 +567,10 @@ def export_deposits(db: Session, date_from=None, date_to=None) -> str:
 
 
 def export_sales_receipts(db: Session, date_from=None, date_to=None) -> str:
-    from app.models.invoices import Invoice, InvoiceStatus
+    from app.models.invoices import INVOICE_NOT_POSTED, Invoice
 
     q = db.query(Invoice).filter(
-        Invoice.is_sales_receipt.is_(True), Invoice.status != InvoiceStatus.VOID
+        Invoice.is_sales_receipt.is_(True), Invoice.status.notin_(INVOICE_NOT_POSTED)
     )
     if date_from:
         q = q.filter(Invoice.date >= date_from)

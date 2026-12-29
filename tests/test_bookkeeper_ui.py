@@ -75,6 +75,11 @@ SETTINGS_KEPT = {
         )
     ],
     "Edit Email Template › Cancel": [],
+    # the way to the Automatic Emails page (#1680): a bookkeeper reads what
+    # goes out there; pausing a kind stays the administrator's
+    "Automatic Emails › Open Automatic Emails": [
+        ("GET", "/api/automatic-emails", None, 200)
+    ],
     # the groups' list and Find a setting (#720): they only show a group,
     # and send nothing. The probe is the desktop app (/api/system says so),
     # where Users and security holds Sign-in, shown locked to a bookkeeper,
@@ -328,6 +333,13 @@ SETTINGS_TAKEN = {
         "/api/payment-terms",
         {"name": "Net 20", "net_days": 20},
     ),
+    # the kinds of cost passed on to a customer (#1206) are company setup too.
+    # The probe's stub lists none, so only the Add button is shown.
+    "Cost Categories › + Add Category": (
+        "POST",
+        "/api/cost-categories",
+        {"name": "Outside consultants"},
+    ),
     # Reminder rules (#653): the schedule and wording are the administrator's;
     # a bookkeeper runs them from Collections. The probe's stub lists no
     # rules, so only the Add rule row is shown.
@@ -445,6 +457,9 @@ SETTINGS_TAKEN_PARTS = {
     "API Tokens — agents & integrations › #token-new-role": (
         "API Tokens — agents & integrations › Create Token"
     ),
+    "API Tokens — agents & integrations › #token-new-pack": (
+        "API Tokens — agents & integrations › Create Token"
+    ),
     # the new token's boxes are Create Token's, not Settings fields
     # (NEW-221); payroll and imports stay locked until the role is
     # bookkeeper (#755), so only backups is offered as the form opens
@@ -460,6 +475,8 @@ COMPANIES_TAKEN = {
     "+ New Company": ("POST", "/api/companies", {"name": "Harbor Light Catering"}),
     # the sample company is a new company file too (#684)
     "Try a sample company": ("POST", "/api/companies/sample", None),
+    # and so is a developer sandbox (#1792)
+    "Make a developer sandbox": ("POST", "/api/companies/sandbox", None),
     # applying an accountant's changes posts to the books (#346): an administrator's
     "Apply accountant's changes…": (
         "POST",

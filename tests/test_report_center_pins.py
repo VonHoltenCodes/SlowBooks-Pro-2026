@@ -129,10 +129,16 @@ def test_the_card_and_its_view_are_on_the_page():
         "Completed",
     ):
         assert f">{col}</th>" in view, col
-    # View opens the on-screen report and tells it to come back to this list
+    # View opens the on-screen report as a view of its own, with an address
+    # (#1790): Back and Close both return to this list
     assert (
-        "BankingPage.showReconReport(${r.id}, ReportsPage.reconciliationReports)"
-        in view
+        'data-row-key="reconciliation:${r.id}" '
+        'onclick="ReportsPage.openReconciliation(${r.id}, this)">View</button>' in view
+    )
+    assert re.search(
+        r"'reconciliation-report':\s*\{ label: 'Reconciliation', "
+        r"open: \(p\) => ReportsPage\.reconciliationReport\(p\) \}",
+        JS,
     )
     assert (
         """window.open('/api/banking/reconciliations/${r.id}/pdf', '_blank')""" in view

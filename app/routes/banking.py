@@ -19,6 +19,7 @@ from app.database import get_db
 from app.services.accounting import _q
 from app.services.check_numbers import refuse_duplicate
 from app.routes._helpers import clamp_pagination, reject_null_updates
+from app.routes.checks import REGISTER_CHECK_SOURCES
 from app.models.accounts import Account
 from app.models.banking import (
     BankAccount,
@@ -1778,10 +1779,10 @@ def check_register(
             and not e["voided"]
             and not (is_accountant and e["source_type"] == "manual")
         )
-        # a check written here or as an expense prints (discussion #354):
+        # a check written here, as an expense or as a refund prints (#354):
         # money out of a bank account, not a card, not void
         row["printable"] = (
-            e["source_type"] in ("bank_entry", "expense")
+            e["source_type"] in REGISTER_CHECK_SOURCES
             and account.bank_kind == "bank"
             and e["credit"] > 0
             and not e["voided"]

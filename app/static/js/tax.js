@@ -189,9 +189,10 @@ const TaxPage = {
         // Tax is paid out of a bank or card account — never Accounts
         // Receivable, Inventory or Undeposited Funds, which the old
         // every-asset list offered (the server refuses those too).
-        const [accounts, balSheet] = await Promise.all([
+        const [accounts, balSheet, income] = await Promise.all([
             API.get('/accounts?bank=1&active_only=true'),
             API.get('/reports/balance-sheet'),
+            API.get('/accounts?account_type=income&active_only=true'),
         ]);
 
         // Find Sales Tax Payable balance
@@ -200,6 +201,9 @@ const TaxPage = {
 
         const bankOpts = accounts.map(a => `<option value="${a.id}">${escapeHtml(a.name)} (${formatCurrency(a.balance)})</option>`).join('');
         const noBank = accounts.length ? '' : '<small style="color:var(--danger);">No bank or credit card account yet. Add one on Bank Accounts first.</small>';
+        // the collection allowance (#1830) goes to an income account
+        const incomeOpts = income.map(a => `<option value="${a.id}">${escapeHtml(accountLabel(a, a.name, ' '))}</option>`).join('');
+        TaxPage._taxBalance = taxBalance;
 
         openModal('Pay Sales Tax', `
             <form onsubmit="TaxPage.submitPaySalesTax(event)" data-amount-form>
@@ -208,13 +212,17 @@ const TaxPage = {
                 </div>
                 <div class="form-grid">
                     <div class="form-group"><label>Amount *</label>
-                        <input name="amount" class="money" type="number" step="any" required value="${taxBalance.toFixed(2)}"></div>
+                        <input name="amount" class="money" type="number" step="any" required value="${taxBalance.toFixed(2)}" oninput="this.dataset.touched = '1'"></div>
                     <div class="form-group"><label>Date *</label>
                         <input name="date" type="date" required value="${todayISO()}"></div>
                     <div class="form-group"><label>Pay From Account *</label>
                         <select name="pay_from_account_id" required><option value="">Select...</option>${bankOpts}</select>${noBank}</div>
                     <div class="form-group"><label>Check #</label>
                         <input name="check_number"></div>
+                    <div class="form-group"><label>Collection allowance ${hint('The part of the tax your state lets you keep for collecting it, when it has one. It leaves Sales Tax Payable with this payment and goes to the income account you pick, so Amount is what you send. Leave it empty when there is none.', 'Collection allowance')}</label>
+                        <input name="collection_allowance" class="money" type="number" step="any" oninput="TaxPage.allowanceChanged(this.form)"></div>
+                    <div class="form-group"><label>Allowance income account</label>
+                        <select name="allowance_account_id"><option value="">Select...</option>${incomeOpts}</select></div>
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
@@ -223,19 +231,92 @@ const TaxPage = {
             </form>`);
     },
 
+    // The amount sent is the balance less the allowance kept, until the
+    // amount has been typed over (#1830).
+    allowanceChanged(form) {
+        if (form.amount.dataset.touched) return;
+        const kept = parseFloat(form.collection_allowance.value) || 0;
+        const balance = TaxPage._taxBalance || 0;
+        form.amount.value = Math.max(0, Math.round((balance - kept) * 100) / 100).toFixed(2);
+    },
+
     async submitPaySalesTax(e) {
         e.preventDefault();
         const form = e.target;
+        const kept = parseFloat(form.collection_allowance.value) || 0;
         try {
             await API.post('/reports/sales-tax/pay', {
                 amount: parseFloat(form.amount.value),
                 date: form.date.value,
                 pay_from_account_id: parseInt(form.pay_from_account_id.value),
                 check_number: form.check_number.value || null,
+                ...(kept > 0 ? {
+                    collection_allowance: kept,
+                    allowance_account_id: parseInt(form.allowance_account_id.value) || null,
+                } : {}),
             });
             toastPosted('Sales tax payment recorded');
             App.refresh();
         } catch (err) { AmountProblem.show(form, err, { amount: ['Amount must'] }); toast(err.message, 'error'); }
+    },
+};
+
+/**
+ * Sales Tax (#1830): what is owed, the payments made and the way to pay,
+ * on a page of its own. Paying sales tax was a button on Tax Reports, the
+ * income tax worksheet, where nobody looked for it. The payment form is the
+ * same one (TaxPage.showPaySalesTax); the report is the Report Center's.
+ */
+const SalesTaxPage = {
+    async render() {
+        const [balSheet, journal] = await Promise.all([
+            API.get('/reports/balance-sheet'),
+            API.get('/journal?source_type=sales_tax_payment&start_date=1900-01-01&limit=500'),
+        ]);
+        const payable = (balSheet.liabilities || []).find(l => l.account_number === '2200');
+        const owed = payable ? Number(payable.amount) || 0 : 0;
+        const rows = (journal.entries || []).map(e => {
+            const credits = (e.lines || []).filter(l => Number(l.credit) > 0);
+            // the bank or card line is posted first; a collection allowance after it
+            const sent = credits.length ? Number(credits[0].credit) : 0;
+            const kept = credits.slice(1).reduce((sum, l) => sum + Number(l.credit), 0);
+            return {
+                id: e.id, date: e.date, reference: e.reference || '',
+                paid_from: credits.length ? credits[0].account_name : '',
+                sent, kept, voided: !!e.voided,
+            };
+        });
+        const header = `
+            <div class="page-header">
+                <h2>Sales Tax</h2>
+            </div>
+            <div class="toolbar">
+                <button class="btn btn-primary" onclick="TaxPage.showPaySalesTax()">Pay Sales Tax</button>
+                <a class="btn btn-secondary" href="#/reports/sales-tax">Sales Tax Report</a>
+            </div>
+            <div style="margin:12px 0; padding:8px; background:var(--primary-light); border-radius:4px;">
+                <strong>Sales Tax Payable:</strong> ${formatCurrency(Math.abs(owed))} ${owed < -0.004 ? 'paid ahead' : 'owed'}
+            </div>
+            <h3 id="sales-tax-payments-heading">Payments made</h3>`;
+        if (!rows.length) {
+            return header + '<div class="empty-state"><p>No sales tax payments recorded yet.</p></div>';
+        }
+        return header + listViewHtml({
+            id: 'sales-tax-payments',
+            labelledBy: 'sales-tax-payments-heading',
+            columns: [{ label: 'Date', key: 'date' }, { label: 'Reference', key: 'reference' }, { label: 'Paid From', key: 'paid_from' },
+                { label: 'Sent', cls: 'amount', key: 'sent' }, { label: 'Allowance Kept', cls: 'amount', key: 'kept' }, 'Actions'],
+            sort: { id: 'sales-tax-payments', column: 'date', direction: 'desc' },
+            items: rows,
+            row: r => `<tr data-id="${Number(r.id)}">
+                <td>${formatDate(r.date)}</td>
+                <td>${escapeHtml(r.reference)}</td>
+                <td>${escapeHtml(r.paid_from)}</td>
+                <td class="amount">${formatCurrency(r.sent)}</td>
+                <td class="amount">${r.kept ? formatCurrency(r.kept) : ''}</td>
+                <td class="actions">${r.voided ? statusBadge('void') + ' ' : ''}<a class="btn btn-sm btn-secondary" href="#/journal/${Number(r.id)}">View Entry</a></td>
+            </tr>`,
+        });
     },
 };
 
@@ -449,7 +530,7 @@ const TaxLinesPage = {
 
     async removeLine(key) {
         const text = TaxLinesPage._lineText(TaxLinesPage._sheet, key);
-        if (!confirm(`Remove "${text}" from this worksheet? No account is on it.`)) return;
+        if (!(await askConfirm(`Remove "${text}" from this worksheet? No account is on it.`, { danger: true }))) return;
         try {
             await API.del(`/tax/worksheets/${encodeURIComponent(TaxLinesPage._slug)}/lines/${encodeURIComponent(key)}`);
             toast('Tax line removed');

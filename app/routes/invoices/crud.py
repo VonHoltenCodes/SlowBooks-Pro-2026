@@ -3,9 +3,11 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 from fastapi import Depends, HTTPException
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy.exc import IntegrityError
 
+from app.services import whole_quantities
 from app.services.settings_service import default_sales_tax_rate
 from app.database import get_db
 from app.routes._helpers import (
@@ -13,8 +15,7 @@ from app.routes._helpers import (
     empty_tax_rate_is_zero,
     reject_null_updates,
 )
-from app.models.invoices import Invoice, InvoiceLine, InvoiceStatus
-from app.models.items import Item
+from app.models.invoices import INVOICE_OPEN, Invoice, InvoiceLine, InvoiceStatus
 from app.models.contacts import Customer
 from app.services.sub_customers import INVOICE_ADDRESS_FIELDS, invoice_addresses
 from app.services.tax_exemption import (
@@ -40,7 +41,7 @@ from app.services.payment_terms import (
     retie,
 )
 from app.services.closing_date import check_closing_date
-from app.services import job_cost_billing, pending_attachments
+from app.services import cost_categories, job_cost_billing, pending_attachments
 
 from app.routes.invoices._router import router
 from app.services.contact_balances import home_amount
@@ -49,6 +50,7 @@ from app.routes.invoices.helpers import (
     invoice_customer_name,
     confirm_credit_limit,
     confirm_zero_total,
+    enter_in_books,
     fill_last_emailed,
     opening_status,
     refuse_due_before_date,
@@ -65,6 +67,7 @@ from app.routes.invoices.helpers import (
     warn_or_refuse_oversell,
 )
 from app.services.donor_documents import document_label, invoice_name
+from app.services.draft_invoices import is_draft, refuse_status_change
 from app.services.jobs_service import (
     refuse_other_customers_jobs,
     refuse_other_customers_jobs_on_edit,
@@ -72,6 +75,7 @@ from app.services.jobs_service import (
 from app.services.job_costing import refuse_unknown_line_costs
 from app.services.terminology import document_reference, said, terms_from_db
 from app.services.audit import audited_bulk_delete
+from app.services.stored_figures import settled
 
 
 @router.get("", response_model=list[InvoiceResponse])
@@ -81,12 +85,15 @@ def list_invoices(
     is_sales_receipt: bool = None,
     open_only: bool = False,
     billed_to: bool = False,
+    search: str = None,
     skip: int = 0,
     limit: int = 500,
     db: Session = Depends(get_db),
 ):
     """Newest first, a page at a time (500 by default, at most 1,000).
-    open_only: the invoices money can still be applied to (draft, sent or
+    search: the invoices whose number or customer's name holds the words,
+    so a picker can reach one older than its newest page (#1848).
+    open_only: the invoices money can still be applied to (open, sent or
     partial, with a balance due) — what Receive Payment, Batch Payments
     and the credit screens offer. Filtered here, so an old open invoice is
     never lost behind the newest page of paid ones (issue #191).
@@ -107,9 +114,7 @@ def list_invoices(
         q = q.filter(Invoice.status == status)
     if open_only:
         q = q.filter(
-            Invoice.status.in_(
-                (InvoiceStatus.DRAFT, InvoiceStatus.SENT, InvoiceStatus.PARTIAL)
-            ),
+            Invoice.status.in_(INVOICE_OPEN),
             Invoice.balance_due > 0,
         )
     if customer_id and billed_to:
@@ -124,6 +129,14 @@ def list_invoices(
         q = q.filter(Invoice.customer_id == customer_id)
     if is_sales_receipt is not None:
         q = q.filter(Invoice.is_sales_receipt == is_sales_receipt)
+    if search and search.strip():
+        like = f"%{search.strip()}%"
+        q = q.filter(
+            or_(
+                Invoice.invoice_number.ilike(like),
+                Invoice.customer.has(Customer.name.ilike(like)),
+            )
+        )
     invoices = (
         q.order_by(Invoice.date.desc(), Invoice.id.desc())
         .offset(skip)
@@ -159,7 +172,7 @@ def get_invoice(invoice_id: int, db: Session = Depends(get_db)):
     resp.release_only = invoice_is_release_only(inv)
     resp.retainage_lines = invoice_retainage_lines(inv, resp.pay_application_number)
     resp.linked_purchase_orders = linked_purchase_orders(db, inv.id)
-    resp.applied_money = money_applied(db, inv)
+    resp.applied_money = money_applied(db, inv, history=True)
     # The View names each line's item as the invoice holds it, an item made
     # inactive since included (NEW-318)
     items = {line.id: line.item for line in inv.lines}
@@ -194,9 +207,16 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
     sales receipts, billed tickets and the CSV invoice import (#882), which
     gives `number`, the number the invoice already had in the program it
     came from. Without it the next number in the company's series is
-    assigned."""
+    assigned.
+
+    With ``status: "draft"`` the invoice is saved and not posted: it takes
+    its number and nothing else happens in the books. What only matters to
+    the books (the closing date, the $0.00 question, the credit limit, the
+    stock on hand) is asked when it is posted (post_draft_invoice)."""
     words = terms_from_db(db)
-    check_closing_date(db, data.date)
+    draft = data.status == InvoiceStatus.DRAFT
+    if not draft:
+        check_closing_date(db, data.date)
     # files attached on the form before this save (#881): checked before
     # anything is written, attached with the invoice below
     pending = pending_attachments.take(db, data.pending_attachments)
@@ -221,6 +241,8 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
         currency_is_home=(data.currency or home_currency(db)).upper()
         == home_currency(db),
     )
+    # the cost category of each line (#1206), and where it posts by it
+    in_category = cost_categories.settle_lines(db, data.lines)
 
     # An explicit pick of a list entry (#664): validated here, so a bad one
     # is refused before anything is written.
@@ -229,6 +251,7 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
     due_date = data.due_date or _due_date_from_terms(db, data.date, data.terms)
     refuse_due_before_date(data.date, due_date)
     refuse_negative_lines(db, data.lines)
+    whole_quantities.refuse_fractional_lines(db, data.lines)
     refuse_unknown_line_costs(db, data.lines)
     # the Tax exempt switch: as sent, else the job's, else the customer's
     # (#864); on, no line is taxed
@@ -242,7 +265,8 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
     # discounts past the lines, or a taxable one past the taxed lines: said
     # in a sentence before the $0.00 question, never a 500 at the posting
     refuse_negative_sale(data.lines, data.tax_rate, total, noun)
-    confirm_zero_total(total, data.allow_zero_total, noun)
+    if not draft:
+        confirm_zero_total(total, data.allow_zero_total, noun)
     _check_fair_value(data.fair_value_amount, total)
 
     # Capture every customer field we need post-flush, because we may have to
@@ -271,12 +295,18 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
     # Past the customer's credit limit? Ask, on the API as in the form
     # (#256). A sales receipt, paid as it is made, comes through here with
     # the flag set by its own route: it owes nothing.
-    confirm_credit_limit(
-        db, customer, home_amount(total, doc_rate), data.allow_over_credit_limit, noun
-    )
-    # More of a stock item than is on hand (#642): said in the response,
-    # or refused here when Settings says so. Nothing is written yet.
-    stock_warnings = warn_or_refuse_oversell(db, data.lines)
+    stock_warnings: list[str] = []
+    if not draft:
+        confirm_credit_limit(
+            db,
+            customer,
+            home_amount(total, doc_rate),
+            data.allow_over_credit_limit,
+            noun,
+        )
+        # More of a stock item than is on hand (#642): said in the response,
+        # or refused here when Settings says so. Nothing is written yet.
+        stock_warnings = warn_or_refuse_oversell(db, data.lines)
 
     for _ in range(1 if number else 10):
         invoice_number = number or next_invoice_number(db)
@@ -285,7 +315,7 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
             currency=doc_currency,
             exchange_rate=doc_rate,
             customer_id=cust_id,
-            status=opening_status(total),
+            status=InvoiceStatus.DRAFT if draft else opening_status(total),
             date=data.date,
             due_date=due_date,
             terms=data.terms,
@@ -297,7 +327,6 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
             tax_rate=data.tax_rate,
             tax_amount=tax_amount,
             total=total,
-            balance_due=total,
             notes=data.notes,
             class_id=data.class_id,
             job_id=data.job_id,
@@ -353,6 +382,7 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
                 line_data.is_taxable if line_data.is_taxable is not None else True
             ),
             line_order=i,
+            **in_category[i],
         )
         db.add(line)
         line_rows.append(line)
@@ -360,31 +390,13 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
         db.flush()
         job_cost_billing.write_links(db, invoice, data.lines, line_rows)
 
-    txn = _post_invoice_journal(db, invoice, data.lines, cust_name)
-    # A $0.00 invoice posts no journal, so it keeps transaction_id NULL.
-    if txn is not None:
-        invoice.transaction_id = txn.id
-
-    # ---- Phase 11: inventory/COGS posting ----
-    # For each line with an inventory-tracked item, decrement qty and post
-    # a DR COGS / CR Inventory journal at the current weighted-avg cost.
-    # Services/labor/non-inventory items skip this entirely.
-    from app.services.inventory_service import record_sale
-
-    for line_data in data.lines:
-        if not line_data.item_id:
-            continue
-        item = db.query(Item).filter(Item.id == line_data.item_id).first()
-        if item and item.track_inventory:
-            record_sale(
-                db,
-                item,
-                quantity=Decimal(str(line_data.quantity)),
-                source_type="invoice",
-                source_id=invoice.id,
-                memo=document_reference(face, invoice_number),
-                txn_date=data.date,
-            )
+    if not draft:
+        # rows in a cost category carry the accounts their categories post to
+        journal_lines = None
+        if any(in_category):
+            db.flush()
+            journal_lines = line_rows
+        enter_in_books(db, invoice, data.lines, cust_name, journal_lines=journal_lines)
     db.flush()
     pending_attachments.bind(db, pending, "invoice", invoice.id)
 
@@ -430,8 +442,17 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
                 invoice_name(invoice, terms_from_db(db)).lower(),
             ),
         )
-    check_closing_date(db, invoice.date)
+    # Stripe holds the same figures of an invoice it sent (#1692), so nothing
+    # on it changes here.
+    from app.services.stripe_invoicing import refuse_if_held
+
+    refuse_if_held(db, invoice, "changed")
     words = terms_from_db(db)
+    # A draft is not in the books, so an edit of it posts nothing and none
+    # of what guards the books is asked until it is posted.
+    draft = is_draft(invoice)
+    if not draft:
+        check_closing_date(db, invoice.date)
     # A pay application's invoice carries the retainage leg (1150); an edit here
     # would repost it without that leg, so only the notes change (#576), and
     # the No online payment switch (#1295), which posts nothing.
@@ -569,6 +590,7 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
             currency_is_home=currency_after == home_currency(db),
             invoice_id=invoice.id,
         )
+        in_category = cost_categories.settle_lines(db, data.lines, invoice)
     elif job_cost_billing.invoice_bills_costs(db, invoice.id):
         if currency_after != home_currency(db):
             raise HTTPException(
@@ -602,6 +624,8 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
             status_code=400,
             detail="status cannot be empty; leave it out to keep the invoice's status",
         )
+    if status_requested:
+        refuse_status_change(db, invoice, requested_status)
     date_changed = data.date is not None and data.date != invoice.date
     stock_warnings: list[str] = []
 
@@ -646,6 +670,8 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
         # Validate the proposed total before changing headers, lines or journals.
         if data.lines is not None:
             refuse_negative_lines(db, data.lines, invoice)
+            # a line sent back as it was saved stands (#1885)
+            whole_quantities.refuse_fractional_lines(db, data.lines, invoice.lines)
             refuse_unknown_line_costs(db, data.lines)
             customer = db.get(
                 Customer, update_data.get("customer_id", invoice.customer_id)
@@ -684,9 +710,10 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
             total,
             document_label(invoice, words).lower(),
         )
-        confirm_zero_total(
-            total, data.allow_zero_total, document_label(invoice, words).lower()
-        )
+        if not draft:
+            confirm_zero_total(
+                total, data.allow_zero_total, document_label(invoice, words).lower()
+            )
         if total < invoice.amount_paid:
             from app.services.early_pay_discounts import discounted_on
 
@@ -706,7 +733,9 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
         new_owed = home_amount(_q(total - invoice.amount_paid), new_rate)
         now_owed = home_amount(invoice.balance_due, invoice.exchange_rate)
         new_customer_id = update_data.get("customer_id", invoice.customer_id)
-        if new_owed > now_owed or new_customer_id != invoice.customer_id:
+        if not draft and (
+            new_owed > now_owed or new_customer_id != invoice.customer_id
+        ):
             confirm_credit_limit(
                 db,
                 db.get(Customer, new_customer_id),
@@ -721,7 +750,7 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
         # only what the edit adds counts, since the stored lines already
         # came out of stock. Said in the response, or refused when Settings
         # says so; still before anything is written.
-        if data.lines is not None:
+        if data.lines is not None and not draft:
             stock_warnings = warn_or_refuse_oversell(
                 db, data.lines, before=list(invoice.lines)
             )
@@ -732,11 +761,13 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
     # never counted twice. An edit of its words alone leaves it as it is.
     from app.services import qbo_documents
 
-    adopting = (needs_recompute or date_changed) and qbo_documents.adopt_invoice(
-        db, invoice
+    adopting = (
+        not draft
+        and (needs_recompute or date_changed)
+        and qbo_documents.adopt_invoice(db, invoice)
     )
 
-    if needs_recompute or date_changed:
+    if not draft and (needs_recompute or date_changed):
         from sqlalchemy import and_, or_
         from app.models.transactions import Transaction
         from app.services.bank_posting import assert_not_reconciled
@@ -862,6 +893,7 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
                             else True
                         ),
                         line_order=i,
+                        **in_category[i],
                     )
                 )
             db.add_all(line_rows)
@@ -871,10 +903,13 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
             job_cost_billing.write_links(db, invoice, data.lines, line_rows)
             # Reload so invoice.lines reflects the new rows
             db.refresh(invoice)
+            if any(in_category):
+                # their rows carry the accounts their categories post to
+                effective_lines = line_rows
         invoice.subtotal = subtotal
         invoice.tax_amount = tax_amount
         invoice.total = total
-        invoice.balance_due = total - invoice.amount_paid
+        settled(db, invoice)
 
         # Keep the existing journal identity while reusing create's posting
         # path. An edit crossing $0 in either direction is handled: an invoice
@@ -883,7 +918,7 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
         # than leave a husk behind. An invoice the QBO import created is
         # posted once, by the adopting branch below — posting it here too
         # would count its A/R twice.
-        if not adopting:
+        if not adopting and not draft:
             from app.models.transactions import Transaction
 
             old_txn = (
@@ -906,20 +941,13 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
 
         # Phase 11 (audit fix): post compensating inventory movements for
         # lines that changed. No-op if nothing was inventory-tracked.
-        if old_line_snapshot is not None:
+        if old_line_snapshot is not None and not draft:
             reconcile_invoice_inventory_delta(
                 db,
                 invoice,
                 old_line_snapshot,
                 txn_date=invoice.date,
             )
-
-        # The payments on this invoice recognized its income as it stood when
-        # they arrived; rewrite that from the lines as they now stand (#483).
-        if not adopting and invoice.transaction_id is not None:
-            from app.services import cash_basis
-
-            cash_basis.recompute_invoice_cash_lines(db, invoice)
 
         # A late fee has its own A/R posting that the repost above leaves
         # standing; the invoice owes it still, so the A/R Aging ties to 1100.
@@ -929,7 +957,7 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
         if fee:
             invoice.subtotal += fee
             invoice.total += fee
-            invoice.balance_due = invoice.total - invoice.amount_paid
+            settled(db, invoice)
 
     if adopting:
         txn = _post_invoice_journal(
@@ -940,18 +968,19 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
             balance_on_income=True,
         )
         invoice.transaction_id = txn.id if txn is not None else None
-        qbo_documents.post_adopted_cash_lines(db, invoice)
 
-    # One payment-derived decision for total edits and status-only requests.
-    # Unpaid invoices retain the explicitly supported draft/sent lifecycle.
-    if needs_recompute or status_requested:
+    # One payment-derived decision for total edits and status-only requests,
+    # from the figures the database gave. Unpaid invoices retain the
+    # explicitly supported open/sent lifecycle; a draft stays one until it
+    # is posted.
+    if not draft and (needs_recompute or status_requested):
         if invoice.balance_due == 0 and invoice.amount_paid >= invoice.total:
             invoice.status = InvoiceStatus.PAID
         elif invoice.amount_paid > 0:
             invoice.status = InvoiceStatus.PARTIAL
-        elif requested_status in (InvoiceStatus.DRAFT, InvoiceStatus.SENT):
+        elif requested_status in (InvoiceStatus.OPEN, InvoiceStatus.SENT):
             invoice.status = requested_status
-        elif invoice.status not in (InvoiceStatus.DRAFT, InvoiceStatus.SENT):
+        elif invoice.status not in (InvoiceStatus.OPEN, InvoiceStatus.SENT):
             invoice.status = InvoiceStatus.SENT
 
     _check_fair_value(invoice.fair_value_amount, invoice.total)

@@ -300,7 +300,7 @@
 }
 
 [data-theme="dark"] .modal-header h2 { color: #e0e4ec; }
-[data-theme="dark"] .modal-close { color: var(--text-secondary); }
+[data-theme="dark"] :is(.modal-close, .modal-tool) { color: var(--text-secondary); }
 
 /* Buttons */
 [data-theme="dark"] .btn {
@@ -493,6 +493,7 @@
 
 /* Badges - keep readable in dark mode */
 [data-theme="dark"] .badge-draft { background: #2a2e38; color: #a0a8b8; border-color: #3a4050; }
+[data-theme="dark"] .badge-open { background: #262a4a; color: #a5b4fc; border-color: #3d4478; }
 [data-theme="dark"] .badge-sent { background: #1a3a5a; color: #6bb3e8; border-color: #2a5a8a; }
 [data-theme="dark"] .badge-paid { background: #1a3a2a; color: #4caf7a; border-color: #2a6a4a; }
 [data-theme="dark"] .badge-recorded { background: #1a3a2a; color: #4caf7a; border-color: #2a6a4a; }

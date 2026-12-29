@@ -2,8 +2,9 @@ from datetime import date as dt_date, datetime
 from decimal import Decimal
 from typing import Optional
 
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import BaseModel, StrictBool, model_validator
 from app.schemas.common import Discount, StrictId, StrictModel, WholeCents
+from app.schemas.customer_refunds import CreditRefundOut, PaymentReturnOut
 
 # Whole cents only (#747): a finer amount is refused, never rounded.
 PaymentAmount = WholeCents("A payment amount")
@@ -35,6 +36,29 @@ class PaymentAllocationResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class LedgerApplicationCreate(StrictModel):
+    """A part of a payment applied to a journal line (#1288): the id of a
+    line on Accounts Receivable naming the payment's customer, or for a bill
+    payment one on Accounts Payable in an entry naming its vendor. GET
+    /api/journal/{id} lists an entry's lines with their ids."""
+
+    transaction_line_id: StrictId
+    amount: AllocationAmount
+
+
+class LedgerApplicationResponse(BaseModel):
+    id: int
+    transaction_line_id: int
+    # the journal entry the line is in, as a person finds it
+    transaction_id: int
+    date: dt_date
+    reference: Optional[str] = None
+    description: Optional[str] = None
+    amount: Decimal
+
+    model_config = {"from_attributes": True}
+
+
 class PaymentCreate(StrictModel):
     customer_id: int
     date: dt_date
@@ -47,6 +71,10 @@ class PaymentCreate(StrictModel):
     currency: Optional[str] = None
     exchange_rate: Optional[Decimal] = None
     allocations: list[PaymentAllocationCreate] = []
+    # The journal lines it is applied to (#1288), beside the invoices. When a
+    # payment is replaced, leaving this out keeps the ones it has; an empty
+    # list drops them.
+    ledger_applications: Optional[list[LedgerApplicationCreate]] = None
     # Where the allocations' discounts post (#664): required when one takes
     # a discount, refused when none does.
     discount_account_id: Optional[StrictId] = None
@@ -65,9 +93,20 @@ class PaymentCreate(StrictModel):
 
 class PaymentApply(StrictModel):
     """Apply the unapplied part of an earlier payment to open invoices of
-    the same customer."""
+    the same customer, to journal lines naming that customer (#1288), or
+    both."""
 
-    allocations: list[PaymentAllocationCreate] = Field(min_length=1)
+    allocations: list[PaymentAllocationCreate] = []
+    ledger_applications: list[LedgerApplicationCreate] = []
+
+    @model_validator(mode="after")
+    def _something(self):
+        if not self.allocations and not self.ledger_applications:
+            raise ValueError(
+                "Name at least one invoice (allocations) or journal line "
+                "(ledger_applications) to apply the payment to"
+            )
+        return self
 
 
 class PaymentDiscountResponse(BaseModel):
@@ -95,13 +134,21 @@ class PaymentResponse(BaseModel):
     deposit_to_account_id: Optional[int]
     notes: Optional[str]
     allocations: list[PaymentAllocationResponse] = []
+    # The journal lines it is applied to (#1288); empty when none.
+    ledger_applications: list[LedgerApplicationResponse] = []
     customer_name: Optional[str] = None
     is_voided: bool = False
     created_at: datetime
     currency: Optional[str] = None
-    # The part of the payment not applied to any invoice: a credit the
-    # customer holds, which can be applied later (0 once voided).
+    # The part of the payment not applied to any invoice or journal line: a credit the
+    # customer holds, which can be applied later (0 once voided), less what
+    # was refunded (#1840).
     unapplied: Decimal = Decimal("0")
+    # What was paid back to the customer from it, and each refund that stands.
+    refunded: Decimal = Decimal("0")
+    refunds: list[CreditRefundOut] = []
+    # The bank sent it back (#1841): it pays nothing while this stands.
+    returned: Optional[PaymentReturnOut] = None
     # On the single-payment read: the deposit it is in, as a sentence.
     deposited_in: Optional[str] = None
     # On a void: a caution the screen shows, e.g. the payment was already

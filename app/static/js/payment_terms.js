@@ -192,7 +192,7 @@ const PaymentTerms = {
     // A refused discount the terms don't offer (no discount, after its
     // date, more than its percent, a second one): the server's sentence,
     // asked as a question; true when the person says take it anyway.
-    asksOverride(err, body) {
+    async asksOverride(err, body) {
         const msg = String((err && err.message) || '');
         if (body.allow_discount_override || !msg.includes(PaymentTerms.OVERRIDE)) return false;
         const why = msg.replace(` Send ${PaymentTerms.OVERRIDE} to take it anyway.`, '');
@@ -200,7 +200,7 @@ const PaymentTerms = {
         // whether they take it anyway or press Cancel: the caller then toasts
         // the rewritten message, not the raw one (#665).
         if (err) err.message = why;
-        return confirm(`${why}\n\nTake the discount anyway?`);
+        return await askConfirm(`${why}\n\nTake the discount anyway?`);
     },
     OVERRIDE: 'allow_discount_override',
 
