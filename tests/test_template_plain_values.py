@@ -289,3 +289,48 @@ def test_what_jinja_gives_every_template_still_works():
         "{{ words | join(',') }}|{{ words[0].title() }}|{{ rows | sum(attribute='n') }}"
     ).render(words=["one", "two"], rows=[{"n": 1}, {"n": 2}])
     assert out == "aba|3|xx|1|one,two|One|3"
+
+
+# ---------------------------------------------------------------------------
+# Roles: the templates are company settings, an administrator's to change
+# ---------------------------------------------------------------------------
+
+
+def _token_client(client, label, role):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    r = client.post("/api/tokens", json={"label": label, "role": role})
+    assert r.status_code == 201, r.text
+    api = TestClient(app)
+    api.headers["Authorization"] = f"Bearer {r.json()['token']}"
+    return api
+
+
+def test_only_an_administrator_changes_previews_or_test_sends_a_template(client):
+    assert client.post("/api/email-templates/seed-defaults").status_code == 200
+    templates = client.get("/api/email-templates").json()
+    one = next(t for t in templates if t["name"] == "invoice_email")
+    change = {
+        "subject_template": one["subject_template"],
+        "body_template": one["body_template"],
+    }
+    typed = {"subject_template": "Hello", "body_template": "<p>Hello</p>"}
+    for role in ("bookkeeper", "accountant", "readonly"):
+        api = _token_client(client, f"{role}-bot", role)
+        # every role reads them
+        assert api.get("/api/email-templates").status_code == 200, role
+        assert api.get(f"/api/email-templates/{one['id']}").status_code == 200, role
+        for method, path, body in (
+            ("PUT", f"/api/email-templates/{one['id']}", change),
+            ("POST", "/api/email-templates/preview", typed),
+            ("POST", f"/api/email-templates/{one['id']}/send-test", None),
+            ("POST", "/api/email-templates/seed-defaults", None),
+        ):
+            r = api.request(method, path, json=body)
+            assert r.status_code == 403, (role, method, path, r.status_code)
+    # signed in as the administrator: the change is saved
+    assert (
+        client.put(f"/api/email-templates/{one['id']}", json=change).status_code == 200
+    )
