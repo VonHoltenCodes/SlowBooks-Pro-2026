@@ -7,8 +7,8 @@ SlowBooks Pro has a local REST API, described in full at `/openapi.json` and
 outside service needs, listed together: the operations a tax preparer's
 program calls, a payroll service's, a receipt-capture program's, a job cost
 reporting program's, a certified payroll filing program's, an estimating
-program's, a progress billing program's, or a field time program's, in the
-order the job uses them.
+program's, a progress billing program's, a field time program's, or a
+subcontractor compliance program's, in the order the job uses them.
 
 A pack is for a program that works **from outside the app**, signing in with
 an API token. A token's role and permissions, set under Settings → Users and
@@ -100,6 +100,7 @@ with the company's name, the token's name, its role and its pack.
 | [Estimating hand-off](#estimating-hand-off) | 1 | 21 (17 read, 4 write) | **Bookkeeper** token |
 | [Progress billing and change orders](#progress-billing-and-change-orders) | 1 | 36 (27 read, 9 write) | **Bookkeeper** token |
 | [Field time](#field-time) | 1 | 10 (8 read, 2 write) | **Bookkeeper** token |
+| [Subcontractor compliance](#subcontractor-compliance) | 1 | 14 (10 read, 4 write) | **Bookkeeper** token |
 
 ## Tax preparation
 
@@ -959,3 +960,52 @@ List the hours, every employee's, with their notes; send new ones; and submit th
 - Pay rates, pay runs, time off and the rest of payroll.
 - Adding or changing an employee, a job or a cost code.
 - Invoices, bills, banking and the rest of the books.
+
+## Subcontractor compliance
+
+Pack `subcontractor-compliance`, version 1. For a tracker that collects subcontractors' certificates of insurance, W-9s and lien waivers: it reads what is on file and what is missing, and records what came in. Where the company lets SlowBooks Pro hold bills for missing paperwork, recording a paper lifts the hold SlowBooks Pro placed for it, so the bill can be paid. A hold a person placed stays until a person releases it.
+
+**The token:** a **Bookkeeper** token.
+
+### Start
+
+Who the token is, which version of the app answered, and what this pack holds.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/whoami` |
+| Read | `GET /api/system` |
+| Read | `GET /api/packs` |
+| Read | `GET /api/packs/{key}` |
+
+### Paperwork on file
+
+Every vendor's name, W-9, trade license and certificate of insurance, and no tax ID, address or balance; change those facts for one vendor; and the Compliance report, for a company whose type is Construction, which lists what is missing or running out, with the number and total of each paid bill whose waiver status is not settled. The report goes by the status on the bill itself, so a bill stays on it after a waiver is recorded, until a person changes that status. An expired date or a W-9 taken off holds that vendor's open bills where the company allows it, and a current one lifts that hold.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/vendors/compliance` |
+| Read | `GET /api/vendors/{vendor_id}/compliance` |
+| **Write** | `PATCH /api/vendors/{vendor_id}/compliance` |
+| Read | `GET /api/reports/compliance` |
+
+### Lien waivers and notices received
+
+The jobs, with their contract amounts; the lien waivers and lien notices received; upload the signed paper, then record the waiver or notice with it. An unconditional waiver lifts the hold SlowBooks Pro placed for want of it. A waiver that names no bill covers the job's paid bills up to its through date, or all of them when it is final. A notice that asks for a joint check can hold that subcontractor's bills on the job. A file nothing names cannot be used after 24 hours, and the next upload after that deletes it.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/jobs` |
+| Read | `GET /api/incoming-lien-waivers` |
+| Read | `GET /api/lien-notices` |
+| **Write** | `POST /api/attachments/pending` |
+| **Write** | `POST /api/incoming-lien-waivers` |
+| **Write** | `POST /api/lien-notices` |
+
+### Not in the subcontractor compliance pack
+
+- Releasing a hold, placing one, and paying a bill.
+- Applying the program's holds to every bill: the same operation also lifts holds.
+- The vendor's own record, with its tax ID, address and balance, and adding a vendor or marking one a subcontractor.
+- Changing or deleting a waiver or a notice, and reading or deleting a file.
+- Bills and purchase orders, the lien waivers given to an owner, banking, payroll and the rest of the books.

@@ -3,8 +3,8 @@ named and kept together.
 
 A pack is a list, nothing more: which operations a tax preparer's program, a
 payroll service's, a receipt-capture, a job cost reporting, a certified
-payroll filing, an estimating, a progress billing or a field time program
-calls to do its job, grouped by the step of the job they belong to. This file is the record.
+payroll filing, an estimating, a progress billing, a field time or a subcontractor
+compliance program calls to do its job, grouped by the step of the job they belong to. This file is the record.
 docs/api-packs.md is written from it (scripts/gen_api_packs_doc.py), and
 tests/test_api_packs.py holds every pack to three things: each operation is
 one the app really has, each is reached by the token the pack names, and none
@@ -966,6 +966,85 @@ FIELD_TIME = Pack(
 )
 
 
+SUBCONTRACTOR_COMPLIANCE = Pack(
+    key="subcontractor-compliance",
+    title="Subcontractor compliance",
+    version=1,
+    about=(
+        "For a tracker that collects subcontractors' certificates of "
+        "insurance, W-9s and lien waivers: it reads what is on file and what "
+        "is missing, and records what came in. Where the company lets "
+        "SlowBooks Pro hold bills for missing paperwork, recording a paper "
+        "lifts the hold SlowBooks Pro placed for it, so the bill can be paid. "
+        "A hold a person placed stays until a person releases it."
+    ),
+    role="bookkeeper",
+    permissions=(),
+    groups=(
+        Group(
+            "Start",
+            "Who the token is, which version of the app answered, and what "
+            "this pack holds.",
+            (
+                ("GET", "/api/whoami"),
+                ("GET", "/api/system"),
+                ("GET", "/api/packs"),
+                ("GET", "/api/packs/{key}"),
+            ),
+        ),
+        Group(
+            "Paperwork on file",
+            "Every vendor's name, W-9, trade license and certificate of "
+            "insurance, and no tax ID, address or balance; change those facts "
+            "for one vendor; and the Compliance report, for a company whose "
+            "type is Construction, which lists what is missing or running "
+            "out, with the number and total of each paid bill whose waiver "
+            "status is not settled. The report goes by the status on the bill "
+            "itself, so a bill stays on it after a waiver is recorded, until "
+            "a person changes that status. An expired date or a W-9 taken off "
+            "holds that vendor's open bills where the company allows it, and "
+            "a current one lifts that hold.",
+            (
+                ("GET", "/api/vendors/compliance"),
+                ("GET", "/api/vendors/{vendor_id}/compliance"),
+                ("PATCH", "/api/vendors/{vendor_id}/compliance"),
+                ("GET", "/api/reports/compliance"),
+            ),
+        ),
+        Group(
+            "Lien waivers and notices received",
+            "The jobs, with their contract amounts; the lien waivers and lien "
+            "notices received; upload the signed paper, then record the "
+            "waiver or notice with it. An unconditional waiver lifts the hold "
+            "SlowBooks Pro placed for want of it. A waiver that names no bill "
+            "covers the job's paid bills up to its through date, or all of "
+            "them when it is final. A notice that asks for a joint check can "
+            "hold that subcontractor's bills on the job. A file nothing names "
+            "cannot be used after 24 hours, and the next upload after that "
+            "deletes it.",
+            (
+                ("GET", "/api/jobs"),
+                ("GET", "/api/incoming-lien-waivers"),
+                ("GET", "/api/lien-notices"),
+                ("POST", "/api/attachments/pending"),
+                ("POST", "/api/incoming-lien-waivers"),
+                ("POST", "/api/lien-notices"),
+            ),
+        ),
+    ),
+    not_in_it=(
+        "Releasing a hold, placing one, and paying a bill.",
+        "Applying the program's holds to every bill: the same operation also "
+        "lifts holds.",
+        "The vendor's own record, with its tax ID, address and balance, and "
+        "adding a vendor or marking one a subcontractor.",
+        "Changing or deleting a waiver or a notice, and reading or deleting " "a file.",
+        "Bills and purchase orders, the lien waivers given to an owner, "
+        "banking, payroll and the rest of the books.",
+    ),
+)
+
+
 PACKS: tuple[Pack, ...] = (
     TAX_PREPARATION,
     TAX_PREPARATION_READ_ONLY,
@@ -976,6 +1055,7 @@ PACKS: tuple[Pack, ...] = (
     ESTIMATING_HAND_OFF,
     PROGRESS_BILLING,
     FIELD_TIME,
+    SUBCONTRACTOR_COMPLIANCE,
 )
 
 

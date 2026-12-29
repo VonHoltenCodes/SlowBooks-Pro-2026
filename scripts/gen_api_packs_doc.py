@@ -34,8 +34,8 @@ SlowBooks Pro has a local REST API, described in full at `/openapi.json` and
 outside service needs, listed together: the operations a tax preparer's
 program calls, a payroll service's, a receipt-capture program's, a job cost
 reporting program's, a certified payroll filing program's, an estimating
-program's, a progress billing program's, or a field time program's, in the
-order the job uses them.
+program's, a progress billing program's, a field time program's, or a
+subcontractor compliance program's, in the order the job uses them.
 
 A pack is for a program that works **from outside the app**, signing in with
 an API token. A token's role and permissions, set under Settings → Users and

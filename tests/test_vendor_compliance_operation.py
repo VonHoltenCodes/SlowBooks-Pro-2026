@@ -339,12 +339,14 @@ def test_no_sign_in_is_refused(client):
 # ---- usable by a pack ------------------------------------------------------
 
 
-def test_the_operations_are_the_app_s_and_no_pack_holds_them_yet():
+def test_the_operations_are_the_app_s_and_one_pack_holds_them():
     paths = app.openapi()["paths"]
     for method, path in OPERATIONS:
         assert method.lower() in paths[path], (method, path)
-    for p in api_packs.PACKS:
-        assert not set(OPERATIONS) & set(p.operations()), p.key
+    held = {p.key: set(OPERATIONS) & set(p.operations()) for p in api_packs.PACKS}
+    assert {key: ops for key, ops in held.items() if ops} == {
+        "subcontractor-compliance": set(OPERATIONS)
+    }
     schema = app.openapi()["components"]["schemas"]
     assert set(schema["VendorComplianceResponse"]["properties"]) == SHAPE
     assert set(schema["VendorComplianceUpdate"]["properties"]) == SHAPE - {
@@ -359,8 +361,8 @@ def test_the_operations_are_the_app_s_and_no_pack_holds_them_yet():
 def test_a_token_limited_to_a_pack_of_them_reaches_them_and_not_the_vendor(
     client, monkeypatch
 ):
-    """A pack made of the three operations (none is shipped: this one is
-    the test's own) lets its token track paperwork and read no whole vendor."""
+    """A pack made of the three operations (the test's own, with
+    nothing else in it) lets its token track paperwork and read no whole vendor."""
     tracking = replace(
         api_packs.RECEIPT_CAPTURE,
         key="test-paperwork-tracking",
