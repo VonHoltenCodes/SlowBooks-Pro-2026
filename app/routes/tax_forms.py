@@ -82,7 +82,11 @@ def get_940(year: TaxYear, db: Session = Depends(get_db)):
     """Form 940 (FUTA) for the year. `total_payments` is line 3;
     `line_4_exempt_payments`, `line_5_over_wage_base` and `line_6_subtotal`
     are lines 4, 5 and 6, and `exempt_payments` is lines 4 and 5 together;
-    `futa_taxable_wages` is line 7. `line_4_boxes` lists the boxes to check,
+    `futa_taxable_wages` is line 7, and `total_futa_tax` is line 8: line 7
+    times 0.006, rounded once (#1925). `futa_tax_accrued` is what the year's
+    paychecks and opening balances accrued, each paycheck's tax rounded to
+    the cent, which is the sum the books' FUTA payable account has; it can
+    be a few cents from line 8. `line_4_boxes` lists the boxes to check,
     4a to 4e, each with its amount and the payments it is for.
     `opening_payments_undivided` is the part of line 5 from opening balances
     already at the wage base, entered as totals: exempt pay in it cannot be
