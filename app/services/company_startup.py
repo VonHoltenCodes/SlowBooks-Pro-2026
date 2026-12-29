@@ -66,6 +66,17 @@ def _bring_to_definition(db) -> None:
         print(f"Corrected stored figures an older version left on {moved} record(s)")
 
 
+def _put_back_lowered_counts(db) -> None:
+    """2.34.0 lowered the count of an item whose starting quantity, typed
+    before 2.27.0, had no stock movement. Books it brought to the definitions
+    get those counts back, once (realign.put_back_lowered_counts)."""
+    from app.services.realign import put_back_lowered_counts
+
+    back = put_back_lowered_counts(db)
+    if back:
+        print(f"Put back the count of {back} item(s) the update to 2.34.0 lowered")
+
+
 def _repair_double_counted(db) -> None:
     """#317: invoices the retired QuickBooks Online import counted as paid
     twice get their paid amount, balance and status back."""
@@ -128,6 +139,7 @@ def _reverse_accruals(db) -> None:
 
 
 REALIGN = "stored figures of an older version"
+PUT_BACK = "item counts the update to 2.34.0 lowered"
 
 # in this order: the balances before anything reads them, and first the pass
 # that keeps a list of what it changed
@@ -136,6 +148,7 @@ PASSES = (
     ("saved sign-in details", _encrypt_plaintext_secrets),
     ("retired settings", _remove_retired_settings),
     (REALIGN, _bring_to_definition),
+    (PUT_BACK, _put_back_lowered_counts),
     ("invoices counted as paid twice", _repair_double_counted),
     ("account balances", _rebuild_balances),
     ("cash basis of closed periods", _file_closed_periods),
