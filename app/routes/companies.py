@@ -113,14 +113,29 @@ def new_sample_company(request: Request, db: Session = Depends(get_db)):
     return result
 
 
+class SandboxCreate(StrictModel):
+    # which sandbox (#1897): left out, the first one; "construction" is a
+    # Construction company's, with jobs, pay applications and certified
+    # payroll
+    kind: Optional[str] = None
+
+
 @router.post("/sandbox", status_code=201)
-def new_sandbox_company(request: Request, db: Session = Depends(get_db)):
+def new_sandbox_company(
+    request: Request,
+    data: Optional[SandboxCreate] = None,
+    db: Session = Depends(get_db),
+):
     """Make a developer sandbox (#1792): a made-up company with a closed 2026,
     in a company file of its own, for building a program against. An
     administrator's, like + New Company; the company this request works in is
-    not touched. docs/sandbox.md has its cases and expected answers."""
+    not touched. docs/sandbox.md has its cases and expected answers.
+
+    `kind` chooses the sandbox (#1897): left out, the one above;
+    "construction" makes a Construction company with two jobs. Each is a
+    company of its own, and both can be kept at once."""
     require_admin(request)
-    result = create_sandbox_company(db)
+    result = create_sandbox_company(db, data.kind if data else None)
     if not result.get("success"):
         raise HTTPException(
             status_code=400,
@@ -132,6 +147,9 @@ def new_sandbox_company(request: Request, db: Session = Depends(get_db)):
 class SandboxReset(StrictModel):
     # `file` in GET /api/companies, or `database_name` on a PostgreSQL server
     company: str
+    # The sandbox is reset as the kind it is, which its own books say. Named
+    # here, the kind must be that one: a sandbox of another kind is refused.
+    kind: Optional[str] = None
 
 
 @router.post("/sandbox/reset")
@@ -140,7 +158,7 @@ def reset_sandbox(data: SandboxReset, request: Request, db: Session = Depends(ge
     entered in it is gone, its sign-ins and API tokens included. A company
     that is not a sandbox is refused, and so is the one that is open."""
     require_admin(request)
-    result = reset_sandbox_company(db, data.company)
+    result = reset_sandbox_company(db, data.company, data.kind)
     if not result.get("success"):
         raise HTTPException(
             status_code=400,
