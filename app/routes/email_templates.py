@@ -6,7 +6,6 @@
 import re
 from datetime import date
 from decimal import Decimal
-from types import SimpleNamespace
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -318,20 +317,20 @@ def _test_template_context(template_type: str, company_settings: dict, terms) ->
     if not (company.get("company_name") or "").strip():
         company["company_name"] = "Example Company"
 
-    fake_customer = SimpleNamespace(
+    fake_customer = dict(
         name="Test Customer",
         customer_name="Test Customer",
         email="customer@example.com",
         salutation="Dear Test Customer",
     )
-    fake_donor = SimpleNamespace(
+    fake_donor = dict(
         name="Test Donor",
         customer_name="Test Donor",
         email="donor@example.com",
         salutation="Dear Test Donor",
         donor_type="individual",
     )
-    fake_invoice = SimpleNamespace(
+    fake_invoice = dict(
         id=0,
         invoice_number="1001",
         date=date(2026, 3, 1),
@@ -348,7 +347,7 @@ def _test_template_context(template_type: str, company_settings: dict, terms) ->
         status="sent",
         notes="Sample note",
     )
-    fake_estimate = SimpleNamespace(
+    fake_estimate = dict(
         id=0,
         estimate_number="1001",
         date=date(2026, 3, 1),

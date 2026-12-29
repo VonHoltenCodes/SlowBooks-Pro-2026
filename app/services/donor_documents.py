@@ -593,8 +593,11 @@ def render_acknowledgment(db, company: dict, customer, gift: dict) -> tuple[str,
         template_env,
     )
 
+    from app.services.template_values import customer_values
+
     context = {
-        "donor": customer,
+        # a copy of the donor's fields, never the record (template_values)
+        "donor": customer_values(customer),
         "donor_name": customer.name,
         "customer_name": customer.name,
         # GHSA-c3v4-f43f-4wqm — see settings_service.redact_secrets; the
