@@ -3,8 +3,8 @@ named and kept together.
 
 A pack is a list, nothing more: which operations a tax preparer's program, a
 payroll service's, a receipt-capture, a job cost reporting, a certified
-payroll filing, an estimating or a progress billing program calls to do its
-job, grouped by the step of the job they belong to. This file is the record.
+payroll filing, an estimating, a progress billing or a field time program
+calls to do its job, grouped by the step of the job they belong to. This file is the record.
 docs/api-packs.md is written from it (scripts/gen_api_packs_doc.py), and
 tests/test_api_packs.py holds every pack to three things: each operation is
 one the app really has, each is reached by the token the pack names, and none
@@ -905,6 +905,73 @@ PROGRESS_BILLING = Pack(
 )
 
 
+FIELD_TIME = Pack(
+    key="field-time",
+    title="Field time",
+    version=1,
+    about=(
+        "For a time clock or crew app: it sends each worker's hours to the "
+        "books, coded to a job and a cost code, and submits them. A person "
+        "approves the hours in the app and posts them to the job."
+    ),
+    role="bookkeeper",
+    permissions=(),
+    groups=(
+        Group(
+            "Start",
+            "Who the token is, which version of the app answered, and what "
+            "this pack holds.",
+            (
+                ("GET", "/api/whoami"),
+                ("GET", "/api/system"),
+                ("GET", "/api/packs"),
+                ("GET", "/api/packs/{key}"),
+            ),
+        ),
+        Group(
+            "Who and what the hours are for",
+            "The employees, the jobs and the cost codes. The employee list "
+            "gives names, email, work state, hire date and how each is paid "
+            "(hourly or salary), with the pay rate, tax elections and home "
+            "address blank. The job list gives every job with its contract "
+            "amount.",
+            (
+                ("GET", "/api/employees"),
+                ("GET", "/api/jobs"),
+                ("GET", "/api/cost-codes"),
+            ),
+        ),
+        Group(
+            "Time entries",
+            "List the hours, every employee's, with their notes; send new "
+            "ones; and submit them for approval. Send an Idempotency-Key "
+            "with each new entry, and an entry sent again after a dropped "
+            "connection is saved once. The hours are saved as sent, for any "
+            "day and any employee, and wait as a draft. For an employee on a "
+            "union sheet with an overtime rule, a new entry splits that "
+            "week's hours again into regular and overtime, approved ones "
+            "included. Submitting works on an entry whatever its status, "
+            "apart from time an employee entered in the portal: one a person "
+            "approved or rejected goes back to waiting for approval.",
+            (
+                ("GET", "/api/time-entries"),
+                ("POST", "/api/time-entries"),
+                ("POST", "/api/time-entries/{entry_id}/submit"),
+            ),
+        ),
+    ),
+    not_in_it=(
+        "Approving, rejecting or deleting hours, and posting them to a job.",
+        "Changing an entry: the same operation changes hours a person already "
+        "approved, and leaves them approved. A person corrects an entry in "
+        "the app.",
+        "Pay rates, pay runs, time off and the rest of payroll.",
+        "Adding or changing an employee, a job or a cost code.",
+        "Invoices, bills, banking and the rest of the books.",
+    ),
+)
+
+
 PACKS: tuple[Pack, ...] = (
     TAX_PREPARATION,
     TAX_PREPARATION_READ_ONLY,
@@ -914,6 +981,7 @@ PACKS: tuple[Pack, ...] = (
     CERTIFIED_PAYROLL_FILING,
     ESTIMATING_HAND_OFF,
     PROGRESS_BILLING,
+    FIELD_TIME,
 )
 
 

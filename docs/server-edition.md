@@ -328,8 +328,8 @@ What a token can do:
   and nothing else, even where the role would allow more. The packs are **Tax
   preparation**, **Read-only tax preparation** (the same reads, and nothing
   posted), **Payroll servicer**, **Receipt capture**, **Job cost reporting**,
-  **Certified payroll filing**, **Estimating hand-off** and **Progress billing
-  and change orders** ([API packs](api-packs.md) lists each one's operations). The token's role and permissions are the pack's
+  **Certified payroll filing**, **Estimating hand-off**, **Progress billing
+  and change orders** and **Field time** ([API packs](api-packs.md) lists each one's operations). The token's role and permissions are the pack's
   own, and the pack can't be changed after the token is made. A call outside
   the pack is answered 403 with the pack's name.
 
