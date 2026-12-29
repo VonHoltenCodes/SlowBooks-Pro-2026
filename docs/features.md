@@ -1069,8 +1069,8 @@ Certified payroll and prevailing wage, with the same access:
 | `/api/union/certified/jobs/{job_id}` | GET, PUT | A job's certified payroll settings (`required`, `project_name`, `project_location`, `project_number`, `awarding_party`, `role` `prime`/`sub`, `first_week_ending`, `determination_local_id`) and, on GET, its `weeks` (saved and with time, each with `payroll_number`) |
 | `/api/union/certified/determinations` | GET | The locals of the kind `prevailing_wage`, with their classifications |
 | `/api/union/certified/report` | GET, PUT | GET the week (`job_id`, `week_ending`): `lines`, `unpaid`, `no_work`, `statement`, `payroll_number`, `changed_since_printed`; PUT saves the week's `payroll_number`, `signer_name`, `signer_title`, `fringe_choice` (`plans`, `cash`, `exceptions`), `exceptions` and `remarks` |
-| `/api/union/certified/report/pdf · /print` | GET | The printed week; `full_ssn=true` prints the full numbers for an administrator signed in (audited, purpose `print`); a token asking is a 403 |
-| `/api/union/certified/report/csv` | GET | A row per employee line; `full_ssn=true` as above (purpose `export`) |
+| `/api/union/certified/report/pdf · /print` | GET | The printed week; `full_ssn=true` prints the full numbers for an administrator signed in (audited, purpose `print`); a token asking is a 403. A person's print or download keeps the week as printed (it saves the week's payroll number and statement when the week was not saved yet); a download with an API token is the same document and saves nothing (2.34.1) |
+| `/api/union/certified/report/csv` | GET | A row per employee line; `full_ssn=true` as above (purpose `export`); kept as printed for a person and not for a token, as above |
 | `/api/union/certified/classifications` | PUT | The classification remembered for an employee on a job: typed (`classification`) or a determination's (`determination_classification_id`) |
 | `/api/union/certified/plan-credits` | GET | The plan credits per hour |
 | `/api/union/certified/plan-credits/{employee_id}` | PUT | An employee's `hourly_credit` and `note`; 0 removes it |
