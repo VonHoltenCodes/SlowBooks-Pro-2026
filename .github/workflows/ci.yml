@@ -930,12 +930,12 @@ jobs:
           # 661 with the PDF test of
           # test_certified_payroll_token_download_1897.py, which skips where
           # WeasyPrint's native stack is absent (#1897)
-          # 663 with the two tests of test_report_columns_1907.py that make
-          # the grid PDF and its print page (#1907)
-          # 665 with the browser modules test_browser_deposit_sort_1908.py
+          # 662 with the test of test_report_columns_1907.py that makes the
+          # grid PDF (#1907)
+          # 664 with the browser modules test_browser_deposit_sort_1908.py
           # and test_browser_invoice_dates_1909.py
-          # 666 with the PostgreSQL step of test_deposit_order_1908.py (#1908)
-          MAX_SKIPS: "666"
+          # 665 with the PostgreSQL step of test_deposit_order_1908.py (#1908)
+          MAX_SKIPS: "665"
         run: |
           total=0
           for f in shards/*/skips.txt; do

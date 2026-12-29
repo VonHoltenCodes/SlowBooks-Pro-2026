@@ -225,6 +225,7 @@ cash_ledger = _view(
     Column("cleared", Boolean),
     Column("reconciliation_id", Integer),
     Column("deposit_transaction_id", Integer),
+    Column("deposit_position", Integer),
     Column("basis", String(10)),
     Column("recognizes_invoice_id", Integer),
     Column("recognizes_bill_id", Integer),
@@ -1343,7 +1344,8 @@ def _cash_ledger(dialect: str) -> str:
         "CAST(SUBSTR(t.description, 1, 300) AS VARCHAR(300)), "
         "COALESCE(d.job_id, t.job_id), COALESCE(d.class_id, t.class_id), "
         f"d.cost_code_id, NULL, d.cost_type, NULL, d.function, {yes_no[0]}, NULL, "
-        f"{yes_no[0]}, NULL, NULL, 'cash', "
+        # reconciliation, deposit and its place: a line worked out has none
+        f"{yes_no[0]}, NULL, NULL, NULL, 'cash', "
         "CASE WHEN d.kind = 'invoice' THEN d.document_id END, "
         "CASE WHEN d.kind = 'bill' THEN d.document_id END "
         f"FROM ({derived}) d JOIN transactions t ON t.id = d.entry_id "

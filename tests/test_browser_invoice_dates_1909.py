@@ -13,9 +13,9 @@ Skipped, as one module, where playwright or its Chromium is not installed.
 
 import pytest
 
-from tests.test_browser_list_pager_1647 import _count, _in_the_app
-
 pytest.importorskip("playwright.sync_api")
+
+from tests.test_browser_list_pager_1647 import _count, _in_the_app  # noqa: E402
 
 NUMBERS = """() => [...document.querySelectorAll('#inv-list-table tbody tr.inv-row td:first-child')]
     .map(td => td.textContent.trim())"""

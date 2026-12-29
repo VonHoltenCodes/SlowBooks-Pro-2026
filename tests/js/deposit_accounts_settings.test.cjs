@@ -70,9 +70,12 @@ function load(file, name, { accounts, settings = {}, routes = {} }) {
     };
     context.fetchAllPages = url => context.API.get(url);
     vm.createContext(context);
-    // the row's buttons are drawn by utils.js's rowAction (#1647)
+    // the shared list of utils.js: the row's buttons (rowAction, #1647) and
+    // the list Make Deposits draws its payments waiting with (#1908)
     const utilsSrc = fs.readFileSync(path.join(__dirname, '../../app/static/js/utils.js'), 'utf8');
-    vm.runInContext(utilsSrc.slice(utilsSrc.indexOf('let _rowActionSeq = 0;'), utilsSrc.indexOf('// An unavailable row action (rowAction) does nothing')), context);
+    context.Store = { get: (_k, d) => d, set() {} };
+    context.setTimeout = () => 0;
+    vm.runInContext(utilsSrc.slice(utilsSrc.indexOf('const _listSortState = {};'), utilsSrc.indexOf('function filterRows(')), context);
     // the tortoise helper the forms' teaching text sits behind (#977)
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../../app/static/js/hint.js'), 'utf8'), context);
     // the files a new document holds before its first save (#881): not this test's

@@ -14,9 +14,9 @@ Skipped, as one module, where playwright or its Chromium is not installed.
 
 import pytest
 
-from tests.test_browser_list_pager_1647 import _in_the_app
-
 pytest.importorskip("playwright.sync_api")
+
+from tests.test_browser_list_pager_1647 import _in_the_app  # noqa: E402
 
 ROWS = """() => [...document.querySelectorAll('#dep-pending-table tbody tr')]
     .map(tr => [...tr.cells].map(td => td.textContent.trim()))"""
