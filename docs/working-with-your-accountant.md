@@ -1,15 +1,28 @@
 # Working with your accountant
 
-The question behind this page: *"My accountant reviews our books in
-QuickBooks. How do I send them the QBX and apply the QBY when it comes
-back?"*
+Your accountant needs to see the books, post their adjustments and close
+the year. There are four ways to work with them in SlowBooks Pro, from the
+most direct down:
 
-**Short answer: you can't, and with SlowBooks you don't need to.** QBX and
-QBY are Intuit's own Accountant's Copy formats. Only QuickBooks Desktop can
-make or apply them, so SlowBooks doesn't read or write them. The Accountant's
-Copy exists so you and your accountant can work on separate copies at the
-same time and merge their changes back. SlowBooks gives you the same outcome
-its own way. There are four routes, from the most direct down.
+1. **They sign in to your books** with a sign-in of their own, which reads
+   the books and posts adjusting entries. They can do it from their own
+   office: [remote-access-for-your-accountant.md](remote-access-for-your-accountant.md)
+   sets that up step by step.
+2. **You send them the reports:** the statements in one PDF and the
+   general ledger as a file.
+3. **They work in QuickBooks Desktop,** and their adjustments come back as
+   a file you import.
+4. **They work on a copy** in their own SlowBooks Pro and send back only
+   the entries they posted.
+
+**Coming from QuickBooks?** In QuickBooks Online your accountant logs in to
+your account. Route 1 is the same idea, with the books on your own computer.
+In QuickBooks Desktop you sent an Accountant's Copy (a QBX file) and applied
+the changes that came back (a QBY file). Those are Intuit's own formats,
+which only QuickBooks Desktop can make or apply, so SlowBooks Pro does not
+read or write them. Route 4 does the same job: you and your accountant work
+on separate copies at the same time, and their changes come back into
+yours.
 
 ## 1. Your accountant signs in (Server Edition)
 
@@ -68,8 +81,8 @@ those are yours as the contractor.
 If your accountant is not on your network, give them a way onto it rather
 than opening the server: a VPN (Tailscale is the simplest) that puts their
 computer on the office network while they need it, or a tunnel with an
-access policy in front, both described in [server-edition.md](server-edition.md),
-"Reaching it from outside the office". Server Edition is plain HTTP, so it
+access policy in front. Both are set up step by step in
+[remote-access-for-your-accountant.md](remote-access-for-your-accountant.md). Server Edition is plain HTTP, so it
 must never be port-forwarded. Books that should live off-site belong on a
 cloud server behind HTTPS ([cloud-hosting.md](cloud-hosting.md)).
 
