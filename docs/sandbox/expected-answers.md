@@ -33,9 +33,10 @@ Nowhere.
   - `form_941.quarter_2.line_1_employees`: 3
   - `form_941.quarter_3.line_1_employees`: 4
   - `form_941.quarter_4.line_1_employees`: 4
-- **Form 940.** Four employees over the $7,000 wage base and one under it.
+- **Form 940.** Four employees over the $7,000 wage base and one under it. Line 8 is line 7 times 0.006, rounded once. The paychecks accrued a few cents more, each one's tax being rounded to the cent, and FUTA payable has what they accrued.
   - `form_940.futa_taxable_wages`: 33,899.50
-  - `form_940.total_futa_tax`: 203.43
+  - `form_940.total_futa_tax`: 203.40
+  - `form_940.futa_tax_accrued`: 203.43
 - **Partly By Card Repairs.** Paid partly by card. A card payment is left off the 1099.
   - `form_1099_nec.Partly By Card Repairs.total_paid`: 3,000.00
   - `form_1099_nec.Partly By Card Repairs.reportable`: yes
@@ -105,7 +106,8 @@ Nowhere.
 | Line 5, over $7,000 to each employee | 343,417.38 |
 | Line 6, lines 4 and 5 | 358,717.38 |
 | Line 7, taxable FUTA wages | 33,899.50 |
-| Line 8, FUTA tax | 203.43 |
+| Line 8, FUTA tax (line 7 times 0.006) | 203.40 |
+| FUTA tax the paychecks accrued, not a line of the form | 203.43 |
 
 ## W-2 and W-3
 

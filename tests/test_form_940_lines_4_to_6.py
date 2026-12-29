@@ -17,7 +17,11 @@ from app.models.document_audit import DocumentAudit
 from app.services.document_audit import form_content_hash
 from app.services.payroll_documents import employer_block
 from app.services.tax_forms import form_940
-from app.services.tax_forms.form_940 import compute_940, without_lines_4_to_6
+from app.services.tax_forms.form_940 import (
+    compute_940,
+    with_line_8_accrued,
+    without_lines_4_to_6,
+)
 from tests.test_earnings_types_1690 import kind, line, make, process
 from tests.test_form_940_employer_paid import MATCH
 from tests.test_non_cash_earnings_1729 import life, premium, salaried
@@ -315,6 +319,12 @@ def test_the_worksheet_says_what_an_opening_could_not_divide(
 # ---------------------------------------------------------------------------
 # Form history's Check
 # ---------------------------------------------------------------------------
+def _earlier(figures):
+    """Figures as a release before line 8 was line 7 times 0.006 had them
+    (#1925): no 940 with lines 4 and 5 as one figure was generated since."""
+    return with_line_8_accrued(figures)
+
+
 def _generated(db, figures):
     row = DocumentAudit(
         doc_type="940",
@@ -344,14 +354,16 @@ def test_a_940_generated_with_one_figure_still_matches(client, db_session):
     _enroll(client, emp, _code(client, "K401", 0, 80, w2_box12_employee="D"))
     for month in ("02", "05", "08", "11"):
         _paid(client, emp, month=month)
-    path = _generated(db_session, without_lines_4_to_6(_f940(db_session)))
+    path = _generated(db_session, _earlier(without_lines_4_to_6(_f940(db_session))))
     body = client.get(path).json()
     assert body["matches"] is True and body["figured_before_2_29"] is False
     assert "line 4 is $320.00 and line 5 is $1,000.00" in body["message"]
     assert "Lines 3 and 4 now also have" not in body["message"]
 
     # one from before the employer's payments were on it: both are said
-    path = _generated(db_session, compute_940(db_session, 2026, employer_paid=False))
+    path = _generated(
+        db_session, _earlier(compute_940(db_session, 2026, employer_paid=False))
+    )
     body = client.get(path).json()
     assert body["matches"] is True
     assert "$320.00 on each" in body["message"]
@@ -363,7 +375,7 @@ def test_a_940_generated_with_one_figure_still_matches(client, db_session):
 
 def test_a_940_with_nothing_exempt_checks_plainly(client, db_session):
     _paid(client, salaried(client))
-    path = _generated(db_session, without_lines_4_to_6(_f940(db_session)))
+    path = _generated(db_session, _earlier(without_lines_4_to_6(_f940(db_session))))
     body = client.get(path).json()
     assert body["matches"] is True
     assert body["message"].endswith("the same as when it was generated.")

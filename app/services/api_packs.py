@@ -361,7 +361,9 @@ PAYROLL_SERVICER = Pack(
         ),
         Group(
             "Hours",
-            "Time entries: list, add, change, and the totals for a period.",
+            "Time entries: list, add, change, and the totals for a period. An "
+            "approved entry takes no change (409) until a person rejects it in "
+            "the app; a field sent back as it stands is no change.",
             (
                 ("GET", "/api/time-entries"),
                 ("POST", "/api/time-entries"),
@@ -863,9 +865,11 @@ PROGRESS_BILLING = Pack(
             "materials, take in new schedule of values lines, and submit it. "
             "Changing one can also set the retainage percent, a retainage "
             "release, the sales tax, the deposit applied and the lien waiver "
-            "status. Changing one and taking in lines also work on an "
-            "application a person already submitted, until it is approved: it "
-            "stays submitted with the new figures.",
+            "status. Changing one also works on an application a person "
+            "already submitted, until it is approved: it stays submitted with "
+            "the new figures. Taking in lines changes a draft only. Making an "
+            "application on a job whose contract sum has no type saved "
+            "records the contract as a lump sum, with its original amount.",
             (
                 ("GET", "/api/pay-applications"),
                 ("GET", "/api/pay-applications/{app_id}"),
