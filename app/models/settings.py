@@ -352,7 +352,8 @@ DEFAULT_SETTINGS = {
     # active bank and credit card accounts). A bill payment sent through
     # the API without pay_from_account_id pays from it too. "" = none: the
     # Bill Payments picker opens on Select... and Paid From keeps its own
-    # starting account, as before; an API payment pays from Checking. One
+    # starting account, as before; an API payment pays from Checking (and
+    # is refused when Checking is inactive, #1906). One
     # since made inactive or deleted is skipped, and they fall back as with
     # none. A bill payment already saved keeps its own account.
     "default_pay_from_account_id": "",

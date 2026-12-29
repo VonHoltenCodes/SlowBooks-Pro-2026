@@ -80,6 +80,18 @@ def create_cc_charge(data: CCChargeCreate, db: Session = Depends(get_db)):
     card = db.query(Account).filter(Account.id == cc_account_id).first()
     if not card:
         raise HTTPException(status_code=404, detail="Card account not found")
+    # a charge that names no card is not put on an inactive Credit Card
+    # (2100) (#1906, as a bill payment is not paid from an inactive Checking)
+    if not data.card_account_id and card.is_active is False:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"No card account was named, and {card.account_number} "
+                f"{card.name} is inactive. Send card_account_id with an "
+                "active credit card account, or make that account active "
+                "again in the Chart of Accounts. Nothing was saved."
+            ),
+        )
     if card.account_type.value != "liability":
         raise HTTPException(
             status_code=400,
