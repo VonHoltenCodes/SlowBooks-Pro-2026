@@ -557,12 +557,18 @@ def test_employer_funds_routed_to_jobs_go_out_as_burden(
     proc = _post(client, f"/api/payroll/{pay['id']}/process")
     assert proc["burden_job_cost_id"]
     jc = _ok(client.get(f"/api/job-costs/{proc['burden_job_cost_id']}"))
-    health = [ln for ln in jc["lines"] if ln["description"].startswith("Health")]
+    health = [
+        ln for ln in jc["lines"] if ln["description"].startswith("Labor burden: Health")
+    ]
     # 8 of the 35 cost hours (OT 1.5x, DT 2x) were on the job
     assert len(health) == 1 and health[0]["job_id"] == job["id"]
     assert abs(D(str(health[0]["amount"])) - D("330") * 8 / 35) < D("0.01")
     # the pool funds stay in the pool
-    assert not [ln for ln in jc["lines"] if ln["description"].startswith("Pension")]
+    assert not [
+        ln
+        for ln in jc["lines"]
+        if ln["description"].startswith("Labor burden: Pension")
+    ]
 
 
 def test_the_remittance_names_each_fund_for_the_fund_office(week_run, client):

@@ -19,6 +19,7 @@ from app.models.contacts import Customer, Vendor
 from app.models.payments import Payment
 from app.models.transactions import Transaction, TransactionLine
 from app.services.edit_targets import edit_target
+from app.services import labor_text
 from app.services.entry_text import BANK_ENTRY_HEADER
 
 DEBIT_NORMAL = {AccountType.ASSET, AccountType.EXPENSE, AccountType.COGS}
@@ -651,20 +652,26 @@ def account_register(
                 # the entry: the Memo column shows the memo when there is
                 # one, else the payee (2.23.5 round 2, W-14). A QuickBooks
                 # Desktop ledger import is kept the same way (#663).
-                "description": (
-                    tl.description
-                    if txn.source_type in ("bank_entry", "qb_ledger_import")
-                    and tl.description
-                    and tl.description != payees.get(txn.id, "")
-                    else (txn.description or tl.description or "")
+                "description": labor_text.for_reader(
+                    db,
+                    (
+                        tl.description
+                        if txn.source_type in ("bank_entry", "qb_ledger_import")
+                        and tl.description
+                        and tl.description != payees.get(txn.id, "")
+                        else (txn.description or tl.description or "")
+                    ),
                 ),
                 # the line's own memo, as QuickBooks shows it
                 # on an account's drill-down ("Fund quarterly tax" rather than
                 # "Expense: Harbor Supply"); "" when the line has none or
                 # it only repeats the payee or the description (compared
                 # without case or surrounding spaces)
-                "memo": _own_memo(
-                    tl.description, payees.get(txn.id, ""), txn.description
+                # ... and a labor line's without the employee or the rate
+                # for a reader without payroll access (2.34.1)
+                "memo": labor_text.for_reader(
+                    db,
+                    _own_memo(tl.description, payees.get(txn.id, ""), txn.description),
                 ),
                 "payee": payees.get(txn.id, ""),
                 "reference": refs.get(txn.id, ""),

@@ -501,8 +501,15 @@ def _transactions(
         .exists()
     )
     kind = func.coalesce(Transaction.source_type, "")
+    its_header = Transaction.description.ilike(pattern)
+    if labor_text.withheld_from(db):
+        # ... nor a time-off entry by the employee named in its header
+        for mark in labor_text.LABOR_MARKS:
+            its_header = its_header & ~func.coalesce(Transaction.description, "").like(
+                f"%{mark}%"
+            )
     direct = (
-        Transaction.description.ilike(pattern)
+        its_header
         | Transaction.memo.ilike(pattern)
         | Transaction.reference.ilike(pattern)
         | line_memo

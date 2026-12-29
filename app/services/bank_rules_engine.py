@@ -147,6 +147,45 @@ def pattern_problem(pattern: str | None) -> str | None:
     return PATTERN_EMPTY
 
 
+def _between_stars(parts: list) -> list[str]:
+    """The pattern's text as the pieces its stars separate: "a*b" is a and
+    b, and a star at either end leaves an empty piece there."""
+    pieces, piece = [], ""
+    for part in parts:
+        if part is None:
+            pieces.append(piece)
+            piece = ""
+        else:
+            piece += part
+    pieces.append(piece)
+    return pieces
+
+
+def _in_order(pieces: list[str], payee: str, open_start: bool, open_end: bool) -> bool:
+    """Whether the pieces are in `payee` in order, each after the one
+    before. The first starts the payee unless `open_start`, and the last
+    ends it unless `open_end`. Each piece is looked for once, at the first
+    place it fits, so the time it takes grows with the payee's length and
+    not with the number of stars (a pattern is not made into a regular
+    expression, which could take minutes on a pattern of many stars)."""
+    at, last = 0, len(pieces) - 1
+    for i, piece in enumerate(pieces):
+        if i == last and not open_end:
+            if i == 0 and not open_start:
+                return payee == piece
+            return len(payee) - len(piece) >= at and payee.endswith(piece)
+        if i == 0 and not open_start:
+            if not payee.startswith(piece):
+                return False
+            at = len(piece)
+            continue
+        found = payee.find(piece, at)
+        if found < 0:
+            return False
+        at = found + len(piece)
+    return True
+
+
 def _matches(rule_type: str, pattern: str, payee: str, literal: bool = False) -> bool:
     """`payee` is lower-cased. A `*` in the pattern stands for any run of
     characters and `\\*` is a star itself (pattern_parts). `literal` reads
@@ -158,14 +197,14 @@ def _matches(rule_type: str, pattern: str, payee: str, literal: bool = False) ->
         return False
     parts = [p if p is None else p.lower() for p in pattern_parts(pattern)]
     if None in parts:
-        rx = "".join(".*" if p is None else re.escape(p) for p in parts)
-        if rule_type == "exact":
-            return re.fullmatch(rx, payee, re.S) is not None
-        if rule_type == "starts_with":
-            return re.match(rx, payee, re.S) is not None
-        if rule_type == "contains":
-            return re.search(rx, payee, re.S) is not None
-        return False
+        if rule_type not in ("exact", "starts_with", "contains"):
+            return False
+        return _in_order(
+            _between_stars(parts),
+            payee,
+            open_start=rule_type == "contains",
+            open_end=rule_type != "exact",
+        )
     text = "".join(parts)
     if rule_type == "contains":
         return text in payee

@@ -27,7 +27,9 @@ download, free either way.
   amount but without the rate and without who it is, read the same line in
   a job's transactions, the cost detail, the journal, search and the audit
   log as "Labor: 8.00 cost hrs", and read a field ticket's labor at its bill
-  rate, without the cost rate. **An estimate's cost
+  rate, without the cost rate. On the Time Off page they read a bank's hours
+  and not its dollar value, and Revalue is an administrator's. **An
+  estimate's cost
   side is the contractor's own** (#824): a read-only or accountant sign-in
   reads estimates without each line's unit cost and markup, the packages'
   cost, the cost of work, the budget cost and the estimate's cost, profit

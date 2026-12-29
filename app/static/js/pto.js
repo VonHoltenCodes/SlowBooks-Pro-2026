@@ -55,12 +55,12 @@ const PTOPage = {
                             <td>${escapeHtml(empById[a.employee_id] || `Employee ${a.employee_id}`)}</td>
                             <td>${escapeHtml(polById[a.policy_id] || `Policy ${a.policy_id}`)}</td>
                             <td class="amount">${a.balance}</td>
-                            <td class="amount">${formatCurrency(a.dollar_balance || 0)}</td>
+                            <td class="amount">${a.dollar_balance == null ? '' : formatCurrency(a.dollar_balance || 0)}</td>
                             <td class="amount">${a.accrued_ytd}</td>
                             <td class="amount">${a.used_ytd}</td>
                             <td class="actions">
                                 <button class="btn btn-sm btn-secondary" onclick="PTOPage.runAccrual(${a.id})">Run Accrual</button>
-                                <button class="btn btn-sm btn-secondary" onclick="PTOPage.revalue(${a.id})" title="Restate the dollar balance at the employee's current rate">Revalue</button>
+                                <button class="btn btn-sm btn-secondary" onclick="PTOPage.revalue(${a.id})" title="Restate the dollar balance at the employee's current rate" data-admin>Revalue</button>
                             </td>
                         </tr>`;
         const list = (items, none, opts) => items.length === 0

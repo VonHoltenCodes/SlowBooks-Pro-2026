@@ -741,6 +741,9 @@ def _spread(total: Decimal, weights: dict) -> dict:
     return out
 
 
+PAYROLL_TAXES = "Employer payroll taxes"
+
+
 def distribute_payroll_burden(db: Session, run) -> Optional[JobCost]:
     """When the labor cost type's burden_method is "payroll", post one Job
     Cost Entry that moves this run's actual labor burden onto jobs:
@@ -804,6 +807,7 @@ def distribute_payroll_burden(db: Session, run) -> Optional[JobCost]:
         if not weights:
             continue
         emp = stub.employee or db.get(Employee, stub.employee_id)
+        who = emp.full_name if emp else stub.employee_id
         sources = []
         taxes = (
             Decimal(str(stub.employer_ss_tax or 0))
@@ -813,7 +817,7 @@ def distribute_payroll_burden(db: Session, run) -> Optional[JobCost]:
             + Decimal(str(stub.state_other_employer or 0))
         )
         if taxes > 0:
-            sources.append(("Employer payroll taxes", tax_expense.id, _q(taxes)))
+            sources.append((PAYROLL_TAXES, tax_expense.id, _q(taxes)))
         for b in stub.benefits:
             if (b.burden_routing or "fringe_pool") != "job_burden":
                 continue
@@ -840,7 +844,11 @@ def distribute_payroll_burden(db: Session, run) -> Optional[JobCost]:
                         job_id=job_id,
                         cost_code_id=code_id,
                         cost_type="labor",
-                        description=f"{label} — {emp.full_name if emp else stub.employee_id}",
+                        description=(
+                            f"{label} — {who}"
+                            if label == PAYROLL_TAXES
+                            else labor_text.burden_text(label, who)
+                        ),
                         quantity=1,
                         rate=share,
                         amount=share,

@@ -47,6 +47,18 @@ HR_TABLES = frozenset(
         "payroll_opening_quarters",
         "payroll_opening_state_balances",
         "payroll_opening_benefits",
+        # what a stub paid by union wage row and fund, and by certified
+        # payroll class; the plan credits and the reports themselves
+        # (2.34.1: their rows hold rates and were left in the log)
+        "pay_stub_union_wages",
+        "pay_stub_union_funds",
+        "pay_stub_certified_entries",
+        "prevailing_plan_credits",
+        "certified_payroll_classes",
+        "certified_payroll_reports",
+        # a time-off bank's dollars are its hours at the pay rate (2.34.1)
+        "pto_accruals",
+        "pto_requests",
         # union payroll (#1654): the locals' wage sheets and fund rates
         "union_locals",
         "union_classifications",

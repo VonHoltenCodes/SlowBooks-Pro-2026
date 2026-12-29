@@ -35,7 +35,7 @@ from app.services.pto_accrual import (
     compute_period_accrual,
     run_year_end_carryover,
 )
-from app.services import pto_liability
+from app.services import labor_text, pto_liability
 
 _POLICY_FIELDS = (
     "accrue_liability",
@@ -116,6 +116,22 @@ def create_policy(data: PTOPolicyCreate, db: Session = Depends(get_db)):
 
 
 # --- Accruals --------------------------------------------------------------
+REVALUE_REFUSAL = (
+    "Restating a bank's dollars at the employee's pay rate is an " "administrator's."
+)
+
+
+def _bank(db: Session, accrual: PTOAccrual) -> PTOAccrualResponse:
+    """A bank as its reader is given it. Its dollars are its hours at the
+    employee's pay rate, so beside the hours they say the rate: a reader
+    without payroll access (labor_text) reads the hours and not the dollars
+    (2.34.1)."""
+    out = PTOAccrualResponse.model_validate(accrual)
+    if labor_text.withheld_from(db):
+        out.dollar_balance = None
+    return out
+
+
 @router.get("/accruals", response_model=list[PTOAccrualResponse])
 def list_accruals(
     employee_id: int = Query(default=None), db: Session = Depends(get_db)
@@ -123,7 +139,7 @@ def list_accruals(
     q = db.query(PTOAccrual)
     if employee_id:
         q = q.filter(PTOAccrual.employee_id == employee_id)
-    return q.all()
+    return [_bank(db, a) for a in q.all()]
 
 
 @router.post("/accruals", response_model=PTOAccrualResponse, status_code=201)
@@ -152,7 +168,7 @@ def create_accrual(data: PTOAccrualCreate, db: Session = Depends(get_db)):
     db.add(accrual)
     db.commit()
     db.refresh(accrual)
-    return accrual
+    return _bank(db, accrual)
 
 
 class AccrueRequest(StrictModel):
@@ -198,7 +214,7 @@ def run_accrual(accrual_id: int, data: AccrueRequest, db: Session = Depends(get_
         raise HTTPException(status_code=400, detail=str(e))
     db.commit()
     db.refresh(accrual)
-    return accrual
+    return _bank(db, accrual)
 
 
 class RevalueRequest(StrictModel):
@@ -210,7 +226,10 @@ def revalue_accrual(
     accrual_id: int, data: RevalueRequest = None, db: Session = Depends(get_db)
 ):
     """Restate the bank's dollars at hours × the employee's current rate
-    (after a raise). Posts the difference to the PTO liability."""
+    (after a raise). Posts the difference to the PTO liability. It writes
+    the pay rate into the bank, so it is for a reader with payroll access."""
+    if labor_text.withheld_from(db):
+        raise HTTPException(status_code=403, detail=REVALUE_REFUSAL)
     accrual = db.query(PTOAccrual).filter(PTOAccrual.id == accrual_id).first()
     if not accrual:
         raise HTTPException(status_code=404, detail="Accrual record not found")
@@ -224,7 +243,7 @@ def revalue_accrual(
         raise HTTPException(status_code=400, detail=str(e))
     db.commit()
     db.refresh(accrual)
-    return accrual
+    return _bank(db, accrual)
 
 
 # --- Requests --------------------------------------------------------------

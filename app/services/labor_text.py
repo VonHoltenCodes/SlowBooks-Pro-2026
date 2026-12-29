@@ -11,7 +11,8 @@ cost line or of a copy of its text goes through this module for them:
 * A new labor line says the hours and not the rate (``hours_text``). The
   rate stays in the line's own ``rate`` column.
 * A reader without payroll access reads labor without the employee's
-  name and without the rate (``without_pay``). Lines posted before
+  name and without the rate (``without_pay``), and a time-off bank's
+  journal entries without the name. Lines posted before
   2.34.1 keep the rate in their stored text, in the ledger memos copied
   from it and in the audit log's snapshots: nothing stored is rewritten,
   the text is cleaned as it is read.
@@ -35,7 +36,16 @@ UNNAMED = "Labor"
 INFO_KEY = "labor_pay_withheld"
 
 # The words that mark a labor line's text, in any of the forms below.
-LABOR_MARKS = ("cost hrs", "Labor burden ", "Employer payroll taxes — ")
+LABOR_MARKS = (
+    "cost hrs",
+    "Labor burden",
+    "Employer payroll taxes — ",
+    "PTO accrual — ",
+    "PTO taken — ",
+    "PTO request cancelled — ",
+    "PTO revaluation — ",
+    "PTO carryover forfeiture — ",
+)
 
 # "Ann Crew: 11.00 cost hrs", with " @ 40.0000" after it on a line posted
 # before 2.34.1; a ledger copy may be cut short inside the rate.
@@ -43,9 +53,17 @@ _HOURS = re.compile(
     r"(?P<lead>\s*)[^:\n]+?(?P<hours>: -?[\d.,]+ cost hrs)(?: @ ?[\d.,]*)?"
 )
 # "Labor burden 20% — Ann Crew", and a pay run's own burden on the job:
-# "Employer payroll taxes — Ann Crew"
+# "Employer payroll taxes — Ann Crew" and, for a benefit the employer pays,
+# "Labor burden: Health (HLTH) — Ann Crew"
 _BURDEN = re.compile(
-    r"(?P<burden>Labor burden -?[\d.]+%|Employer payroll taxes) — [^\n]*"
+    r"(?P<burden>Labor burden -?[\d.]+%|Labor burden: [^\n]*"
+    r"|Employer payroll taxes) — [^\n]*"
+)
+# A time-off bank's journal entries: "PTO accrual — Ann Crew — Vacation".
+# Their dollars are the hours at the employee's pay rate.
+_PTO = re.compile(
+    r"(?P<what>PTO (?:accrual|taken|request cancelled|revaluation"
+    r"|carryover forfeiture)) — [^\n]+? — (?P<policy>[^\n]+)"
 )
 # A posted time entry's own memo: "Labor — Ann Crew — 2026-07-11"
 _MEMO = re.compile(r"\bLabor — [^\n]+? — (?P<date>\d{4}-\d{2}-\d{2})")
@@ -68,7 +86,16 @@ def without_pay(text: str | None) -> str | None:
         text = _BURDEN.sub(lambda m: m["burden"], text)
     if "Labor — " in text:
         text = _MEMO.sub(lambda m: f"Labor — {m['date']}", text)
+    if "PTO " in text:
+        text = _PTO.sub(lambda m: f"{m['what']} — {m['policy']}", text)
     return text
+
+
+def burden_text(what: str, name) -> str:
+    """A pay run's burden line for a benefit the employer pays, on the job
+    the employee worked: marked as burden, so it reads without the name
+    for a reader without payroll access."""
+    return f"Labor burden: {what} — {name}"
 
 
 def without_name(text: str | None, name: str | None) -> str | None:
