@@ -18,6 +18,7 @@ on what the software does, not on what sprint shipped what.
 - **A lien waiver or a lien notice received through the API can arrive with its paper.** Upload the file to `/api/attachments/pending` and name its id in `pending_attachments`, as on a bill (#1897).
 - **A certified payroll report downloaded with an API token saves nothing.** The download no longer saves the week or marks it printed; a signed-in person's print and download work as before (#1897).
 - **The developer sandbox comes in a second kind.** An administrator can make a construction sandbox beside the first one: a made-up Construction company with jobs, pay applications, change orders, subcontracts, a lien waiver and a certified payroll week, with its own published answers (#1897, #1792).
+- **The Chart of Accounts lists each account under its heading, a step in.** The kind of account (Bank, Accounts Receivable) was set in from the type above it, and the accounts under it were not, so the outline read backwards, most of all with account numbers turned off. An account's row now starts a step in from its heading, as the Balance Sheet lays them out, and a sub-account is a step further in as before (#1892, @jeremyrnelson).
 
 ### v2.34.0 — One balance wherever you read it, draft invoices, Stripe Invoicing with Stripe Tax, refunds and returned checks, a Sales Tax page, Form 1099-MISC, employee timesheets, real estate, and a LedgerSync bank feed with bank statements and check images
 

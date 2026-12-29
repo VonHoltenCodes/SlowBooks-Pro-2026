@@ -195,6 +195,66 @@ def test_the_chart_nests_sub_accounts_and_the_form_picks_a_parent(
         page.close()
 
 
+def _text_lefts(page, account_id, sub_id):
+    """Where the words start, in pixels from the table's left edge: the type
+    heading, the detail heading, an account's first cell and its name, and a
+    sub-account's name."""
+    return page.evaluate(
+        """([id, sub]) => {
+            const left = el => {
+                const r = document.createRange();
+                r.selectNodeContents(el);
+                return Math.round(r.getBoundingClientRect().left);
+            };
+            const row = document.querySelector(`tr[data-account-id="${id}"]`);
+            const subRow = document.querySelector(`tr[data-account-id="${sub}"]`);
+            const group = document.querySelector(
+                `tr[data-account-group="${row.dataset.accountType}"] td`);
+            const detail = [...document.querySelectorAll('tr[data-account-detail-group]')]
+                .filter(tr => tr.compareDocumentPosition(row)
+                    & Node.DOCUMENT_POSITION_FOLLOWING).pop().querySelector('td');
+            const table = Math.round(row.closest('table').getBoundingClientRect().left);
+            return {
+                group: left(group) - table,
+                detail: left(detail) - table,
+                first: left(row.querySelector('td')) - table,
+                name: left(row.querySelector('a')) - table,
+                subName: left(subRow.querySelector('a')) - table,
+            };
+        }""",
+        [account_id, sub_id],
+    )
+
+
+def test_an_account_sits_under_its_headings_with_numbers_and_without(
+    browser, company, books
+):
+    """The chart reads as the Balance Sheet does (#1892): the type, the kind
+    of account one step in, the accounts another step in. With the Number
+    column the number starts the row; without it the name does. A
+    sub-account is further in again either way."""
+    travel = _new(company, "Travel", account_number="8810")
+    hotel = _new(company, "Hotel", account_number="8811", parent_id=travel["id"])
+    try:
+        for numbers in ("true", "false"):
+            r = company.put("/api/settings", json={"use_account_numbers": numbers})
+            assert r.status_code == 200, r.text
+            page, _handled = _open_at(browser, company, "#/accounts")
+            try:
+                page.wait_for_selector(f'tr[data-account-id="{hotel["id"]}"]')
+                at = _text_lefts(page, travel["id"], hotel["id"])
+                assert at["group"] < at["detail"] < at["first"], (numbers, at)
+                # each step is the same size
+                assert at["detail"] - at["group"] == at["first"] - at["detail"] == 12
+                assert at["first"] <= at["name"] < at["subName"], (numbers, at)
+                if numbers == "false":
+                    assert at["first"] == at["name"], at
+            finally:
+                page.close()
+    finally:
+        company.put("/api/settings", json={"use_account_numbers": "true"})
+
+
 def test_moving_a_subtree_says_how_far_the_retype_reaches(browser, company, books):
     """A move that hands a parent's detail type down (#428's cascade) says how
     many sub-accounts follow and that moving back out keeps the type; set to a
