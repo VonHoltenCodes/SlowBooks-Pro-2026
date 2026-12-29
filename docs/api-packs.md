@@ -6,8 +6,8 @@ SlowBooks Pro has a local REST API, described in full at `/openapi.json` and
 `/docs` on your own copy. An **API pack** is the part of it one kind of
 outside service needs, listed together: the operations a tax preparer's
 program calls, a payroll service's, a receipt-capture program's, a job cost
-reporting program's, or a certified payroll filing program's, in the order the
-job uses them.
+reporting program's, a certified payroll filing program's, or an estimating
+program's, in the order the job uses them.
 
 A pack is for a program that works **from outside the app**, signing in with
 an API token. A token's role and permissions, set under Settings → Users and
@@ -96,6 +96,7 @@ with the company's name, the token's name, its role and its pack.
 | [Receipt capture](#receipt-capture) | 1 | 21 (16 read, 5 write) | **Bookkeeper** token |
 | [Job cost reporting](#job-cost-reporting) | 1 | 50 (50 read, 0 write) | **Read-only** token |
 | [Certified payroll filing](#certified-payroll-filing) | 1 | 11 (11 read, 0 write) | **Bookkeeper** token with **Can run payroll** |
+| [Estimating hand-off](#estimating-hand-off) | 1 | 21 (17 read, 4 write) | **Bookkeeper** token |
 
 ## Tax preparation
 
@@ -752,3 +753,68 @@ One job's report for one week, read from the processed pay runs, as figures and 
 - Marking a job for certified payroll, and setting a classification or a benefit plan credit.
 - The week's Statement of Compliance and who signs it: a person signs it in the app, and the report carries what was saved.
 - Employee records, time entries, pay runs and pay stubs: a program that runs payroll takes the Payroll servicer pack.
+
+## Estimating hand-off
+
+Pack `estimating-hand-off`, version 1. For a takeoff or estimating program: it looks up the customer, the job, the cost codes and the items a bid is priced against, adds a customer or a job the books do not have yet, and puts the finished estimate in the books with its file. A revised price arrives as a new estimate; a person accepts one in the app.
+
+**The token:** a **Bookkeeper** token.
+
+### Start
+
+Who the token is, which version of the app answered, and what this pack holds.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/whoami` |
+| Read | `GET /api/system` |
+| Read | `GET /api/packs` |
+| Read | `GET /api/packs/{key}` |
+
+### Customers and jobs
+
+List customers and jobs, read one customer, check a customer's name for a duplicate, and add a customer or a job the books do not have. The customer reads carry the balance, the credit limit and the tax ID, and the job list the contract amount. Adding a customer can also set a credit limit, a tax exemption, a parent customer to bill with and a Stripe customer id; adding a job can also set a contract amount, a status, awarded or closed included, and a tax exemption.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/customers` |
+| Read | `GET /api/customers/check-duplicate` |
+| Read | `GET /api/customers/{customer_id}` |
+| **Write** | `POST /api/customers` |
+| Read | `GET /api/jobs` |
+| **Write** | `POST /api/jobs` |
+
+### Cost codes and items
+
+The cost codes, cost types and trade packages an estimate's lines are coded to, and the items with their prices and costs.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/cost-codes` |
+| Read | `GET /api/cost-codes/tree` |
+| Read | `GET /api/cost-types` |
+| Read | `GET /api/trade-packages` |
+| Read | `GET /api/items` |
+| Read | `GET /api/items/{item_id}` |
+
+### Estimates
+
+List and read estimates, read one as a PDF, upload a file to hold until the estimate is saved, and create an estimate with its lines and that file. A file no estimate names cannot be taken back through the pack: it goes on no record, no other sign-in or token can use it, it cannot be used after 24 hours, and the next upload after that deletes it.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/estimates` |
+| Read | `GET /api/estimates/{estimate_id}` |
+| Read | `GET /api/estimates/{estimate_id}/pdf` |
+| **Write** | `POST /api/attachments/pending` |
+| **Write** | `POST /api/estimates` |
+
+### Not in the estimating hand-off pack
+
+- Changing an estimate: the same operation can accept it. A person voids the one a new estimate replaces.
+- Accepting an estimate, turning it into an invoice, marking it lost, voiding it or emailing it.
+- Changing or deleting a customer, a job, a cost code or an item.
+- A job's cost, profit, budget, contract terms and schedule of values. The contract amount is the exception: the job list gives it and adding a job can set it.
+- Any limit on what a new customer or job is saved with, the credit limit, contract amount, status and tax exemption included: a pack limits which operations a program calls, not what it sends.
+- Deleting a file it uploaded by mistake.
+- Invoices, bills, banking, payroll and the rest of the books.

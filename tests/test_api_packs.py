@@ -67,6 +67,7 @@ def test_the_packs_are_named_once_and_found_by_key():
         "receipt-capture",
         "job-cost-reporting",
         "certified-payroll-filing",
+        "estimating-hand-off",
     ]
     assert len(set(keys)) == len(keys)
     assert pack("tax-preparation") is PACKS[0]
@@ -294,6 +295,62 @@ def test_a_certified_payroll_program_reads_a_week_and_signs_nothing(client):
     assert "Certified payroll filing pack" in refused.json()["detail"]
     for path in ("/api/payroll", "/api/jobs", f"/api/jobs/{job['job_id']}"):
         assert c.get(path).status_code == 403
+
+
+def test_an_estimating_program_hands_off_a_bid_it_cannot_accept(client):
+    """A new owner and job, a bid priced at cost with its takeoff sheet, and
+    the acceptance left to a person."""
+    _construction(client)
+
+    c = _pack_client(client, "estimating-hand-off")
+    code = _ok(c.get("/api/cost-codes"))[0]["id"]
+    owner = _ok(c.post("/api/customers", json={"name": "Harbor Trust"}))["id"]
+    job = _ok(c.post("/api/jobs", json={"name": "Boathouse", "customer_id": owner}))
+    sheet = _ok(
+        c.post(
+            "/api/attachments/pending",
+            files={"file": ("takeoff.csv", b"item,qty\nstuds,40\n", "text/csv")},
+        )
+    )
+    line = {
+        "description": "Framing",
+        "quantity": 40,
+        "unit_cost": 25,
+        "rate": 25,
+        "cost_code_id": code,
+        "cost_type": "material",
+    }
+    bid = {
+        "customer_id": owner,
+        "job_id": job["id"],
+        "date": "2026-03-02",
+        "fee_pct": 10,
+        "lines": [line],
+        "pending_attachments": [sheet["id"]],
+    }
+    for status in ("accepted", "converted"):
+        assert (
+            c.post("/api/estimates", json={**bid, "status": status}).status_code == 422
+        )
+    made = _ok(c.post("/api/estimates", json=bid))
+    read = _ok(c.get(f"/api/estimates/{made['id']}"))
+    assert (read["status"], read["subtotal"], read["total"]) == (
+        "pending",
+        "1000.00",
+        "1100.00",
+    )
+    kept = _ok(client.get(f"/api/attachments/estimate/{made['id']}"))
+    assert [f["filename"] for f in kept] == ["takeoff.csv"]
+
+    for refused in (
+        c.put(f"/api/estimates/{made['id']}", json={"status": "accepted"}),
+        c.post(f"/api/estimates/{made['id']}/accept", json={"job_id": job["id"]}),
+        c.get(f"/api/jobs/{job['id']}"),
+    ):
+        assert refused.status_code == 403
+        assert "Estimating hand-off pack" in refused.json()["detail"]
+    assert _ok(client.get(f"/api/estimates/{made['id']}"))["status"] == "pending"
+    assert _ok(client.get(f"/api/jobs/{job['id']}/budgets")) == []
 
 
 def test_the_document_is_written_from_the_packs():

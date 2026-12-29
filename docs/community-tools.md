@@ -17,7 +17,7 @@ questions about it to its author.
 
 Building one? [API packs](api-packs.md) lists the operations a tax preparer's
 program, a payroll service's program, a receipt-capture program, a job cost
-reporting program or a certified payroll filing program needs, and the token each takes. An administrator can limit a token to one pack. A tool
+reporting program, a certified payroll filing program or an estimating program needs, and the token each takes. An administrator can limit a token to one pack. A tool
 that fills in tax forms and posts nothing takes **Read-only tax preparation**.
 A [developer sandbox](sandbox.md) is a made-up company to build and test
 against, with the figures your tool should arrive at.
