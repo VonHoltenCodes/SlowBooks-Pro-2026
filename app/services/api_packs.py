@@ -360,7 +360,9 @@ PAYROLL_SERVICER = Pack(
         ),
         Group(
             "Hours",
-            "Time entries: list, add, change, and the totals for a period.",
+            "Time entries: list, add, change, and the totals for a period. An "
+            "approved entry takes no change (409) until a person rejects it in "
+            "the app; a field sent back as it stands is no change.",
             (
                 ("GET", "/api/time-entries"),
                 ("POST", "/api/time-entries"),

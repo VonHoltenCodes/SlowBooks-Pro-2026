@@ -353,6 +353,10 @@ def update_time_entry(
         require_admin(request)
         weekly.check_office_change(entry, fields)
         fields = {k: v for k, v in fields.items() if k in weekly.OFFICE_FIELDS}
+    elif entry.status == TimeEntryStatus.APPROVED:
+        # An approval covers the entry as it stood: a change after it would
+        # be paid under the approver's name without their having seen it.
+        weekly.check_approved_change(entry, fields)
     if {"customer_id", "work_type_id", "job_id", "billable"} & fields.keys():
         if (
             entry.customer_id is not None
@@ -468,7 +472,26 @@ def submit_time_entry(entry_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Time entry not found")
     if entry.portal_entered:
         raise HTTPException(409, weekly.USE_REVIEW)
+    # Paid or costed time stays as it is, and an approval is taken back by
+    # a reject, never by a second submit (which would quietly take the
+    # hours out of what a pay run pays).
+    if entry.pay_run_id is not None:
+        raise HTTPException(
+            status_code=400,
+            detail="Time entry is locked to a pay run and cannot be submitted again",
+        )
+    if entry.job_cost_id is not None:
+        raise HTTPException(
+            status_code=400,
+            detail="Time entry is costed to a job and cannot be submitted again",
+        )
+    if entry.status == TimeEntryStatus.APPROVED:
+        raise HTTPException(
+            status_code=409,
+            detail=("Time entry is already approved. Reject it first to send it back."),
+        )
     entry.status = TimeEntryStatus.SUBMITTED
+    entry.approved_by = entry.approved_at = None
     db.commit()
     db.refresh(entry)
     return _resp(entry)
@@ -525,6 +548,16 @@ def reject_time_entry(entry_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Time entry not found")
     if entry.portal_entered:
         raise HTTPException(409, weekly.USE_REVIEW)
+    # Hours a pay run holds are paid (or about to be): rejecting them would
+    # leave paid time marked rejected.
+    if entry.pay_run_id is not None:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Time entry is locked to a pay run and cannot be rejected. "
+                "Void the pay run first (or discard it, if it is still a draft)."
+            ),
+        )
     # A submitted entry may already be posted to its job; rejecting it has
     # to take that labor cost back off the job, not leave it behind.
     if entry.job_cost_id:
@@ -543,6 +576,8 @@ def reject_time_entry(entry_id: int, db: Session = Depends(get_db)):
                 )
         entry.job_cost_id = None
     entry.status = TimeEntryStatus.REJECTED
+    # a rejected entry carries no approver; the next approval names its own
+    entry.approved_by = entry.approved_at = None
     db.commit()
     db.refresh(entry)
     return _resp(entry)
