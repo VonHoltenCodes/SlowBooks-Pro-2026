@@ -12,6 +12,8 @@ from app.schemas.contacts import (
     ContactResponse,
     SendToResponse,
     VendorContactCreate,
+    VendorComplianceResponse,
+    VendorComplianceUpdate,
     VendorContactUpdate,
     VendorCreate,
     VendorResponse,
@@ -19,6 +21,7 @@ from app.schemas.contacts import (
 )
 from app.routes._helpers import get_or_404, reject_null_updates
 from app.services import api_packs
+from app.services.terminology import said
 from app.services.contact_balances import ZERO, vendor_balances
 from app.services.contacts import (
     apply_contact,
@@ -137,6 +140,86 @@ def check_duplicate(
     """Phase 11: standalone duplicate-check endpoint for pre-submit UI warnings."""
     existing = db.query(Vendor).filter(Vendor.is_active == True).all()  # noqa
     return {"duplicates": find_duplicates(name, existing)}
+
+
+# The license and certificate fields, a subcontractor's alone.
+_SUB_COMPLIANCE = ("license_number", "coi_carrier", "coi_policy_number", "coi_expires")
+
+
+def _compliance(vendor: Vendor) -> VendorComplianceResponse:
+    resp = VendorComplianceResponse.model_validate(vendor)
+    resp.w9_on_file = bool(vendor.w9_on_file)
+    return resp
+
+
+@router.get("/compliance", response_model=list[VendorComplianceResponse])
+def list_vendor_compliance(
+    active_only: bool = False,
+    subs_only: bool = False,
+    db: Session = Depends(get_db),
+):
+    """Every vendor's paperwork facts (the W-9, the trade license, the
+    certificate of insurance and the day it runs out), by name. Only the
+    vendor's id, name and those facts: no tax ID, address, balance or notes.
+    `subs_only` lists the subcontractors alone."""
+    q = db.query(Vendor)
+    if active_only:
+        q = q.filter(Vendor.is_active)
+    if subs_only:
+        q = q.filter(Vendor.vendor_type == "sub")
+    return [_compliance(v) for v in q.order_by(Vendor.name, Vendor.id).all()]
+
+
+@router.get("/{vendor_id}/compliance", response_model=VendorComplianceResponse)
+def get_vendor_compliance(vendor_id: int, db: Session = Depends(get_db)):
+    """One vendor's paperwork facts (the W-9, the trade license, the
+    certificate of insurance and the day it runs out). Only the vendor's id,
+    name and those facts: no tax ID, address, balance or notes."""
+    return _compliance(get_or_404(db, Vendor, vendor_id))
+
+
+@router.patch("/{vendor_id}/compliance", response_model=VendorComplianceResponse)
+def update_vendor_compliance(
+    vendor_id: int, data: VendorComplianceUpdate, db: Session = Depends(get_db)
+):
+    """Change a vendor's paperwork facts and nothing else of the vendor:
+    `w9_on_file`, `license_number`, `coi_carrier`, `coi_policy_number`,
+    `coi_expires`. A field left out stays as it is; any other field is
+    refused. The license and certificate fields are a subcontractor's, so
+    they are refused on a vendor not marked one. Answers with the vendor's
+    id, name and the facts as they now stand, never the tax ID."""
+    vendor = get_or_404(db, Vendor, vendor_id)
+    changes = data.model_dump(exclude_unset=True)
+    if "w9_on_file" in changes and changes["w9_on_file"] is None:
+        raise HTTPException(
+            status_code=422, detail="w9_on_file is true or false, not null."
+        )
+    if vendor.vendor_type != "sub":
+        # the vendor edit clears these on a vendor that is not a
+        # subcontractor; here that would answer "saved" and keep nothing
+        given = [f for f in _SUB_COMPLIANCE if changes.get(f) is not None]
+        if given:
+            raise HTTPException(
+                status_code=422,
+                detail=said(
+                    "{} is not marked a subcontractor, so it carries no {}. "
+                    "Mark the vendor a subcontractor on its form first.",
+                    vendor.name,
+                    ", ".join(given),
+                ),
+            )
+    for key, val in changes.items():
+        setattr(vendor, key, val)
+    clear_sub_fields_unless_sub(vendor)
+    # as a vendor edit: the open bills a fact now stands for are held, and a
+    # hold whose paperwork is now on file is lifted (#1569)
+    db.flush()
+    from app.services import program_holds
+
+    program_holds.place_for_vendors(db, [vendor.id])
+    db.commit()
+    db.refresh(vendor)
+    return _compliance(vendor)
 
 
 @router.get("/{vendor_id}", response_model=VendorResponse)
