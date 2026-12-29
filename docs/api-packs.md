@@ -872,7 +872,7 @@ List, read and print change orders and total the ones still waiting; create one,
 
 ### Pay applications
 
-List, read and print pay applications and the payments received on one; create one, fill in the period's work and stored materials, take in new schedule of values lines, and submit it. Changing one can also set the retainage percent, a retainage release, the sales tax, the deposit applied and the lien waiver status. Changing one and taking in lines also work on an application a person already submitted, until it is approved: it stays submitted with the new figures.
+List, read and print pay applications and the payments received on one; create one, fill in the period's work and stored materials, take in new schedule of values lines, and submit it. Changing one can also set the retainage percent, a retainage release, the sales tax, the deposit applied and the lien waiver status. Changing one also works on an application a person already submitted, until it is approved: it stays submitted with the new figures. Taking in lines changes a draft only. Making an application on a job whose contract sum has no type saved records the contract as a lump sum, with its original amount.
 
 | | Operation |
 |---|---|
