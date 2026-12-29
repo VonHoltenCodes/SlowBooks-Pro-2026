@@ -64,8 +64,11 @@ def books_check_update(request: Request, db: Session = Depends(get_db)):
     """What the update from an older version corrected in these books:
     `version`, `at`, `changed` (how many documents, accounts and items) and
     `paid_with_nothing_behind`, those of them stored as paid with no payment
-    or credit on record; `items` is how many are items, whose count is now
-    what their stock movements come to. `changed` is 0 when nothing was out of step.
+    or credit on record; `items` is how many are items. `changed` is 0 when
+    nothing was out of step. `starting_quantities` is how many items had a
+    starting quantity from before 2.27.0 recorded as a stock movement, with no
+    change to their count, and `counts_put_back` how many items had a count
+    that 2.34.0 lowered put back; `about_items` says both in sentences.
     `notice` is true until an administrator has read it."""
     from app.routes.backups import _signed_in_admin
     from app.services import realign
@@ -77,6 +80,16 @@ def books_check_update(request: Request, db: Session = Depends(get_db)):
         "changed": found.get("changed", 0),
         "paid_with_nothing_behind": found.get("paid_with_nothing_behind", 0),
         "items": found.get("items", 0),
+        "starting_quantities": found.get(realign.RECORDED, 0),
+        "counts_put_back": found.get(realign.PUT_BACK, 0),
+        "about_items": [
+            said
+            for said in (
+                *realign.about_items(found),
+                realign.about_starting_quantities(found),
+            )
+            if said
+        ],
         "notice": bool(found) and not found["seen"] and _signed_in_admin(request),
     }
 
@@ -91,7 +104,8 @@ def books_check_update_changes(
     db: Session = Depends(get_db),
 ):
     """The documents, accounts and items the update corrected, each with the
-    figures that moved: what it said (`was`) and what it says (`now`)."""
+    figures that moved: what it said (`was`) and what it says (`now`). An
+    item's count that a later update put back carries a `note` saying so."""
     from app.services import realign
 
     found = realign.record(db)

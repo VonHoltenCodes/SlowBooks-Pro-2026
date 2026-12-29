@@ -2525,14 +2525,38 @@ def _update_rows(db: Session, as_of: date, t) -> list[Check]:
                 "out of step, from the payments, credits, entries and stock "
                 "movements behind them. Nothing in the ledger changed; the list "
                 "says what each said before."
-                + (
-                    " An item's count is now what its stock movements come to. "
-                    "Before 2.27.0 a starting quantity typed on a new item was "
-                    "not recorded as one: where the shelf holds more than the "
-                    "item says, enter it with Adjust Quantity."
-                    if found["items"]
-                    else ""
-                ),
+                + "".join(f" {said}" for said in realign.about_items(found)),
+            )
+        )
+    recorded = found.get(realign.RECORDED, 0)
+    if recorded:
+        items = realign.starting_quantities(db, found, MAX_DOCUMENTS)
+        rows.append(
+            Check(
+                "update_starting_quantities",
+                f"Starting quantities recorded by the update to {version}",
+                "",
+                "",
+                None,
+                None,
+                ZERO,
+                True,
+                _words(t, realign.about_starting_quantities(found, ran.isoformat())),
+                [
+                    _doc_words(
+                        t,
+                        _doc(
+                            "item",
+                            i["id"],
+                            i["name"],
+                            None,
+                            f"A starting quantity of {i['quantity']} is recorded "
+                            "as a stock movement. Its count did not change.",
+                        ),
+                    )
+                    for i in items
+                ],
+                recorded - len(items),
             )
         )
     return rows
