@@ -254,6 +254,9 @@ def test_a_reset_refuses_a_company_that_is_not_a_sandbox(data_dir, client, monke
     was = real.read_bytes()
     assert _refuse_reset(client, "real.db") == sandbox_company.ENCRYPTED
     assert "encrypted" in sandbox_company.ENCRYPTED
+    # it names only steps the app has: there is no removing a company
+    assert "Turn its encryption off" in sandbox_company.ENCRYPTED
+    assert "Remove" not in sandbox_company.ENCRYPTED
     assert real.read_bytes() == was
     # the same file where the list does not call it a sandbox
     manifest["companies"][-1].pop("sandbox")

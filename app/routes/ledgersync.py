@@ -10,6 +10,7 @@ app.main refuses a token the whole of it.
 
 import json
 import logging
+import re
 from datetime import date, datetime, timezone
 from typing import Optional
 
@@ -86,10 +87,35 @@ def _has_documents(account) -> bool:
     )
 
 
+# Words any bank's name can have: two names sharing only these say nothing.
+_ANY_BANK_WORDS = frozenset(
+    "bank banks the of and na national federal savings credit union trust "
+    "financial personal business".split()
+)
+
+
+def _bank_words(name: str) -> tuple[str, set]:
+    """A bank's name without its "(Statements & Images)" ending, run together,
+    and the words that tell it from another bank's."""
+    words = re.findall(r"[a-z0-9]+", re.sub(r"\([^)]*\)", " ", name.casefold()))
+    return "".join(words), {w for w in words if len(w) > 1} - _ANY_BANK_WORDS
+
+
+def _same_bank(one: str, other: str) -> bool:
+    """Whether two connections name one bank. LedgerSync names a statements
+    and images connection with an ending that varies, "(Statements & Images)",
+    "(Statements)", "(Images)", and at some banks with other words than the
+    transactions connection has, so the names are compared loosely: the same
+    once the ending is off, or a telling word in common."""
+    (a, a_words), (b, b_words) = _bank_words(one), _bank_words(other)
+    return bool(a) and (a == b or bool(a_words & b_words))
+
+
 def _document_suggestions(accounts, mapping, linked) -> dict:
     """{statements-and-images account: bank feed record} where one of the
-    accounts that import is at the same bank, of the same type and ends in
-    the same four digits. LedgerSync has no field that says two of its
+    accounts that import is at the same bank and ends in the same four
+    digits. The type is not compared: LedgerSync gives every statements and
+    images account the type "other". It has no field that says two of its
     accounts are one bank account, so this is offered and never applied."""
     out = {}
     for account in accounts:
@@ -102,9 +128,8 @@ def _document_suggestions(accounts, mapping, linked) -> dict:
             for other in accounts
             if other["id"] in mapping
             and not _has_documents(other)
-            and other.get("bank", "").casefold() == account["bank"].casefold()
             and other.get("last_four") == account["last_four"]
-            and other.get("type") == account.get("type")
+            and _same_bank(other.get("bank", ""), account["bank"])
         }
         if len(same) == 1:
             out[account["id"]] = same.pop()

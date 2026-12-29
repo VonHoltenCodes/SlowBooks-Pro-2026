@@ -58,14 +58,14 @@ jobs:
       - name: Set up MSYS2 (WeasyPrint native DLL donor)
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          # UCRT64, the C runtime CPython itself is built on. MSYS2 is
+          # winding its MINGW64 set down: pango left it on 2026-12-27 and
+          # the build stopped at this step ("target not found").
+          msystem: UCRT64
           update: true
-          # ntldd comes from the UCRT64 repo: MSYS2 ships mingw-w64-ntldd for
-          # ucrt64/clang64/mingw32 only (the mingw64 ntldd-git package is
-          # gone, 2026-10-19), and the tool reads any PE whatever repo built it
           install: >-
-            mingw-w64-x86_64-pango
-            mingw-w64-x86_64-fontconfig
+            mingw-w64-ucrt-x86_64-pango
+            mingw-w64-ucrt-x86_64-fontconfig
             mingw-w64-ucrt-x86_64-ntldd
 
       # MSYS2 is a rolling repo, so `update: true` above takes whatever GLib
@@ -76,20 +76,22 @@ jobs:
       # that is understood, the build ships the last GLib it exits cleanly
       # on: the exact package file, checked against its SHA-256, installed
       # over the current one. To move it, change both values together and
-      # watch the self-test's exit code over several builds.
+      # watch the self-test's exit code over several builds. The exits were
+      # seen on the MINGW64 build of GLib; the UCRT64 build is held at the
+      # same version until it has been watched the same way.
       - name: Pin GLib (the last version the frozen app exits cleanly on)
         shell: msys2 {0}
         env:
-          GLIB_PKG: mingw-w64-x86_64-glib2-2.90.2-2-any.pkg.tar.zst
-          GLIB_SHA256: 6e963e426621a1faae739d22df8c869ac49e5ee8f47e45f4f5c1b33603d1d18e
+          GLIB_PKG: mingw-w64-ucrt-x86_64-glib2-2.90.2-2-any.pkg.tar.zst
+          GLIB_SHA256: a14bb884f790219db1210b2d259b96c354327ce2b9ac0794f179e23885237629
         run: |
           set -e
-          curl -fsSL --retry 3 -o "/tmp/$GLIB_PKG" "https://repo.msys2.org/mingw/mingw64/$GLIB_PKG"
+          curl -fsSL --retry 3 -o "/tmp/$GLIB_PKG" "https://repo.msys2.org/mingw/ucrt64/$GLIB_PKG"
           echo "$GLIB_SHA256  /tmp/$GLIB_PKG" | sha256sum -c -
           pacman -U --noconfirm "/tmp/$GLIB_PKG"
-          installed=$(pacman -Q mingw-w64-x86_64-glib2)
+          installed=$(pacman -Q mingw-w64-ucrt-x86_64-glib2)
           echo "Installed: $installed"
-          if [ "$installed" != "mingw-w64-x86_64-glib2 2.90.2-2" ]; then
+          if [ "$installed" != "mingw-w64-ucrt-x86_64-glib2 2.90.2-2" ]; then
             echo "ERROR: GLib is not the pinned version"; exit 1
           fi
           echo "MSYS2 packages the DLLs are staged from:"
@@ -103,7 +105,7 @@ jobs:
           #   harfbuzz-subset, fontconfig
           # Copy them, their known dependency set, and (safety net) the
           # transitive closure ntldd reports. ntldd prints WINDOWS paths
-          # (C:\msys64\mingw64\bin\...) so normalize before matching, and
+          # (C:\msys64\ucrt64\bin\...) so normalize before matching, and
           # never let a no-match grep kill the step (pipefail).
           set -e
           mkdir -p packaging/windows/gtk-dlls
@@ -111,7 +113,7 @@ jobs:
           for lib in libgobject-2.0-0 libglib-2.0-0 libpango-1.0-0 \
                      libpangoft2-1.0-0 libharfbuzz-0 libharfbuzz-subset-0 \
                      libfontconfig-1; do
-            cp "/mingw64/bin/$lib.dll" .
+            cp "/ucrt64/bin/$lib.dll" .
           done
           # Known transitive deps of the set above on MSYS2 (missing ones
           # are tolerated — package contents drift across snapshots).
@@ -120,12 +122,12 @@ jobs:
                      libfreetype-6 libbrotlidec libbrotlicommon libbz2-1 \
                      libpng16-16 libexpat-1 libgraphite2 zlib1 \
                      libwinpthread-1 libgcc_s_seh-1 libstdc++-6; do
-            cp "/mingw64/bin/$lib.dll" . 2>/dev/null || true
+            cp "/ucrt64/bin/$lib.dll" . 2>/dev/null || true
           done
           for _ in 1 2 3; do  # iterate until the closure stops growing
             deps=$( (for d in *.dll; do /ucrt64/bin/ntldd -R "$d" 2>/dev/null || true; done) \
               | tr '\\' '/' \
-              | grep -Eio '[a-z]:/[a-z0-9_./+-]*/mingw64/bin/[a-z0-9_.+-]+\.dll' \
+              | grep -Eio '[a-z]:/[a-z0-9_./+-]*/ucrt64/bin/[a-z0-9_.+-]+\.dll' \
               | sort -u || true)
             for dep in $deps; do cp -n "$dep" . 2>/dev/null || true; done
           done

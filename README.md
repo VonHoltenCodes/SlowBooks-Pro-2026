@@ -55,23 +55,31 @@ Details, known gaps and how to report a barrier:
 
 ## What's New
 
-**v2.34.0 release candidate 1 — a bank feed from LedgerSync, Form 941's tax by
-month, a Cash Flow statement that sets apart what moved no cash, and lists that
-keep their buttons in view.** A pre-release for trying the next version,
-published from the `release-candidate` branch as `v2.34.0-rc.1`; SlowBooks
-Pro's update check does not offer it, so try it on a copy or on the sample
-company. It carries everything in 2.33.5. A customer of LedgerSync, a bank-data
-service, pastes a one-time setup token in Settings → Connections → Bank Feeds
-and their checking and savings accounts feed To review; the connection only
-reads. The 941 PDF lists the quarter's tax by month under line 12 (#1753). The
-Cash Flow statement lists equipment bought on a loan under Noncash investing
-and financing activities, not as money paid out and received (#1796). A list
-too wide for its window keeps its row buttons in view at every text size
-(#1682), and the app's questions are its own box in place of the web view's
-(#1706). A journal entry opens its next line by itself (#1688) and adds a
-missing account from the line (#1687). A bank file's check number is kept, and
-a bank feed's sync times read in your own time. The notes are in
-[docs/release-notes/2.34.0-rc.1.md](docs/release-notes/2.34.0-rc.1.md).
+**v2.34.0 — one balance wherever you read it, draft
+invoices, Stripe Invoicing with Stripe Tax, refunds and returned checks, a
+Sales Tax page, Form 1099-MISC, employee timesheets, real estate, and a
+LedgerSync bank feed with bank statements and check images.** It carries everything in
+2.33.6, and a company file it has opened does not open in 2.33 again, so make
+a backup before you update. What a customer owes, what you owe a
+vendor, what is left of a credit, an account's balance and an item's quantity
+on hand each have one definition inside the company file, which every screen
+reads and the file itself keeps the stored figures to; the cash basis is
+worked out from the same entries as the accrual basis, and a closed period
+keeps the figures it was filed with (#1843). An invoice can be saved as a
+draft that stays out of the books until it is posted, and sent through Stripe
+Invoicing with Stripe Tax working out the sales tax (#1692). Costs passed on
+to a customer print by category, each with its own markup (#1206). A
+customer's credit can be refunded (#1840) and a returned check recorded (#1841). Sales tax has its own
+page with a collection allowance (#1830). Form 1099-MISC and its 1096 are
+generated with a box per vendor (#1833). Employees can keep weekly timesheets
+in their portal (#1805). A Real Estate company type brings Brokerage (#1696)
+and Property Management with leases and a rent roll (#1631). A form can be
+moved and resized (#1835). A LedgerSync feed brings each bank statement and
+each image of a check or deposit into the company file, on the line it belongs
+to. API packs, tokens limited to a pack and a developer
+sandbox are there for people who build on SlowBooks Pro (#1792), and the server
+edition can sign in through OpenID Connect (#1627). The notes are in
+[docs/release-notes/2.34.0.md](docs/release-notes/2.34.0.md).
 
 **v2.33.0 — contacts on customers and vendors, billing schedules, bill job
 costs, a fiscal calendar of periods, a Bank Accounts overview, and lists and
@@ -311,6 +319,7 @@ Production checklist: **[docs/release-checklist.md](docs/release-checklist.md)**
 | [docs/tls-proxy-setup.md](docs/tls-proxy-setup.md) | Real certs in front of SlowBooks (Caddy, nginx, Traefik) |
 | [docs/cloud-hosting.md](docs/cloud-hosting.md) | Your own books on a cloud server: VPS, Docker, Caddy, backups off the box, what it does and does not give you |
 | [docs/working-with-your-accountant.md](docs/working-with-your-accountant.md) | The Accountant role, adjusting entries, the package, the IIF round trip and the Accountant's Copy |
+| [docs/remote-access-for-your-accountant.md](docs/remote-access-for-your-accountant.md) | Letting an accountant in from outside the office, step by step: Tailscale, or a Cloudflare Tunnel with Access |
 | [docs/security-hardening.md](docs/security-hardening.md) | Security pass — what changed, why, how it's tested |
 | [docs/company-file-encryption.md](docs/company-file-encryption.md) | Encrypting the company file: the recovery key, who unlocks it, backups and restores |
 | [docs/hipaa-compliance.md](docs/hipaa-compliance.md) | HIPAA mapping — honest gap list included |
