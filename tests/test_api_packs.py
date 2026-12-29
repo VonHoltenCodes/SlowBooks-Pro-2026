@@ -20,6 +20,7 @@ from app.services.api_packs import (
     pack,
 )
 from tests.test_certified_payroll_1654 import WEEK, _ned, book
+from tests.test_pay_applications import _two_line_job
 
 ROOT = Path(__file__).resolve().parents[1]
 METHODS = ("get", "post", "put", "patch", "delete")
@@ -68,6 +69,7 @@ def test_the_packs_are_named_once_and_found_by_key():
         "job-cost-reporting",
         "certified-payroll-filing",
         "estimating-hand-off",
+        "progress-billing",
     ]
     assert len(set(keys)) == len(keys)
     assert pack("tax-preparation") is PACKS[0]
@@ -348,6 +350,60 @@ def test_an_estimating_program_hands_off_a_bid_it_cannot_accept(client):
         assert "Estimating hand-off pack" in refused.json()["detail"]
     assert _ok(client.get(f"/api/estimates/{made['id']}"))["status"] == "pending"
     assert _ok(client.get(f"/api/jobs/{job['id']}/budgets")) == []
+
+
+def test_a_billing_program_fills_in_the_month_and_approves_nothing(
+    client, seed_customer
+):
+    """Tower, $100,000 with 10% retainage: a $1,100 change order priced and
+    sent, a third of the sitework billed, and both left for a person."""
+    _construction(client)
+    tower, _ = _two_line_job(client, seed_customer.id)
+    job = tower["id"]
+
+    c = _pack_client(client, "progress-billing")
+    sitework, _ = _ok(c.get(f"/api/jobs/{job}/contract"))["sov"]
+    steel = {
+        "description": "Steel",
+        "cost_type": "material",
+        "quantity": 1,
+        "unit_cost": 1000,
+        "markup_pct": 10,
+    }
+    body = {"job_id": job, "kind": "owner", "title": "Added steel", "lines": [steel]}
+    co = _ok(c.post("/api/change-orders", json=body))
+    approved = {"status": "approved"}
+    change = f"/api/change-orders/{co['id']}"
+    assert c.post("/api/change-orders", json={**body, **approved}).status_code == 422
+    assert c.put(change, json=approved).status_code == 422
+    co = _ok(c.post(f"{change}/submit"))
+    assert (co["status"], float(co["sell_total"])) == ("pending", 1100.0)
+
+    month = {"job_id": job, "date": "2026-03-31"}
+    assert (
+        c.post("/api/pay-applications", json={**month, **approved}).status_code == 422
+    )
+    bill = _ok(c.post("/api/pay-applications", json=month))
+    line = {"sov_line_id": sitework["id"], "this_period": 20000, "stored": 0}
+    bill = f"/api/pay-applications/{bill['id']}"
+    _ok(c.put(bill, json={"lines": [line]}))
+    assert c.put(bill, json=approved).status_code == 422
+    _ok(c.post(f"{bill}/submit"))
+    _ok(c.put(bill, json={"retainage_pct": 5}))
+    held = _ok(c.get(bill))
+    assert (held["status"], held["totals"]["net_due"]) == ("submitted", 19000.0)
+    _ok(c.put(bill, json={"retainage_pct": 10}))
+    sent = _ok(c.get(bill))
+    due = (sent["totals"]["retainage_to_date"], sent["totals"]["net_due"])
+    assert (sent["status"], due) == ("submitted", (2000.0, 18000.0))
+
+    for path in (f"{bill}/approve", f"/api/change-orders/{co['id']}/approve"):
+        refused = c.post(path)
+        assert refused.status_code == 403
+        assert "Progress billing and change orders pack" in refused.json()["detail"]
+    contract = _ok(client.get(f"/api/jobs/{job}/contract"))["contract"]
+    assert contract["contract_amount"] == 100000
+    assert _ok(client.get(bill))["invoice_id"] is None
 
 
 def test_the_document_is_written_from_the_packs():

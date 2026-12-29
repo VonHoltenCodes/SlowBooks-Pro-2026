@@ -6,8 +6,8 @@ SlowBooks Pro has a local REST API, described in full at `/openapi.json` and
 `/docs` on your own copy. An **API pack** is the part of it one kind of
 outside service needs, listed together: the operations a tax preparer's
 program calls, a payroll service's, a receipt-capture program's, a job cost
-reporting program's, a certified payroll filing program's, or an estimating
-program's, in the order the job uses them.
+reporting program's, a certified payroll filing program's, an estimating
+program's, or a progress billing program's, in the order the job uses them.
 
 A pack is for a program that works **from outside the app**, signing in with
 an API token. A token's role and permissions, set under Settings → Users and
@@ -97,6 +97,7 @@ with the company's name, the token's name, its role and its pack.
 | [Job cost reporting](#job-cost-reporting) | 1 | 60 (60 read, 0 write) | **Read-only** token |
 | [Certified payroll filing](#certified-payroll-filing) | 1 | 11 (11 read, 0 write) | **Bookkeeper** token with **Can run payroll** |
 | [Estimating hand-off](#estimating-hand-off) | 1 | 21 (17 read, 4 write) | **Bookkeeper** token |
+| [Progress billing and change orders](#progress-billing-and-change-orders) | 1 | 36 (27 read, 9 write) | **Bookkeeper** token |
 
 ## Tax preparation
 
@@ -826,3 +827,88 @@ List and read estimates, read one as a PDF, upload a file to hold until the esti
 - Any limit on what a new customer or job is saved with, the credit limit, contract amount, status and tax exemption included: a pack limits which operations a program calls, not what it sends.
 - Deleting a file it uploaded by mistake.
 - Invoices, bills, banking, payroll and the rest of the books.
+
+## Progress billing and change orders
+
+Pack `progress-billing`, version 1. For the contractor's own project management program: it reads a job's contract and schedule of values, prices change orders and sends them for an answer, and fills in the month's pay application. A person approves both in the app: approving a change order moves the contract, and approving a pay application makes the invoice. The reads carry the contractor's cost, markup and margin, and every customer and purchase order, so it is not for a program an owner signs in to.
+
+**The token:** a **Bookkeeper** token.
+
+### Start
+
+Who the token is, which version of the app answered, and what this pack holds.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/whoami` |
+| Read | `GET /api/system` |
+| Read | `GET /api/packs` |
+| Read | `GET /api/packs/{key}` |
+
+### The job and its contract
+
+Customers and jobs, a job's contract with its schedule of values and the deposits its owner paid, the cost codes and cost types a change is priced by, and the purchase orders and subcontracts a sub's change order is written against.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/customers` |
+| Read | `GET /api/customers/{customer_id}` |
+| Read | `GET /api/jobs` |
+| Read | `GET /api/jobs/{job_id}` |
+| Read | `GET /api/jobs/{job_id}/contract` |
+| Read | `GET /api/jobs/{job_id}/deposits` |
+| Read | `GET /api/cost-codes` |
+| Read | `GET /api/cost-types` |
+| Read | `GET /api/purchase-orders` |
+| Read | `GET /api/purchase-orders/{po_id}` |
+
+### Change orders
+
+List, read and print change orders and total the ones still waiting; create one, change it, submit it, revise a potential one and withdraw one the owner has not answered. Change, revise and withdraw also work on a change order a person already submitted, until it is approved or rejected: a changed one stays submitted with its new price, and a revised one is replaced by a new draft.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/change-orders` |
+| Read | `GET /api/change-orders/pending-summary` |
+| Read | `GET /api/change-orders/{co_id}` |
+| Read | `GET /api/change-orders/{co_id}/pdf` |
+| **Write** | `POST /api/change-orders` |
+| **Write** | `PUT /api/change-orders/{co_id}` |
+| **Write** | `POST /api/change-orders/{co_id}/submit` |
+| **Write** | `POST /api/change-orders/{co_id}/revise` |
+| **Write** | `POST /api/change-orders/{co_id}/withdraw` |
+
+### Pay applications
+
+List, read and print pay applications and the payments received on one; create one, fill in the period's work and stored materials, take in new schedule of values lines, and submit it. Changing one can also set the retainage percent, a retainage release, the sales tax, the deposit applied and the lien waiver status. Changing one and taking in lines also work on an application a person already submitted, until it is approved: it stays submitted with the new figures.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/pay-applications` |
+| Read | `GET /api/pay-applications/{app_id}` |
+| Read | `GET /api/pay-applications/{app_id}/pdf` |
+| Read | `GET /api/pay-applications/{app_id}/payments` |
+| **Write** | `POST /api/pay-applications` |
+| **Write** | `PUT /api/pay-applications/{app_id}` |
+| **Write** | `POST /api/pay-applications/{app_id}/refresh-lines` |
+| **Write** | `POST /api/pay-applications/{app_id}/submit` |
+
+### Retainage and lien waivers
+
+The retainage held on each job, and the lien waivers given to the owner, to list and to print.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/reports/retainage` |
+| Read | `GET /api/reports/retainage/csv` |
+| Read | `GET /api/reports/retainage/pdf` |
+| Read | `GET /api/lien-waivers` |
+| Read | `GET /api/lien-waivers/{waiver_id}/pdf` |
+
+### Not in the progress billing and change orders pack
+
+- Approving, rejecting or voiding a change order, and making one from a potential change order.
+- Approving, voiding or deleting a pay application.
+- Making a lien waiver: it gives up a right, so a person makes it.
+- Changing a job, its contract, its schedule of values, its deposits or a purchase order.
+- Recording a payment, and invoices, bills, banking, payroll and the rest of the books.

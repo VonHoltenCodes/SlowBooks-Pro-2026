@@ -3,12 +3,12 @@ named and kept together.
 
 A pack is a list, nothing more: which operations a tax preparer's program, a
 payroll service's, a receipt-capture, a job cost reporting, a certified
-payroll filing or an estimating program calls to do its job, grouped by the
-step of the job they belong to. This file is the record. docs/api-packs.md is
-written from it (scripts/gen_api_packs_doc.py), and tests/test_api_packs.py
-holds every pack to three things: each operation is one the app really has,
-each is reached by the token the pack names, and none is an operation no token
-may ever call.
+payroll filing, an estimating or a progress billing program calls to do its
+job, grouped by the step of the job they belong to. This file is the record.
+docs/api-packs.md is written from it (scripts/gen_api_packs_doc.py), and
+tests/test_api_packs.py holds every pack to three things: each operation is
+one the app really has, each is reached by the token the pack names, and none
+is an operation no token may ever call.
 
 A pack never adds to what a token may reach: that is still decided by its
 role and its permissions in app/main.py, and a pack names the narrowest token
@@ -786,6 +786,119 @@ ESTIMATING_HAND_OFF = Pack(
 )
 
 
+PROGRESS_BILLING = Pack(
+    key="progress-billing",
+    title="Progress billing and change orders",
+    version=1,
+    about=(
+        "For the contractor's own project management program: it "
+        "reads a job's contract and schedule of values, prices change orders "
+        "and sends them for an answer, and fills in the month's pay "
+        "application. A person approves both in the app: approving a change "
+        "order moves the contract, and approving a pay application makes the "
+        "invoice. The reads carry the contractor's cost, markup and margin, "
+        "and every customer and purchase order, so it is not for a program "
+        "an owner signs in to."
+    ),
+    role="bookkeeper",
+    permissions=(),
+    groups=(
+        Group(
+            "Start",
+            "Who the token is, which version of the app answered, and what "
+            "this pack holds.",
+            (
+                ("GET", "/api/whoami"),
+                ("GET", "/api/system"),
+                ("GET", "/api/packs"),
+                ("GET", "/api/packs/{key}"),
+            ),
+        ),
+        Group(
+            "The job and its contract",
+            "Customers and jobs, a job's contract with its schedule of values "
+            "and the deposits its owner paid, the cost codes and cost types a "
+            "change is priced by, and the purchase orders and subcontracts a "
+            "sub's change order is written against.",
+            (
+                ("GET", "/api/customers"),
+                ("GET", "/api/customers/{customer_id}"),
+                ("GET", "/api/jobs"),
+                ("GET", "/api/jobs/{job_id}"),
+                ("GET", "/api/jobs/{job_id}/contract"),
+                ("GET", "/api/jobs/{job_id}/deposits"),
+                ("GET", "/api/cost-codes"),
+                ("GET", "/api/cost-types"),
+                ("GET", "/api/purchase-orders"),
+                ("GET", "/api/purchase-orders/{po_id}"),
+            ),
+        ),
+        Group(
+            "Change orders",
+            "List, read and print change orders and total the ones still "
+            "waiting; create one, change it, submit it, revise a potential "
+            "one and withdraw one the owner has not answered. Change, revise "
+            "and withdraw also work on a change order a person already "
+            "submitted, until it is approved or rejected: a changed one stays "
+            "submitted with its new price, and a revised one is replaced by a "
+            "new draft.",
+            (
+                ("GET", "/api/change-orders"),
+                ("GET", "/api/change-orders/pending-summary"),
+                ("GET", "/api/change-orders/{co_id}"),
+                ("GET", "/api/change-orders/{co_id}/pdf"),
+                ("POST", "/api/change-orders"),
+                ("PUT", "/api/change-orders/{co_id}"),
+                ("POST", "/api/change-orders/{co_id}/submit"),
+                ("POST", "/api/change-orders/{co_id}/revise"),
+                ("POST", "/api/change-orders/{co_id}/withdraw"),
+            ),
+        ),
+        Group(
+            "Pay applications",
+            "List, read and print pay applications and the payments received "
+            "on one; create one, fill in the period's work and stored "
+            "materials, take in new schedule of values lines, and submit it. "
+            "Changing one can also set the retainage percent, a retainage "
+            "release, the sales tax, the deposit applied and the lien waiver "
+            "status. Changing one and taking in lines also work on an "
+            "application a person already submitted, until it is approved: it "
+            "stays submitted with the new figures.",
+            (
+                ("GET", "/api/pay-applications"),
+                ("GET", "/api/pay-applications/{app_id}"),
+                ("GET", "/api/pay-applications/{app_id}/pdf"),
+                ("GET", "/api/pay-applications/{app_id}/payments"),
+                ("POST", "/api/pay-applications"),
+                ("PUT", "/api/pay-applications/{app_id}"),
+                ("POST", "/api/pay-applications/{app_id}/refresh-lines"),
+                ("POST", "/api/pay-applications/{app_id}/submit"),
+            ),
+        ),
+        Group(
+            "Retainage and lien waivers",
+            "The retainage held on each job, and the lien waivers given to "
+            "the owner, to list and to print.",
+            _with_files("/api/reports/retainage", "csv", "pdf")
+            + (
+                ("GET", "/api/lien-waivers"),
+                ("GET", "/api/lien-waivers/{waiver_id}/pdf"),
+            ),
+        ),
+    ),
+    not_in_it=(
+        "Approving, rejecting or voiding a change order, and making one from "
+        "a potential change order.",
+        "Approving, voiding or deleting a pay application.",
+        "Making a lien waiver: it gives up a right, so a person makes it.",
+        "Changing a job, its contract, its schedule of values, its deposits "
+        "or a purchase order.",
+        "Recording a payment, and invoices, bills, banking, payroll and the "
+        "rest of the books.",
+    ),
+)
+
+
 PACKS: tuple[Pack, ...] = (
     TAX_PREPARATION,
     TAX_PREPARATION_READ_ONLY,
@@ -794,6 +907,7 @@ PACKS: tuple[Pack, ...] = (
     JOB_COST_REPORTING,
     CERTIFIED_PAYROLL_FILING,
     ESTIMATING_HAND_OFF,
+    PROGRESS_BILLING,
 )
 
 
