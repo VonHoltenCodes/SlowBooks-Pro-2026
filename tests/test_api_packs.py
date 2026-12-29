@@ -20,6 +20,7 @@ from app.services.api_packs import (
     pack,
 )
 from tests.test_certified_payroll_1654 import WEEK, _ned, book
+from tests.test_incoming_lien_waivers_1569 import _holds_on, _paid_draw
 from tests.test_pay_applications import _two_line_job
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,6 +72,7 @@ def test_the_packs_are_named_once_and_found_by_key():
         "estimating-hand-off",
         "progress-billing",
         "field-time",
+        "subcontractor-compliance",
     ]
     assert len(set(keys)) == len(keys)
     assert pack("tax-preparation") is PACKS[0]
@@ -446,6 +448,63 @@ def test_a_crew_app_sends_hours_once_and_approves_nothing(client, seed_customer)
         assert refused.status_code == 403
         assert "Field time pack" in refused.json()["detail"]
     assert _ok(client.post(f"{entry}/approve", json={}))["hours_regular"] == 8
+
+
+def test_a_compliance_tracker_records_the_papers_and_never_sees_a_tax_id(
+    client, seed_accounts, seed_customer
+):
+    """Ridgeline's first draw is paid with no waiver, so its second bill is on
+    hold. The tracker records the waiver with its paper and a new certificate;
+    a hold a person placed is still there."""
+    _construction(client)
+    sub, job, _first, second = _paid_draw(client, seed_accounts, seed_customer.id)
+    tax_id = "00-0000021"
+    _ok(client.put(f"/api/vendors/{sub['id']}", json={"tax_id": tax_id}))
+    _holds_on(client)
+    bill = f"/api/bills/{second['id']}"
+    assert _ok(client.get(bill))["on_hold"] is True
+
+    c = _pack_client(client, "subcontractor-compliance")
+    papers = f"/api/vendors/{sub['id']}/compliance"
+    (missing,) = _ok(c.get("/api/reports/compliance"))["rows"]
+    assert (missing["issue_key"], missing["amount"]) == ("lien_waiver", 1000.0)
+    file = {"file": ("waiver.pdf", b"%PDF-1.4 signed", "application/pdf")}
+    paper = c.post("/api/attachments/pending", files=file)
+    waiver = {
+        "vendor_id": sub["id"],
+        "job_id": job["id"],
+        "waiver_type": "unconditional_final",
+        "amount": "1000.00",
+        "pending_attachments": [_ok(paper)["id"]],
+    }
+    recorded = c.post("/api/incoming-lien-waivers", json=waiver)
+    assert _ok(recorded)["attachment_count"] == 1
+    assert _ok(client.get(bill))["on_hold"] is False  # SlowBooks Pro's own hold
+    _ok(client.post(f"{bill}/hold", json={"reason": "Wait for the inspection"}))
+    insured = c.patch(papers, json={"coi_expires": "2099-01-31"})
+    assert _ok(insured)["coi_expires"] == "2099-01-31"
+    notice = {"job_id": job["id"], "vendor_id": sub["id"], "notice_kind": "preliminary"}
+    noticed = c.post("/api/lien-notices", json=notice)
+
+    p = pack("subcontractor-compliance")
+    answers = [paper, recorded, insured, noticed]
+    for _method, path in p.reads():
+        path = path.replace("{vendor_id}", str(sub["id"])).replace("{key}", p.key)
+        answers.append(c.get(path))
+    for answer in answers:
+        _ok(answer)
+        assert tax_id not in answer.text and "tax_id" not in answer.text
+
+    for refused in (
+        c.get(f"/api/vendors/{sub['id']}"),
+        c.post(f"{bill}/release-hold"),
+        c.post("/api/bills/apply-program-holds"),
+        c.post("/api/bill-payments", json={}),
+    ):
+        assert refused.status_code == 403
+        assert "Subcontractor compliance pack" in refused.json()["detail"]
+    held = _ok(client.get(bill))
+    assert (held["on_hold"], held["hold_reason"]) == (True, "Wait for the inspection")
 
 
 def test_the_document_is_written_from_the_packs():

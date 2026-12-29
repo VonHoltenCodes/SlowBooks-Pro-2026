@@ -2048,7 +2048,8 @@ const SettingsPage = {
                         program's, a job cost reporting program's, a
                         certified payroll filing program's, an estimating
                         program's, a progress billing program's, a field
-                        time program's): it may use those
+                        time program's, a subcontractor compliance
+                        program's): it may use those
                         and nothing else, and its role and permissions are the
                         pack's own. The pack is chosen when the token is made and
                         can't be changed later. A revoked token
