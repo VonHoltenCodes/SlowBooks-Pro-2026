@@ -846,8 +846,8 @@ Company API endpoints use `/api/`. Employee portal requests use `/portal/` and t
 | `/api/journal` | GET | Hand-entered and posted journal entries, a page at a time (#817): `skip`, `limit` (100 by default, at most 500); answers `{entries, total, skip, limit, start_date, end_date, default_range}`, `total` counting the whole filter; with neither `start_date` nor `end_date`, the current fiscal year; `sort=date\|entered`, `start_date`, `end_date` (v2.31.5, #687) |
 | `/api/expenses/{id}/replace`, `/api/cc-charges/{id}/replace`, `/api/transfers/{id}/replace`, `/api/credit-memos/{id}/replace`, `/api/vendor-credits/{id}/replace`, `/api/payments/{id}/replace`, `/api/bill-payments/{id}/replace` | POST | Void the record and post a new one from the kind's create payload in one transaction, each naming the other (`replaces_id` / `replaced_by_id`); a void's refusals apply (v2.31.5, #689) |
 | `/api/companies/sample` | POST | Make the sample company (Henry Brown's Auto Body Shop) as its own company file, marked `sample` in `GET /api/companies`; administrators (v2.31.5) |
-| `/api/companies/sandbox` | POST | Make a developer sandbox, a made-up company to build a program against, marked `sandbox` in `GET /api/companies`; administrators (v2.34.0) |
-| `/api/companies/sandbox/reset` | POST | Put a developer sandbox back to its starting state; refuses any other company, and the one that is open; administrators (v2.34.0) |
+| `/api/companies/sandbox` | POST | Make a developer sandbox, a made-up company to build a program against, marked `sandbox` in `GET /api/companies`; administrators (v2.34.0). `{"kind": "construction"}` makes the construction sandbox, a Construction company of its own (v2.34.1) |
+| `/api/companies/sandbox/reset` | POST | Put a developer sandbox back to its starting state, as the kind it is; refuses any other company, and the one that is open; administrators (v2.34.0) |
 
 ### Core (Original)
 | Endpoint | Methods | Description |

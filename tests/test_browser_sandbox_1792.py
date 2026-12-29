@@ -1,7 +1,8 @@
 """The developer sandbox on the Companies page (#1792), in Chromium: the
-button beside the sample company's, the badge and Reset on a sandbox's card
-and on no other, the question before a reset, and the line at the top of the
-page while a sandbox is the company open.
+button beside the sample company's, the construction sandbox's beside it
+(#1897), the badge and Reset on a sandbox's card and on no other, the
+question before a reset, and the line at the top of the page while a sandbox
+is the company open.
 
 The company list and the two POSTs are answered here: what the routes do is
 tests/test_sandbox_1792.py's."""
@@ -96,9 +97,18 @@ def test_make_and_reset_from_the_companies_page(page, seed_accounts):
     page.wait_for_selector("text=is back to its starting state")
     page.get_by_role("button", name="Make a developer sandbox").click()
     page.wait_for_selector(f"text={SANDBOX} was created")
+    # the construction one (#1897) is asked for by its kind, from its own
+    # button beside the first
+    with page.expect_response("**/api/companies/sandbox"):
+        page.get_by_role("button", name="Make a construction sandbox").click()
+    page.wait_for_selector("text=Entering a made-up contractor's books")
+    # the page is drawn again with both buttons as they were
+    page.get_by_role("button", name="Make a construction sandbox").wait_for()
+    assert page.get_by_role("button", name="Make a developer sandbox").count() == 1
     assert page.posted == [
         ("/api/companies/sandbox/reset", {"company": "developer-sandbox.db"}),
         ("/api/companies/sandbox", {}),
+        ("/api/companies/sandbox", {"kind": "construction"}),
     ]
 
 

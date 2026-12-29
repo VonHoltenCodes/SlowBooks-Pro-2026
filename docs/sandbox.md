@@ -46,6 +46,71 @@ Through the API, `POST /api/companies/sandbox` makes one and
 `{"company": "<its file or database name>"}` resets it. Both need an
 administrator's sign-in; no API token may call them.
 
+## The construction sandbox
+
+A second sandbox, for a program that works with a contractor's books: job
+cost reporting, certified payroll, estimating, progress billing and change
+orders, field time, and subcontractor compliance. It is a company of its
+own, "Developer sandbox: Example Builders", whose Company Type is
+Construction. It does not replace the first sandbox, and you can keep both.
+
+An administrator opens **Companies** and chooses **Make a construction
+sandbox**. Through the API, `POST /api/companies/sandbox` with
+`{"kind": "construction"}` makes it. With no `kind`, the same operation makes
+the first sandbox, as it always has.
+**Reset sandbox** on its card, or `POST /api/companies/sandbox/reset`, puts it
+back the same way and under the same rules. A sandbox is reset as the kind it
+is: its own books say which. If the request names a `kind` and the sandbox is
+of the other, it is refused and nothing is changed.
+
+From a checkout:
+
+```bash
+python3 scripts/build_sandbox.py /tmp/construction.db --kind construction \
+  --answers /tmp/answers
+```
+
+Its books run from July to December 2026. Every date is written down, so the
+figures do not move with the calendar. The expected answers are as of
+December 31, 2026:
+
+- [construction-expected-answers.json](sandbox/construction-expected-answers.json),
+  for a test to read
+- [construction-expected-answers.md](sandbox/construction-expected-answers.md),
+  the same as tables
+
+They are worked out from what was entered and compared with the app's own
+figures, as the first sandbox's are.
+
+| In the books | What it tests |
+|---|---|
+| Library addition | A lump sum with a schedule of values and 10% retainage: the original contract sum, the approved change orders, the contract sum to date, billed to date, retainage held and cost to date |
+| Pay application 1 | Approved and invoiced: completed to date, retainage and the net due; the owner has paid part of its invoice |
+| Pay application 2 | A draft that counts the first as previous work and bills the change order's line; it moves no figure of the job until it is approved |
+| Added reading-room outlets, Upgraded entry doors | An approved change order, with cost and markup, that is in the contract and the budget, and a pending one that is in neither |
+| Cost codes 01, 03, 06 and 26 | A budget by cost code, and actual costs from bills, a card receipt and hours |
+| Current Papers Concrete | A subcontract billed in part with 10% held from the bill, a W-9 on file, a certificate of insurance in force, and a lien waiver received for the payment |
+| Lapsed Certificate Electric | A subcontractor whose certificate of insurance ran out before its bill, which is still unpaid |
+| Placeholder Lumber Supply | A purchase order billed in part: one line partly, the other not at all |
+| Clinic remodel | Cost-plus with a 10% fee and no contract sum, billed through an ordinary invoice and paid |
+| Carla Carpenter, Lars Laborer | A week of hours on a prevailing-wage job, with overtime, on a processed pay run: the certified payroll report for the weeks ending October 10 and October 17, and a day on the other job at the employee's own rate |
+| Placeholder Storefront Owner | An estimate priced from cost and markup, not accepted yet |
+
+Good to know about this one:
+
+- The library addition's certified payroll uses the wage determination
+  "Made-Up County Wage Determination 2026", with the fringe benefits paid as
+  cash. Union Payroll is turned on in this company because wage
+  determinations are kept there.
+- A job is charged its hours at each employee's own hourly rate, overtime at
+  one and a half times it, whatever wage the determination had the pay run
+  pay. The pay run's taxes are not spread over the jobs.
+- Aging counts the days since a document's own date. Retainage, held by the
+  owner or from a subcontractor, is in neither aging until it is released.
+- Employees have only the last four digits of a Social Security number, as in
+  the first sandbox.
+- No payroll tax deposit is recorded and no closing date is set.
+
 ## The first call
 
 1. Open the sandbox and go to Settings → Users and security → API Tokens.
