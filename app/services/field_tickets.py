@@ -26,6 +26,7 @@ from app.models.items import Item
 from app.models.job_costing import Equipment
 from app.models.jobs import Job
 from app.models.payroll import Employee
+from app.services import labor_text
 from app.services.job_costing import employee_cost_rate, line_cost_type
 from app.services.terminology import terms_from_db
 
@@ -134,6 +135,13 @@ def _get_or_404(db: Session, model, ident, what: str):
     return row
 
 
+def names_employee(line) -> bool:
+    """A labor line that names an employee: its cost rate is the employee's
+    own unless one was typed, so it is an administrator's to read, as the
+    employee's pay is (app.services.labor_text)."""
+    return line.line_type == "labor" and line.employee_id is not None
+
+
 def _default_cost_rate(line, employee, equipment, item) -> Decimal:
     if line.line_type == "labor" and employee is not None:
         return employee_cost_rate(employee)
@@ -207,6 +215,18 @@ def set_lines(db: Session, ticket: FieldTicket, lines) -> None:
     change-order markup."""
     job = ticket.job or db.get(Job, ticket.job_id)
     markup = _d(job.co_markup_pct) if job is not None else _ZERO
+    # A writer without payroll access is not given an employee's cost rate
+    # (2.34.1), so a blank rate on their labor line is the line's saved rate
+    # when the ticket already has the employee on it, and a blank bill rate
+    # is never worked out from the cost rate for them.
+    withheld = labor_text.withheld_from(db)
+    saved: dict[int, list] = {}
+    if withheld:
+        for old in ticket.lines:
+            if names_employee(old):
+                saved.setdefault(old.employee_id, []).append(
+                    (old.cost_rate, old.bill_rate)
+                )
     ticket.lines.clear()
     db.flush()
     for i, line in enumerate(lines):
@@ -223,18 +243,28 @@ def set_lines(db: Session, ticket: FieldTicket, lines) -> None:
                 or line_cost_type(db, code_id, None)
                 or "other"
             )
-        cost_rate = (
-            line.cost_rate
-            if line.cost_rate is not None
-            else _default_cost_rate(line, employee, equipment, item)
-        )
+        kept_cost = kept_bill = None
+        its_labor = withheld and names_employee(line)
+        if its_labor and saved.get(line.employee_id):
+            kept_cost, kept_bill = saved[line.employee_id].pop(0)
+        cost_rate = line.cost_rate if line.cost_rate is not None else kept_cost
+        if cost_rate is None:
+            cost_rate = _default_cost_rate(line, employee, equipment, item)
         bill_rate = None
         if ticket.kind == "tm":
-            bill_rate = (
-                line.bill_rate
-                if line.bill_rate is not None
-                else (_d(cost_rate) * (1 + markup / 100)).quantize(Decimal("0.0001"))
-            )
+            bill_rate = line.bill_rate if line.bill_rate is not None else kept_bill
+            if bill_rate is None and its_labor:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Line {i + 1}: type a bill rate for "
+                    f"{_default_name(employee, None, None)}'s labor. A blank "
+                    "bill rate is worked out from the employee's cost rate, "
+                    "which only an administrator is given.",
+                )
+            if bill_rate is None:
+                bill_rate = (_d(cost_rate) * (1 + markup / 100)).quantize(
+                    Decimal("0.0001")
+                )
         ticket.lines.append(
             FieldTicketLine(
                 line_order=i,
@@ -437,10 +467,15 @@ def _co_lines(tickets, at_bill: bool = False) -> list:
             if _d(ln.quantity) == 0:
                 continue
             bill = line_bill(ln) if at_bill else None
+            words = ln.description or ln.line_type
+            # the line carries its cost, so an employee's labor goes on as
+            # labor, not by name (2.34.1); words typed on the ticket stay
+            if names_employee(ln) and words == _default_name(ln.employee, None, None):
+                words = labor_text.UNNAMED
             out.append(
                 ChangeOrderLine(
                     line_order=len(out),
-                    description=f"{t.number}: {ln.description or ln.line_type}",
+                    description=f"{t.number}: {words}",
                     cost_type=_co_cost_type(t, ln),
                     cost_code_id=ln.cost_code_id,
                     quantity=ln.quantity,
@@ -649,10 +684,16 @@ def ticket_out(db: Session, t: FieldTicket) -> dict:
     what they point at, its totals and what it turned into."""
     cost, bill = ticket_totals(t)
     live = live_change_order(db, t.change_order) if t.change_order_id else None
+    # A reader without payroll access is given an employee's labor by its
+    # bill rate only (2.34.1): the line's cost rate and cost are left out,
+    # and with them the ticket's cost total.
+    withheld = labor_text.withheld_from(db)
+    cost_shown = not (withheld and any(names_employee(ln) for ln in t.lines))
     lines = []
     for ln in t.lines:
         b = line_bill(ln)
         po_line = ln.po_line
+        shown = not (withheld and names_employee(ln))
         lines.append(
             {
                 "id": ln.id,
@@ -668,12 +709,12 @@ def ticket_out(db: Session, t: FieldTicket) -> dict:
                 "description": ln.description,
                 "quantity": float(_d(ln.quantity)),
                 "unit": ln.unit,
-                "cost_rate": float(_d(ln.cost_rate)),
+                "cost_rate": float(_d(ln.cost_rate)) if shown else None,
                 "bill_rate": float(ln.bill_rate) if ln.bill_rate is not None else None,
                 "cost_code_id": ln.cost_code_id,
                 "cost_code_label": ln.cost_code.label if ln.cost_code else None,
                 "cost_type": ln.cost_type,
-                "cost_amount": float(line_cost(ln)),
+                "cost_amount": float(line_cost(ln)) if shown else None,
                 "bill_amount": float(b) if b is not None else None,
                 "ordered_qty": float(_d(po_line.quantity)) if po_line else None,
                 "received_qty": float(_d(po_line.received_qty)) if po_line else None,
@@ -722,7 +763,7 @@ def ticket_out(db: Session, t: FieldTicket) -> dict:
         "job_cost_id": t.job_cost_id,
         "job_cost_number": t.job_cost.number if t.job_cost else None,
         "voided_at": t.voided_at,
-        "cost_total": float(cost),
+        "cost_total": float(cost) if cost_shown else None,
         "bill_total": float(bill) if bill is not None else None,
         "attachment_count": attachments,
         "warnings": over_receipt_warnings(t),

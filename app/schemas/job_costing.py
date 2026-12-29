@@ -177,7 +177,9 @@ class JobCostLineResponse(BaseModel):
     cost_type: Optional[str] = None
     description: Optional[str] = None
     quantity: Decimal
-    rate: Decimal
+    # None on a line that names an employee, for a reader without payroll
+    # access (2.34.1): its employee_id and time_entry_id are None too
+    rate: Optional[Decimal] = None
     amount: Decimal
     debit_account_id: int
     debit_account_name: Optional[str] = None

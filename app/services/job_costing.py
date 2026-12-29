@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 
 from app.models.accounts import Account, AccountType
 from app.models.cost_codes import CostCode
+from app.services import labor_text
 from app.services.account_tree import forms_cycle
 from app.services.terminology import said, terms_from_db
 from app.models.estimates import Estimate
@@ -661,7 +662,9 @@ def post_time_entry_to_job(db: Session, entry: TimeEntry) -> JobCost:
             job_cost_id=jc.id,
             cost_code_id=code.id if code else None,
             cost_type="labor",
-            description=f"{emp.full_name}: {hours} cost hrs @ {rate}",
+            # the hours and not the rate (2.34.1): this text is copied to the
+            # ledger memo and the audit log, which other roles read
+            description=labor_text.hours_text(emp.full_name, hours),
             quantity=hours,
             rate=rate,
             amount=base,
@@ -2185,7 +2188,9 @@ def job_cost_tree(
                     "source_id": txn.source_id,
                     "doc_label": doc_label_for(txn, labels),
                     "reference": txn.reference or "",
-                    "description": ln.description or txn.description or "",
+                    "description": labor_text.for_reader(
+                        db, ln.description or txn.description or ""
+                    ),
                     "account_name": acct.name,
                     "kind": kind,
                     "amount": float(part),

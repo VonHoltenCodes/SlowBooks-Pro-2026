@@ -282,3 +282,65 @@ def redact_row(row, secret_settings: frozenset = frozenset()) -> dict:
         "source": row.source,
         "username": row.username,
     }
+
+
+# ── An employee's rate in job labor (2.34.1) ────────────────────────────────
+
+# On a labor line's snapshot, what says the employee's rate or who it is.
+_LABOR_LINE_FIELDS = {
+    "job_cost_lines": ("rate", "employee_id", "time_entry_id"),
+    "field_ticket_lines": ("cost_rate",),
+}
+
+
+def _names_no_employee(table_name: str, values: dict) -> bool:
+    """A whole snapshot that says the line is nobody's labor: equipment, a
+    material, a cost typed with no employee. A change's snapshot holds only
+    the fields that moved, so it cannot say, and is treated as an
+    employee's."""
+    if "employee_id" not in values:
+        return False
+    if values["employee_id"] is None:
+        return True
+    return table_name == "field_ticket_lines" and values.get("line_type") not in (
+        None,
+        "labor",
+    )
+
+
+def without_labor_pay(table_name: str, values: dict | None) -> dict | None:
+    """A copy of a snapshot as a reader without payroll access is given it:
+    a labor line's text without the employee's name and rate
+    (app.services.labor_text), and on a job cost line or a field ticket
+    line that names an employee, no rate and no employee. What was written
+    is not changed; this is what is read."""
+    if not isinstance(values, dict):
+        return values
+    from app.services.labor_text import without_pay_deep
+
+    out = without_pay_deep(values)
+    fields = _LABOR_LINE_FIELDS.get(table_name)
+    if fields and not _names_no_employee(table_name, values):
+        for name in fields:
+            if name in out:
+                out[name] = None
+    return out
+
+
+def row_for_reader(session, row) -> None:
+    """An AuditLog row just read in a request whose reader is without
+    payroll access: its two snapshots as that reader is given them. Every
+    reader of the log gets the row this way (GET /api/audit, a document's
+    Activity, the Accountant's Package, Closing Date Exceptions), because
+    it is done as the row is loaded (app.models.audit). The row is marked
+    unchanged, so nothing is written back."""
+    from sqlalchemy.orm.attributes import set_committed_value
+
+    from app.services.labor_text import withheld_from
+
+    if not withheld_from(session):
+        return
+    for column in ("old_values", "new_values"):
+        values = row.__dict__.get(column)
+        if isinstance(values, dict):
+            set_committed_value(row, column, without_labor_pay(row.table_name, values))
