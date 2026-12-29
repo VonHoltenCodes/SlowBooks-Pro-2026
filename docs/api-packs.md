@@ -5,8 +5,8 @@
 SlowBooks Pro has a local REST API, described in full at `/openapi.json` and
 `/docs` on your own copy. An **API pack** is the part of it one kind of
 outside service needs, listed together: the operations a tax preparer's
-program calls, a payroll service's, or a receipt-capture program's, in the
-order the job uses them.
+program calls, a payroll service's, a receipt-capture program's, or a job
+cost reporting program's, in the order the job uses them.
 
 A pack is for a program that works **from outside the app**, signing in with
 an API token. A token's role and permissions, set under Settings → Users and
@@ -93,6 +93,7 @@ with the company's name, the token's name, its role and its pack.
 | [Read-only tax preparation](#read-only-tax-preparation) | 1 | 77 (77 read, 0 write) | **Read-only** token with **Can read tax forms** |
 | [Payroll servicer](#payroll-servicer) | 1 | 77 (50 read, 27 write) | **Bookkeeper** token with **Can run payroll** |
 | [Receipt capture](#receipt-capture) | 1 | 21 (16 read, 5 write) | **Bookkeeper** token |
+| [Job cost reporting](#job-cost-reporting) | 1 | 60 (60 read, 0 write) | **Read-only** token |
 
 ## Tax preparation
 
@@ -597,3 +598,118 @@ The bank and card register, to see whether a receipt's payment is already record
 - CSV and bank imports, and matching a bank-feed line to what is in the books.
 - Bills, credit-card charges, refunds and vendor credits.
 - Payroll, tax forms and the rest of the books.
+
+## Job cost reporting
+
+Pack `job-cost-reporting`, version 1. For a program that reports on a contractor's jobs from outside: an owner's dashboard, or the work-in-progress schedule a surety, a lender or an outside accountant asks for. It reads each job's contract, budget, committed cost, cost to date and billing, and changes nothing. Several of the reports are for a company whose type is Construction; any other company is told so.
+
+**The token:** a **Read-only** token.
+
+### Start
+
+Who the token is, which version of the app answered, and what this pack holds.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/whoami` |
+| Read | `GET /api/system` |
+| Read | `GET /api/packs` |
+| Read | `GET /api/packs/{key}` |
+
+### Jobs and cost codes
+
+Every job with its customer and status, one job with its figures, its contract and schedule of values, and the cost codes and cost types the figures are kept by.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/jobs` |
+| Read | `GET /api/jobs/{job_id}` |
+| Read | `GET /api/jobs/{job_id}/contract` |
+| Read | `GET /api/cost-codes` |
+| Read | `GET /api/cost-codes/tree` |
+| Read | `GET /api/cost-types` |
+
+### Budget and cost
+
+A job's budget and its cost by cost code, as CSV or PDF files, and across jobs: budget against actual, profitability, profit and loss by job, and cost by vendor.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/jobs/{job_id}/budgets` |
+| Read | `GET /api/jobs/{job_id}/cost-tree/csv` |
+| Read | `GET /api/jobs/{job_id}/cost-tree/pdf` |
+| Read | `GET /api/jobs/budget-vs-actual` |
+| Read | `GET /api/reports/job-budget-vs-actual/csv` |
+| Read | `GET /api/reports/job-budget-vs-actual/pdf` |
+| Read | `GET /api/jobs/profitability` |
+| Read | `GET /api/reports/job-profitability` |
+| Read | `GET /api/reports/job-profitability/csv` |
+| Read | `GET /api/reports/job-profitability/pdf` |
+| Read | `GET /api/reports/profit-loss-by-job` |
+| Read | `GET /api/reports/profit-loss-by-job/csv` |
+| Read | `GET /api/reports/profit-loss-by-job/pdf` |
+| Read | `GET /api/reports/job-cost-by-vendor` |
+| Read | `GET /api/reports/job-cost-by-vendor/csv` |
+| Read | `GET /api/reports/job-cost-by-vendor/pdf` |
+
+### Work in progress and the forecast
+
+The work-in-progress schedule with its over and under billing, and what each job still has to spend.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/reports/wip-schedule` |
+| Read | `GET /api/reports/wip-schedule/csv` |
+| Read | `GET /api/reports/wip-schedule/pdf` |
+| Read | `GET /api/reports/cost-to-complete` |
+| Read | `GET /api/reports/cost-to-complete/csv` |
+| Read | `GET /api/reports/cost-to-complete/pdf` |
+| Read | `GET /api/jobs/{job_id}/cost-to-complete-forecast` |
+| Read | `GET /api/reports/cost-to-complete-forecast` |
+| Read | `GET /api/reports/cost-to-complete-forecast/csv` |
+| Read | `GET /api/reports/cost-to-complete-forecast/pdf` |
+
+### Commitments and change orders
+
+What has been bought out against the budget, each commitment with what is billed and what remains, and the change orders, approved and still waiting.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/jobs/{job_id}/buyout` |
+| Read | `GET /api/reports/buyout` |
+| Read | `GET /api/reports/buyout/csv` |
+| Read | `GET /api/reports/buyout/pdf` |
+| Read | `GET /api/reports/commitment-status` |
+| Read | `GET /api/reports/commitment-status/csv` |
+| Read | `GET /api/reports/commitment-status/pdf` |
+| Read | `GET /api/reports/change-order-log` |
+| Read | `GET /api/reports/change-order-log/csv` |
+| Read | `GET /api/reports/change-order-log/pdf` |
+| Read | `GET /api/reports/pending-change-order-log` |
+| Read | `GET /api/reports/pending-change-order-log/csv` |
+| Read | `GET /api/reports/pending-change-order-log/pdf` |
+
+### Retainage, unbilled costs and equipment
+
+Retainage held, costs marked billable and not yet on an invoice, and what each piece of equipment earned against what it cost.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/reports/retainage` |
+| Read | `GET /api/reports/retainage/csv` |
+| Read | `GET /api/reports/retainage/pdf` |
+| Read | `GET /api/jobs/{job_id}/unbilled-costs` |
+| Read | `GET /api/reports/unbilled-job-costs` |
+| Read | `GET /api/reports/unbilled-job-costs/csv` |
+| Read | `GET /api/reports/unbilled-job-costs/pdf` |
+| Read | `GET /api/reports/equipment-earnings` |
+| Read | `GET /api/reports/equipment-earnings/csv` |
+| Read | `GET /api/reports/equipment-earnings/pdf` |
+| Read | `GET /api/reports/equipment-earnings/detail` |
+
+### Not in the job cost reporting pack
+
+- Any change to the books, the work-in-progress adjusting entry included: an accountant posts that in the app.
+- Job cost entries, a job's transactions and the cost detail line by line: the pack gives cost by job, cost code, cost type and vendor.
+- Employees, time entries and payroll.
+- Invoices, bills, purchase orders and change orders as records: the reports carry their figures.

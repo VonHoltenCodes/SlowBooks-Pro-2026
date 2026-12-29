@@ -327,8 +327,8 @@ What a token can do:
 - With a pack chosen in **Limit to** (#1792): the operations of that API pack
   and nothing else, even where the role would allow more. The packs are **Tax
   preparation**, **Read-only tax preparation** (the same reads, and nothing
-  posted), **Payroll servicer** and **Receipt capture** ([API packs](api-packs.md)
-  lists each one's operations). The token's role and permissions are the pack's
+  posted), **Payroll servicer**, **Receipt capture** and **Job cost reporting**
+  ([API packs](api-packs.md) lists each one's operations). The token's role and permissions are the pack's
   own, and the pack can't be changed after the token is made. A call outside
   the pack is answered 403 with the pack's name.
 
