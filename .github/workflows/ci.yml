@@ -935,7 +935,9 @@ jobs:
           # 664 with the browser modules test_browser_deposit_sort_1908.py
           # and test_browser_invoice_dates_1909.py
           # 665 with the PostgreSQL step of test_deposit_order_1908.py (#1908)
-          MAX_SKIPS: "665"
+          # 666 with the PostgreSQL case of
+          # test_starting_quantity_counts_2341.py
+          MAX_SKIPS: "666"
         run: |
           total=0
           for f in shards/*/skips.txt; do
