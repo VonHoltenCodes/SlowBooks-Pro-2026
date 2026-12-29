@@ -2,9 +2,9 @@
 named and kept together.
 
 A pack is a list, nothing more: which operations a tax preparer's program, a
-payroll service's, a receipt-capture program or a job cost reporting program
-calls to do its job, grouped by the step of the job they belong to. This file
-is the record. docs/api-packs.md is written from it
+payroll service's, a receipt-capture, a job cost reporting or a certified
+payroll filing program calls to do its job, grouped by the step of the job
+they belong to. This file is the record. docs/api-packs.md is written from it
 (scripts/gen_api_packs_doc.py), and tests/test_api_packs.py holds every pack
 to three things: each operation is one the app really has, each is reached by
 the token the pack names, and none is an operation no token may ever call.
@@ -631,12 +631,75 @@ JOB_COST_REPORTING = Pack(
 )
 
 
+CERTIFIED_PAYROLL_FILING = Pack(
+    key="certified-payroll-filing",
+    title="Certified payroll filing",
+    version=1,
+    about=(
+        "For a program that files certified payroll from outside, such as a "
+        "prevailing-wage reporting portal: it finds the jobs marked for "
+        "certified payroll and reads each week's report. The report names "
+        "every employee on the job with the hours, the rate and the pay of "
+        "the week, as the filing does. It changes nothing in the books."
+    ),
+    role="bookkeeper",
+    permissions=("allow_payroll",),
+    groups=(
+        Group(
+            "Start",
+            "Who the token is, which version of the app answered, and what "
+            "this pack holds.",
+            (
+                ("GET", "/api/whoami"),
+                ("GET", "/api/system"),
+                ("GET", "/api/packs"),
+                ("GET", "/api/packs/{key}"),
+            ),
+        ),
+        Group(
+            "Covered jobs",
+            "The jobs marked for certified payroll with their project "
+            "details, one job with its weeks, and the wage determinations "
+            "that govern them. The read of one job answers for a job that is "
+            "not marked too, with its name, site and number and no money.",
+            (
+                ("GET", "/api/union/certified/jobs"),
+                ("GET", "/api/union/certified/jobs/{job_id}"),
+                ("GET", "/api/union/certified/determinations"),
+            ),
+        ),
+        Group(
+            "The weekly report",
+            "One job's report for one week, read from the processed pay runs, "
+            "as figures and as CSV or PDF files. A Social Security number is "
+            "given as its last four digits. A program's download saves "
+            "nothing: the week is not saved or marked as printed. The plan "
+            "credits read gives what the company pays per hour toward benefit "
+            "plans for every employee who has a credit, not only those on a "
+            "covered job.",
+            _with_files("/api/union/certified/report", "csv", "pdf")
+            + (("GET", "/api/union/certified/plan-credits"),),
+        ),
+    ),
+    not_in_it=(
+        "The company's jobs with their contract amounts, costs and profit.",
+        "Marking a job for certified payroll, and setting a classification "
+        "or a benefit plan credit.",
+        "The week's Statement of Compliance and who signs it: a person signs "
+        "it in the app, and the report carries what was saved.",
+        "Employee records, time entries, pay runs and pay stubs: a program "
+        "that runs payroll takes the Payroll servicer pack.",
+    ),
+)
+
+
 PACKS: tuple[Pack, ...] = (
     TAX_PREPARATION,
     TAX_PREPARATION_READ_ONLY,
     PAYROLL_SERVICER,
     RECEIPT_CAPTURE,
     JOB_COST_REPORTING,
+    CERTIFIED_PAYROLL_FILING,
 )
 
 

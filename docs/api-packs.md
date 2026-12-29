@@ -5,8 +5,9 @@
 SlowBooks Pro has a local REST API, described in full at `/openapi.json` and
 `/docs` on your own copy. An **API pack** is the part of it one kind of
 outside service needs, listed together: the operations a tax preparer's
-program calls, a payroll service's, a receipt-capture program's, or a job
-cost reporting program's, in the order the job uses them.
+program calls, a payroll service's, a receipt-capture program's, a job cost
+reporting program's, or a certified payroll filing program's, in the order the
+job uses them.
 
 A pack is for a program that works **from outside the app**, signing in with
 an API token. A token's role and permissions, set under Settings → Users and
@@ -94,6 +95,7 @@ with the company's name, the token's name, its role and its pack.
 | [Payroll servicer](#payroll-servicer) | 1 | 77 (50 read, 27 write) | **Bookkeeper** token with **Can run payroll** |
 | [Receipt capture](#receipt-capture) | 1 | 21 (16 read, 5 write) | **Bookkeeper** token |
 | [Job cost reporting](#job-cost-reporting) | 1 | 60 (60 read, 0 write) | **Read-only** token |
+| [Certified payroll filing](#certified-payroll-filing) | 1 | 11 (11 read, 0 write) | **Bookkeeper** token with **Can run payroll** |
 
 ## Tax preparation
 
@@ -713,3 +715,48 @@ Retainage held, costs marked billable and not yet on an invoice, and what each p
 - Job cost entries, a job's transactions and the cost detail line by line: the pack gives cost by job, cost code, cost type and vendor.
 - Employees, time entries and payroll.
 - Invoices, bills, purchase orders and change orders as records: the reports carry their figures.
+
+## Certified payroll filing
+
+Pack `certified-payroll-filing`, version 1. For a program that files certified payroll from outside, such as a prevailing-wage reporting portal: it finds the jobs marked for certified payroll and reads each week's report. The report names every employee on the job with the hours, the rate and the pay of the week, as the filing does. It changes nothing in the books.
+
+**The token:** a **Bookkeeper** token with **Can run payroll**.
+
+### Start
+
+Who the token is, which version of the app answered, and what this pack holds.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/whoami` |
+| Read | `GET /api/system` |
+| Read | `GET /api/packs` |
+| Read | `GET /api/packs/{key}` |
+
+### Covered jobs
+
+The jobs marked for certified payroll with their project details, one job with its weeks, and the wage determinations that govern them. The read of one job answers for a job that is not marked too, with its name, site and number and no money.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/union/certified/jobs` |
+| Read | `GET /api/union/certified/jobs/{job_id}` |
+| Read | `GET /api/union/certified/determinations` |
+
+### The weekly report
+
+One job's report for one week, read from the processed pay runs, as figures and as CSV or PDF files. A Social Security number is given as its last four digits. A program's download saves nothing: the week is not saved or marked as printed. The plan credits read gives what the company pays per hour toward benefit plans for every employee who has a credit, not only those on a covered job.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/union/certified/report` |
+| Read | `GET /api/union/certified/report/csv` |
+| Read | `GET /api/union/certified/report/pdf` |
+| Read | `GET /api/union/certified/plan-credits` |
+
+### Not in the certified payroll filing pack
+
+- The company's jobs with their contract amounts, costs and profit.
+- Marking a job for certified payroll, and setting a classification or a benefit plan credit.
+- The week's Statement of Compliance and who signs it: a person signs it in the app, and the report carries what was saved.
+- Employee records, time entries, pay runs and pay stubs: a program that runs payroll takes the Payroll servicer pack.
