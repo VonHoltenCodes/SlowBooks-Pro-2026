@@ -23,7 +23,9 @@ from app.services.pdf_service import (
 from app.services.settings_service import get_all_settings as get_settings
 from app.services.request_utils import content_disposition
 from app.services.local_templates import LocalTemplateError
+from app.routes.reports import sales_columns
 from app.routes.reports._router import router
+from app.routes.reports.sales_columns import COLUMNS_QUERY
 from app.routes._roles import reads_mail_server_words
 from app.services.email_errors import (
     note_for_last_send,
@@ -259,10 +261,12 @@ def income_by_customer(
     end_date: date = Query(default=None),
     db: Session = Depends(get_db),
     basis: str = _BASIS_QUERY,
+    columns: Optional[str] = COLUMNS_QUERY,
 ):
     """Income by Customer: what each customer bought in the period, in home
-    currency (`income_by_customer_report`)."""
-    return income_by_customer_report(db, start_date, end_date, basis)
+    currency (`income_by_customer_report`). With `columns`, Sales by day,
+    week, month or year across the period (#1907)."""
+    return _income_by_customer(db, start_date, end_date, basis, columns)
 
 
 @router.get("/income-by-customer/pdf")
@@ -271,15 +275,28 @@ def income_by_customer_pdf(
     end_date: date = Query(default=None),
     db: Session = Depends(get_db),
     basis: str = _BASIS_QUERY,
+    columns: Optional[str] = COLUMNS_QUERY,
 ):
     """Income by Customer in the report PDF theme (W-197), portrait as the
     A/R Aging beside it: the columns and figures the screen shows, the
-    period saying the basis. Print is this page (#683)."""
+    period saying the basis. Print is this page (#683). With `columns`
+    (#1907) it is the grid, on landscape pages as the P&L's is."""
     from app.routes.reports.financial import _pdf_response
-    from app.services.ledger_exports import income_by_customer_sections
+    from app.services.ledger_exports import (
+        income_by_customer_grid_sections,
+        income_by_customer_sections,
+    )
     from app.services.terminology import terms_from_db
 
-    data = income_by_customer_report(db, start_date, end_date, basis)
+    data = _income_by_customer(db, start_date, end_date, basis, columns)
+    if data.get("columns_by"):
+        return _pdf_response(
+            income_by_customer_grid_sections(data, terms_from_db(db)),
+            db,
+            f"Income-by-Customer-by-{data['columns_by']}"
+            f"_{data['start_date']}_{data['end_date']}.pdf",
+            landscape=True,
+        )
     return _pdf_response(
         income_by_customer_sections(data, terms_from_db(db)),
         db,
@@ -294,19 +311,67 @@ def income_by_customer_csv_route(
     end_date: date = Query(default=None),
     db: Session = Depends(get_db),
     basis: str = _BASIS_QUERY,
+    columns: Optional[str] = COLUMNS_QUERY,
 ):
     """Income by Customer as a spreadsheet (W-197), the screen's columns."""
     from app.routes.csv import _csv_response
     from app.routes.reports.financial import _company_name
-    from app.services.ledger_exports import income_by_customer_csv
+    from app.services.ledger_exports import (
+        income_by_customer_csv,
+        income_by_customer_grid_csv,
+    )
     from app.services.terminology import terms_from_db
 
-    data = income_by_customer_report(db, start_date, end_date, basis)
+    data = _income_by_customer(db, start_date, end_date, basis, columns)
+    if data.get("columns_by"):
+        return _csv_response(
+            income_by_customer_grid_csv(data, _company_name(db), terms_from_db(db)),
+            f"Income-by-Customer-by-{data['columns_by']}"
+            f"_{data['start_date']}_{data['end_date']}.csv",
+            request,
+        )
     return _csv_response(
         income_by_customer_csv(data, _company_name(db), terms_from_db(db)),
         f"Income-by-Customer_{data['start_date']}_{data['end_date']}.csv",
         request,
     )
+
+
+def _income_by_customer(db: Session, start_date, end_date, basis, columns) -> dict:
+    """Income by Customer as its routes answer it: the report, and with
+    `columns` (#1907) each customer's Sales by day, week, month or year as
+    well: `columns_by`, `columns` (each with its `total`) and, on every
+    row, `amounts` across them. The rows and totals are the plain report's
+    (sales_columns.spread); a customer whose Sales net to nothing over the
+    period, and so has no row there, has one here when a column holds a
+    figure, so each column adds up."""
+    columns = sales_columns.checked(columns)
+    if not columns:
+        return income_by_customer_report(db, start_date, end_date, basis)
+    if not start_date:
+        start_date = fiscal_year_start(db, date.today())
+    if not end_date:
+        end_date = date.today()
+    data, cols, cells, seen = sales_columns.spread(
+        db,
+        start_date,
+        end_date,
+        columns,
+        lambda through: income_by_customer_report(db, start_date, through, basis),
+        lambda d: {i["customer_id"]: (i["total_sales"], i) for i in d["items"]},
+        "total_sales",
+    )
+    have = {i["customer_id"] for i in data["items"]}
+    for cid, row in seen.items():
+        if cid in cells and cid not in have:
+            blank = {k: 0.0 for k in row if k.startswith("total_")}
+            data["items"].append({**row, "invoice_count": 0, **blank})
+    data["items"].sort(key=lambda i: i["total_sales"], reverse=True)
+    for item in data["items"]:
+        item["amounts"] = sales_columns.amounts(cells, item["customer_id"], len(cols))
+    data["columns_by"] = columns
+    data["columns"] = cols
+    return data
 
 
 def income_by_customer_report(db: Session, start_date, end_date, basis=None) -> dict:
