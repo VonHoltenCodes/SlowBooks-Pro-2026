@@ -186,6 +186,11 @@ class TransactionLine(Base):
     deposit_transaction_id = Column(
         Integer, ForeignKey("transactions.id"), nullable=True, index=True
     )
+    # Its place among the payments that deposit took (#1908), 1 first: the
+    # order Make Deposits' list was sorted in when the deposit was made,
+    # which the deposit and its slip keep. NULL = not deposited, or in a
+    # deposit that keeps no order (its payments list oldest first).
+    deposit_position = Column(Integer, nullable=True)
     # Which basis the line counts on (#483, docs/design/cash-basis.md):
     # "both" (the default: the figure is the same either way), "accrual"
     # (an invoice, bill, credit memo... and their voids) or "cash" (a journal

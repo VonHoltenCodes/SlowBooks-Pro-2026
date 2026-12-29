@@ -2406,6 +2406,18 @@ const ListView = {
         return state ? _listPageOf(state).rows : [];
     },
 
+    // What is chosen on the list: the column it is sorted by (null until
+    // a heading is pressed), which way, and its status filter's value.
+    chosen(id) {
+        const state = _listSortState[id];
+        const sort = (state && state.sort) || {};
+        return {
+            column: sort.column || null,
+            direction: sort.direction || 'asc',
+            filter: (state && state.filterValue) || '',
+        };
+    },
+
     // The page in view: its rows (`shown`) and where it stands in the list.
     // null for a list not drawn.
     pageOf(id) {
