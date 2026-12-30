@@ -9,6 +9,7 @@ on what the software does, not on what sprint shipped what.
 
 - **Contact support: Reveal log file is offered only to an administrator (#1942).** In the installed app, the button and the request behind it now follow the same rule as the log lines in a support request: an administrator who is signed in. The other roles keep the note that an administrator can send the log. A company with no sign-in set up works as before.
 - **The email preview is drawn in a sans-serif face (#1943).** An email that names no typeface of its own came out in the browser's serif face in the Email dialog's preview and in the template preview in Settings. Both now start from Arial, as most mail programs do; a typeface the email names is used as before. The email that is sent does not change.
+- **Cost types: a curly quote is refused in a new code (#1944).** The Mac window turned a typed quote into a curly one, and a code took it. A curly, low or angle quote is now refused with the same sentence as a straight one, and the Code box no longer lets the system correct what is typed. A company file that already holds such a code opens and works as before.
 
 ### v2.34.2 — Security fixes for installs several people use, and for online payments
 
