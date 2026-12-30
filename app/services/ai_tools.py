@@ -24,7 +24,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any, Dict, Optional
 
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.models.accounts import Account
@@ -33,6 +33,7 @@ from app.models.contacts import Customer, Vendor
 from app.models.invoices import INVOICE_NOT_POSTED, Invoice, InvoiceStatus
 from app.models.payments import Payment
 from app.models.transactions import Transaction
+from app.services import labor_text
 
 
 # Shared utility to convert Decimal → float for JSON serialization
@@ -167,13 +168,23 @@ def search_transactions(
     """Search journal entries by description and/or date range.
 
     Useful for finding specific transactions, memos, or free-text searches.
+
+    What this returns goes to the AI provider the company chose, which is a
+    reader without payroll access whoever asked the question: a labor or
+    time-off entry is given without the employee's name, and is not found by
+    the words of its description (the name is among them).
     """
     q = db.query(Transaction)
 
     if description:
+        by_words = Transaction.description.ilike(f"%{description}%")
+        for mark in labor_text.LABOR_MARKS:
+            by_words = by_words & ~func.coalesce(Transaction.description, "").like(
+                f"%{mark}%"
+            )
         q = q.filter(
             or_(
-                Transaction.description.ilike(f"%{description}%"),
+                by_words,
                 Transaction.reference.ilike(f"%{description}%"),
             )
         )
@@ -200,7 +211,7 @@ def search_transactions(
                 "id": t.id,
                 "date": t.date.isoformat() if t.date else None,
                 "reference": t.reference,
-                "description": t.description,
+                "description": labor_text.without_pay(t.description),
                 "source_type": t.source_type,
             }
             for t in txns
