@@ -7,6 +7,8 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+- **The email preview is drawn in a sans-serif face (#1943).** An email that names no typeface of its own came out in the browser's serif face in the Email dialog's preview and in the template preview in Settings. Both now start from Arial, as most mail programs do; a typeface the email names is used as before. The email that is sent does not change.
+
 ### v2.34.2 — Security fixes for installs several people use, and for online payments
 
 **Nothing in the company file changes.** 2.34.2 and 2.34.1 open the same files. Most of what follows matters on an install that several people sign in to, or that runs on a server; on a desktop one person uses, the online payment fixes are the ones that apply.
