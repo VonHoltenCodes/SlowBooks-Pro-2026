@@ -16,6 +16,7 @@
 #     webhooks can't reach 127.0.0.1.
 # ============================================================================
 
+import hmac
 import logging
 import uuid
 from datetime import date as dt_date
@@ -199,6 +200,27 @@ def _invoice_of_checkout(db: Session, provider_name: str, external_id: str):
     return invoice
 
 
+def _invoice_of_an_earlier_stripe_checkout(db: Session, result):
+    """The invoice of a Stripe checkout opened from this company file before
+    the one it stores now, or None. Each press of Pay opens a new checkout
+    and the invoice keeps the last one's id, so a payer who pays in an
+    earlier tab pays a checkout the invoice no longer names. Every checkout
+    carries the invoice's id and its pay-link token; an event that carries
+    both, agreeing with one invoice here, is that invoice's. The token is
+    the invoice's own, so another company file's invoice of the same number
+    does not have it."""
+    meta = (result.raw or {}).get("metadata") or {}
+    token = meta.get("payment_token") if isinstance(meta, dict) else None
+    if result.invoice_id is None or not isinstance(token, str) or not token:
+        return None
+    invoice = db.get(Invoice, result.invoice_id)
+    if invoice is None or not invoice.payment_token:
+        return None
+    if not hmac.compare_digest(invoice.payment_token.encode(), token.encode()):
+        return None
+    return invoice
+
+
 @router.post("/{provider_name}/webhook")
 async def provider_webhook(
     provider_name: str, request: Request, db: Session = Depends(get_db)
@@ -230,9 +252,13 @@ async def provider_webhook(
     # is for an invoice in this company file: the same provider account can
     # serve another company file, a copy of this one, or another tool. The
     # payment is recorded only on the invoice whose checkout this file
-    # opened under that id, and an invoice id the event carries has to agree
-    # with it. Anything else is answered as ignored, so it is not sent again.
+    # opened under that id (or, for Stripe, an earlier checkout of the same
+    # invoice, known by the invoice's own token), and an invoice id the
+    # event carries has to agree with it. Anything else is answered as
+    # ignored, so it is not sent again.
     invoice = _invoice_of_checkout(db, provider.name, result.external_id)
+    if invoice is None and provider.name == "stripe":
+        invoice = _invoice_of_an_earlier_stripe_checkout(db, result)
     if invoice is None or result.invoice_id not in (None, invoice.id):
         logger.warning(
             "%s payment event for checkout %s matches no checkout opened "

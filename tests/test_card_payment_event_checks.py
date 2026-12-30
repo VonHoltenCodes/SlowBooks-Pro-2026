@@ -158,6 +158,42 @@ def test_stripe_event_of_a_checkout_not_opened_here_is_ignored(
     _nothing_recorded(db_session, inv)
 
 
+def test_stripe_event_of_an_earlier_checkout_of_the_same_invoice_is_recorded(
+    client, db_session, stripe_secret
+):
+    """Pay pressed twice opens two checkouts, and the invoice keeps the
+    second one's id. The payer who pays in the first tab has paid this
+    invoice: the session carries the invoice's id and its own token."""
+    inv = _invoice(db_session, "CK-3C", "stripe", "cs_second")
+    earlier = _session("cs_first", inv.id)
+    earlier["metadata"]["payment_token"] = inv.payment_token
+
+    resp = _post_stripe(client, stripe_secret, earlier)
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "payment_recorded"
+    payment = db_session.query(Payment).filter_by(reference="cs_first").one()
+    assert payment.amount == Decimal("200.00")
+
+
+def test_stripe_event_with_another_invoices_token_is_ignored(
+    client, db_session, stripe_secret
+):
+    """The id of one invoice with the token of another, or with a token no
+    invoice here has (another company file's invoice of the same number),
+    is no checkout of this file's."""
+    inv = _invoice(db_session, "CK-3D", "stripe", "cs_ours_3d")
+    other = _invoice(db_session, "CK-3E")
+
+    for token in (other.payment_token, secrets.token_urlsafe(16), ""):
+        session = _session("cs_elsewhere", inv.id)
+        session["metadata"]["payment_token"] = token
+        resp = _post_stripe(client, stripe_secret, session)
+        assert resp.status_code == 200, resp.text
+        assert resp.json() == {"status": "ignored"}
+    _nothing_recorded(db_session, inv)
+
+
 def test_stripe_event_naming_another_invoice_than_its_checkout_is_ignored(
     client, db_session, stripe_secret
 ):
