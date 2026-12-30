@@ -1804,7 +1804,8 @@ const SettingsPage = {
                         applied equipment, applied overhead).`) },
                     ])}</div>
                     <div style="display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap;" data-write>
-                        <input type="text" id="new-ct-code" placeholder="Code (e.g. permits)" style="width:150px;">
+                        <input type="text" id="new-ct-code" placeholder="Code (e.g. permits)" style="width:150px;"
+                            autocapitalize="off" autocorrect="off" spellcheck="false">
                         <input type="text" id="new-ct-name" placeholder="Name" style="width:200px;">
                         <label style="font-weight:normal;font-size:11px;"><input type="checkbox" id="new-ct-labor"> labor-type (burden applies)</label>
                         <button type="button" class="btn btn-primary" onclick="SettingsPage.addCostType()">Add Cost Type</button>
@@ -4996,7 +4997,7 @@ const SettingsPage = {
                 ${note}
                 <iframe id="email-template-rendered" sandbox="" title="Template preview" style="width:100%;height:320px;border:1px solid var(--gray-300);background:white;"></iframe>`;
             const frame = document.getElementById('email-template-rendered');
-            if (frame) frame.srcdoc = p.html_body;
+            if (frame) drawEmailPreview(frame, p.html_body);
         } catch (err) { toast(err.message, 'error'); }
     },
 
@@ -7289,6 +7290,8 @@ SettingsPage.saveCostType = async function (id) {
     } catch (err) { toast(err.message, 'error'); }
 };
 
+// The Code box (new-ct-code) has its spelling check off: macOS then neither
+// curls a typed quote nor corrects the code (#1944).
 SettingsPage.addCostType = async function () {
     const code = (document.getElementById('new-ct-code')?.value || '').trim();
     const name = (document.getElementById('new-ct-name')?.value || '').trim();

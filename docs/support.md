@@ -54,8 +54,10 @@ to keep the body short. Use **Copy diagnostics** to copy the full,
 untrimmed block to the clipboard and paste it into your email yourself.
 
 On a native desktop install, **Reveal log file** opens the log's folder in
-Finder, Explorer or your Linux file manager. The button is hidden where there
-is no local folder to open.
+Finder, Explorer or your Linux file manager. It is offered only to an
+administrator who is signed in, as the log lines above are, or on a company
+with no sign-in set up. The button is hidden where there is no local folder to
+open.
 
 > Support emails, including any logs you attach, are stored in our private
 > project tracker (Basecamp).

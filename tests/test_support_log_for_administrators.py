@@ -78,3 +78,69 @@ def test_an_api_token_is_never_given_the_log(client, people):
     body = r.json()
     assert body["log_available"] is False and body["log_tail"] == ""
     assert "someone-else" not in r.text
+
+
+# --- Reveal log file follows the same rule (#1942) -------------------------
+
+
+@pytest.fixture(name="opened")
+def opened_fixture(monkeypatch):
+    """The installed app, with the file manager's calls kept, not made."""
+    monkeypatch.setenv("SLOWBOOKS_DESKTOP", "1")
+    monkeypatch.delenv("SLOWBOOKS_SERVER_MODE", raising=False)
+    calls = []
+    monkeypatch.setattr(
+        support_routes.subprocess, "run", lambda *a, **k: calls.append(a)
+    )
+    return calls
+
+
+def test_an_administrator_signed_in_opens_the_log_file(client, people, opened):
+    _sign_in(client, "admin", people["word"])
+    assert client.get("/api/support/diagnostics").json()["can_reveal_log"] is True
+    r = client.post("/api/support/reveal-log")
+    assert r.status_code == 200 and r.json()["revealed"] is True
+    assert opened
+
+
+@pytest.mark.parametrize("role", ["bookkeeper", "accountant", "readonly"])
+def test_no_other_role_opens_the_log_file(client, people, opened, role):
+    _sign_in(client, role, people["word"])
+    body = client.get("/api/support/diagnostics").json()
+    assert body["is_native"] is True and body["can_reveal_log"] is False
+    assert client.post("/api/support/reveal-log").status_code == 403
+    assert not opened
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        {"role": "readonly"},
+        {"role": "accountant"},
+        {"role": "bookkeeper"},
+        {"role": "bookkeeper", "allow_payroll": True},
+    ],
+    ids=["readonly", "accountant", "bookkeeper", "bookkeeper-payroll"],
+)
+def test_no_api_token_opens_the_log_file(client, opened, kind):
+    made = client.post("/api/tokens", json={"label": "reveal", **kind})
+    assert made.status_code == 201, made.text
+    client.post("/api/auth/logout")
+    head = {"Authorization": f"Bearer {made.json()['token']}"}
+    body = client.get("/api/support/diagnostics", headers=head).json()
+    assert body["is_native"] is True and body["can_reveal_log"] is False
+    assert client.post("/api/support/reveal-log", headers=head).status_code == 403
+    assert not opened
+
+
+def test_a_company_with_no_sign_in_opens_the_log_file(client, opened, tmp_path):
+    # the single-user session has no role: it reads the log, so it opens it
+    assert client.get("/api/support/diagnostics").json()["can_reveal_log"] is True
+    assert client.post("/api/support/reveal-log").status_code == 200
+
+
+def test_a_browser_install_offers_the_file_to_no_one(client, people, monkeypatch):
+    monkeypatch.delenv("SLOWBOOKS_DESKTOP", raising=False)
+    _sign_in(client, "admin", people["word"])
+    assert client.get("/api/support/diagnostics").json()["can_reveal_log"] is False
+    assert client.post("/api/support/reveal-log").status_code == 404

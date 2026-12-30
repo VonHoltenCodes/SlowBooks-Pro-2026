@@ -953,7 +953,7 @@ const InvoicesPage = {
             target.style.padding = '0';
             target.appendChild(frame);
         }
-        frame.srcdoc = html;
+        drawEmailPreview(frame, html);
     },
 
     async sendEmail(e, id, noun = T('Invoice')) {

@@ -17,6 +17,7 @@ DIAG = {
     "platform": "macOS",
     "deployment": "native",
     "is_native": True,
+    "can_reveal_log": True,
     "reply_to": "books@example.com",
     "environment": "Version: v2.29.1+abc1234def56\nPlatform: macOS\nPython: 3.13.0\nDeployment: native",
     "log_tail": "2026-10-25 09:15:01 INFO ready",
