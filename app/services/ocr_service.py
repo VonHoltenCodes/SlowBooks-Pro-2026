@@ -174,6 +174,18 @@ def ocr_language() -> Optional[str]:
 # ---------------------------------------------------------------------------
 
 
+def tesseract_env() -> dict[str, str]:
+    """The environment every OCR run starts Tesseract with: one thread.
+
+    Tesseract is built with OpenMP and starts a thread per core. Several runs
+    at once then fight over the same cores, and on a small server three
+    receipts could each pass OCR_TIMEOUT_SECONDS. Its own FAQ gives one
+    thread as the way to run several at once, and one receipt alone reads no
+    slower. Not a setting: more threads gain nothing on a page this size.
+    """
+    return {**os.environ, "OMP_THREAD_LIMIT": "1"}
+
+
 def ocr_image_bytes(data: bytes, lang: Optional[str] = None) -> str:
     """OCR raw image bytes via `tesseract stdin stdout`.
 
@@ -191,6 +203,7 @@ def ocr_image_bytes(data: bytes, lang: Optional[str] = None) -> str:
             input=data,
             capture_output=True,
             timeout=OCR_TIMEOUT_SECONDS,
+            env=tesseract_env(),
         )
     except subprocess.TimeoutExpired as exc:
         raise OCRRuntimeError(
@@ -226,6 +239,7 @@ def ocr_image_words(data: bytes, lang: Optional[str] = None):
             input=data,
             capture_output=True,
             timeout=OCR_TIMEOUT_SECONDS,
+            env=tesseract_env(),
         )
     except subprocess.TimeoutExpired as exc:
         raise OCRRuntimeError(
