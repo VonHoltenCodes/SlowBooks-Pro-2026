@@ -1,8 +1,22 @@
-# Canadian support — design notes (PARKED)
+# Canadian support — design notes
 
-Status: PARKED 2026-09-03. Trent asked for the full set (sales tax, payroll,
-filings, conversion), heard the sizing, and parked it so the v2.8 stage stays
-shippable. Nothing here is committed product behavior.
+Status: IN PROGRESS since 2026-12-30, on the `canada` branch. Tracked in #1954.
+These notes were written on 2026-09-03 and parked that day; the plan below is
+the same one, with the way it is built and the order of work added. Nothing
+here is in a release yet, and nothing here is committed product behavior
+until it ships.
+
+## How it is built
+
+- Inside SlowBooks Pro: one codebase and one update path, not a fork.
+- On the `canada` branch of this repository. After each release the branch is
+  brought up to date with `release-candidate`, so Canadian work never drifts
+  from the product.
+- A pull request for Canada-only work targets `canada`. The tax-code engine
+  (piece 1 below) is a general feature that US books gain from, so it targets
+  `release-candidate` like any other feature.
+- It ships first in a release candidate, after the release gate on Windows,
+  macOS and Linux. There is no date.
 
 ## The requirement
 
@@ -51,15 +65,44 @@ dictionary. Nothing else asks. US companies see exactly what they see today.
 
 Whole thing ≈ two v2.7-sized stages; payroll is more than half.
 
-## Conditions before unparking
+## Order of work
+
+1. Tax codes with components and recoverable tax, on every tax-bearing
+   document and its PDF, with the Sales Tax report by component. Existing
+   single-rate companies become single-component codes with no change in any
+   figure. Lapped on US books first.
+2. `company.country` and the province under it, the label dictionary and the
+   Canadian chart seed.
+3. The GST/HST return (GST34 lines), and provincial sales tax.
+4. The payroll engine, tested against the CRA's PDOC calculator.
+5. T4 / T4 Summary and PD7A; then the ROE, which starts as a report entered
+   on ROE Web by hand.
+6. QuickBooks Canada conversion (tax-code mapping).
+
+## What has to be true before it ships
 
 - The general tax-code engine has shipped and been lapped on US books.
-- A Canadian bookkeeper is lined up to lap payroll against a real remittance
-  (the CRA calculator proves the math, not the workflow).
-- Someone owns the twice-yearly table updates.
+- A Canadian bookkeeper has lapped payroll against a real remittance (the CRA
+  calculator proves the math, not the workflow).
+- Someone owns the twice-yearly table updates (January and July). A
+  maintainer for the Canadian tables is lined up.
+- A US company behaves exactly as it does today: the existing test suite
+  passes untouched.
+
+## How to help
+
+- Say on #1954 which piece you are taking before you start.
+- Pull requests say "For #1954" and target the branch named above. One piece
+  per pull request.
+- Every change has tests. Payroll figures are tested against PDOC with
+  made-up employees; no real person's SIN, pay or address goes in a test, a
+  fixture or an issue.
+- Tables carry their source and effective date (the T4127 edition, the
+  provincial publication), the way the US state tables do.
 
 ## Open questions
 
+- Which provinces are in the first cut.
 - Home currency: is CAD-as-home a settings flip today, or does multi-currency
   assume USD home? Check `settings` / `exchange_rate` handling before scoping.
 - Quebec: QPP instead of CPP, QPIP, RL-1 slips — decide whether Quebec is in
