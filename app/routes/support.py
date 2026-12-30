@@ -9,7 +9,8 @@
 #                                in themselves only: the server's log holds
 #                                every user's requests, not just the reader's.
 # POST /api/support/reveal-log   native desktop only: open the log's folder in
-#                                Finder / Explorer. 404 elsewhere.
+#                                Finder / Explorer. 404 elsewhere, and 403 to
+#                                anyone who is not given the log tail.
 #
 # The form itself opens the user's mail client (a mailto: link) — the app
 # sends nothing. See docs/support.md.
@@ -56,10 +57,11 @@ def _company_names(db: Session) -> list[str]:
 
 
 def _reads_the_log(request: Request) -> bool:
-    """Whether this reader is given the log tail: an administrator signed in
-    themselves. The log is the whole server's, so on an install with several
-    users it holds other people's request paths and search words; no other
-    role reads it, and an API token never does, whatever role it carries."""
+    """Whether this reader is given the log, as the tail in a support request
+    or as the file (Reveal log file): an administrator signed in themselves.
+    The log is the whole server's, so on an install with several users it
+    holds other people's request paths and search words; no other role reads
+    it, and an API token never does, whatever role it carries."""
     if getattr(getattr(request, "state", None), "token_principal", None):
         return False
     return is_admin(request)
@@ -107,6 +109,7 @@ def diagnostics(request: Request, db: Session = Depends(get_db)):
         "python": python,
         "deployment": deployment,
         "is_native": support_diagnostics.is_native(),
+        "can_reveal_log": support_diagnostics.is_native() and may_read,
         "reply_to": reply_to,
         "environment": env_block,
         "log_tail": log_tail,
@@ -134,12 +137,19 @@ def _no_log_note(deployment: str) -> str:
 
 
 @router.post("/reveal-log")
-def reveal_log():
+def reveal_log(request: Request):
     """Open the log file's folder in the platform file manager. Native desktop
     only — a browser, Server Edition or self-managed client has no local folder to
-    open, so the route is a 404 there (and the form hides the button)."""
+    open, so the route is a 404 there. Only for a reader who is given the log
+    tail (_reads_the_log). The form shows the button where both hold
+    (can_reveal_log)."""
     if not support_diagnostics.is_native():
         raise HTTPException(status_code=404, detail="Not available on this install.")
+    if not _reads_the_log(request):
+        raise HTTPException(
+            status_code=403,
+            detail="Only an administrator who is signed in can open the log file.",
+        )
 
     path = _log_path()
     if not path.exists():

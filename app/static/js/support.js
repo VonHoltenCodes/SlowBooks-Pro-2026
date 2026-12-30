@@ -97,7 +97,7 @@ const SupportPage = {
     _degradedDiag(err) {
         return {
             version: '?', commit: null, platform: '?', deployment: '?',
-            is_native: false, reply_to: '',
+            is_native: false, can_reveal_log: false, reply_to: '',
             environment: `Diagnostics unavailable: ${(err && err.message) || err}`,
             log_tail: '', log_available: false,
             log_note: 'Diagnostics could not be loaded; this message still works.',
@@ -122,7 +122,8 @@ const SupportPage = {
         const diag = await SupportPage.loadDiag();
         SupportPage._diag = diag;
 
-        const revealBtn = diag.is_native
+        // the server decides: the installed app, and a reader who is given the log
+        const revealBtn = diag.can_reveal_log
             ? '<button type="button" class="btn btn-secondary" data-readonly-ok onclick="SupportPage.revealLog()">Reveal log file</button>'
             : '';
         const logNote = diag.log_note
