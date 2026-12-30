@@ -9,8 +9,16 @@ from app.schemas.common import StrictModel, WholeCents
 from app.models.job_costing import ALLOCATION_METHODS
 
 # what a cost type code may not hold: the job pages carry the code in their
-# markup, and none of these belongs in a code
-_COST_TYPE_CODE_REFUSED = re.compile(r"[<>\"'`\\\x00-\x1f\x7f]")
+# markup, and none of these belongs in a code. A typographic quote is refused
+# as the straight one is, because macOS writes the one for the other as it is
+# typed (#1944): the curly and low quotes, and the angle quotes it uses in some
+# regions. Then the full-width forms of the refused characters. Checked on a
+# new code only: a code already in a file is read as it is.
+_COST_TYPE_CODE_REFUSED = re.compile(
+    r"[<>\"'`\\\x00-\x1f\x7f"
+    r"\u2018-\u201f\u00ab\u00bb\u2039\u203a"
+    r"\uff02\uff07\uff1c\uff1e\uff3c\uff40]"
+)
 
 
 def _strip_required(label):

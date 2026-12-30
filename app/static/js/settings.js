@@ -1804,7 +1804,9 @@ const SettingsPage = {
                         applied equipment, applied overhead).`) },
                     ])}</div>
                     <div style="display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap;" data-write>
-                        <input type="text" id="new-ct-code" placeholder="Code (e.g. permits)" style="width:150px;">
+                        <!-- spellcheck off: macOS then neither curls a typed quote nor corrects the code (#1944) -->
+                        <input type="text" id="new-ct-code" placeholder="Code (e.g. permits)" style="width:150px;"
+                            autocapitalize="off" autocorrect="off" spellcheck="false">
                         <input type="text" id="new-ct-name" placeholder="Name" style="width:200px;">
                         <label style="font-weight:normal;font-size:11px;"><input type="checkbox" id="new-ct-labor"> labor-type (burden applies)</label>
                         <button type="button" class="btn btn-primary" onclick="SettingsPage.addCostType()">Add Cost Type</button>

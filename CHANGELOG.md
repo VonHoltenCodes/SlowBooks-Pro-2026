@@ -7,6 +7,8 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+- **Cost types: a curly quote is refused in a new code (#1944).** The Mac window turned a typed quote into a curly one, and a code took it. A curly, low or angle quote is now refused with the same sentence as a straight one, and the Code box no longer lets the system correct what is typed. A company file that already holds such a code opens and works as before.
+
 ### v2.34.2 — Security fixes for installs several people use, and for online payments
 
 **Nothing in the company file changes.** 2.34.2 and 2.34.1 open the same files. Most of what follows matters on an install that several people sign in to, or that runs on a server; on a desktop one person uses, the online payment fixes are the ones that apply.

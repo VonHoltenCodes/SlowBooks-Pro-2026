@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from app.models.job_costing import CostType
+
 JS = Path(__file__).resolve().parent.parent / "app" / "static" / "js"
 
 
@@ -20,6 +22,64 @@ def test_a_code_with_a_quote_or_an_angle_bracket_is_refused(
     assert client.get("/api/cost-types").json() == [] or all(
         t["code"] != code.lower() for t in client.get("/api/cost-types").json()
     )
+
+
+# macOS writes a typed quote as a typographic one, in the style the person's
+# region or settings ask for; the full-width forms are the same characters as
+# the refused ones, as an East Asian keyboard types them (#1944)
+@pytest.mark.parametrize(
+    "mark", list("\u2018\u2019\u201a\u201b\u201c\u201d\u201e\u201f")
+)
+def test_a_curly_or_low_quote_is_refused_like_a_straight_one(
+    client, db_session, seed_accounts, mark
+):
+    r = client.post("/api/cost-types", json={"code": f"per{mark}mit", "name": "P"})
+    assert r.status_code == 422, r.text
+    assert "A cost type code cannot hold quotes, <, > or \\\\" in r.text
+
+
+@pytest.mark.parametrize("mark", list("«»‹›＂＇＜＞＼｀"))
+def test_an_angle_quote_or_a_full_width_form_is_refused(
+    client, db_session, seed_accounts, mark
+):
+    r = client.post("/api/cost-types", json={"code": f"per{mark}mit", "name": "P"})
+    assert r.status_code == 422, r.text
+
+
+def test_a_code_already_in_the_file_with_a_curly_quote_still_works(
+    client, db_session, seed_accounts, seed_customer
+):
+    code = "per\u201dmit"
+    row = CostType(code=code, name="Permits", sort_order=9)
+    db_session.add(row)
+    db_session.commit()
+    listed = {t["code"]: t for t in client.get("/api/cost-types").json()}
+    assert code in listed
+    # its name and accounts are still changed, and it is switched off and on
+    for change in (
+        {"name": "Permits & fees"},
+        {"is_active": False},
+        {"is_active": True},
+    ):
+        r = client.put(f"/api/cost-types/{row.id}", json=change)
+        assert r.status_code == 200, r.text
+        assert r.json()["code"] == code
+    # and a cost code is still filed under it
+    r = client.post(
+        "/api/cost-codes",
+        json={"code": "01-900", "name": "City permit", "cost_type": code},
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["cost_type"] == code
+
+
+def test_the_code_box_takes_what_is_typed():
+    """WebKit's quote substitution and autocorrection both leave a box alone
+    when its spelling check is off; nothing else on the page turns them off."""
+    src = (JS / "settings.js").read_text(encoding="utf-8")
+    box = re.search(r'<input[^>]*id="new-ct-code"[^>]*>', src).group(0)
+    assert 'spellcheck="false"' in box
+    assert 'autocorrect="off"' in box and 'autocapitalize="off"' in box
 
 
 def test_an_ordinary_code_is_taken_as_before(client, db_session, seed_accounts):
