@@ -1,3 +1,4 @@
+import re
 from datetime import date as dt_date, datetime
 from decimal import Decimal
 from typing import Optional
@@ -6,6 +7,10 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from app.schemas.common import StrictModel, WholeCents
 
 from app.models.job_costing import ALLOCATION_METHODS
+
+# what a cost type code may not hold: the job pages carry the code in their
+# markup, and none of these belongs in a code
+_COST_TYPE_CODE_REFUSED = re.compile(r"[<>\"'`\\\x00-\x1f\x7f]")
 
 
 def _strip_required(label):
@@ -38,6 +43,8 @@ class CostTypeCreate(StrictModel):
         v = (v or "").strip().lower().replace(" ", "_")
         if not v or len(v) > 20:
             raise ValueError("Cost type code is required (20 characters max)")
+        if _COST_TYPE_CODE_REFUSED.search(v):
+            raise ValueError("A cost type code cannot hold quotes, <, > or \\")
         return v
 
     _name = field_validator("name")(_strip_required("Cost type name"))
