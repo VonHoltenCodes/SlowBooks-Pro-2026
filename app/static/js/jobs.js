@@ -412,7 +412,7 @@ const JobsPage = {
             <td><em>Cost before ${escapeHtml(tree.start_date || '')}</em></td><td></td><td></td><td></td>
             <td class="amount">${JobsPage.money(t.cost_before_period)}</td>
             <td class="amount">${JobsPage.money(-t.cost_before_period)}</td><td></td></tr>` : '';
-        const typeRows = tree.types.map(ty => `<tr class="clickable" onclick="JobsPage.jumpTo('type:${ty.cost_type}')">
+        const typeRows = tree.types.map(ty => `<tr class="clickable" onclick="JobsPage.jumpTo(${JobsPage.keyArg(`type:${ty.cost_type}`)})">
             <td>${escapeHtml(ty.name)}</td>
             <td class="amount">${JobsPage.money(ty.figures.revised)}</td>
             <td class="amount">${JobsPage.money(ty.figures.committed)}</td>
@@ -464,10 +464,17 @@ const JobsPage = {
             </div>`;
     },
 
+    // a tree key ("type:labor", "code:12") as an argument of an inline
+    // handler: a JavaScript string, escaped for the attribute it sits in. A
+    // key holds a cost type's code, which is text someone typed
+    keyArg(key) {
+        return escapeHtml(JSON.stringify(String(key)));
+    },
+
     async jumpTo(key) {
         JobsPage._open.add(key);
         await JobsPage.setTab('costs');
-        const el = document.querySelector(`[data-node="${key}"]`);
+        const el = document.querySelector(`[data-node="${CSS.escape(key)}"]`);
         if (el) el.scrollIntoView({ block: 'center' });
     },
 
@@ -600,9 +607,9 @@ const JobsPage = {
     rowHtml(key, depth, label, f, open, expandable, kind, lineCount) {
         const indent = 8 + depth * 18;
         const caret = expandable ? `<span style="display:inline-block;width:14px;">${open ? '▾' : '▸'}</span>` : '<span style="display:inline-block;width:14px;"></span>';
-        const count = (lineCount !== undefined) ? ` <a href="#" onclick="event.preventDefault();event.stopPropagation();JobsPage.toggleLines('${key}')" style="font-size:10px;color:var(--gray-500)" title="Show the posted lines">${lineCount} line${lineCount === 1 ? '' : 's'}${JobsPage._showLines.has(key) ? ' ▴' : ' ▾'}</a>` : '';
+        const count = (lineCount !== undefined) ? ` <a href="#" onclick="event.preventDefault();event.stopPropagation();JobsPage.toggleLines(${JobsPage.keyArg(key)})" style="font-size:10px;color:var(--gray-500)" title="Show the posted lines">${lineCount} line${lineCount === 1 ? '' : 's'}${JobsPage._showLines.has(key) ? ' ▴' : ' ▾'}</a>` : '';
         const weight = kind === 'type' ? 'font-weight:700;background:var(--gray-50);' : (depth === 1 ? 'font-weight:600;' : '');
-        return `<tr data-node="${key}" ${expandable ? `class="clickable" onclick="JobsPage.toggle('${key}')"` : ''} style="${weight}">
+        return `<tr data-node="${escapeHtml(key)}" ${expandable ? `class="clickable" onclick="JobsPage.toggle(${JobsPage.keyArg(key)})"` : ''} style="${weight}">
             <td style="padding-left:${indent}px;white-space:nowrap">${caret}${label}${count}</td>
             <td class="amount">${JobsPage.money(f.original)}</td>
             <td class="amount">${JobsPage.money(f.changes)}</td>
@@ -759,7 +766,7 @@ const JobsPage = {
                 </div></td></tr>` : '';
         const typeRows = types.map(t => {
             const r = byType[t.code] || {};
-            return `<tr data-budget-type="${t.code}">
+            return `<tr data-budget-type="${escapeHtml(t.code)}">
                 <td>${escapeHtml(t.name)} <span style="font-size:10px;color:var(--text-muted)">(whole type, not by code)</span></td>
                 <td><input type="number" step="0.01" class="bud-cost" data-write value="${r.amount ?? ''}" style="width:110px;text-align:right"></td>
                 <td><input type="number" step="0.01" class="bud-rev" data-write value="${r.revenue_amount ?? ''}" style="width:110px;text-align:right"></td>

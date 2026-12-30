@@ -1,4 +1,14 @@
 {
+  "2.34.2": {
+    "title": "Security fixes for installs several people use, and for online payments",
+    "items": [
+      "Nothing in your company file changes: 2.34.2 and 2.34.1 open the same files.",
+      "Online payments (Stripe, PayPal, Square) are recorded only for a checkout opened from this company file, once the provider says it is paid.",
+      "Security fixes for installs several people sign in to: cost type codes on the job pages, the log in a support request, the invoice email preview and the AI question tool.",
+      "A very large or malformed workbook, zip file or receipt image is refused with a sentence, and no longer holds up the server for everyone.",
+      "A spreadsheet that states the wrong size for itself now imports every row it holds."
+    ]
+  },
   "2.34.1": {
     "title": "Item counts put back after the update to 2.34.0, two security fixes, and six construction API packs",
     "items": [

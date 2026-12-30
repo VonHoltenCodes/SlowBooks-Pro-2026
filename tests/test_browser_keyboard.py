@@ -1540,10 +1540,10 @@ def test_a_declined_leave_from_settings_stays_on_its_entry_and_back_goes_behind(
             and not page.evaluate(BACK)["disabled"]
         )
         # Back then goes to the page that was behind, the leave confirmed
+        # (the address changes before the page behind is drawn: _back_to
+        # waits for the move's own page)
         answer["accept"] = True
-        page.click("#back-btn")
-        page.wait_for_function(AT, arg="#/reports")
-        settle(page, handled)
+        _back_to(page, handled, "#/reports", button=True)
         assert len(confirms) == 3
         assert page.locator("#page-content .card-grid .card").count() > 5
     finally:

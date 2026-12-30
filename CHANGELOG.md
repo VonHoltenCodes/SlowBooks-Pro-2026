@@ -7,6 +7,19 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+### v2.34.2 — Security fixes for installs several people use, and for online payments
+
+**Nothing in the company file changes.** 2.34.2 and 2.34.1 open the same files. Most of what follows matters on an install that several people sign in to, or that runs on a server; on a desktop one person uses, the online payment fixes are the ones that apply.
+
+- **Security: online payments are matched to their checkout.** A payment notice from Stripe, PayPal or Square is recorded only on the invoice whose checkout this company file opened, only once the provider says it is paid, and only in US dollars. Before, a notice was applied to the invoice number it named. A notice from the same provider account that belongs to another company file, a copy of this one or another tool is now ignored, and it no longer answers with an error the provider keeps sending again. A customer who pressed Pay twice and paid in the earlier tab is still recorded.
+- **Security: Stripe on a server with several company files.** Each request to Stripe carries its own company's key. Before, the key was set once for the whole server, so two requests at the same moment could run under one company's key.
+- **Security: cost type codes on the job pages.** A cost type's code is text someone typed, and the job pages wrote it into the page as it was. It is now written as plain text everywhere, and a new code cannot hold a quote, an angle bracket or a backslash. Codes such as `permits_&_fees` work as before.
+- **Security: limits on what an upload expands to.** A workbook, a zip of export files or a receipt image is held to limits on what it becomes when opened: 250 MB unzipped, 25,000,000 cells, 100 megapixels. Workbooks are read in the background, two at a time. Before, a small file made for the purpose could hold up the server for everyone or use up its memory. A file over a limit is refused with a sentence that says what was too large; real exports, bank files and phone photos are far under them. An attachment, a logo and a payment notice are no longer read whole before their size is checked.
+- **A spreadsheet that states the wrong size for itself imports every row and column it holds.** Before, rows and columns past the stated size were left out without a word.
+- **Security: the log in a support request.** The last lines of the server's log go into a support request only when an administrator, signed in, sends it. On an install with several users that log holds other people's activity. The other roles send the rest of the request, with a note that an administrator can send the log.
+- **Security: the invoice email preview.** The preview is drawn in a sandboxed frame, as the template preview in Settings is, so nothing in a saved template runs in the app.
+- **Security: the AI question tool.** A labor or time-off journal entry is given to the AI provider without the employee's name, and is not found by the name.
+
 ### v2.34.1 — Item counts put back after the update to 2.34.0, two security fixes, and six construction API packs
 
 **Make a backup before you update.** A company file 2.34.1 has opened does not open in 2.34.0 again.

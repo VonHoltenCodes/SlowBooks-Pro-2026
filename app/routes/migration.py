@@ -35,6 +35,7 @@ from app.services import (
 from app.services.column_fit import add_notes, fit_to_columns
 from app.services.safe_errors import DataProblem
 from app.services.settings_service import set_setting
+from app.services import upload_limits
 from app.services.upload_limits import read_limited
 
 router = APIRouter(prefix="/api/migration", tags=["migration"])
@@ -70,22 +71,26 @@ def _sheet_as_csv(content: bytes, computed: bool = False) -> str:
     formula cell reads as the value Excel last computed for it, when the
     file carries one (QuickBooks Desktop's timesheet report writes its
     Total rows as =ROUND(SUM(...),5); 2.23.4 gate, NEW-132); a formula
-    without a computed value stays as its text."""
+    without a computed value stays as its text.
+
+    The workbook is opened and its rows are read within the limits of
+    upload_limits (what it may expand to, the cells a sheet may hold), and
+    the text is held to MAX_WORKBOOK_TEXT_CHARS."""
     import csv
     import io
     from datetime import date, datetime, time, timedelta
 
     try:
-        import openpyxl
+        import openpyxl  # noqa: F401
     except ImportError:  # pragma: no cover - a build without the reader
         raise HTTPException(
             status_code=400,
             detail="This build cannot read .xlsx files; save the sheet as CSV and upload that.",
         )
     try:
-        book = openpyxl.load_workbook(
-            io.BytesIO(content), read_only=True, data_only=False
-        )
+        book = upload_limits.open_workbook(content, data_only=False)
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(
             status_code=400, detail="The .xlsx file could not be read as a workbook"
@@ -94,15 +99,16 @@ def _sheet_as_csv(content: bytes, computed: bool = False) -> str:
     computed_rows = None
     if computed:
         try:
-            values = openpyxl.load_workbook(
-                io.BytesIO(content), read_only=True, data_only=True
-            )
-            computed_rows = values.worksheets[0].iter_rows(values_only=True)
+            values = upload_limits.open_workbook(content, data_only=True)
+            computed_rows = upload_limits.bounded_rows(values.worksheets[0])
+        except HTTPException:
+            raise
         except Exception:
             computed_rows = None
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
-    for row in sheet.iter_rows(values_only=True):
+    size = 0
+    for row in upload_limits.bounded_rows(sheet):
         cached = next(computed_rows, None) if computed_rows is not None else None
         if cached is not None:
             row = tuple(
@@ -138,20 +144,32 @@ def _sheet_as_csv(content: bytes, computed: bool = False) -> str:
                 cells.append(str(int(cell)))
             else:
                 cells.append(str(cell))
+        size += sum(map(len, cells)) + len(cells)
+        if size > upload_limits.MAX_WORKBOOK_TEXT_CHARS:
+            raise upload_limits.sheet_text_too_large()
         writer.writerow(cells)
     book.close()
     return out.getvalue()
 
 
-def _members(filename: str, content: bytes) -> list[tuple[str, bytes]]:
+def _members(
+    filename: str, content: bytes, classify=None, read: list[int] | None = None
+) -> list[tuple[str, bytes | None]]:
     """An upload as the files it holds: a zip's members (a vendor's bundle,
-    whose unknown members are left alone), or the file itself."""
+    whose unknown members are left alone), or the file itself.
+
+    A zip is held to upload_limits: the files it may hold, and what the
+    ones that are read may come to unzipped. `read` is a one-item list, the
+    bytes unzipped so far in this request, so the limit is the request's.
+    A member the source has no use for (`classify` does not place it, or
+    says to skip it) is named and not read: its data is None."""
     import io
     import posixpath
     import zipfile
 
     if not (filename or "").lower().endswith(".zip"):
         return [(filename, content)]
+    read = [0] if read is None else read
     try:
         archive = zipfile.ZipFile(io.BytesIO(content))
     except zipfile.BadZipFile:
@@ -160,6 +178,8 @@ def _members(filename: str, content: bytes) -> list[tuple[str, bytes]]:
         )
     members = []
     with archive:
+        if len(archive.infolist()) > upload_limits.MAX_ZIP_MEMBERS:
+            raise upload_limits.zip_too_many(filename)
         for info in archive.infolist():
             name = posixpath.basename(info.filename)
             if (
@@ -169,7 +189,17 @@ def _members(filename: str, content: bytes) -> list[tuple[str, bytes]]:
                 or "__MACOSX" in info.filename
             ):
                 continue
-            members.append((name, archive.read(info)))
+            kind = classify(name) if classify is not None else "read"
+            if not kind or kind == "skip":
+                members.append((name, None))
+                continue
+            data = upload_limits.read_zip_member(
+                archive, info, upload_limits.MAX_ZIP_EXPANDED_BYTES - read[0]
+            )
+            if data is None:
+                raise upload_limits.zip_too_large(filename)
+            read[0] += len(data)
+            members.append((name, data))
     return members
 
 
@@ -270,12 +300,17 @@ async def bundle_from_uploads(
     names = []
     kept_names: dict[str, str] = {}
     set_aside: dict[str, list] = {}
+    unzipped = [0]  # bytes read out of zips so far, for the whole request
     for file in files:
         content = await read_limited(
             file, label=said("Migration file {}", file.filename)
         )
         zipped = (file.filename or "").lower().endswith(".zip")
-        for name, data in _members(file.filename, content):
+        # unzipping and reading workbooks is kept off the event loop
+        members = await upload_limits.read_in_worker(
+            _members, file.filename, content, classify, unzipped
+        )
+        for name, data in members:
             names.append(name)
             kind = classify(name)
             if kind == "skip":
@@ -285,7 +320,7 @@ async def bundle_from_uploads(
                 (left_out if zipped else unrecognized).append(name)
                 continue
             if name.lower().endswith(".xlsx"):
-                text = _sheet_as_csv(data)
+                text = await upload_limits.read_in_worker(_sheet_as_csv, data)
             else:
                 try:
                     text = data.decode("utf-8-sig")

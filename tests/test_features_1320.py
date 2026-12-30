@@ -397,6 +397,11 @@ def test_a_webhook_still_records_a_payment_with_online_payments_off(
     inv = _sent_invoice(client, _customer(client))
     r = client.put("/api/settings", json={"feature_online_payments": "false"})
     assert r.status_code == 200, r.text
+    # the checkout this company file opened for the invoice before the switch
+    row = db_session.get(Invoice, inv["id"])
+    row.checkout_provider = "stripe"
+    row.checkout_external_id = "cs_feature_off_1"
+    db_session.commit()
     # the provider's signed word that the customer paid, checked by the fake
     paid = PaymentResult(
         status="paid",

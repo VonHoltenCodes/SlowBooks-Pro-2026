@@ -66,7 +66,7 @@ const JobCostsPage = {
     },
 
     _opt(list, valueKey, labelFn, selected, blank = '--') {
-        return `<option value="">${blank}</option>` + list.map(x => `<option value="${x[valueKey]}" ${String(selected ?? '') === String(x[valueKey]) ? 'selected' : ''}>${escapeHtml(labelFn(x))}</option>`).join('');
+        return `<option value="">${blank}</option>` + list.map(x => `<option value="${escapeHtml(x[valueKey])}" ${String(selected ?? '') === String(x[valueKey]) ? 'selected' : ''}>${escapeHtml(labelFn(x))}</option>`).join('');
     },
 
     // ---- Accruals (#897) ------------------------------------------------------

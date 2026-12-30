@@ -896,8 +896,8 @@ const InvoicesPage = {
                 </div>
                 <details style="margin-top:4px;" open>
                     <summary style="cursor:pointer; font-size:12px; font-weight:600;">Preview — this is what will be sent</summary>
-                    <div id="email-preview" style="border:1px solid var(--border); border-radius:4px; padding:10px; margin-top:6px; max-height:260px; overflow:auto; background:#fff; color:#333;">
-                        <em>Loading…</em>
+                    <div id="email-preview" style="border:1px solid var(--border); border-radius:4px; margin-top:6px; background:#fff; color:#333;">
+                        <em style="display:block; padding:10px;">Loading…</em>
                     </div>
                 </details>
                 <div class="form-actions">
@@ -930,10 +930,30 @@ const InvoicesPage = {
                 message: form.message.value || null,
             }, { readOnly: true });
             if (fillSubject && !form.subject.value) form.subject.value = out.subject;
-            if (target) target.innerHTML = out.html_body;
+            if (target) InvoicesPage.showEmailPreview(target, out.html_body);
         } catch (err) {
-            if (target) target.textContent = `Preview unavailable: ${err.message}`;
+            if (target) {
+                target.textContent = `Preview unavailable: ${err.message}`;
+                target.style.padding = '10px';
+            }
         }
+    },
+
+    // The email is someone's saved template, so it is drawn in a frame that
+    // runs nothing and reaches nothing in the app: a sandboxed frame, as the
+    // template preview in Settings is. It is never written into this page.
+    showEmailPreview(target, html) {
+        let frame = target.querySelector('iframe');
+        if (!frame) {
+            frame = document.createElement('iframe');
+            frame.setAttribute('sandbox', '');
+            frame.title = 'Email preview';
+            frame.style.cssText = 'display:block; width:100%; height:260px; border:0; background:#fff;';
+            target.textContent = '';
+            target.style.padding = '0';
+            target.appendChild(frame);
+        }
+        frame.srcdoc = html;
     },
 
     async sendEmail(e, id, noun = T('Invoice')) {
