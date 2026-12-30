@@ -223,7 +223,10 @@ def test_poll_captures_approved_order(monkeypatch):
                                 "captures": [
                                     {
                                         "status": "COMPLETED",
-                                        "amount": {"value": "123.45"},
+                                        "amount": {
+                                            "value": "123.45",
+                                            "currency_code": "USD",
+                                        },
                                     }
                                 ]
                             },

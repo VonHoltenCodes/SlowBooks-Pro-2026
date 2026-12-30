@@ -69,12 +69,15 @@ def _confirm_return_payment(db: Session, invoice: Invoice, provider_name: str) -
         # Provider unreachable — don't block the page; the webhook or a
         # later "Check payment status" poll will record it.
         return False
+    if result.invoice_id not in (None, invoice.id):
+        # the provider's record of this checkout names another invoice
+        return False
     if result.status == "paid" and result.amount is not None:
         record_provider_payment(
             db,
             provider.name,
             provider.display_name,
-            result.invoice_id or invoice.id,
+            invoice.id,
             result.external_id,
             result.amount,
             fee=result.fee,

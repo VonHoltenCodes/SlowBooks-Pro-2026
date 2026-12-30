@@ -239,8 +239,29 @@ class PayPalProvider(PaymentProvider):
             return None
 
         resource = event.get("resource") or {}
-        amount = (resource.get("amount") or {}).get("value")
+        if not isinstance(resource, dict):
+            return None
+        # a capture that is not completed, or not in the currency the order
+        # was opened in, is no payment here
+        if resource.get("status", "COMPLETED") != "COMPLETED":
+            return None
+        money = resource.get("amount")
+        if not isinstance(money, dict) or money.get("currency_code") != "USD":
+            return None
+        try:
+            amount = Decimal(str(money.get("value")))
+        except ArithmeticError:
+            return None
+        if not amount.is_finite():
+            return None
         custom_id = resource.get("custom_id")
+        invoice_id = None
+        if custom_id:
+            # an order made outside this app may carry any text here
+            try:
+                invoice_id = int(custom_id)
+            except (TypeError, ValueError):
+                return None
         order_id = (
             ((resource.get("supplementary_data") or {}).get("related_ids") or {}).get(
                 "order_id"
@@ -255,8 +276,8 @@ class PayPalProvider(PaymentProvider):
         return PaymentResult(
             status="paid",
             external_id=order_id,
-            amount=Decimal(amount) if amount is not None else None,
-            invoice_id=int(custom_id) if custom_id else None,
+            amount=amount,
+            invoice_id=invoice_id,
             fee=fee,
             raw=resource,
         )
@@ -282,6 +303,9 @@ class PayPalProvider(PaymentProvider):
                 order = cap.json()
                 status = order.get("status")
 
+        if status == "COMPLETED" and not _order_in_usd(order):
+            # captured in a currency no order is opened in here: not recorded
+            return PaymentResult(status="unknown", external_id=external_id, raw=order)
         if status == "COMPLETED":
             fee = _order_fee(order) if clearing_enabled(settings, self.name) else None
             return PaymentResult(
@@ -295,6 +319,19 @@ class PayPalProvider(PaymentProvider):
         if status in ("VOIDED",):
             return PaymentResult(status="cancelled", external_id=external_id, raw=order)
         return PaymentResult(status="pending", external_id=external_id, raw=order)
+
+
+def _order_in_usd(order: dict) -> bool:
+    """Every amount the order states, and every completed capture of it, is
+    in US dollars, the currency each order is opened in."""
+    for unit in order.get("purchase_units") or []:
+        stated = [unit.get("amount")] if unit.get("amount") is not None else []
+        captures = ((unit.get("payments") or {}).get("captures")) or []
+        stated += [c.get("amount") for c in captures if c.get("status") == "COMPLETED"]
+        for money in stated:
+            if not isinstance(money, dict) or money.get("currency_code") != "USD":
+                return False
+    return True
 
 
 def _order_invoice_id(order: dict) -> Optional[int]:

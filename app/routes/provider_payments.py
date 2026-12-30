@@ -10,11 +10,13 @@
 #   - create-checkout-session: UNAUTHENTICATED (called from the public pay
 #     page) but rate-limited; the payment_token IS the capability.
 #   - webhook: UNAUTHENTICATED; the provider signature is the auth. A
-#     payload that fails verification is a 400 and records nothing.
+#     payload that fails verification is a 400 and records nothing. A signed
+#     event records a payment only on the invoice that holds its checkout id.
 #   - check-status: authenticated (SPA) — the desktop-mode fallback since
 #     webhooks can't reach 127.0.0.1.
 # ============================================================================
 
+import hmac
 import logging
 import uuid
 from datetime import date as dt_date
@@ -171,6 +173,54 @@ def _check_sent_invoice(db: Session, stripe_invoice_id: str) -> dict:
     return {"status": "checked"}
 
 
+# A payment event is a few kilobytes; nothing a provider sends comes near this.
+WEBHOOK_BODY_LIMIT = 1024 * 1024
+
+
+def _invoice_of_checkout(db: Session, provider_name: str, external_id: str):
+    """The invoice whose checkout was opened from this company file under
+    this id at this provider, or None. The same columns check-status reads:
+    the stored checkout of the provider, and for Stripe its mirrored one."""
+    if not external_id:
+        return None
+    invoice = (
+        db.query(Invoice)
+        .filter(
+            Invoice.checkout_provider == provider_name,
+            Invoice.checkout_external_id == external_id,
+        )
+        .first()
+    )
+    if invoice is None and provider_name == "stripe":
+        invoice = (
+            db.query(Invoice)
+            .filter(Invoice.stripe_checkout_session_id == external_id)
+            .first()
+        )
+    return invoice
+
+
+def _invoice_of_an_earlier_stripe_checkout(db: Session, result):
+    """The invoice of a Stripe checkout opened from this company file before
+    the one it stores now, or None. Each press of Pay opens a new checkout
+    and the invoice keeps the last one's id, so a payer who pays in an
+    earlier tab pays a checkout the invoice no longer names. Every checkout
+    carries the invoice's id and its pay-link token; an event that carries
+    both, agreeing with one invoice here, is that invoice's. The token is
+    the invoice's own, so another company file's invoice of the same number
+    does not have it."""
+    meta = (result.raw or {}).get("metadata") or {}
+    token = meta.get("payment_token") if isinstance(meta, dict) else None
+    if result.invoice_id is None or not isinstance(token, str) or not token:
+        return None
+    invoice = db.get(Invoice, result.invoice_id)
+    if invoice is None or not invoice.payment_token:
+        return None
+    if not hmac.compare_digest(invoice.payment_token.encode(), token.encode()):
+        return None
+    return invoice
+
+
 @router.post("/{provider_name}/webhook")
 async def provider_webhook(
     provider_name: str, request: Request, db: Session = Depends(get_db)
@@ -179,7 +229,13 @@ async def provider_webhook(
     provider = _resolve_provider(provider_name)
     settings = provider_settings(db, provider)
 
-    payload = await request.body()
+    # read in pieces and stopped at the limit, before the signature check
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > WEBHOOK_BODY_LIMIT:
+            raise HTTPException(status_code=413, detail="The webhook body is too large")
+    payload = bytes(body)
     try:
         result = provider.verify_webhook(payload, request.headers, settings)
     except ValueError as exc:
@@ -192,24 +248,31 @@ async def provider_webhook(
     if result.status != "paid" or result.amount is None:
         return {"status": "ignored"}
 
-    invoice_id = result.invoice_id
-    if invoice_id is None:
-        # Providers without metadata passthrough resolve the invoice by the
-        # stored checkout id.
-        invoice = (
-            db.query(Invoice)
-            .filter(Invoice.checkout_external_id == result.external_id)
-            .first()
+    # The signature says the provider sent the event, not that the payment
+    # is for an invoice in this company file: the same provider account can
+    # serve another company file, a copy of this one, or another tool. The
+    # payment is recorded only on the invoice whose checkout this file
+    # opened under that id (or, for Stripe, an earlier checkout of the same
+    # invoice, known by the invoice's own token), and an invoice id the
+    # event carries has to agree with it. Anything else is answered as
+    # ignored, so it is not sent again.
+    invoice = _invoice_of_checkout(db, provider.name, result.external_id)
+    if invoice is None and provider.name == "stripe":
+        invoice = _invoice_of_an_earlier_stripe_checkout(db, result)
+    if invoice is None or result.invoice_id not in (None, invoice.id):
+        logger.warning(
+            "%s payment event for checkout %s matches no checkout opened "
+            "from this company file; nothing recorded",
+            provider.display_name,
+            result.external_id,
         )
-        if not invoice:
-            return {"status": "invoice_not_found"}
-        invoice_id = invoice.id
+        return {"status": "ignored"}
 
     status = record_provider_payment(
         db,
         provider.name,
         provider.display_name,
-        invoice_id,
+        invoice.id,
         result.external_id,
         result.amount,
         fee=result.fee,
@@ -259,12 +322,16 @@ def check_status(provider_name: str, invoice_id: int, db: Session = Depends(get_
                 "payment. Try again in a moment."
             ),
         )
+    if result.invoice_id not in (None, invoice.id):
+        # the provider's record of this checkout names another invoice, so
+        # it is not this invoice's payment
+        return {"status": "ignored", "provider_status": "unknown"}
     if result.status == "paid" and result.amount is not None:
         recorded = record_provider_payment(
             db,
             provider.name,
             provider.display_name,
-            result.invoice_id or invoice.id,
+            invoice.id,
             result.external_id,
             result.amount,
             fee=result.fee,
