@@ -418,8 +418,11 @@ def test_stripe_fee_from_balance_transaction(monkeypatch):
 
     settings = {"stripe_secret_key": stripe_key(), "stripe_clearing_enabled": "true"}
 
-    def fake_retrieve(pi_id, expand=None):
+    def fake_retrieve(pi_id, api_key=None, expand=None):
         assert pi_id == "pi_123"
+        # the key goes with the call, not on the SDK's module
+        assert api_key == settings["stripe_secret_key"]
+        assert st.stripe.api_key is None
         assert expand == ["latest_charge.balance_transaction"]
         return _stripe_object(
             st.stripe.PaymentIntent,
@@ -751,7 +754,7 @@ def test_stripe_webhook_route_posts_fee(client, db_session, seed_accounts, monke
     }.items():
         set_setting(db_session, k, v)
     db_session.commit()
-    inv = _clearing_invoice(db_session, "ST-WH", "tok-st-wh")
+    inv = _clearing_invoice(db_session, "ST-WH", "tok-st-wh", "stripe", "cs_wh_1")
 
     event = {
         "type": "checkout.session.completed",
@@ -759,6 +762,8 @@ def test_stripe_webhook_route_posts_fee(client, db_session, seed_accounts, monke
             "object": {
                 "id": "cs_wh_1",
                 "amount_total": 20000,
+                "currency": "usd",
+                "payment_status": "paid",
                 "metadata": {"invoice_id": str(inv.id)},
                 "payment_intent": "pi_wh_1",
             }
@@ -772,7 +777,7 @@ def test_stripe_webhook_route_posts_fee(client, db_session, seed_accounts, monke
     monkeypatch.setattr(
         st.stripe.PaymentIntent,
         "retrieve",
-        lambda pi, expand=None: _stripe_object(
+        lambda pi, api_key=None, expand=None: _stripe_object(
             st.stripe.PaymentIntent,
             {"latest_charge": {"balance_transaction": {"fee": 630}}},
         ),
@@ -809,7 +814,7 @@ def test_stripe_check_status_route_posts_fee(
     monkeypatch.setattr(
         st.stripe.checkout.Session,
         "retrieve",
-        lambda ext: _stripe_object(
+        lambda ext, api_key=None: _stripe_object(
             st.stripe.checkout.Session,
             {
                 "id": "cs_poll_1",
@@ -817,6 +822,7 @@ def test_stripe_check_status_route_posts_fee(
                 "payment_status": "paid",
                 "status": "complete",
                 "amount_total": 20000,
+                "currency": "usd",
                 "metadata": {"invoice_id": str(inv.id)},
                 "payment_intent": "pi_poll_1",
             },
@@ -825,7 +831,7 @@ def test_stripe_check_status_route_posts_fee(
     monkeypatch.setattr(
         st.stripe.PaymentIntent,
         "retrieve",
-        lambda pi, expand=None: _stripe_object(
+        lambda pi, api_key=None, expand=None: _stripe_object(
             st.stripe.PaymentIntent,
             {"latest_charge": {"balance_transaction": {"fee": 630}}},
         ),
@@ -861,7 +867,7 @@ def test_check_status_skips_poll_when_already_recorded(
         fee=Decimal("6.30"),
     )
 
-    def boom(ext):
+    def boom(ext, api_key=None):
         raise AssertionError("poll_status must not run once the payment exists")
 
     monkeypatch.setattr(st.stripe.checkout.Session, "retrieve", boom)
@@ -884,7 +890,7 @@ def test_paypal_webhook_route_posts_fee(client, db_session, seed_accounts, monke
     }.items():
         set_setting(db_session, k, v)
     db_session.commit()
-    inv = _clearing_invoice(db_session, "PP-WH", "tok-pp-wh")
+    inv = _clearing_invoice(db_session, "PP-WH", "tok-pp-wh", "paypal", "ORDER-PP")
 
     class FakeResponse:
         def __init__(self, status_code=200, payload=None):

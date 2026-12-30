@@ -227,7 +227,12 @@ class SquareProvider(PaymentProvider):
         order_id = payment.get("order_id")
         if not order_id:
             return None
-        amount_cents = (payment.get("amount_money") or {}).get("amount")
+        money = payment.get("amount_money") or {}
+        if money.get("currency") != "USD":
+            # every payment link is opened in US dollars; a payment in
+            # another currency is not one of them
+            return None
+        amount_cents = money.get("amount")
         fee = None
         if clearing_enabled(settings, self.name):
             # The webhook payment object carries processing_fee once Square
@@ -262,7 +267,13 @@ class SquareProvider(PaymentProvider):
         if state == "CANCELED":
             return PaymentResult(status="cancelled", external_id=external_id, raw=order)
         if _order_is_paid(order):
-            amount_cents = (order.get("total_money") or {}).get("amount")
+            total = order.get("total_money") or {}
+            if total.get("currency") != "USD":
+                # paid in a currency no payment link is opened in here
+                return PaymentResult(
+                    status="unknown", external_id=external_id, raw=order
+                )
+            amount_cents = total.get("amount")
             fee = None
             if clearing_enabled(settings, self.name):
                 fee = self._poll_fee(order, settings)
