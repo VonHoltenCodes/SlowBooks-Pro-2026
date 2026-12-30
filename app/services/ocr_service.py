@@ -298,6 +298,11 @@ def _parse_tesseract_tsv(tsv: str):
     return "\n".join(lines), words
 
 
+# The most a small page image is enlarged by before reading (an image 113
+# pixels tall or more gets the factor it always did).
+MAX_UPSCALE_FACTOR = 16
+
+
 def preprocess_page(data: bytes):
     """Full-page enhancement before tesseract: grayscale -> upscale toward
     ~1800px height -> autocontrast -> binarize. Returns (png_bytes, factor)
@@ -309,24 +314,36 @@ def preprocess_page(data: bytes):
     platform-native engines handle photographic input themselves. Falls
     back to the raw bytes on any decode problem (tesseract then reports
     its own error).
+
+    An image with more pixels than upload_limits.MAX_IMAGE_PIXELS is not
+    decoded and not handed on: OCRRuntimeError says so. The enlargement is
+    held to MAX_UPSCALE_FACTOR and upload_limits.MAX_ENLARGED_PIXELS, so a
+    small or oddly shaped image is enlarged less, never refused.
     """
+    from app.services import upload_limits
+
     try:
         import io as _io
 
         from PIL import Image, ImageOps
 
-        img = Image.open(_io.BytesIO(data))
+        img = upload_limits.open_image(data, upload_limits.SCAN_IMAGE_FORMATS)
         img.load()
         img = ImageOps.exif_transpose(img).convert("L")
         factor = 1
         if img.height < 1800:
-            factor = max(1, round(1800 / img.height))
+            factor = upload_limits.enlargement(
+                img.width, img.height, round(1800 / img.height), MAX_UPSCALE_FACTOR
+            )
+        if factor > 1:
             img = img.resize((img.width * factor, img.height * factor), Image.LANCZOS)
         img = ImageOps.autocontrast(img, cutoff=1)
         img = img.point(lambda p: 255 if p > 140 else 0)
         out = _io.BytesIO()
         img.save(out, format="PNG")
         return out.getvalue(), factor
+    except upload_limits.ImageTooLarge as exc:
+        raise OCRRuntimeError(str(exc)) from exc
     except Exception:
         return data, 1
 

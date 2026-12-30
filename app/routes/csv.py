@@ -34,7 +34,13 @@ from app.services.csv_export import (
 from app.services.csv_import import import_customers, import_vendors, import_items
 from app.services.chart_import import import_chart
 from app.services.column_fit import add_notes, fit_to_columns
-from app.services.upload_limits import MAX_IMPORT_BYTES, read_limited
+from app.services.upload_limits import (
+    MAX_IMPORT_BYTES,
+    bounded_rows,
+    open_workbook,
+    read_in_worker,
+    read_limited,
+)
 from app.services.request_utils import content_disposition
 from app.services.terminology import said
 
@@ -376,11 +382,12 @@ def _normalize_delimited_text(text: str, *, allow_hledger: bool = False) -> str:
 
 def _xlsx_first_sheet_as_csv(raw: bytes) -> str:
     """Read an ``.xlsx`` workbook's first worksheet values (no formulas) into
-    CSV text using ``openpyxl``, enforcing ``MAX_IMPORT_BYTES`` on expansion."""
-    import openpyxl
-
+    CSV text using ``openpyxl``, enforcing ``MAX_IMPORT_BYTES`` on expansion
+    and the workbook limits of ``upload_limits`` on what is read."""
     try:
-        book = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+        book = open_workbook(raw, data_only=True)
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(
             status_code=400,
@@ -393,7 +400,7 @@ def _xlsx_first_sheet_as_csv(raw: bytes) -> str:
         if not book.worksheets:
             return ""
         sheet = book.worksheets[0]
-        for row in sheet.iter_rows(values_only=True):
+        for row in bounded_rows(sheet):
             cells: list[str] = []
             for cell in row:
                 if cell is None:
@@ -573,7 +580,7 @@ async def csv_import_customers(
     file: UploadFile = File(...), db: Session = Depends(get_db)
 ):
     raw = await read_limited(file, label="CSV file")
-    content = _read_tabular_upload(raw, file.filename)
+    content = await read_in_worker(_read_tabular_upload, raw, file.filename)
     result = _fitted(db, lambda: import_customers(db, content))
     return result
 
@@ -583,7 +590,7 @@ async def csv_import_vendors(
     file: UploadFile = File(...), db: Session = Depends(get_db)
 ):
     raw = await read_limited(file, label="CSV file")
-    content = _read_tabular_upload(raw, file.filename)
+    content = await read_in_worker(_read_tabular_upload, raw, file.filename)
     result = _fitted(db, lambda: import_vendors(db, content))
     return result
 
@@ -591,7 +598,7 @@ async def csv_import_vendors(
 @router.post("/import/items")
 async def csv_import_items(file: UploadFile = File(...), db: Session = Depends(get_db)):
     raw = await read_limited(file, label="CSV file")
-    content = _read_tabular_upload(raw, file.filename)
+    content = await read_in_worker(_read_tabular_upload, raw, file.filename)
     result = _fitted(db, lambda: import_items(db, content))
     return result
 
@@ -613,7 +620,9 @@ async def csv_import_accounts(
     name that has never been posted to — control accounts and accounts with
     history are kept either way."""
     raw = await read_limited(file, label="chart file")
-    content = _read_tabular_upload(raw, file.filename, allow_hledger=True)
+    content = await read_in_worker(
+        _read_tabular_upload, raw, file.filename, allow_hledger=True
+    )
     if not content.strip():
         raise HTTPException(status_code=400, detail="The file is empty.")
     return _fitted(
@@ -644,7 +653,7 @@ async def csv_import_invoices(
     from app.services.csv_invoice_import import import_invoices
 
     raw = await read_limited(file, label="CSV file")
-    content = _read_tabular_upload(raw, file.filename)
+    content = await read_in_worker(_read_tabular_upload, raw, file.filename)
     if not content.strip():
         raise HTTPException(status_code=400, detail="The file is empty.")
     return _fitted(db, lambda: import_invoices(db, content, dry_run=dry_run))
@@ -722,7 +731,7 @@ async def csv_import_qb_report(
         # its first sheet, cells as they read
         from app.routes.migration import _sheet_as_csv
 
-        content = _sheet_as_csv(raw, computed=True)
+        content = await read_in_worker(_sheet_as_csv, raw, computed=True)
     else:
         content = _decode_csv_upload(raw)
     # ``adjusting_only`` (#344): the report is an accountant's General
