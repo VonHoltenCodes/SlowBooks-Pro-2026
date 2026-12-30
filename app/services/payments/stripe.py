@@ -69,6 +69,23 @@ def _plain(obj):
     return obj
 
 
+def _named_invoice(session: dict) -> Optional[int]:
+    """The invoice id this app put in the session's metadata when it opened
+    the checkout; None for a session that carries none it can read."""
+    metadata = session.get("metadata")
+    value = metadata.get("invoice_id") if isinstance(metadata, dict) else None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _in_usd(session: dict) -> bool:
+    """Every checkout is opened in US dollars (_open_checkout)."""
+    currency = session.get("currency")
+    return isinstance(currency, str) and currency.lower() == "usd"
+
+
 class StripeProvider(PaymentProvider):
     name = "stripe"
     display_name = "Stripe"
@@ -92,7 +109,6 @@ class StripeProvider(PaymentProvider):
         # what the payer sees on the hosted page; the ids and metadata
         # the webhook resolves by are untouched
         terms = terms_for(settings)
-        stripe.api_key = settings["stripe_secret_key"]
         amount_cents = int(Decimal(str(invoice.balance_due)) * 100)
 
         customer_email = None
@@ -101,15 +117,23 @@ class StripeProvider(PaymentProvider):
 
         try:
             session = self._open_checkout(
-                invoice, terms, amount_cents, customer_email, base_url
+                invoice,
+                terms,
+                amount_cents,
+                customer_email,
+                base_url,
+                settings["stripe_secret_key"],
             )
         except _StripeError as exc:
             raise _in_our_words(exc, "checkout") from None
         return CheckoutSession(url=session.url, external_id=session.id)
 
     @staticmethod
-    def _open_checkout(invoice, terms, amount_cents, customer_email, base_url):
+    def _open_checkout(invoice, terms, amount_cents, customer_email, base_url, api_key):
+        # the key goes with the call and is never set on the SDK's module: a
+        # server holds several company files, each with a key of its own
         return stripe.checkout.Session.create(
+            api_key=api_key,
             payment_method_types=["card"],
             mode="payment",
             line_items=[
@@ -152,12 +176,24 @@ class StripeProvider(PaymentProvider):
             return self._sent_invoice(event)
 
         session = _plain(event["data"]["object"])
+        # A signed event is not always one of this company file's checkouts:
+        # the Stripe account also sends the sessions of Payment Links and of
+        # other tools. One without the invoice id this app sets, not paid
+        # yet, or not in the currency the checkout was opened in, is no
+        # payment here. The route then ties the session to the invoice that
+        # holds its id.
+        session_id = session.get("id")
+        invoice_id = _named_invoice(session)
+        if not isinstance(session_id, str) or invoice_id is None:
+            return None
+        if session.get("payment_status") != "paid" or not _in_usd(session):
+            return None
         amount_cents = session.get("amount_total") or 0
         return PaymentResult(
             status="paid",
-            external_id=session["id"],
+            external_id=session_id,
             amount=Decimal(amount_cents) / Decimal("100"),
-            invoice_id=int(session["metadata"]["invoice_id"]),
+            invoice_id=invoice_id,
             fee=self._maybe_fee(session, settings),
             raw=dict(session),
         )
@@ -181,18 +217,23 @@ class StripeProvider(PaymentProvider):
     def poll_status(
         self, external_id: str, settings: Mapping[str, str]
     ) -> PaymentResult:
-        stripe.api_key = settings["stripe_secret_key"]
         try:
-            session = _plain(stripe.checkout.Session.retrieve(external_id))
+            session = _plain(
+                stripe.checkout.Session.retrieve(
+                    external_id, api_key=settings["stripe_secret_key"]
+                )
+            )
         except _StripeError as exc:
             raise _in_our_words(exc, "checkout lookup") from None
         paid = session.get("payment_status") == "paid"
         cancelled = session.get("status") == "expired"
         amount_cents = session.get("amount_total") or 0
-        invoice_id = None
-        metadata = session.get("metadata") or {}
-        if metadata.get("invoice_id"):
-            invoice_id = int(metadata["invoice_id"])
+        invoice_id = _named_invoice(session)
+        if paid and not _in_usd(session):
+            # paid in a currency no checkout is opened in here: not recorded
+            return PaymentResult(
+                status="unknown", external_id=external_id, raw=dict(session)
+            )
         return PaymentResult(
             status="paid" if paid else ("cancelled" if cancelled else "pending"),
             external_id=external_id,
@@ -217,10 +258,11 @@ class StripeProvider(PaymentProvider):
             pi_id = session.get("payment_intent")
             if not pi_id:
                 return None
-            stripe.api_key = settings["stripe_secret_key"]
             intent = _plain(
                 stripe.PaymentIntent.retrieve(
-                    pi_id, expand=["latest_charge.balance_transaction"]
+                    pi_id,
+                    api_key=settings["stripe_secret_key"],
+                    expand=["latest_charge.balance_transaction"],
                 )
             )
             charge = intent.get("latest_charge")

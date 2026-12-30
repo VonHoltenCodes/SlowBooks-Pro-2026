@@ -31,7 +31,9 @@ The body carries your text plus:
   Docker and a plain source run), and the browser when
   relevant; and
 - the **last ~50 lines of the log** (`launcher.log` on a native desktop
-  install), **redacted before it is placed**: emails, personal and company
+  install), for **an administrator signed in** (the log is the whole
+  server's, so the other roles send the request without it and the form says
+  so), **redacted before it is placed**: emails, personal and company
   names, dollar amounts, account and routing numbers, street addresses, phone
   numbers and tax IDs become bracketed tokens like `[email]`, `[name]` and
   `[amount]`. Timestamps, log levels and stack traces stay readable.

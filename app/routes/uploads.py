@@ -22,7 +22,7 @@ from starlette.concurrency import run_in_threadpool
 from app.services.terminology import said
 from app.database import get_db
 from app.routes._roles import require_admin
-from app.services import file_store, legacy_uploads
+from app.services import file_store, legacy_uploads, upload_limits
 
 router = APIRouter(prefix="/api/uploads", tags=["uploads"])
 logger = logging.getLogger(__name__)
@@ -67,16 +67,18 @@ def _refuse_damaged_image(content: bytes) -> None:
     verify() reads a PNG through to its end chunk and checks every chunk;
     it is what catches the cut-short PNG, since WeasyPrint turns on Pillow's
     LOAD_TRUNCATED_IMAGES for the whole process and load() alone then
-    passes it. load() then decodes the pixels."""
-    import io
+    passes it. load() then decodes the pixels.
 
-    from PIL import Image
-
+    Only the logo's own formats are opened, and an image with more pixels
+    than upload_limits.MAX_IMAGE_PIXELS is refused before it is decoded."""
+    formats = upload_limits.LOGO_IMAGE_FORMATS
     try:
-        with Image.open(io.BytesIO(content)) as img:
+        with upload_limits.open_image(content, formats) as img:
             img.verify()
-        with Image.open(io.BytesIO(content)) as img:
+        with upload_limits.open_image(content, formats) as img:
             img.load()
+    except upload_limits.ImageTooLarge as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except Exception:
         raise HTTPException(status_code=400, detail=DAMAGED_IMAGE)
 
@@ -97,15 +99,18 @@ async def upload_logo(
             ),
         )
 
-    content = await file.read()
-    if not content:
-        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
-    if len(content) > _LOGO_MAX_BYTES:
+    # read to the limit and no further: a larger file is not held in memory
+    try:
+        content = await upload_limits.read_limited(file, _LOGO_MAX_BYTES)
+    except HTTPException:
+        size = file.size or _LOGO_MAX_BYTES + 1
         raise HTTPException(
             status_code=400,
-            detail=f"Logo is too large ({len(content) // 1024} KB). "
+            detail=f"Logo is too large ({size // 1024} KB). "
             f"Maximum {_LOGO_MAX_BYTES // (1024 * 1024)} MB.",
         )
+    if not content:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
     if content_type != "image/svg+xml":
         _refuse_damaged_image(content)
