@@ -7,6 +7,8 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+- **Contact support: Reveal log file is offered only to an administrator (#1942).** In the installed app, the button and the request behind it now follow the same rule as the log lines in a support request: an administrator who is signed in. The other roles keep the note that an administrator can send the log. A company with no sign-in set up works as before.
+
 ### v2.34.2 — Security fixes for installs several people use, and for online payments
 
 **Nothing in the company file changes.** 2.34.2 and 2.34.1 open the same files. Most of what follows matters on an install that several people sign in to, or that runs on a server; on a desktop one person uses, the online payment fixes are the ones that apply.
