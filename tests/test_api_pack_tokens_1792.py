@@ -7,8 +7,10 @@ changed after. A token whose pack this version doesn't have is refused
 everything, and a token with no pack works as it did.
 """
 
+import contextlib
 import re
 
+import anyio
 import pytest
 from fastapi.testclient import TestClient
 
@@ -51,6 +53,23 @@ def _bearer(made):
 
 def _concrete(path):
     return re.sub(r"\{[^}]+\}", "987654", path)
+
+
+@contextlib.contextmanager
+def _one_event_loop(api):
+    """Every request of a test client outside a ``with`` starts an event loop
+    of its own and closes it. On Windows a loop is a pair of TCP sockets on
+    localhost, and a closed one keeps its ports for a while: a test that asks
+    a thousand times, six packs running, uses the machine's ports up, and the
+    next loop waits for a connection that never comes. One loop for all of a
+    test's requests, as a client used in a ``with`` has, without running the
+    app's start-up (see the note on ``client`` in conftest)."""
+    with anyio.from_thread.start_blocking_portal(**api.async_backend) as portal:
+        api.portal = portal
+        try:
+            yield api
+        finally:
+            api.portal = None
 
 
 # ---- making one -----------------------------------------------------------
@@ -165,7 +184,7 @@ def test_every_other_operation_of_the_app_is_refused_and_names_the_pack(
     api = _bearer(_mint(client, "outside", pack=p.key))
     mine = set(p.operations())
     public = ("/api/auth/",)
-    asked = 0
+    todo = []
     for path, item in spec.items():
         for method in (m.upper() for m in item if m in METHODS):
             if (method, path) in mine or not path.startswith("/api/"):
@@ -175,11 +194,13 @@ def test_every_other_operation_of_the_app_is_refused_and_names_the_pack(
                 r"/(webhook|create-checkout-session)$", path
             ):
                 continue  # answers with no sign-in at all
+            todo.append((method, path, url))
+    with _one_event_loop(api):
+        for method, path, url in todo:
             r = api.request(method, url)
-            asked += 1
             assert r.status_code == 403, (method, path, r.status_code)
             assert f"limited to the {p.title} pack" in r.json()["detail"], path
-    assert asked > 900
+    assert len(todo) > 900
 
 
 def test_the_refusal_is_the_shape_of_the_others(client):
