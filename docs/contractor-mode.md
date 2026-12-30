@@ -1775,6 +1775,17 @@ blank rate and its amount show **Set on save** on the form, with a note under
 the lines saying the rate is filled in on save as above. A line's cost type
 follows its kind (labor, equipment, material), else its cost code's.
 
+**An employee's cost rate is an administrator's to read**, as the employee's
+pay is. A bookkeeper, a read-only or an accountant sign-in, and an API token
+without **Can run payroll**, reads a labor line that names an employee with
+its bill rate and bill amount and no cost rate or cost (`cost_rate` and
+`cost_amount` are null, and so is the ticket's `cost_total`). Such a person
+can still make, edit, sign and bill the ticket: a blank cost rate is filled
+in as above without being shown, and a labor line that names an employee
+needs its bill rate typed, since a blank one would be worked out from the
+cost rate. On a change order made from tickets, an employee's labor is
+listed as "Labor", not by name.
+
 **Figures are held to what the books store.** A line's quantity, cost rate
 and bill rate (a filled-in bill rate too) are each less than 100,000,000,000,
 and its amount (quantity × either rate) and the ticket's totals at most

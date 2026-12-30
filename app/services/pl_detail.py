@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from app.models.accounts import Account, AccountType
 from app.models.transactions import Transaction, TransactionLine
 from app.services.edit_targets import edit_target
-from app.services import cash_basis
+from app.services import cash_basis, labor_text
 from app.services.bank_register import (
     DEBIT_NORMAL,
     document_name,
@@ -171,7 +171,9 @@ def pl_detail_lines(
                 "source_type": txn.source_type or "journal",
                 "num": refs.get(txn.id, ""),
                 "name": payees.get(txn.id, ""),
-                "memo": tl.description or header_text(txn, tl.description),
+                "memo": labor_text.for_reader(
+                    db, tl.description or header_text(txn, tl.description)
+                ),
                 "split": split(txn.id, aid),
                 "debit": float(dr),
                 "credit": float(cr),

@@ -4872,7 +4872,9 @@ const SettingsPage = {
             // doesn't allow this action").
             // Name is the fixed key the app looks a template up by; Type is the
             // kind of email it renders. Send Test mails the template filled with
-            // sample data to the configured From address.
+            // sample data to the configured From address. Changing a template,
+            // previewing it and Send Test are an administrator's (2.34.1): any
+            // other sign-in opens a template to read it.
             el.innerHTML = `<div class="table-container"><table>
                 <thead><tr><th scope="col">Name (fixed key)</th><th scope="col">Type (email kind)</th><th scope="col">Subject</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${templates.map(t => `<tr>
@@ -4881,7 +4883,7 @@ const SettingsPage = {
                     <td style="font-size:11px;">${escapeHtml(t.subject_template)}</td>
                     <td class="actions">
                         <button type="button" class="btn btn-sm btn-secondary" data-readonly-ok onclick="SettingsPage.editTemplate(${t.id})">Edit</button>
-                        <button type="button" class="btn btn-sm btn-secondary" data-write onclick="SettingsPage.sendTestTemplate(${t.id})" title="Send this template with sample data to your From Email address">Send Test</button>
+                        <button type="button" class="btn btn-sm btn-secondary" data-admin data-write onclick="SettingsPage.sendTestTemplate(${t.id})" title="Send this template with sample data to your From Email address">Send Test</button>
                     </td>
                 </tr>`).join('')}</tbody>
             </table></div>`;
@@ -4890,9 +4892,14 @@ const SettingsPage = {
 
     async editTemplate(id) {
         let t, invoices = [], estimates = [];
+        // the preview is an administrator's, so only one asks for a document
+        // to preview against
+        const admin = SettingsPage._isAdmin();
         try {
             t = await API.get(`/email-templates/${id}`);
-            if (t.template_type === 'invoice') {
+            if (!admin) {
+                // nothing to pick
+            } else if (t.template_type === 'invoice') {
                 // Enough to pick one to preview against; the endpoint would
                 // otherwise return up to 500, each with its lines.
                 invoices = await API.get('/invoices?is_sales_receipt=false&limit=50');
@@ -4901,7 +4908,9 @@ const SettingsPage = {
             }
         } catch (err) { toast(err.message, 'error'); return; }
         openModal('Edit Email Template', `
-            <form id="email-template-editor" onsubmit="SettingsPage.saveTemplate(event, ${id})">
+            <form id="email-template-editor" data-admin-fields onsubmit="SettingsPage.saveTemplate(event, ${id})">
+                <div class="hidden" data-admin-note style="font-size:11px; color:var(--text-muted); margin-bottom:8px;">Email templates are changed by an administrator.</div>
+                <div data-admin id="email-template-wip-note" style="font-size:11px; color:var(--text-muted); margin-bottom:8px;">Email templates are still a work in progress. Please review the preview carefully before sending.</div>
                 <div class="form-grid">
                     <div class="form-group"><label>Name (fixed template key)</label>
                         <input name="name" value="${escapeHtml(t.name)}" readonly style="background:var(--gray-100);"></div>
@@ -4912,14 +4921,14 @@ const SettingsPage = {
                     <div class="form-group full-width"><label>Body Template (HTML + Jinja2) ${SettingsPage._hintWithId(SettingsPage._templateVariablesHelp(t), 'Body Template', 'email-template-variables-help')}</label>
                         <textarea name="body_template" rows="10" aria-describedby="email-template-variables-help" style="font-family:monospace; font-size:11px;">${escapeHtml(t.body_template)}</textarea></div>
                 </div>
-                ${t.template_type === 'invoice' ? `<div style="margin-top:12px;">
+                ${admin && t.template_type === 'invoice' ? `<div style="margin-top:12px;">
                     <label>Preview against ${T('invoice')}
                         <select id="email-template-invoice">${invoices.map(inv => `<option value="${inv.id}">#${escapeHtml(inv.invoice_number)} — ${escapeHtml(inv.customer_name || '')}</option>`).join('')}</select></label>
                     <button type="button" class="btn btn-secondary" aria-describedby="email-template-preview-help" onclick="SettingsPage.previewTemplate()" ${invoices.length ? '' : 'disabled'}>Preview</button>
                     ${SettingsPage._hintWithId('Renders what you have typed, without saving or sending.', 'Preview', 'email-template-preview-help')}
                     <div id="email-template-preview"></div>
                 </div>` : ''}
-                ${t.template_type === 'estimate' ? `<div style="margin-top:12px;">
+                ${admin && t.template_type === 'estimate' ? `<div style="margin-top:12px;">
                     <label>Preview against estimate
                         <select id="email-template-estimate">${estimates.map(est => `<option value="${est.id}">#${escapeHtml(est.estimate_number)} — ${escapeHtml(est.customer_name || '')}</option>`).join('')}</select></label>
                     <button type="button" class="btn btn-secondary"${estimates.length ? ' aria-describedby="email-template-preview-help"' : ''} onclick="SettingsPage.previewTemplate()" ${estimates.length ? '' : 'disabled'}>Preview</button>
@@ -4928,7 +4937,7 @@ const SettingsPage = {
                 </div>` : ''}
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Save Template</button>
+                    <button type="submit" class="btn btn-primary" data-admin>Save Template</button>
                 </div>
             </form>`);
     },

@@ -53,7 +53,6 @@ import re
 from datetime import date, datetime, timedelta, timezone
 
 from jinja2 import StrictUndefined, TemplateError, UndefinedError
-from jinja2.sandbox import SandboxedEnvironment
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, object_session
@@ -87,6 +86,7 @@ from app.services.local_templates import LocalTemplateError
 from app.services.pdf_service import generate_invoice_pdf, generate_statement_pdf
 from app.services.settings_service import get_all_settings, set_setting
 from app.services.sub_customers import billed_balances, billed_subs, billed_to
+from app.services.template_values import PlainValuesSandbox
 from app.services.terminology import AsWritten, said, terms_from_db
 
 logger = logging.getLogger(__name__)
@@ -163,9 +163,10 @@ _SAMPLE_CONTEXT = {
     "company_name": "Sample Company",
 }
 
-# Sandboxed so a rule's text, which an admin edits, cannot reach into Python.
+# Sandboxed so a rule's text, which an admin edits, cannot reach into Python:
+# the same sandbox as an email template's, which reads plain values only.
 # Strict so a misspelled placeholder is an error, not a blank in an email.
-_env = SandboxedEnvironment(autoescape=False, undefined=StrictUndefined)
+_env = PlainValuesSandbox(autoescape=False, undefined=StrictUndefined)
 
 
 class EmailNotSetUp(Exception):

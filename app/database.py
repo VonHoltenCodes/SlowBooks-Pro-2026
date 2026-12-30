@@ -327,6 +327,12 @@ def get_db(request: HTTPConnection = None):
                 db.info["audit_source"] = source
     except Exception:
         pass  # attribution must never break a request
+    if request is not None:
+        # whether this reader is given an employee's rate in job labor
+        # (2.34.1): the ledger's shared readers ask the Session
+        from app.services.labor_text import stamp_reader
+
+        stamp_reader(db, request)
     try:
         session = getattr(request, "session", None) if request is not None else None
         if isinstance(session, dict) and session.get("authenticated") is True:

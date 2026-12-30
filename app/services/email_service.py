@@ -837,16 +837,16 @@ def template_env():
     applied to the file-loader Environment in commit ca6182f — keep both
     paths consistent. Sandboxed because the template text is operator-
     editable and must not reach back into Python objects through attribute
-    access.
+    access: it is given plain values only, and the sandbox reads nothing
+    else (app/services/template_values.py).
 
     Shared by the send and by the template editor's preview, so a preview
     cannot render under different rules than the mail it is previewing.
     """
-    from jinja2.sandbox import SandboxedEnvironment
-
     from app.services.pdf_service import _format_currency, _format_date
+    from app.services.template_values import PlainValuesSandbox
 
-    env = SandboxedEnvironment(autoescape=True)
+    env = PlainValuesSandbox(autoescape=True)
     env.filters["currency"] = _format_currency
     env.filters["fdate"] = _format_date
     return env
@@ -899,6 +899,17 @@ class RecordingUndefined(Undefined):
     def __html__(self):
         self._record()
         return ""
+
+    # A name the template counts or adds up is used as much as one it
+    # prints: `{{ invoice.customer.invoices|length }}` reads 0 and says
+    # nothing of why (2.34.1 gate). `{% if name %}` stays a guard.
+    def __iter__(self):
+        self._record()
+        return iter(())
+
+    def __len__(self):
+        self._record()
+        return 0
 
 
 # Names a template MAY use that are simply absent for this particular
@@ -985,6 +996,7 @@ def invoice_email_context(invoice, company_settings: dict, pay_url: str = None) 
     Kept in one place so the preview and the send cannot drift — the reason
     they could before is that there was no shared renderer at all.
     """
+    from app.services.template_values import invoice_values
     from app.services.terminology import terms_for
 
     terms = terms_for(company_settings)
@@ -992,9 +1004,11 @@ def invoice_email_context(invoice, company_settings: dict, pay_url: str = None) 
     # whatever the caller built: checked here, where preview and send meet.
     if getattr(invoice, "no_online_payment", False):
         pay_url = None
+    # a copy of its fields, never the record (template_values, rule 1)
+    values = invoice_values(invoice)
     return {
-        "invoice": invoice,
-        "inv": invoice,  # the file template's name for it
+        "invoice": values,
+        "inv": values,  # the file template's name for it
         # GHSA-c3v4-f43f-4wqm. The `invoice_email` template is operator-
         # editable and, since #140, actually rendered — so `{{ company }}`
         # would dump every decrypted credential into an email addressed to
@@ -1091,12 +1105,15 @@ def estimate_email_context(estimate, company_settings: dict) -> dict:
     both build it here so they cannot drift. No `pay_url` — an estimate is
     not paid online.
     """
+    from app.services.template_values import estimate_values
     from app.services.terminology import terms_for
 
     terms = terms_for(company_settings)
+    # a copy of its fields, never the record (template_values, rule 1)
+    values = estimate_values(estimate)
     return {
-        "estimate": estimate,
-        "est": estimate,  # the PDF template's name for it
+        "estimate": values,
+        "est": values,  # the PDF template's name for it
         # GHSA-c3v4-f43f-4wqm: redacted here, never the raw settings.
         "company": customer_facing_company(company_settings),
         "customer_name": (

@@ -6152,7 +6152,8 @@ ReportsPage.booksCheckUpdateRow = function (c) {
     const link = href && c.document_id !== null
         ? ReportsPage._rowLink(`ReportsPage.openBooksCheckDocument(${JSON.stringify(href)}, this)`, name, `update:${c.id}`)
         : escapeHtml(name);
-    const cell = (which) => c.figures.map(f => `${escapeHtml(f.label)}: ${escapeHtml(f[which])}`).join('<br>');
+    // a count a later update put back says so beside what it says now
+    const cell = (which) => c.figures.map(f => `${escapeHtml(f.label)}: ${escapeHtml(f[which])}${which === 'now' && f.note ? ` (${escapeHtml(f.note)})` : ''}`).join('<br>');
     return `<tr>
         <td>${link}</td>
         <td style="white-space:nowrap">${c.date ? formatDate(c.date) : ''}</td>
@@ -6180,12 +6181,14 @@ ReportsPage.booksCheckUpdate = async function () {
                 source,
                 row: ReportsPage.booksCheckUpdateRow,
             })}` : '');
+    // what it did to the counts of items, as Books Check says it
+    const about = (done.about_items || []).map(said => `<p style="margin-bottom:6px;">${escapeHtml(said)}</p>`).join('');
     const body = done.changed
         ? `<p style="margin-bottom:6px;">${escapeHtml(`The update to ${done.version} set these stored figures to what the payments, credits, entries and stock movements behind them make them. An older version had left them out of step. Nothing in the ledger changed.`)}</p>
-            ${done.items ? '<p style="margin-bottom:6px;">An item\'s count is now what its stock movements come to. Before 2.27.0 a starting quantity typed on a new item was not recorded as one: where the shelf holds more than the item says, enter it with Adjust Quantity.</p>' : ''}
+            ${about}
             ${list('books-update-unpaid', 'Stored as paid, with no payment on record', first, unpaid)}
             ${list('books-update-others', 'Other figures corrected', others, done.changed - unpaid)}`
-        : '<div class="empty-state"><p>The update found every stored figure right. There is nothing to list.</p></div>';
+        : `<div class="empty-state"><p>The update found every stored figure right.${about ? '' : ' There is nothing to list.'}</p></div>${about}`;
     openModal('Corrected by the Update', `${body}
         <div class="form-actions">${ReportsPage._backButton('books-check', {})}
             <button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`, { wide: true });

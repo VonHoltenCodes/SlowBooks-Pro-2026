@@ -1332,6 +1332,10 @@ _ADMIN_WRITE_PREFIXES = (
     # The saved invoice messages are company settings by another name
     # (#392): kept under Settings, written by an administrator.
     "/api/invoice-messages",
+    # The email templates are company settings too, kept under Settings:
+    # changing one, previewing what was typed and sending a test are an
+    # administrator's (2.34.1). Every role still reads them.
+    "/api/email-templates",
     # The terms list is company setup too (#664): kept under Settings.
     "/api/payment-terms",
     # Cost categories (#1206): kept under Settings, and they decide which

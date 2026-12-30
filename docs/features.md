@@ -17,7 +17,8 @@ the integrations ([bank feeds](setup-bank-feeds.md), [LedgerSync](setup-ledgersy
 **Who can do what.** Every install has named sign-ins in four roles:
 administrator (everything), bookkeeper (all the daily books; not users,
 tokens, settings, backups, companies, encryption, the accountant's copy,
-Migrate Data, employee records or saved invoice messages), accountant (reads
+Migrate Data, employee records, saved invoice messages or email templates),
+accountant (reads
 everything but payroll, HR and the employee records; posts journal entries,
 voids its own, attaches support to them and uses Reclassify Transactions) and
 read-only (reads everything but the audit log). An invoice's payment link is

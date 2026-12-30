@@ -15,6 +15,7 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from app.services import labor_text
 from app.services.terminology import said
 from app.database import get_db
 from app.models.accounts import Account, AccountType
@@ -237,7 +238,9 @@ def class_transactions(
                 "source_id": txn.source_id,
                 "source_link": source_link(txn),
                 "reference": refs.get(txn.id, ""),
-                "description": tl.description or txn.description or "",
+                "description": labor_text.for_reader(
+                    db, tl.description or txn.description or ""
+                ),
                 "account_id": acct.id,
                 "account_number": acct.account_number,
                 "account_name": acct.name,

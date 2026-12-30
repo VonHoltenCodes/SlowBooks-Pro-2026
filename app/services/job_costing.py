@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 
 from app.models.accounts import Account, AccountType
 from app.models.cost_codes import CostCode
+from app.services import labor_text
 from app.services.account_tree import forms_cycle
 from app.services.terminology import said, terms_from_db
 from app.models.estimates import Estimate
@@ -661,7 +662,9 @@ def post_time_entry_to_job(db: Session, entry: TimeEntry) -> JobCost:
             job_cost_id=jc.id,
             cost_code_id=code.id if code else None,
             cost_type="labor",
-            description=f"{emp.full_name}: {hours} cost hrs @ {rate}",
+            # the hours and not the rate (2.34.1): this text is copied to the
+            # ledger memo and the audit log, which other roles read
+            description=labor_text.hours_text(emp.full_name, hours),
             quantity=hours,
             rate=rate,
             amount=base,
@@ -738,6 +741,9 @@ def _spread(total: Decimal, weights: dict) -> dict:
     return out
 
 
+PAYROLL_TAXES = "Employer payroll taxes"
+
+
 def distribute_payroll_burden(db: Session, run) -> Optional[JobCost]:
     """When the labor cost type's burden_method is "payroll", post one Job
     Cost Entry that moves this run's actual labor burden onto jobs:
@@ -801,6 +807,7 @@ def distribute_payroll_burden(db: Session, run) -> Optional[JobCost]:
         if not weights:
             continue
         emp = stub.employee or db.get(Employee, stub.employee_id)
+        who = emp.full_name if emp else stub.employee_id
         sources = []
         taxes = (
             Decimal(str(stub.employer_ss_tax or 0))
@@ -810,7 +817,7 @@ def distribute_payroll_burden(db: Session, run) -> Optional[JobCost]:
             + Decimal(str(stub.state_other_employer or 0))
         )
         if taxes > 0:
-            sources.append(("Employer payroll taxes", tax_expense.id, _q(taxes)))
+            sources.append((PAYROLL_TAXES, tax_expense.id, _q(taxes)))
         for b in stub.benefits:
             if (b.burden_routing or "fringe_pool") != "job_burden":
                 continue
@@ -837,7 +844,11 @@ def distribute_payroll_burden(db: Session, run) -> Optional[JobCost]:
                         job_id=job_id,
                         cost_code_id=code_id,
                         cost_type="labor",
-                        description=f"{label} — {emp.full_name if emp else stub.employee_id}",
+                        description=(
+                            f"{label} — {who}"
+                            if label == PAYROLL_TAXES
+                            else labor_text.burden_text(label, who)
+                        ),
                         quantity=1,
                         rate=share,
                         amount=share,
@@ -2185,7 +2196,9 @@ def job_cost_tree(
                     "source_id": txn.source_id,
                     "doc_label": doc_label_for(txn, labels),
                     "reference": txn.reference or "",
-                    "description": ln.description or txn.description or "",
+                    "description": labor_text.for_reader(
+                        db, ln.description or txn.description or ""
+                    ),
                     "account_name": acct.name,
                     "kind": kind,
                     "amount": float(part),

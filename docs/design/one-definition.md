@@ -191,10 +191,17 @@ definition says it is owed. The QuickBooks Online connector that 2.23.2 removed
 took an invoice's paid amount from QuickBooks Online and its payments in a
 separate step, so an invoice whose payment did not come across was left so.
 
-An item made with a starting quantity before 2.27.0 has no movement for it, and
-none is made up here: its count goes to what its movements come to, and Books
-Check says to enter what is on the shelf with Adjust Quantity. The ledger's
-Inventory never had that stock.
+An item made with a starting quantity before 2.27.0 has no movement for it, so
+its count is higher than its movements come to. The count is the one that is
+right, and since 2.34.1 it stays: the difference is recorded as one stock
+movement (source `starting_quantity`) at the item's average cost, with no
+journal entry, so neither the average nor the ledger moves, and Books Check
+lists the items. 2.34.0 lowered the count instead and said to enter the stock
+with Adjust Quantity, which posts its value a second time where the books
+already carried it. Books that 2.34.0 opened get each lowered count back once
+(`realign.put_back_lowered_counts`, the start-up job after this one), by the
+same kind of movement; an item adjusted since, or no longer tracked, is left
+as it is and Books Check says how many.
 
 Accounts are also brought to their definition at every start, as before.
 
