@@ -28,7 +28,9 @@ download, free either way.
   a job's transactions, the cost detail, the journal, search and the audit
   log as "Labor: 8.00 cost hrs", and read a field ticket's labor at its bill
   rate, without the cost rate. On the Time Off page they read a bank's hours
-  and not its dollar value, and Revalue is an administrator's. **An
+  and not its dollar value, and Revalue is an administrator's. A change
+  order made from a field ticket prices labor at its cost: its unit cost
+  is the employee's cost rate for every role that opens it. **An
   estimate's cost
   side is the contractor's own** (#824): a read-only or accountant sign-in
   reads estimates without each line's unit cost and markup, the packages'
