@@ -21,7 +21,7 @@ import re
 import subprocess
 from typing import Optional
 
-from app.services import ocr_service
+from app.services import ocr_service, upload_limits
 
 logger = logging.getLogger(__name__)
 
@@ -45,11 +45,13 @@ class RegionError(ValueError):
 
 
 def _load_image(data: bytes):
-    from PIL import Image, ImageOps
+    from PIL import ImageOps
 
     try:
-        img = Image.open(io.BytesIO(data))
+        img = upload_limits.open_image(data, upload_limits.SCAN_IMAGE_FORMATS)
         img.load()
+    except upload_limits.ImageTooLarge as exc:
+        raise RegionError(str(exc)) from exc
     except Exception as exc:
         # RegionError is answered verbatim (400); PIL's text names a BytesIO
         # object, not the problem (issue #111) — keep it in the log.
@@ -78,9 +80,12 @@ def _prepare_region(
         raise RegionError("Region is too small to read")
 
     region = img.crop((left, top, right, bottom)).convert("L")
-    region = region.resize(
-        (region.width * UPSCALE, region.height * UPSCALE), Image.LANCZOS
-    )
+    # a very large region is enlarged less, or not at all
+    scale = upload_limits.enlargement(region.width, region.height, UPSCALE, UPSCALE)
+    if scale > 1:
+        region = region.resize(
+            (region.width * scale, region.height * scale), Image.LANCZOS
+        )
     # Autocontrast stretches faded thermal print to full range; the fixed
     # midpoint threshold after that is a serviceable Otsu stand-in without
     # adding a CV dependency.

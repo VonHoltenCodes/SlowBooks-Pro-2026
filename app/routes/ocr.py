@@ -43,7 +43,13 @@ from app.services import (
 )
 from app.services.rate_limit import limiter
 from app.services.settings_service import get_setting_raw
-from app.services.upload_limits import MAX_IMPORT_BYTES, read_limited
+from app.services.upload_limits import (
+    MAX_IMPORT_BYTES,
+    SCAN_IMAGE_FORMATS,
+    ImageTooLarge,
+    open_image,
+    read_limited,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +72,19 @@ def _sanitize_filename(raw: str) -> str:
     if not cleaned or cleaned.startswith(".") or "/" in cleaned or "\\" in cleaned:
         raise HTTPException(status_code=400, detail="Invalid filename")
     return cleaned
+
+
+def _refuse_too_many_pixels(content: bytes) -> None:
+    """An image with more pixels than the limit is refused before any
+    engine decodes it (upload_limits.MAX_IMAGE_PIXELS; a phone photo is
+    well under it). An image Pillow cannot open is left for the engine to
+    read or refuse, as before."""
+    try:
+        open_image(content, SCAN_IMAGE_FORMATS).close()
+    except ImageTooLarge as exc:
+        raise HTTPException(status_code=413, detail=str(exc))
+    except Exception:
+        return
 
 
 @router.get("/status", response_model=OcrStatusResponse)
@@ -107,6 +126,9 @@ async def scan_receipt(
         raise HTTPException(
             status_code=400, detail=said("File extension '{}' not allowed", extension)
         )
+
+    if content_type != "application/pdf":
+        _refuse_too_many_pixels(content)
 
     engine = ocr_engines.get_engine(get_setting_raw(db, "ocr_engine"))
     reason = engine.unavailable_reason()

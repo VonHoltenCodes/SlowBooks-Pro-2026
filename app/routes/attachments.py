@@ -31,6 +31,7 @@ from app.models.vendor_credits import VendorCredit
 from app.models.transactions import Transaction
 from app.schemas.attachments import AttachmentResponse, PendingAttachmentResponse
 from app.services import file_store, pending_attachments
+from app.services.upload_limits import read_limited
 
 router = APIRouter(prefix="/api/attachments", tags=["attachments"])
 
@@ -221,6 +222,9 @@ def _record_attachment(db: Session, attachment_id: int) -> Attachment | None:
     )
 
 
+_MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024
+
+
 async def _read_upload(file: UploadFile) -> tuple[str, bytes]:
     """The upload's safe name and bytes, or the 400 that says what is wrong
     with it: the same refusals for a saved record and a form not yet saved."""
@@ -237,8 +241,10 @@ async def _read_upload(file: UploadFile) -> tuple[str, bytes]:
             detail=said("MIME type '{}' not allowed", file.content_type),
         )
 
-    content = await file.read()
-    if len(content) > 50 * 1024 * 1024:
+    # read to the limit and no further: a larger file is not held in memory
+    try:
+        content = await read_limited(file, _MAX_ATTACHMENT_BYTES)
+    except HTTPException:
         raise HTTPException(status_code=400, detail="File too large (max 50MB)")
     return safe_filename, content
 
