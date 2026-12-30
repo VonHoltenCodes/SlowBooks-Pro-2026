@@ -1986,3 +1986,77 @@ def test_a_general_ledger_account_opens_its_register(browser):
         assert page.evaluate("location.hash").startswith("#/reports/general-ledger?")
     finally:
         page.close()
+
+
+# --- the email preview's frame (#1943) -------------------------------------
+
+# the email as the default templates write it, and what someone could type into
+# a template of their own: none of it may gain from the app's style in front
+PREVIEW_EMAILS = {
+    "plain": "<p>Dear Lena,</p><p>Thank you</p>",
+    "closes a style": "</style><p>Dear Lena,</p><script>parent.ran = 1</script>",
+    "base": '<base href="https://elsewhere.test/"><p><a href="pay">Pay</a></p>',
+    "refresh": '<meta http-equiv="refresh" content="0;url=https://elsewhere.test/">'
+    "<p>Dear Lena,</p>",
+    "link": '<link rel="stylesheet" href="https://elsewhere.test/a.css"><p>Hi</p>',
+    "whole document": "<!DOCTYPE html><html lang='en'><head><title>T</title>"
+    "<style>body{font-family:Georgia,serif}</style></head><body><p>Hi</p></body></html>",
+}
+
+DRAW_A_PREVIEW = """([html, plainly]) => {
+    document.querySelectorAll('#probe').forEach((el) => el.remove());
+    const target = document.createElement('div');
+    target.id = 'probe';
+    document.body.appendChild(target);
+    const drawn = window.drawEmailPreview;
+    // plainly: the email alone, as it was drawn before the app's style
+    if (plainly) window.drawEmailPreview = (frame, body) => { frame.srcdoc = body; };
+    InvoicesPage.showEmailPreview(target, html);
+    window.drawEmailPreview = drawn;
+}"""
+
+WHAT_THE_FRAME_HOLDS = """() => {
+    const own = document.querySelector('head > style');
+    const isOurs = !!own && own.textContent === 'html{font-family:Arial,Helvetica,sans-serif}';
+    const face = getComputedStyle(document.querySelector('p')).fontFamily;
+    if (isOurs) own.remove();
+    return { isOurs, face, html: document.documentElement.outerHTML,
+             base: document.baseURI, mode: document.compatMode, origin: self.origin };
+}"""
+
+
+def _drawn(page, html, plainly):
+    page.evaluate(DRAW_A_PREVIEW, [html, plainly])
+    handle = page.wait_for_selector("#probe iframe")
+    assert handle.get_attribute("sandbox") == ""
+    frame = handle.content_frame()
+    frame.wait_for_selector("p")
+    page.wait_for_timeout(200)  # long enough for a refresh or a request to go
+    return frame.evaluate(WHAT_THE_FRAME_HOLDS)
+
+
+def test_the_email_preview_has_a_face_and_nothing_else_new(browser):
+    page = _open(browser, 1280, 900, "#/invoices")
+    asked = []
+    page.on("request", lambda r: asked.append(r.url))
+    try:
+        for name, html in PREVIEW_EMAILS.items():
+            before = _drawn(page, html, plainly=True)
+            asked_before, asked[:] = list(asked), []
+            now = _drawn(page, html, plainly=False)
+            asked_now, asked[:] = list(asked), []
+            assert now.pop("isOurs") is True and before.pop("isOurs") is False
+            face, _ = now.pop("face"), before.pop("face")
+            assert face == (
+                "Georgia, serif"
+                if name == "whole document"
+                else "Arial, Helvetica, sans-serif"
+            ), name
+            # the same document, address and origin as the email alone, and no
+            # request the email alone does not make
+            assert now == before, name
+            assert now["origin"] == "null", name
+            assert sorted(asked_now) == sorted(asked_before), name
+        assert page.evaluate("() => window.ran") is None
+    finally:
+        page.close()

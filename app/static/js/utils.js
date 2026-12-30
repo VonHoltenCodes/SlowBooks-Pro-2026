@@ -15,6 +15,17 @@ function formatCurrency(amount) {
     return _CURRENCY.format(amount || 0);
 }
 
+// An email preview: the email drawn in a sandboxed frame (the caller makes the
+// frame, with sandbox=""). An email that names no typeface would come out in
+// the browser's serif face, while most mail programs draw one in a sans-serif
+// (#1943), so the frame starts from that. This is the app's own fixed text,
+// closed before the email begins and never built from it; a typeface the email
+// names itself wins. The preview only: the email sent does not carry it.
+const EMAIL_PREVIEW_STYLE = '<style>html{font-family:Arial,Helvetica,sans-serif}</style>';
+function drawEmailPreview(frame, html) {
+    frame.srcdoc = EMAIL_PREVIEW_STYLE + html;
+}
+
 // The line under a customer's or a vendor's balance when some of it is dated
 // after today (#1843): the balance counts every document, the agings and a
 // statement of today only the ones dated by today. '' when they are one figure.

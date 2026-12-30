@@ -4996,7 +4996,7 @@ const SettingsPage = {
                 ${note}
                 <iframe id="email-template-rendered" sandbox="" title="Template preview" style="width:100%;height:320px;border:1px solid var(--gray-300);background:white;"></iframe>`;
             const frame = document.getElementById('email-template-rendered');
-            if (frame) frame.srcdoc = p.html_body;
+            if (frame) drawEmailPreview(frame, p.html_body);
         } catch (err) { toast(err.message, 'error'); }
     },
 
