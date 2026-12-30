@@ -103,7 +103,6 @@ Whole thing ≈ two v2.7-sized stages; payroll is more than half.
 ## Open questions
 
 - Which provinces are in the first cut.
-
 - Home currency: is CAD-as-home a settings flip today, or does multi-currency
   assume USD home? Check `settings` / `exchange_rate` handling before scoping.
 - Quebec: QPP instead of CPP, QPIP, RL-1 slips — decide whether Quebec is in
