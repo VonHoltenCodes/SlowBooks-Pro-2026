@@ -21,7 +21,17 @@ download, free either way.
   employee list stays visible to bookkeeper and read-only sign-ins as a
   directory (names, activity, work state) with pay, tax elections and
   addresses blanked; an accountant's sign-in sees no employee records at
-  all. Time entries and time off remain daily books. **An estimate's cost
+  all. Time entries and time off remain daily books. Job labor follows the
+  same rule: time posts to a job at the employee's rate, so the other three
+  roles read a job cost line that names an employee with its hours and
+  amount but without the rate and without who it is, read the same line in
+  a job's transactions, the cost detail, the journal, search and the audit
+  log as "Labor: 8.00 cost hrs", and read a field ticket's labor at its bill
+  rate, without the cost rate. On the Time Off page they read a bank's hours
+  and not its dollar value, and Revalue is an administrator's. A change
+  order made from a field ticket prices labor at its cost: its unit cost
+  is the employee's cost rate for every role that opens it. **An
+  estimate's cost
   side is the contractor's own** (#824): a read-only or accountant sign-in
   reads estimates without each line's unit cost and markup, the packages'
   cost, the cost of work, the budget cost and the estimate's cost, profit
@@ -327,8 +337,9 @@ What a token can do:
 - With a pack chosen in **Limit to** (#1792): the operations of that API pack
   and nothing else, even where the role would allow more. The packs are **Tax
   preparation**, **Read-only tax preparation** (the same reads, and nothing
-  posted), **Payroll servicer** and **Receipt capture** ([API packs](api-packs.md)
-  lists each one's operations). The token's role and permissions are the pack's
+  posted), **Payroll servicer**, **Receipt capture**, **Job cost reporting**,
+  **Certified payroll filing**, **Estimating hand-off**, **Progress billing
+  and change orders**, **Field time** and **Subcontractor compliance** ([API packs](api-packs.md) lists each one's operations). The token's role and permissions are the pack's
   own, and the pack can't be changed after the token is made. A call outside
   the pack is answered 403 with the pack's name.
 

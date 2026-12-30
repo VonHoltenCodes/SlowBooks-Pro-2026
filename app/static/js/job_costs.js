@@ -602,7 +602,7 @@ const JobCostsPage = {
             <td>${escapeHtml(l.cost_code_label || '')}</td>
             <td>${escapeHtml(l.cost_type || '')}${l.is_burden ? ' <span class="badge" style="font-size:9px">burden</span>' : ''}${l.is_billable ? ' <span class="badge" style="font-size:9px">billable</span>' : ''}</td>
             <td>${escapeHtml(l.description || '')}</td>
-            <td class="amount">${l.quantity}</td><td class="amount">${l.rate}</td>
+            <td class="amount">${l.quantity}</td><td class="amount">${l.rate ?? ''}</td>
             <td class="amount">${formatCurrency(l.amount)}</td>
             <td style="font-size:11px">${escapeHtml(l.debit_account_name || '')} / ${escapeHtml(l.credit_account_name || '')}</td>
         </tr>`).join('');

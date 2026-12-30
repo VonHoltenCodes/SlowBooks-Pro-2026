@@ -389,6 +389,38 @@ class VendorUpdate(StrictModel):
     bank_feed_rule: Optional[bool] = Field(None, exclude=True)
 
 
+class VendorComplianceUpdate(StrictModel):
+    """A vendor's paperwork facts, and nothing else of the vendor: the W-9,
+    the trade license and the certificate of insurance. A field left out
+    stays as it is; the license and certificate fields take null to clear."""
+
+    w9_on_file: Optional[bool] = None
+    license_number: Optional[str] = Field(None, max_length=100)
+    coi_carrier: Optional[str] = Field(None, max_length=200)
+    coi_policy_number: Optional[str] = Field(None, max_length=100)
+    coi_expires: Optional[date] = None
+
+
+class VendorComplianceResponse(BaseModel):
+    """What a program that tracks subcontractor paperwork reads: who the
+    vendor is and the paperwork facts. Never the tax ID, the account
+    number, an address, a balance or the notes."""
+
+    id: int
+    name: str
+    is_active: bool
+    # "sub" on a subcontractor: the license and certificate fields are a
+    # subcontractor's, and blank on any other vendor
+    vendor_type: Optional[str] = None
+    w9_on_file: bool = False
+    license_number: Optional[str] = None
+    coi_carrier: Optional[str] = None
+    coi_policy_number: Optional[str] = None
+    coi_expires: Optional[date] = None
+
+    model_config = {"from_attributes": True}
+
+
 class VendorResponse(BaseModel):
     id: int
     name: str

@@ -60,25 +60,7 @@ const DepositsPage = {
         if (pending.length === 0) {
             html += '<div class="empty-state"><p>No payments waiting to be deposited</p></div>';
         } else {
-            html += `<div class="table-container"><table>
-                <thead><tr>
-                    <th scope="col" style="width:30px;"><input type="checkbox" id="dep-select-all" data-write aria-label="Select all payments" onchange="DepositsPage.toggleAll()"></th>
-                    <th scope="col">Date</th><th scope="col">Received From</th><th scope="col">Description</th>
-                    <th scope="col">Check # / Ref</th><th scope="col">Method</th>
-                    <th scope="col" class="amount">Amount</th>
-                </tr></thead><tbody>`;
-            for (const p of pending) {
-                html += `<tr>
-                    <td><input type="checkbox" class="dep-check" data-write data-lineid="${p.transaction_line_id}" data-amount="${p.amount}" aria-label="Deposit ${escapeHtml(p.description)}" onchange="DepositsPage.recalc()"></td>
-                    <td>${formatDate(p.date)}</td>
-                    <td>${escapeHtml(p.received_from || '')}</td>
-                    <td>${escapeHtml(p.description)}${DepositsPage._paid(p)}</td>
-                    <td>${escapeHtml(DepositsPage._ref(p))}</td>
-                    <td>${escapeHtml(p.method || '')}</td>
-                    <td class="amount">${formatCurrency(p.amount)}</td>
-                </tr>`;
-            }
-            html += `</tbody></table></div>`;
+            html += DepositsPage._pendingHtml(pending);
         }
         // money never invoiced, on the same slip (#792)
         html += `<div id="dep-other" data-write data-amount-form>
@@ -95,6 +77,71 @@ const DepositsPage = {
             </div>`;
         html += DepositsPage._recentHtml(recent);
         return html;
+    },
+
+    // The payments waiting, as a record list (#1908): its headings sort as
+    // every list's do (one press on Method puts the cash together), and
+    // the order chosen is the order the deposit and its slip list them in
+    // (a list no heading sorted deposits oldest first, as it always has).
+    // The ticks are kept here, not in the rows, so they hold through a sort
+    // and from page to page of a long list.
+    _ticked: new Set(),
+    _LIST: 'dep-pending',
+
+    _pendingHtml(pending) {
+        DepositsPage._ticked.clear();
+        // Check # / Ref sorts by the check number, else the reference, so
+        // check 99 comes before check 100
+        const items = pending.map(p => ({ ...p, id: p.transaction_line_id,
+            ref_sort: p.check_number || p.payment_reference || p.reference || '' }));
+        return listViewHtml({
+            id: DepositsPage._LIST,
+            name: 'payments waiting',
+            columns: [
+                { label: `<input type="checkbox" id="dep-select-all" data-write aria-label="Select all payments" onchange="DepositsPage.toggleAll()">` },
+                { label: 'Date', key: 'date' },
+                { label: 'Received From', key: 'received_from' },
+                { label: 'Description', key: 'description' },
+                { label: 'Check # / Ref', key: 'ref_sort' },
+                { label: 'Method', key: 'method' },
+                { label: 'Amount', cls: 'amount', key: 'amount' },
+            ],
+            // until a heading is pressed, the server's order: newest first
+            sort: { id: DepositsPage._LIST },
+            items,
+            row: p => `<tr data-id="${p.id}">
+                    <td><input type="checkbox" class="dep-check" data-write data-lineid="${p.id}" data-amount="${p.amount}"${DepositsPage._ticked.has(p.id) ? ' checked' : ''} aria-label="Deposit ${escapeHtml(p.description)}" onchange="DepositsPage.tick(${p.id}, this.checked)"></td>
+                    <td>${formatDate(p.date)}</td>
+                    <td>${escapeHtml(p.received_from || '')}</td>
+                    <td>${escapeHtml(p.description)}${DepositsPage._paid(p)}</td>
+                    <td>${escapeHtml(DepositsPage._ref(p))}</td>
+                    <td>${escapeHtml(p.method || '')}</td>
+                    <td class="amount">${formatCurrency(p.amount)}</td>
+                </tr>`,
+            drawn: () => DepositsPage._syncAll(),
+        });
+    },
+
+    // The payments ticked, in the order the list shows them (every page of
+    // it): what the deposit takes, and the order it lists them in.
+    _tickedRows() {
+        return ListView.rows(DepositsPage._LIST).filter(p => DepositsPage._ticked.has(p.id));
+    },
+
+    tick(id, on) {
+        if (on) DepositsPage._ticked.add(id); else DepositsPage._ticked.delete(id);
+        DepositsPage.recalc();
+    },
+
+    // the box in the heading: ticked when every payment is, part ticked
+    // when some are
+    _syncAll() {
+        const all = $('#dep-select-all');
+        if (!all) return;
+        const n = DepositsPage._ticked.size;
+        const of = ListView.rows(DepositsPage._LIST).length;
+        all.checked = n > 0 && n === of;
+        all.indeterminate = n > 0 && n < of;
     },
 
     // The pickers an other line draws from (#792): every active account a
@@ -563,20 +610,22 @@ const DepositsPage = {
         toast(built.error, 'error');
     },
 
+    // the whole list, its other pages too
     toggleAll() {
         const checked = $('#dep-select-all').checked;
+        DepositsPage._ticked.clear();
+        if (checked) ListView.rows(DepositsPage._LIST).forEach(p => DepositsPage._ticked.add(p.id));
         $$('.dep-check').forEach(cb => { cb.checked = checked; });
         DepositsPage.recalc();
     },
 
     recalc() {
         let cents = 0, count = 0;
-        $$('.dep-check').forEach(cb => {
-            if (cb.checked) {
-                cents += Math.round((parseFloat(cb.dataset.amount) || 0) * 100);
-                count++;
-            }
+        DepositsPage._tickedRows().forEach(p => {
+            cents += Math.round((parseFloat(p.amount) || 0) * 100);
+            count++;
         });
+        DepositsPage._syncAll();
         const other = DepositsPage._otherCents(DepositsPage._otherRows('dep-other-rows'));
         const el = $('#deposit-total');
         const fee = DepositsPage._feeCents(DepositsPage._feeRow('dep-fee'));
@@ -584,13 +633,15 @@ const DepositsPage = {
     },
 
     async makeDeposit() {
+        // the payments ticked, in the list's order; once a heading has
+        // sorted the list, that is the order the deposit and its slip keep
+        // (#1908). A list nobody sorted deposits oldest first, as before.
+        const sorted = !!ListView.chosen(DepositsPage._LIST).column;
         const lineIds = [];
         let cents = 0;
-        $$('.dep-check').forEach(cb => {
-            if (cb.checked) {
-                lineIds.push(parseInt(cb.dataset.lineid));
-                cents += Math.round((parseFloat(cb.dataset.amount) || 0) * 100);
-            }
+        DepositsPage._tickedRows().forEach(p => {
+            lineIds.push(p.id);
+            cents += Math.round((parseFloat(p.amount) || 0) * 100);
         });
         // the other lines' amount boxes (#1442): a figure finer than a cent,
         // or a minus, is said at its box, on the slip's own line
@@ -622,6 +673,7 @@ const DepositsPage = {
                 reference: $('#deposit-ref')?.value || null,
                 class_id: $('#deposit-class')?.value ? parseInt($('#deposit-class').value) : null,
                 line_ids: lineIds,
+                ...(sorted && lineIds.length ? { keep_order: true } : {}),
                 other_lines: built.lines,
                 ...(less.fee ? { fee: less.fee } : {}),
             });

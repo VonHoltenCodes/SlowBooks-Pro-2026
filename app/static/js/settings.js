@@ -1401,7 +1401,7 @@ const SettingsPage = {
                 <div class="settings-section" data-group="connections" id="settings-bill-payments" role="group" aria-labelledby="settings-h-bill-payments">
                     <div class="settings-h-row"><h3 id="settings-h-bill-payments">Bill Payments</h3>${hintList('Bill Payments', [
                         { id: 'settings-bill-payments-help', text: 'Where Pay Bills and Enter Expense take the money from. A bill payment or expense already saved keeps its own account.' },
-                        { name: 'Default pay-from account', id: 'settings-default-pay-from-account-help', text: 'Pay Bills opens with this account in Pay From Account and Enter Expense opens with it in Paid From, and either can still be changed for a run. A bill payment sent through the API without pay_from_account_id pays from it too. Only the accounts Pay Bills offers can be chosen: active bank and credit card accounts. With none, or with an account made inactive or deleted since, Pay From Account starts on Select..., Enter Expense keeps its own starting account, and an API payment without pay_from_account_id pays from Checking.' },
+                        { name: 'Default pay-from account', id: 'settings-default-pay-from-account-help', text: 'Pay Bills opens with this account in Pay From Account and Enter Expense opens with it in Paid From, and either can still be changed for a run. A bill payment sent through the API without pay_from_account_id pays from it too. Only the accounts Pay Bills offers can be chosen: active bank and credit card accounts. With none, or with an account made inactive or deleted since, Pay From Account starts on Select..., Enter Expense keeps its own starting account, and an API payment without pay_from_account_id pays from Checking, or is refused when Checking is inactive.' },
                         ...(Terms.isConstruction() ? [{ name: 'Hold bills for missing paperwork', id: 'settings-program-holds-help', text: 'Four facts already in the books say a Sub\'s bill should wait: the Sub\'s certificate of insurance has expired, no W-9 is on file, an earlier bill of theirs on the same job was paid and no unconditional lien waiver for it is on file, or a supplier or sub-subcontractor of theirs asked for a joint check on the job in a lien notice. Off, the bill and Pay Bills show these as a suggested hold and nothing is held. On, SlowBooks Pro puts the bill on payment hold itself, saying it did and why. Turning it on puts every open bill missing this paperwork on hold at once, and the save says how many and their total. Either way a person releases the hold as any other, and SlowBooks Pro does not put it back for the same reason. When the missing paperwork is recorded, SlowBooks Pro releases its own hold. An API token or the AI assistant can\'t release a hold SlowBooks Pro placed.' }] : []),
                     ])}</div>
                     ${SettingsPage._payFromAccountsHtml(s, accounts)}
@@ -2045,6 +2045,10 @@ const SettingsPage = {
                         operations one kind of outside service needs (a tax
                         preparer's program, one that only reads the tax
                         figures, a payroll service's, a receipt-capture
+                        program's, a job cost reporting program's, a
+                        certified payroll filing program's, an estimating
+                        program's, a progress billing program's, a field
+                        time program's, a subcontractor compliance
                         program's): it may use those
                         and nothing else, and its role and permissions are the
                         pack's own. The pack is chosen when the token is made and
@@ -4868,7 +4872,9 @@ const SettingsPage = {
             // doesn't allow this action").
             // Name is the fixed key the app looks a template up by; Type is the
             // kind of email it renders. Send Test mails the template filled with
-            // sample data to the configured From address.
+            // sample data to the configured From address. Changing a template,
+            // previewing it and Send Test are an administrator's (2.34.1): any
+            // other sign-in opens a template to read it.
             el.innerHTML = `<div class="table-container"><table>
                 <thead><tr><th scope="col">Name (fixed key)</th><th scope="col">Type (email kind)</th><th scope="col">Subject</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${templates.map(t => `<tr>
@@ -4877,7 +4883,7 @@ const SettingsPage = {
                     <td style="font-size:11px;">${escapeHtml(t.subject_template)}</td>
                     <td class="actions">
                         <button type="button" class="btn btn-sm btn-secondary" data-readonly-ok onclick="SettingsPage.editTemplate(${t.id})">Edit</button>
-                        <button type="button" class="btn btn-sm btn-secondary" data-write onclick="SettingsPage.sendTestTemplate(${t.id})" title="Send this template with sample data to your From Email address">Send Test</button>
+                        <button type="button" class="btn btn-sm btn-secondary" data-admin data-write onclick="SettingsPage.sendTestTemplate(${t.id})" title="Send this template with sample data to your From Email address">Send Test</button>
                     </td>
                 </tr>`).join('')}</tbody>
             </table></div>`;
@@ -4886,9 +4892,14 @@ const SettingsPage = {
 
     async editTemplate(id) {
         let t, invoices = [], estimates = [];
+        // the preview is an administrator's, so only one asks for a document
+        // to preview against
+        const admin = SettingsPage._isAdmin();
         try {
             t = await API.get(`/email-templates/${id}`);
-            if (t.template_type === 'invoice') {
+            if (!admin) {
+                // nothing to pick
+            } else if (t.template_type === 'invoice') {
                 // Enough to pick one to preview against; the endpoint would
                 // otherwise return up to 500, each with its lines.
                 invoices = await API.get('/invoices?is_sales_receipt=false&limit=50');
@@ -4897,7 +4908,9 @@ const SettingsPage = {
             }
         } catch (err) { toast(err.message, 'error'); return; }
         openModal('Edit Email Template', `
-            <form id="email-template-editor" onsubmit="SettingsPage.saveTemplate(event, ${id})">
+            <form id="email-template-editor" data-admin-fields onsubmit="SettingsPage.saveTemplate(event, ${id})">
+                <div class="hidden" data-admin-note style="font-size:11px; color:var(--text-muted); margin-bottom:8px;">Email templates are changed by an administrator.</div>
+                <div data-admin id="email-template-wip-note" style="font-size:11px; color:var(--text-muted); margin-bottom:8px;">Email templates are still a work in progress. Please review the preview carefully before sending.</div>
                 <div class="form-grid">
                     <div class="form-group"><label>Name (fixed template key)</label>
                         <input name="name" value="${escapeHtml(t.name)}" readonly style="background:var(--gray-100);"></div>
@@ -4908,14 +4921,14 @@ const SettingsPage = {
                     <div class="form-group full-width"><label>Body Template (HTML + Jinja2) ${SettingsPage._hintWithId(SettingsPage._templateVariablesHelp(t), 'Body Template', 'email-template-variables-help')}</label>
                         <textarea name="body_template" rows="10" aria-describedby="email-template-variables-help" style="font-family:monospace; font-size:11px;">${escapeHtml(t.body_template)}</textarea></div>
                 </div>
-                ${t.template_type === 'invoice' ? `<div style="margin-top:12px;">
+                ${admin && t.template_type === 'invoice' ? `<div style="margin-top:12px;">
                     <label>Preview against ${T('invoice')}
                         <select id="email-template-invoice">${invoices.map(inv => `<option value="${inv.id}">#${escapeHtml(inv.invoice_number)} — ${escapeHtml(inv.customer_name || '')}</option>`).join('')}</select></label>
                     <button type="button" class="btn btn-secondary" aria-describedby="email-template-preview-help" onclick="SettingsPage.previewTemplate()" ${invoices.length ? '' : 'disabled'}>Preview</button>
                     ${SettingsPage._hintWithId('Renders what you have typed, without saving or sending.', 'Preview', 'email-template-preview-help')}
                     <div id="email-template-preview"></div>
                 </div>` : ''}
-                ${t.template_type === 'estimate' ? `<div style="margin-top:12px;">
+                ${admin && t.template_type === 'estimate' ? `<div style="margin-top:12px;">
                     <label>Preview against estimate
                         <select id="email-template-estimate">${estimates.map(est => `<option value="${est.id}">#${escapeHtml(est.estimate_number)} — ${escapeHtml(est.customer_name || '')}</option>`).join('')}</select></label>
                     <button type="button" class="btn btn-secondary"${estimates.length ? ' aria-describedby="email-template-preview-help"' : ''} onclick="SettingsPage.previewTemplate()" ${estimates.length ? '' : 'disabled'}>Preview</button>
@@ -4924,7 +4937,7 @@ const SettingsPage = {
                 </div>` : ''}
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Save Template</button>
+                    <button type="submit" class="btn btn-primary" data-admin>Save Template</button>
                 </div>
             </form>`);
     },

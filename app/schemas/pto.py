@@ -53,7 +53,8 @@ class PTOAccrualResponse(BaseModel):
     balance: float = 0
     accrued_ytd: float = 0
     used_ytd: float = 0
-    dollar_balance: float = 0
+    # None for a reader without payroll access (2.34.1)
+    dollar_balance: Optional[float] = 0
     model_config = {"from_attributes": True}
 
 

@@ -1,0 +1,337 @@
+{
+  "sandbox": "construction-2026.1",
+  "as_of": "2026-12-31",
+  "about": "What a program should arrive at from the construction developer sandbox's books, as of the date above. Made-up company, owners, vendors and people. Money is in dollars, as text. Written by scripts/build_sandbox.py --kind construction; docs/sandbox.md explains it.",
+  "cases": [
+    {
+      "who": "Library addition",
+      "case": "A lump sum with a schedule of values and 10% retainage. One change order is approved and is in the contract sum; one is pending and is not.",
+      "figures": {
+        "jobs.Library addition.original_contract_sum": "240000.00",
+        "jobs.Library addition.approved_change_orders": "5500.00",
+        "jobs.Library addition.contract_sum_to_date": "245500.00",
+        "jobs.Library addition.pending_change_orders.price": "4400.00",
+        "jobs.Library addition.pending_change_orders.contract_if_all_approved": "249900.00"
+      }
+    },
+    {
+      "who": "Pay applications",
+      "case": "The first is approved and invoiced: what it completed is billed to date and its retainage is held. The second is a draft: it counts the first as previous work, bills the approved change order's line, and moves no figure of the job until it is approved.",
+      "figures": {
+        "pay_applications.application_1.net_due": "65700.00",
+        "pay_applications.application_2.previous_total": "73000.00",
+        "pay_applications.application_2.net_due": "88650.00",
+        "jobs.Library addition.billed_to_date": "73000.00",
+        "jobs.Library addition.retainage_held": "7300.00"
+      }
+    },
+    {
+      "who": "Cost to date",
+      "case": "The library addition's cost is what was billed against the subcontract and the purchase order, the bill with no commitment behind it, and the hours at each employee's own rate. A draft pay application and a pending change order add nothing.",
+      "figures": {
+        "jobs.Library addition.cost_to_date": "62312.00",
+        "jobs.Library addition.budget.revised": "180000.00",
+        "jobs.Library addition.budget.committed_open": "22000.00",
+        "jobs.Library addition.profitability.gross_profit": "10688.00"
+      }
+    },
+    {
+      "who": "Clinic remodel",
+      "case": "Cost-plus with a 10% fee and no contract sum: the owner was billed the costs and the fee on them, and paid.",
+      "figures": {
+        "jobs.Clinic remodel.cost_to_date": "7006.00",
+        "jobs.Clinic remodel.fee": "700.60",
+        "jobs.Clinic remodel.billed_to_date": "7706.60",
+        "jobs.Clinic remodel.profitability.gross_profit": "700.60"
+      }
+    },
+    {
+      "who": "Current Papers Concrete",
+      "case": "A subcontract billed in part, with 10% held from the bill until the work is accepted.",
+      "figures": {
+        "commitments.Current Papers Concrete.total": "40000.00",
+        "commitments.Current Papers Concrete.billed": "30000.00",
+        "commitments.Current Papers Concrete.remaining": "10000.00",
+        "commitments.Current Papers Concrete.retainage_held": "3000.00"
+      }
+    },
+    {
+      "who": "Placeholder Lumber Supply",
+      "case": "A purchase order billed in part: one line partly, the other not at all.",
+      "figures": {
+        "commitments.Placeholder Lumber Supply.total": "30000.00",
+        "commitments.Placeholder Lumber Supply.billed": "18000.00",
+        "commitments.Placeholder Lumber Supply.remaining": "12000.00",
+        "commitments.Placeholder Lumber Supply.retainage_held": "0.00"
+      }
+    },
+    {
+      "who": "Aging",
+      "case": "Open documents are aged by the days since their own date. The owner paid part of the first pay application's invoice; retainage is not in the receivable until it is released. The subcontractor's bill was paid less its retainage, which is not in the payable either.",
+      "figures": {
+        "receivables_aging.Made-Up Library District.over_90": "25700.00",
+        "payables_aging.Lapsed Certificate Electric.total": "12000.00",
+        "payables_aging.Placeholder Lumber Supply.total": "18000.00",
+        "retainage_payable": "3000.00"
+      }
+    },
+    {
+      "who": "Current Papers Concrete",
+      "case": "A subcontractor with a W-9 on file and a certificate of insurance good past the end of the year.",
+      "figures": {
+        "subcontractors.Current Papers Concrete.w9_on_file": true,
+        "subcontractors.Current Papers Concrete.insured_until": "2027-06-30",
+        "subcontractors.Current Papers Concrete.insurance_lapsed_by_the_years_end": false
+      }
+    },
+    {
+      "who": "Lapsed Certificate Electric",
+      "case": "A subcontractor with a W-9 on file whose certificate of insurance ran out on August 31, before its bill of November 10.",
+      "figures": {
+        "subcontractors.Lapsed Certificate Electric.w9_on_file": true,
+        "subcontractors.Lapsed Certificate Electric.insured_until": "2026-08-31",
+        "subcontractors.Lapsed Certificate Electric.insurance_lapsed_by_the_years_end": true
+      }
+    },
+    {
+      "who": "Carla Carpenter",
+      "case": "Four days on the prevailing-wage job and one on the other job in the first week, one more day on the prevailing-wage job in the second: paid the determination's wage and fringes for the first kind of hours and the employee's own rate for the other.",
+      "figures": {
+        "certified_payroll.weeks.2026-10-10.lines.Carpenter, Carla.straight_time_hours": "32.00",
+        "certified_payroll.weeks.2026-10-10.lines.Carpenter, Carla.overtime_hours": "0.00",
+        "certified_payroll.weeks.2026-10-10.lines.Carpenter, Carla.gross_on_this_project": "1920.00",
+        "certified_payroll.weeks.2026-10-10.lines.Carpenter, Carla.gross_for_all_work_in_the_pay_period": "2656.00"
+      }
+    },
+    {
+      "who": "Lars Laborer",
+      "case": "Five days on the prevailing-wage job with two hours of overtime: overtime at one and a half times the determination's wage, fringes at straight time for every hour.",
+      "figures": {
+        "certified_payroll.weeks.2026-10-10.lines.Laborer, Lars.straight_time_hours": "40.00",
+        "certified_payroll.weeks.2026-10-10.lines.Laborer, Lars.overtime_hours": "2.00",
+        "certified_payroll.weeks.2026-10-10.lines.Laborer, Lars.gross_on_this_project": "2052.00",
+        "certified_payroll.weeks.2026-10-10.lines.Laborer, Lars.gross_for_all_work_in_the_pay_period": "2052.00"
+      }
+    },
+    {
+      "who": "Placeholder Storefront Owner",
+      "case": "An estimate priced line by line from cost and markup, not accepted: it is no job, no contract and no budget yet.",
+      "figures": {
+        "estimate.status": "pending",
+        "estimate.cost": "23000.00",
+        "estimate.total": "26900.00"
+      }
+    }
+  ],
+  "expected": {
+    "jobs": {
+      "Library addition": {
+        "contract_type": "lump_sum",
+        "original_contract_sum": "240000.00",
+        "approved_change_orders": "5500.00",
+        "contract_sum_to_date": "245500.00",
+        "pending_change_orders": {
+          "count": 1,
+          "cost": "4000.00",
+          "price": "4400.00",
+          "contract_if_all_approved": "249900.00"
+        },
+        "billed_to_date": "73000.00",
+        "retainage_held": "7300.00",
+        "cost_to_date": "62312.00",
+        "fee": "0.00",
+        "budget": {
+          "original": "175000.00",
+          "approved_changes": "5000.00",
+          "revised": "180000.00",
+          "committed_open": "22000.00",
+          "actual": "62312.00"
+        },
+        "profitability": {
+          "income": "73000.00",
+          "total_costs": "62312.00",
+          "gross_profit": "10688.00"
+        }
+      },
+      "Clinic remodel": {
+        "contract_type": "cost_plus",
+        "original_contract_sum": null,
+        "approved_change_orders": "0.00",
+        "contract_sum_to_date": null,
+        "pending_change_orders": {
+          "count": 0,
+          "cost": "0.00",
+          "price": "0.00",
+          "contract_if_all_approved": null
+        },
+        "billed_to_date": "7706.60",
+        "retainage_held": "0.00",
+        "cost_to_date": "7006.00",
+        "fee": "700.60",
+        "budget": {
+          "original": "0.00",
+          "approved_changes": "0.00",
+          "revised": "0.00",
+          "committed_open": "0.00",
+          "actual": "7006.00"
+        },
+        "profitability": {
+          "income": "7706.60",
+          "total_costs": "7006.00",
+          "gross_profit": "700.60"
+        }
+      }
+    },
+    "pay_applications": {
+      "application_1": {
+        "status": "approved",
+        "date": "2026-09-30",
+        "scheduled_total": "240000.00",
+        "previous_total": "0.00",
+        "this_period_total": "73000.00",
+        "completed_to_date": "73000.00",
+        "retainage_to_date": "7300.00",
+        "retainage_this_period": "7300.00",
+        "total_earned_less_retainage": "65700.00",
+        "previous_applications": "0.00",
+        "net_due": "65700.00",
+        "balance_to_finish_total": "167000.00"
+      },
+      "application_2": {
+        "status": "draft",
+        "date": "2026-12-15",
+        "scheduled_total": "245500.00",
+        "previous_total": "73000.00",
+        "this_period_total": "98500.00",
+        "completed_to_date": "171500.00",
+        "retainage_to_date": "17150.00",
+        "retainage_this_period": "9850.00",
+        "total_earned_less_retainage": "154350.00",
+        "previous_applications": "65700.00",
+        "net_due": "88650.00",
+        "balance_to_finish_total": "74000.00"
+      }
+    },
+    "commitments": {
+      "Current Papers Concrete": {
+        "kind": "subcontract",
+        "status": "partial",
+        "total": "40000.00",
+        "billed": "30000.00",
+        "remaining": "10000.00",
+        "retainage_held": "3000.00"
+      },
+      "Placeholder Lumber Supply": {
+        "kind": "po",
+        "status": "partial",
+        "total": "30000.00",
+        "billed": "18000.00",
+        "remaining": "12000.00",
+        "retainage_held": "0.00"
+      }
+    },
+    "receivables_aging": {
+      "Made-Up Library District": {
+        "current": "0.00",
+        "over_30": "0.00",
+        "over_60": "0.00",
+        "over_90": "25700.00",
+        "total": "25700.00"
+      }
+    },
+    "payables_aging": {
+      "Lapsed Certificate Electric": {
+        "current": "0.00",
+        "over_30": "12000.00",
+        "over_60": "0.00",
+        "over_90": "0.00",
+        "total": "12000.00"
+      },
+      "Placeholder Lumber Supply": {
+        "current": "0.00",
+        "over_30": "0.00",
+        "over_60": "18000.00",
+        "over_90": "0.00",
+        "total": "18000.00"
+      }
+    },
+    "retainage_payable": "3000.00",
+    "subcontractors": {
+      "Current Papers Concrete": {
+        "w9_on_file": true,
+        "insured_until": "2027-06-30",
+        "insurance_lapsed_by_the_years_end": false
+      },
+      "Lapsed Certificate Electric": {
+        "w9_on_file": true,
+        "insured_until": "2026-08-31",
+        "insurance_lapsed_by_the_years_end": true
+      }
+    },
+    "lien_waivers_received": {
+      "Current Papers Concrete": {
+        "kind": "conditional_progress",
+        "amount": "27000.00",
+        "through": "2026-09-30",
+        "received": "2026-10-08"
+      }
+    },
+    "certified_payroll": {
+      "pay_period": {
+        "start": "2026-10-04",
+        "end": "2026-10-17"
+      },
+      "weeks": {
+        "2026-10-10": {
+          "payroll_number": 2,
+          "lines": {
+            "Carpenter, Carla": {
+              "classification": "Carpenter",
+              "straight_time_hours": "32.00",
+              "overtime_hours": "0.00",
+              "straight_time_rate": "45.00",
+              "overtime_rate": "67.50",
+              "cash_fringe_an_hour": "15.00",
+              "gross_on_this_project": "1920.00",
+              "gross_for_all_work_in_the_pay_period": "2656.00"
+            },
+            "Laborer, Lars": {
+              "classification": "Laborer",
+              "straight_time_hours": "40.00",
+              "overtime_hours": "2.00",
+              "straight_time_rate": "36.00",
+              "overtime_rate": "54.00",
+              "cash_fringe_an_hour": "12.00",
+              "gross_on_this_project": "2052.00",
+              "gross_for_all_work_in_the_pay_period": "2052.00"
+            }
+          },
+          "total_gross_on_this_project": "3972.00"
+        },
+        "2026-10-17": {
+          "payroll_number": 3,
+          "lines": {
+            "Carpenter, Carla": {
+              "classification": "Carpenter",
+              "straight_time_hours": "8.00",
+              "overtime_hours": "0.00",
+              "straight_time_rate": "45.00",
+              "overtime_rate": "67.50",
+              "cash_fringe_an_hour": "15.00",
+              "gross_on_this_project": "480.00",
+              "gross_for_all_work_in_the_pay_period": "2656.00"
+            }
+          },
+          "total_gross_on_this_project": "480.00"
+        }
+      }
+    },
+    "estimate": {
+      "customer": "Placeholder Storefront Owner",
+      "status": "pending",
+      "cost": "23000.00",
+      "total": "26900.00"
+    }
+  },
+  "differences": []
+}

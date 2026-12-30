@@ -179,6 +179,11 @@ def generate_form_940(
     it (null, "0.00" and "0" when the state has none that year, #810), and
     `total_futa_tax_after_adjustments` is line 12.
 
+    `box_2` is line 8: line 7 (`box_1`) times 0.006, rounded once (#1925).
+    `futa_tax_accrued` is what the year's paychecks and opening balances
+    accrued, each paycheck's tax rounded to the cent, which is the sum the
+    books' FUTA payable account has; it can be a few cents from line 8.
+
     `line_4_exempt_payments`, `line_5_over_wage_base` and `line_6_subtotal`
     are lines 4, 5 and 6; `exempt_payments` is lines 4 and 5 together.
     `line_4_boxes` lists the boxes to check, 4a to 4e, each with its amount
@@ -187,12 +192,13 @@ def generate_form_940(
     exempt pay in it cannot be told apart."""
     # Thin wrapper over compute_940 — the same service the /pdf endpoint uses.
     # It applies the $7,000 per-employee FUTA wage base across the year's pay
-    # stubs in a single pass and reports the actual withheld FUTA tax.
+    # stubs in a single pass; line 8 is line 7 times 0.006 (#1925).
     data = compute_940(db, year)
     company = employer_block(db)
     form_940_data = {
         "box_1": str(data["futa_taxable_wages"]),  # Wages subject to FUTA
         "box_2": str(data["total_futa_tax"]),  # FUTA tax for the year
+        "futa_tax_accrued": str(data["futa_tax_accrued"]),
         "total_payments": str(data["total_payments"]),
         "exempt_payments": str(data["exempt_payments"]),
         "line_4_exempt_payments": str(data["line_4_exempt_payments"]),

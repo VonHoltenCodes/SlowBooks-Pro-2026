@@ -265,10 +265,17 @@ def test_every_stored_figure_is_brought_to_its_definition_once(url):
         assert _figures(engine, CreditMemo, ids.memo) == (0, 50, "issued")
         assert _figures(engine, VendorCredit, ids.vendor_credit) == (0, 50, "issued")
         assert _figures(engine, Account, ids.bank) == (240,)
-        assert _figures(engine, Item, ids.item) == (4,)
+        # its count stays: what its movements do not come to is a starting
+        # quantity from before 2.27.0, recorded as a movement (2.34.1)
+        assert _figures(engine, Item, ids.item) == (9,)
         assert _figures(engine, Item, ids.note) == (7,)
-        # the ledger, the payments and the movements, in both periods
-        assert _rows(engine, *RECORD) == before
+        # the ledger, the payments and the movements, in both periods; the
+        # one movement more is the starting quantity's, with no entry (2.34.1)
+        after = _rows(engine, *RECORD)
+        added = after["inventory_movements"].pop()
+        assert after == before
+        assert (added.item_id, added.quantity, added.balance_qty) == (ids.item, 5, 9)
+        assert (added.source_type, added.transaction_id) == ("starting_quantity", None)
 
         # once: a second start and a second server write nothing
         tables = [m for m in stored_figures.FIGURES] + [AuditLog, Settings]
@@ -346,7 +353,13 @@ def test_what_moved_is_in_the_audit_log_and_on_books_check(url):
         with new_session() as db:
             rows = db.query(AuditLog).filter(AuditLog.source.like("update:%")).all()
             assert {r.source for r in rows} == {f"update:{__version__}"}
-            assert {(r.username, r.action) for r in rows} == {("system", "UPDATE")}
+            # the one INSERT is the starting quantity's stock movement (2.34.1)
+            recorded = [r for r in rows if r.action == "INSERT"]
+            rows = [r for r in rows if r.action == "UPDATE"]
+            assert {r.username for r in rows + recorded} == {"system"}
+            assert [(r.table_name, r.new_values["item_id"]) for r in recorded] == [
+                ("inventory_movements", ids.item)
+            ]
             said = {(r.table_name, r.record_id): r for r in rows}
             row = said[("invoices", ids.closed.unpaid)]
             assert row.changed_fields == ["amount_paid", "balance_due", "status"]
@@ -360,11 +373,8 @@ def test_what_moved_is_in_the_audit_log_and_on_books_check(url):
                 "balance_due": "100.00",
                 "status": "sent",
             }
-            row = said[("items", ids.item)]
-            assert (row.old_values, row.new_values) == (
-                {"quantity_on_hand": "9.0000"},
-                {"quantity_on_hand": "4.0000"},
-            )
+            assert ("items", ids.item) not in said, "its count did not move"
+            assert recorded[0].new_values["quantity"] == "5.0000"
             assert said[("accounts", ids.bank)].new_values == {"balance": "240.00"}
             assert ("items", ids.note) not in said
             assert ("invoices", ids.open.draft) not in said
@@ -384,7 +394,10 @@ def test_what_moved_is_in_the_audit_log_and_on_books_check(url):
                 assert checks[key]["status"] == "pass", key
             unpaid = checks["update_paid_without_payment"]
             others = checks["update_corrected"]
-            assert "enter it with Adjust Quantity" in others["sentence"]
+            assert "Adjust Quantity" not in others["sentence"]
+            assert "1 item had a starting quantity" in (
+                checks["update_starting_quantities"]["sentence"]
+            )
             assert unpaid["ok"] and others["ok"], "done, so not a difference"
             assert {(d["type"], d["number"]) for d in unpaid["documents"]} == {
                 (kind, f"{when}-{number}")
@@ -404,7 +417,6 @@ def test_what_moved_is_in_the_audit_log_and_on_books_check(url):
                 ("credit_memo", "CM-1"),
                 ("vendor_credit", "VC-1"),
                 ("account", "1000 Checking"),
-                ("item", "Post cap"),
             }
             assert len(said) == len(unpaid["documents"]) + len(others["documents"])
             # a report as of a day before the update does not speak of it
@@ -550,6 +562,9 @@ def test_the_app_says_so_once_and_keeps_the_list(client, off_by):
         "changed": 33,
         "paid_with_nothing_behind": 30,
         "items": 0,
+        "starting_quantities": 0,
+        "counts_put_back": 0,
+        "about_items": [],
         "notice": True,
     }
     unpaid = client.get(f"{UPDATE}/changes?paid_with_nothing_behind=true").json()
@@ -598,6 +613,9 @@ def test_the_app_says_nothing_when_nothing_moved(client, db_session, off_by):
         "changed": 0,
         "paid_with_nothing_behind": 0,
         "items": 0,
+        "starting_quantities": 0,
+        "counts_put_back": 0,
+        "about_items": [],
         "notice": False,
     }
     assert client.get(UPDATE).json() == nothing  # it has not run

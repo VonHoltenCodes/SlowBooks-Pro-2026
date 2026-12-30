@@ -5,8 +5,10 @@
 SlowBooks Pro has a local REST API, described in full at `/openapi.json` and
 `/docs` on your own copy. An **API pack** is the part of it one kind of
 outside service needs, listed together: the operations a tax preparer's
-program calls, a payroll service's, or a receipt-capture program's, in the
-order the job uses them.
+program calls, a payroll service's, a receipt-capture program's, a job cost
+reporting program's, a certified payroll filing program's, an estimating
+program's, a progress billing program's, a field time program's, or a
+subcontractor compliance program's, in the order the job uses them.
 
 A pack is for a program that works **from outside the app**, signing in with
 an API token. A token's role and permissions, set under Settings → Users and
@@ -93,6 +95,12 @@ with the company's name, the token's name, its role and its pack.
 | [Read-only tax preparation](#read-only-tax-preparation) | 1 | 77 (77 read, 0 write) | **Read-only** token with **Can read tax forms** |
 | [Payroll servicer](#payroll-servicer) | 1 | 77 (50 read, 27 write) | **Bookkeeper** token with **Can run payroll** |
 | [Receipt capture](#receipt-capture) | 1 | 21 (16 read, 5 write) | **Bookkeeper** token |
+| [Job cost reporting](#job-cost-reporting) | 1 | 50 (50 read, 0 write) | **Read-only** token |
+| [Certified payroll filing](#certified-payroll-filing) | 1 | 11 (11 read, 0 write) | **Bookkeeper** token with **Can run payroll** |
+| [Estimating hand-off](#estimating-hand-off) | 1 | 21 (17 read, 4 write) | **Bookkeeper** token |
+| [Progress billing and change orders](#progress-billing-and-change-orders) | 1 | 36 (27 read, 9 write) | **Bookkeeper** token |
+| [Field time](#field-time) | 1 | 10 (8 read, 2 write) | **Bookkeeper** token |
+| [Subcontractor compliance](#subcontractor-compliance) | 1 | 14 (10 read, 4 write) | **Bookkeeper** token |
 
 ## Tax preparation
 
@@ -451,7 +459,7 @@ Kinds of earnings, benefits and who is enrolled in them, and garnishments.
 
 ### Hours
 
-Time entries: list, add, change, and the totals for a period.
+Time entries: list, add, change, and the totals for a period. An approved entry takes no change (409) until a person rejects it in the app; a field sent back as it stands is no change.
 
 | | Operation |
 |---|---|
@@ -597,3 +605,399 @@ The bank and card register, to see whether a receipt's payment is already record
 - CSV and bank imports, and matching a bank-feed line to what is in the books.
 - Bills, credit-card charges, refunds and vendor credits.
 - Payroll, tax forms and the rest of the books.
+
+## Job cost reporting
+
+Pack `job-cost-reporting`, version 1. For a program that reports on a contractor's jobs from outside: an owner's dashboard, or the work-in-progress schedule a surety, a lender or an outside accountant asks for. It reads each job's contract, budget, committed cost, cost to date and billing as totals, not line by line, and changes nothing. Several of the reports are for a company whose type is Construction; any other company is told so.
+
+**The token:** a **Read-only** token.
+
+### Start
+
+Who the token is, which version of the app answered, and what this pack holds.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/whoami` |
+| Read | `GET /api/system` |
+| Read | `GET /api/packs` |
+| Read | `GET /api/packs/{key}` |
+
+### Jobs and cost codes
+
+Every job with its customer and status, one job with its figures, its contract and schedule of values, and the cost codes and cost types the figures are kept by.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/jobs` |
+| Read | `GET /api/jobs/{job_id}` |
+| Read | `GET /api/jobs/{job_id}/contract` |
+| Read | `GET /api/cost-codes` |
+| Read | `GET /api/cost-codes/tree` |
+| Read | `GET /api/cost-types` |
+
+### Budget and cost
+
+A job's budget and its cost by cost code, as CSV or PDF files, and across jobs: budget against actual, profitability with each job's unbilled costs as one figure, and cost by vendor. The profitability reads end with a No job row: the income and costs tagged to no job, in total, so their totals are the company's.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/jobs/{job_id}/budgets` |
+| Read | `GET /api/jobs/{job_id}/cost-tree/csv` |
+| Read | `GET /api/jobs/{job_id}/cost-tree/pdf` |
+| Read | `GET /api/jobs/budget-vs-actual` |
+| Read | `GET /api/reports/job-budget-vs-actual/csv` |
+| Read | `GET /api/reports/job-budget-vs-actual/pdf` |
+| Read | `GET /api/jobs/profitability` |
+| Read | `GET /api/reports/job-profitability` |
+| Read | `GET /api/reports/job-profitability/csv` |
+| Read | `GET /api/reports/job-profitability/pdf` |
+| Read | `GET /api/reports/job-cost-by-vendor` |
+| Read | `GET /api/reports/job-cost-by-vendor/csv` |
+| Read | `GET /api/reports/job-cost-by-vendor/pdf` |
+
+### Work in progress and the forecast
+
+The work-in-progress schedule with its over and under billing, and what each job still has to spend.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/reports/wip-schedule` |
+| Read | `GET /api/reports/wip-schedule/csv` |
+| Read | `GET /api/reports/wip-schedule/pdf` |
+| Read | `GET /api/reports/cost-to-complete` |
+| Read | `GET /api/reports/cost-to-complete/csv` |
+| Read | `GET /api/reports/cost-to-complete/pdf` |
+| Read | `GET /api/jobs/{job_id}/cost-to-complete-forecast` |
+| Read | `GET /api/reports/cost-to-complete-forecast` |
+| Read | `GET /api/reports/cost-to-complete-forecast/csv` |
+| Read | `GET /api/reports/cost-to-complete-forecast/pdf` |
+
+### Commitments and change orders
+
+What has been bought out against the budget, each commitment with what is billed and what remains, and the change orders, approved and still waiting.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/jobs/{job_id}/buyout` |
+| Read | `GET /api/reports/buyout` |
+| Read | `GET /api/reports/buyout/csv` |
+| Read | `GET /api/reports/buyout/pdf` |
+| Read | `GET /api/reports/commitment-status` |
+| Read | `GET /api/reports/commitment-status/csv` |
+| Read | `GET /api/reports/commitment-status/pdf` |
+| Read | `GET /api/reports/change-order-log` |
+| Read | `GET /api/reports/change-order-log/csv` |
+| Read | `GET /api/reports/change-order-log/pdf` |
+| Read | `GET /api/reports/pending-change-order-log` |
+| Read | `GET /api/reports/pending-change-order-log/csv` |
+| Read | `GET /api/reports/pending-change-order-log/pdf` |
+
+### Retainage and equipment
+
+Retainage held, and what each piece of equipment earned against what it cost, one row for each.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/reports/retainage` |
+| Read | `GET /api/reports/retainage/csv` |
+| Read | `GET /api/reports/retainage/pdf` |
+| Read | `GET /api/reports/equipment-earnings` |
+
+### Not in the job cost reporting pack
+
+- Any change to the books, the work-in-progress adjusting entry included: an accountant posts that in the app.
+- Job cost entries, a job's transactions and the cost detail line by line: the pack gives cost by job, cost code, cost type and vendor.
+- The unbilled costs one by one, and the equipment report's detail and files, which list its job cost entries.
+- Profit and loss by job, which is the company's whole income statement account by account.
+- Employees, time entries and payroll.
+- Invoices, bills, purchase orders and change orders as records: the reports carry their figures.
+
+## Certified payroll filing
+
+Pack `certified-payroll-filing`, version 1. For a program that files certified payroll from outside, such as a prevailing-wage reporting portal: it finds the jobs marked for certified payroll and reads each week's report. The report names every employee on the job with the hours, the rate and the pay of the week, as the filing does. It changes nothing in the books.
+
+**The token:** a **Bookkeeper** token with **Can run payroll**.
+
+### Start
+
+Who the token is, which version of the app answered, and what this pack holds.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/whoami` |
+| Read | `GET /api/system` |
+| Read | `GET /api/packs` |
+| Read | `GET /api/packs/{key}` |
+
+### Covered jobs
+
+The jobs marked for certified payroll with their project details, one job with its weeks, and the wage determinations that govern them. The read of one job answers for a job that is not marked too, with its name, site and number and no money.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/union/certified/jobs` |
+| Read | `GET /api/union/certified/jobs/{job_id}` |
+| Read | `GET /api/union/certified/determinations` |
+
+### The weekly report
+
+One job's report for one week, read from the processed pay runs, as figures and as CSV or PDF files. A Social Security number is given as its last four digits. A program's download saves nothing: the week is not saved or marked as printed. The plan credits read gives what the company pays per hour toward benefit plans for every employee who has a credit, not only those on a covered job.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/union/certified/report` |
+| Read | `GET /api/union/certified/report/csv` |
+| Read | `GET /api/union/certified/report/pdf` |
+| Read | `GET /api/union/certified/plan-credits` |
+
+### Not in the certified payroll filing pack
+
+- The company's jobs with their contract amounts, costs and profit.
+- Marking a job for certified payroll, and setting a classification or a benefit plan credit.
+- The week's Statement of Compliance and who signs it: a person signs it in the app, and the report carries what was saved.
+- Employee records, time entries, pay runs and pay stubs: a program that runs payroll takes the Payroll servicer pack.
+
+## Estimating hand-off
+
+Pack `estimating-hand-off`, version 1. For a takeoff or estimating program: it looks up the customer, the job, the cost codes and the items a bid is priced against, adds a customer or a job the books do not have yet, and puts the finished estimate in the books with its file. A revised price arrives as a new estimate; a person accepts one in the app.
+
+**The token:** a **Bookkeeper** token.
+
+### Start
+
+Who the token is, which version of the app answered, and what this pack holds.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/whoami` |
+| Read | `GET /api/system` |
+| Read | `GET /api/packs` |
+| Read | `GET /api/packs/{key}` |
+
+### Customers and jobs
+
+List customers and jobs, read one customer, check a customer's name for a duplicate, and add a customer or a job the books do not have. The customer reads carry the balance, the credit limit and the tax ID, and the job list the contract amount. Adding a customer can also set a credit limit, a tax exemption, a parent customer to bill with and a Stripe customer id; adding a job can also set a contract amount, a status, awarded or closed included, and a tax exemption.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/customers` |
+| Read | `GET /api/customers/check-duplicate` |
+| Read | `GET /api/customers/{customer_id}` |
+| **Write** | `POST /api/customers` |
+| Read | `GET /api/jobs` |
+| **Write** | `POST /api/jobs` |
+
+### Cost codes and items
+
+The cost codes, cost types and trade packages an estimate's lines are coded to, and the items with their prices and costs.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/cost-codes` |
+| Read | `GET /api/cost-codes/tree` |
+| Read | `GET /api/cost-types` |
+| Read | `GET /api/trade-packages` |
+| Read | `GET /api/items` |
+| Read | `GET /api/items/{item_id}` |
+
+### Estimates
+
+List and read estimates, read one as a PDF, upload a file to hold until the estimate is saved, and create an estimate with its lines and that file. A file no estimate names cannot be taken back through the pack: it goes on no record, no other sign-in or token can use it, it cannot be used after 24 hours, and the next upload after that deletes it.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/estimates` |
+| Read | `GET /api/estimates/{estimate_id}` |
+| Read | `GET /api/estimates/{estimate_id}/pdf` |
+| **Write** | `POST /api/attachments/pending` |
+| **Write** | `POST /api/estimates` |
+
+### Not in the estimating hand-off pack
+
+- Changing an estimate: the same operation can accept it. A person voids the one a new estimate replaces.
+- Accepting an estimate, turning it into an invoice, marking it lost, voiding it or emailing it.
+- Changing or deleting a customer, a job, a cost code or an item.
+- A job's cost, profit, budget, contract terms and schedule of values. The contract amount is the exception: the job list gives it and adding a job can set it.
+- Any limit on what a new customer or job is saved with, the credit limit, contract amount, status and tax exemption included: a pack limits which operations a program calls, not what it sends.
+- Deleting a file it uploaded by mistake.
+- Invoices, bills, banking, payroll and the rest of the books.
+
+## Progress billing and change orders
+
+Pack `progress-billing`, version 1. For the contractor's own project management program: it reads a job's contract and schedule of values, prices change orders and sends them for an answer, and fills in the month's pay application. A person approves both in the app: approving a change order moves the contract, and approving a pay application makes the invoice. The reads carry the contractor's cost, markup and margin, and every customer and purchase order, so it is not for a program an owner signs in to.
+
+**The token:** a **Bookkeeper** token.
+
+### Start
+
+Who the token is, which version of the app answered, and what this pack holds.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/whoami` |
+| Read | `GET /api/system` |
+| Read | `GET /api/packs` |
+| Read | `GET /api/packs/{key}` |
+
+### The job and its contract
+
+Customers and jobs, a job's contract with its schedule of values and the deposits its owner paid, the cost codes and cost types a change is priced by, and the purchase orders and subcontracts a sub's change order is written against.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/customers` |
+| Read | `GET /api/customers/{customer_id}` |
+| Read | `GET /api/jobs` |
+| Read | `GET /api/jobs/{job_id}` |
+| Read | `GET /api/jobs/{job_id}/contract` |
+| Read | `GET /api/jobs/{job_id}/deposits` |
+| Read | `GET /api/cost-codes` |
+| Read | `GET /api/cost-types` |
+| Read | `GET /api/purchase-orders` |
+| Read | `GET /api/purchase-orders/{po_id}` |
+
+### Change orders
+
+List, read and print change orders and total the ones still waiting; create one, change it, submit it, revise a potential one and withdraw one the owner has not answered. Change, revise and withdraw also work on a change order a person already submitted, until it is approved or rejected: a changed one stays submitted with its new price, and a revised one is replaced by a new draft.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/change-orders` |
+| Read | `GET /api/change-orders/pending-summary` |
+| Read | `GET /api/change-orders/{co_id}` |
+| Read | `GET /api/change-orders/{co_id}/pdf` |
+| **Write** | `POST /api/change-orders` |
+| **Write** | `PUT /api/change-orders/{co_id}` |
+| **Write** | `POST /api/change-orders/{co_id}/submit` |
+| **Write** | `POST /api/change-orders/{co_id}/revise` |
+| **Write** | `POST /api/change-orders/{co_id}/withdraw` |
+
+### Pay applications
+
+List, read and print pay applications and the payments received on one; create one, fill in the period's work and stored materials, take in new schedule of values lines, and submit it. Changing one can also set the retainage percent, a retainage release, the sales tax, the deposit applied and the lien waiver status. Changing one also works on an application a person already submitted, until it is approved: it stays submitted with the new figures. Taking in lines changes a draft only. Making an application on a job whose contract sum has no type saved records the contract as a lump sum, with its original amount.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/pay-applications` |
+| Read | `GET /api/pay-applications/{app_id}` |
+| Read | `GET /api/pay-applications/{app_id}/pdf` |
+| Read | `GET /api/pay-applications/{app_id}/payments` |
+| **Write** | `POST /api/pay-applications` |
+| **Write** | `PUT /api/pay-applications/{app_id}` |
+| **Write** | `POST /api/pay-applications/{app_id}/refresh-lines` |
+| **Write** | `POST /api/pay-applications/{app_id}/submit` |
+
+### Retainage and lien waivers
+
+The retainage held on each job, and the lien waivers given to the owner, to list and to print.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/reports/retainage` |
+| Read | `GET /api/reports/retainage/csv` |
+| Read | `GET /api/reports/retainage/pdf` |
+| Read | `GET /api/lien-waivers` |
+| Read | `GET /api/lien-waivers/{waiver_id}/pdf` |
+
+### Not in the progress billing and change orders pack
+
+- Approving, rejecting or voiding a change order, and making one from a potential change order.
+- Approving, voiding or deleting a pay application.
+- Making a lien waiver: it gives up a right, so a person makes it.
+- Changing a job, its contract, its schedule of values, its deposits or a purchase order.
+- Recording a payment, and invoices, bills, banking, payroll and the rest of the books.
+
+## Field time
+
+Pack `field-time`, version 1. For a time clock or crew app: it sends each worker's hours to the books, coded to a job and a cost code, and submits them. A person approves the hours in the app and posts them to the job.
+
+**The token:** a **Bookkeeper** token.
+
+### Start
+
+Who the token is, which version of the app answered, and what this pack holds.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/whoami` |
+| Read | `GET /api/system` |
+| Read | `GET /api/packs` |
+| Read | `GET /api/packs/{key}` |
+
+### Who and what the hours are for
+
+The employees, the jobs and the cost codes. The employee list gives names, email, work state, hire date and how each is paid (hourly or salary), with the pay rate, tax elections and home address blank. The job list gives every job with its contract amount.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/employees` |
+| Read | `GET /api/jobs` |
+| Read | `GET /api/cost-codes` |
+
+### Time entries
+
+List the hours, every employee's, with their notes; send new ones; and submit them for approval. Send an Idempotency-Key with each new entry, and an entry sent again after a dropped connection is saved once. The hours are saved as sent, for any day and any employee, and wait as a draft. For an employee on a union sheet with an overtime rule, a new entry splits that week's hours again into regular and overtime, approved ones included. Submitting works on an entry whatever its status, apart from time an employee entered in the portal: one a person approved or rejected goes back to waiting for approval.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/time-entries` |
+| **Write** | `POST /api/time-entries` |
+| **Write** | `POST /api/time-entries/{entry_id}/submit` |
+
+### Not in the field time pack
+
+- Approving, rejecting or deleting hours, and posting them to a job.
+- Changing an entry: the same operation changes hours a person already approved, and leaves them approved. A person corrects an entry in the app.
+- Pay rates, pay runs, time off and the rest of payroll.
+- Adding or changing an employee, a job or a cost code.
+- Invoices, bills, banking and the rest of the books.
+
+## Subcontractor compliance
+
+Pack `subcontractor-compliance`, version 1. For a tracker that collects subcontractors' certificates of insurance, W-9s and lien waivers: it reads what is on file and what is missing, and records what came in. Where the company lets SlowBooks Pro hold bills for missing paperwork, recording a paper lifts the hold SlowBooks Pro placed for it, so the bill can be paid. A hold a person placed stays until a person releases it.
+
+**The token:** a **Bookkeeper** token.
+
+### Start
+
+Who the token is, which version of the app answered, and what this pack holds.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/whoami` |
+| Read | `GET /api/system` |
+| Read | `GET /api/packs` |
+| Read | `GET /api/packs/{key}` |
+
+### Paperwork on file
+
+Every vendor's name, W-9, trade license and certificate of insurance, and no tax ID, address or balance; change those facts for one vendor; and the Compliance report, for a company whose type is Construction, which lists what is missing or running out, with the number and total of each paid bill whose waiver status is not settled. The report goes by the status on the bill itself, so a bill stays on it after a waiver is recorded, until a person changes that status. An expired date or a W-9 taken off holds that vendor's open bills where the company allows it, and a current one lifts that hold.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/vendors/compliance` |
+| Read | `GET /api/vendors/{vendor_id}/compliance` |
+| **Write** | `PATCH /api/vendors/{vendor_id}/compliance` |
+| Read | `GET /api/reports/compliance` |
+
+### Lien waivers and notices received
+
+The jobs, with their contract amounts; the lien waivers and lien notices received; upload the signed paper, then record the waiver or notice with it. An unconditional waiver lifts the hold SlowBooks Pro placed for want of it. A waiver that names no bill covers the job's paid bills up to its through date, or all of them when it is final. A notice that asks for a joint check can hold that subcontractor's bills on the job. A file nothing names cannot be used after 24 hours, and the next upload after that deletes it.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/jobs` |
+| Read | `GET /api/incoming-lien-waivers` |
+| Read | `GET /api/lien-notices` |
+| **Write** | `POST /api/attachments/pending` |
+| **Write** | `POST /api/incoming-lien-waivers` |
+| **Write** | `POST /api/lien-notices` |
+
+### Not in the subcontractor compliance pack
+
+- Releasing a hold, placing one, and paying a bill.
+- Applying the program's holds to every bill: the same operation also lifts holds.
+- The vendor's own record, with its tax ID, address and balance, and adding a vendor or marking one a subcontractor.
+- Changing or deleting a waiver or a notice, and reading or deleting a file.
+- Bills and purchase orders, the lien waivers given to an owner, banking, payroll and the rest of the books.

@@ -1,4 +1,18 @@
 {
+  "2.34.1": {
+    "title": "Item counts put back after the update to 2.34.0, two security fixes, and six construction API packs",
+    "items": [
+      "Make a backup before you update: a company file 2.34.1 has opened does not open in 2.34.0 again.",
+      "If the update to 2.34.0 lowered an item's quantity on hand, 2.34.1 puts it back the first time it opens your books. There is nothing to enter, and Books Check says how many were put back.",
+      "Security: email templates are changed by an administrator only. Email templates are still a work in progress: please review the preview carefully before sending.",
+      "Security: job costing no longer shows an employee's hourly rate to a sign-in that cannot run payroll. On a T&M field ticket, a bookkeeper types the bill rate for an employee's labor. The Time Off page shows a bank's dollar value to an administrator only.",
+      "Six API packs for the programs a contractor works with, such as a time clock or an estimating program.",
+      "Income by Customer and Sales by Item can show a column for each period.",
+      "Make Deposits sorts by its headings, and the Invoices list has From and To dates.",
+      "The Chart of Accounts lists each account a step in under its heading.",
+      "Form 940 line 8 is line 7 times 0.006, as the form figures it."
+    ]
+  },
   "2.34.0": {
     "title": "One balance wherever you read it, draft invoices, Stripe Invoicing with Stripe Tax, refunds and returned checks, a Sales Tax page, Form 1099-MISC, employee timesheets, real estate, and a LedgerSync bank feed with bank statements and check images",
     "items": [

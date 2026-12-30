@@ -54,26 +54,9 @@ UPLOAD = "a file"  # the logo picker sends the image itself, not JSON
 
 # Settings: what a bookkeeper keeps, and the answer it gets.
 SETTINGS_KEPT = {
-    "Email Templates › Send Test": [
-        ("POST", "/api/email-templates/{template}/send-test", None, 200)
-    ],
+    # a bookkeeper opens a template to read it; changing one, previewing
+    # what was typed and Send Test are an administrator's (2.34.1)
     "Email Templates › Edit": [("GET", "/api/email-templates/{template}", None, 200)],
-    "Edit Email Template › Preview": [
-        (
-            "POST",
-            "/api/email-templates/preview",
-            {"invoice_id": "{invoice}", "subject_template": "Hi", "body_template": "x"},
-            200,
-        )
-    ],
-    "Edit Email Template › Save Template": [
-        (
-            "PUT",
-            "/api/email-templates/{template}",
-            {"subject_template": "Invoice", "body_template": "<p>Hello</p>"},
-            200,
-        )
-    ],
     "Edit Email Template › Cancel": [],
     # the way to the Automatic Emails page (#1680): a bookkeeper reads what
     # goes out there; pausing a kind stays the administrator's
@@ -218,11 +201,6 @@ SETTINGS_KEPT_PARTS = {
     "Equipment › #new-eq-code": "Equipment › Add Equipment",
     "Equipment › #new-eq-name": "Equipment › Add Equipment",
     "Equipment › #new-eq-rate": "Equipment › Add Equipment",
-    "Edit Email Template › name": "Edit Email Template › Save Template",
-    "Edit Email Template › template_type": "Edit Email Template › Save Template",
-    "Edit Email Template › subject_template": "Edit Email Template › Save Template",
-    "Edit Email Template › body_template": "Edit Email Template › Save Template",
-    "Edit Email Template › #email-template-invoice": "Edit Email Template › Preview",
 }
 
 # Settings: what is taken from a bookkeeper. Every named field of the form
@@ -310,6 +288,22 @@ SETTINGS_TAKEN = {
         "/api/analytics/ai-config",
         {"provider": "anthropic", "api_key": ""},
     ),
+    # the email templates are company settings too (2.34.1)
+    "Email Templates › Send Test": (
+        "POST",
+        "/api/email-templates/{template}/send-test",
+        None,
+    ),
+    "Edit Email Template › Preview": (
+        "POST",
+        "/api/email-templates/preview",
+        {"invoice_id": "{invoice}", "subject_template": "Hi", "body_template": "x"},
+    ),
+    "Edit Email Template › Save Template": (
+        "PUT",
+        "/api/email-templates/{template}",
+        {"subject_template": "Invoice", "body_template": "<p>Hello</p>"},
+    ),
     # the saved invoice messages (#392) are company settings by another name
     "Invoice Messages › + Add Message": (
         "POST",
@@ -387,6 +381,11 @@ SETTINGS_TAKEN_FROM_A_SIGN_IN = {
     ),
 }
 SETTINGS_TAKEN_PARTS = {
+    "Edit Email Template › name": "Edit Email Template › Save Template",
+    "Edit Email Template › template_type": "Edit Email Template › Save Template",
+    "Edit Email Template › subject_template": "Edit Email Template › Save Template",
+    "Edit Email Template › body_template": "Edit Email Template › Save Template",
+    "Edit Email Template › #email-template-invoice": "Edit Email Template › Preview",
     "Backup / Restore › #backup-at-close-keep": (
         "Backup / Restore › Save automatic backups"
     ),
@@ -477,6 +476,12 @@ COMPANIES_TAKEN = {
     "Try a sample company": ("POST", "/api/companies/sample", None),
     # and so is a developer sandbox (#1792)
     "Make a developer sandbox": ("POST", "/api/companies/sandbox", None),
+    # the construction one too (#1897)
+    "Make a construction sandbox": (
+        "POST",
+        "/api/companies/sandbox",
+        {"kind": "construction"},
+    ),
     # applying an accountant's changes posts to the books (#346): an administrator's
     "Apply accountant's changes…": (
         "POST",

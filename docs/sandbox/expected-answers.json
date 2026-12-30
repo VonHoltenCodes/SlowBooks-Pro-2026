@@ -60,10 +60,11 @@
     },
     {
       "who": "Form 940",
-      "case": "Four employees over the $7,000 wage base and one under it.",
+      "case": "Four employees over the $7,000 wage base and one under it. Line 8 is line 7 times 0.006, rounded once. The paychecks accrued a few cents more, each one's tax being rounded to the cent, and FUTA payable has what they accrued.",
       "figures": {
         "form_940.futa_taxable_wages": "33899.50",
-        "form_940.total_futa_tax": "203.43"
+        "form_940.total_futa_tax": "203.40",
+        "form_940.futa_tax_accrued": "203.43"
       }
     },
     {
@@ -267,7 +268,8 @@
       "line_5_over_wage_base": "343417.38",
       "line_6_subtotal": "358717.38",
       "futa_taxable_wages": "33899.50",
-      "total_futa_tax": "203.43"
+      "total_futa_tax": "203.40",
+      "futa_tax_accrued": "203.43"
     },
     "w2": {
       "Olive Overbase": {

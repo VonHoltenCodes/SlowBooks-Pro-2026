@@ -803,3 +803,16 @@ def test_a_statement_that_writes_is_never_pointed_at_the_reading(db_session):
     written = [s for s in seen if s.lstrip().upper().startswith("UPDATE")]
     assert written and all("transaction_lines" in s for s in written)
     assert not any("sbp_cash" in s for s in written)
+
+
+def test_the_reading_has_every_column_of_the_ledger():
+    """A statement on the cash basis reads the reading wherever it names
+    transaction_lines, so the reading carries every column the table does,
+    in the table's order. A column added to the table and not to the reading
+    stops every cash report with "no such column" (#1908 found it)."""
+    from app.db_definitions import cash_ledger
+    from app.models.transactions import TransactionLine
+
+    assert [c.name for c in cash_ledger.columns] == [
+        c.name for c in TransactionLine.__table__.columns
+    ]

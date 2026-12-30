@@ -16,8 +16,10 @@ questions about it to its author.
 | [slowbooks-tax-forms](https://github.com/BonPetiteApps/slowbooks-tax-forms) | Transfers SlowBooks Pro's figures onto the IRS's own forms, for you to check, sign and file: 941, 940 and 8825. Also fills-in W-2s and 1099s (NEC and MISC): the file to upload to the SSA or the IRS, and Employee or Vendor copies. Takes a **Read-only tax preparation** token | Bon Petite Apps ([@mseanbonner](https://github.com/mseanbonner)) | 2.34.0 |
 
 Building one? [API packs](api-packs.md) lists the operations a tax preparer's
-program, a payroll service's program or a receipt-capture program needs, and
-the token each takes. An administrator can limit a token to one pack. A tool
+program, a payroll service's program, a receipt-capture program, a job cost
+reporting program, a certified payroll filing program, an estimating program, a
+progress billing program, a field time program or a subcontractor compliance
+program needs, and the token each takes. An administrator can limit a token to one pack. A tool
 that fills in tax forms and posts nothing takes **Read-only tax preparation**.
 A [developer sandbox](sandbox.md) is a made-up company to build and test
 against, with the figures your tool should arrive at.

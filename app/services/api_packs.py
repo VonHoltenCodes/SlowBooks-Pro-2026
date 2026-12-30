@@ -2,8 +2,9 @@
 named and kept together.
 
 A pack is a list, nothing more: which operations a tax preparer's program, a
-payroll service's program or a receipt-capture program calls to do its job,
-grouped by the step of the job they belong to. This file is the record.
+payroll service's, a receipt-capture, a job cost reporting, a certified
+payroll filing, an estimating, a progress billing, a field time or a subcontractor
+compliance program calls to do its job, grouped by the step of the job they belong to. This file is the record.
 docs/api-packs.md is written from it (scripts/gen_api_packs_doc.py), and
 tests/test_api_packs.py holds every pack to three things: each operation is
 one the app really has, each is reached by the token the pack names, and none
@@ -360,7 +361,9 @@ PAYROLL_SERVICER = Pack(
         ),
         Group(
             "Hours",
-            "Time entries: list, add, change, and the totals for a period.",
+            "Time entries: list, add, change, and the totals for a period. An "
+            "approved entry takes no change (409) until a person rejects it in "
+            "the app; a field sent back as it stands is no change.",
             (
                 ("GET", "/api/time-entries"),
                 ("POST", "/api/time-entries"),
@@ -529,11 +532,536 @@ RECEIPT_CAPTURE = Pack(
 )
 
 
+JOB_COST_REPORTING = Pack(
+    key="job-cost-reporting",
+    title="Job cost reporting",
+    version=1,
+    about=(
+        "For a program that reports on a contractor's jobs from outside: an "
+        "owner's dashboard, or the work-in-progress schedule a surety, a "
+        "lender or an outside accountant asks for. It reads each job's "
+        "contract, budget, committed cost, cost to date and billing as "
+        "totals, not line by line, and changes nothing. Several of the "
+        "reports are for a company whose type is Construction; any other "
+        "company is told so."
+    ),
+    role="readonly",
+    permissions=(),
+    groups=(
+        Group(
+            "Start",
+            "Who the token is, which version of the app answered, and what "
+            "this pack holds.",
+            (
+                ("GET", "/api/whoami"),
+                ("GET", "/api/system"),
+                ("GET", "/api/packs"),
+                ("GET", "/api/packs/{key}"),
+            ),
+        ),
+        Group(
+            "Jobs and cost codes",
+            "Every job with its customer and status, one job with its "
+            "figures, its contract and schedule of values, and the cost "
+            "codes and cost types the figures are kept by.",
+            (
+                ("GET", "/api/jobs"),
+                ("GET", "/api/jobs/{job_id}"),
+                ("GET", "/api/jobs/{job_id}/contract"),
+                ("GET", "/api/cost-codes"),
+                ("GET", "/api/cost-codes/tree"),
+                ("GET", "/api/cost-types"),
+            ),
+        ),
+        Group(
+            "Budget and cost",
+            "A job's budget and its cost by cost code, as CSV or PDF files, "
+            "and across jobs: budget against actual, profitability with each "
+            "job's unbilled costs as one figure, and cost by vendor. The "
+            "profitability reads end with a No job row: the income and costs "
+            "tagged to no job, in total, so their totals are the company's.",
+            (
+                ("GET", "/api/jobs/{job_id}/budgets"),
+                ("GET", "/api/jobs/{job_id}/cost-tree/csv"),
+                ("GET", "/api/jobs/{job_id}/cost-tree/pdf"),
+                ("GET", "/api/jobs/budget-vs-actual"),
+                ("GET", "/api/reports/job-budget-vs-actual/csv"),
+                ("GET", "/api/reports/job-budget-vs-actual/pdf"),
+                ("GET", "/api/jobs/profitability"),
+            )
+            + _with_files("/api/reports/job-profitability", "csv", "pdf")
+            + _with_files("/api/reports/job-cost-by-vendor", "csv", "pdf"),
+        ),
+        Group(
+            "Work in progress and the forecast",
+            "The work-in-progress schedule with its over and under billing, "
+            "and what each job still has to spend.",
+            _with_files("/api/reports/wip-schedule", "csv", "pdf")
+            + _with_files("/api/reports/cost-to-complete", "csv", "pdf")
+            + (("GET", "/api/jobs/{job_id}/cost-to-complete-forecast"),)
+            + _with_files("/api/reports/cost-to-complete-forecast", "csv", "pdf"),
+        ),
+        Group(
+            "Commitments and change orders",
+            "What has been bought out against the budget, each commitment "
+            "with what is billed and what remains, and the change orders, "
+            "approved and still waiting.",
+            (("GET", "/api/jobs/{job_id}/buyout"),)
+            + _with_files("/api/reports/buyout", "csv", "pdf")
+            + _with_files("/api/reports/commitment-status", "csv", "pdf")
+            + _with_files("/api/reports/change-order-log", "csv", "pdf")
+            + _with_files("/api/reports/pending-change-order-log", "csv", "pdf"),
+        ),
+        Group(
+            "Retainage and equipment",
+            "Retainage held, and what each piece of equipment earned against "
+            "what it cost, one row for each.",
+            _with_files("/api/reports/retainage", "csv", "pdf")
+            + (("GET", "/api/reports/equipment-earnings"),),
+        ),
+    ),
+    not_in_it=(
+        "Any change to the books, the work-in-progress adjusting entry "
+        "included: an accountant posts that in the app.",
+        "Job cost entries, a job's transactions and the cost detail line by "
+        "line: the pack gives cost by job, cost code, cost type and vendor.",
+        "The unbilled costs one by one, and the equipment report's detail and "
+        "files, which list its job cost entries.",
+        "Profit and loss by job, which is the company's whole income "
+        "statement account by account.",
+        "Employees, time entries and payroll.",
+        "Invoices, bills, purchase orders and change orders as records: the "
+        "reports carry their figures.",
+    ),
+)
+
+
+CERTIFIED_PAYROLL_FILING = Pack(
+    key="certified-payroll-filing",
+    title="Certified payroll filing",
+    version=1,
+    about=(
+        "For a program that files certified payroll from outside, such as a "
+        "prevailing-wage reporting portal: it finds the jobs marked for "
+        "certified payroll and reads each week's report. The report names "
+        "every employee on the job with the hours, the rate and the pay of "
+        "the week, as the filing does. It changes nothing in the books."
+    ),
+    role="bookkeeper",
+    permissions=("allow_payroll",),
+    groups=(
+        Group(
+            "Start",
+            "Who the token is, which version of the app answered, and what "
+            "this pack holds.",
+            (
+                ("GET", "/api/whoami"),
+                ("GET", "/api/system"),
+                ("GET", "/api/packs"),
+                ("GET", "/api/packs/{key}"),
+            ),
+        ),
+        Group(
+            "Covered jobs",
+            "The jobs marked for certified payroll with their project "
+            "details, one job with its weeks, and the wage determinations "
+            "that govern them. The read of one job answers for a job that is "
+            "not marked too, with its name, site and number and no money.",
+            (
+                ("GET", "/api/union/certified/jobs"),
+                ("GET", "/api/union/certified/jobs/{job_id}"),
+                ("GET", "/api/union/certified/determinations"),
+            ),
+        ),
+        Group(
+            "The weekly report",
+            "One job's report for one week, read from the processed pay runs, "
+            "as figures and as CSV or PDF files. A Social Security number is "
+            "given as its last four digits. A program's download saves "
+            "nothing: the week is not saved or marked as printed. The plan "
+            "credits read gives what the company pays per hour toward benefit "
+            "plans for every employee who has a credit, not only those on a "
+            "covered job.",
+            _with_files("/api/union/certified/report", "csv", "pdf")
+            + (("GET", "/api/union/certified/plan-credits"),),
+        ),
+    ),
+    not_in_it=(
+        "The company's jobs with their contract amounts, costs and profit.",
+        "Marking a job for certified payroll, and setting a classification "
+        "or a benefit plan credit.",
+        "The week's Statement of Compliance and who signs it: a person signs "
+        "it in the app, and the report carries what was saved.",
+        "Employee records, time entries, pay runs and pay stubs: a program "
+        "that runs payroll takes the Payroll servicer pack.",
+    ),
+)
+
+
+ESTIMATING_HAND_OFF = Pack(
+    key="estimating-hand-off",
+    title="Estimating hand-off",
+    version=1,
+    about=(
+        "For a takeoff or estimating program: it looks up the customer, the "
+        "job, the cost codes and the items a bid is priced against, adds a "
+        "customer or a job the books do not have yet, and puts the finished "
+        "estimate in the books with its file. A revised price arrives as a "
+        "new estimate; a person accepts one in the app."
+    ),
+    role="bookkeeper",
+    permissions=(),
+    groups=(
+        Group(
+            "Start",
+            "Who the token is, which version of the app answered, and what "
+            "this pack holds.",
+            (
+                ("GET", "/api/whoami"),
+                ("GET", "/api/system"),
+                ("GET", "/api/packs"),
+                ("GET", "/api/packs/{key}"),
+            ),
+        ),
+        Group(
+            "Customers and jobs",
+            "List customers and jobs, read one customer, check a customer's "
+            "name for a duplicate, and add a customer or a job the books do "
+            "not have. The customer reads carry the balance, the credit limit "
+            "and the tax ID, and the job list the contract amount. Adding a "
+            "customer can also set a credit limit, a tax exemption, a parent "
+            "customer to bill with and a Stripe customer id; adding a job can "
+            "also set a contract amount, a status, awarded or closed "
+            "included, and a tax exemption.",
+            (
+                ("GET", "/api/customers"),
+                ("GET", "/api/customers/check-duplicate"),
+                ("GET", "/api/customers/{customer_id}"),
+                ("POST", "/api/customers"),
+                ("GET", "/api/jobs"),
+                ("POST", "/api/jobs"),
+            ),
+        ),
+        Group(
+            "Cost codes and items",
+            "The cost codes, cost types and trade packages an estimate's "
+            "lines are coded to, and the items with their prices and costs.",
+            (
+                ("GET", "/api/cost-codes"),
+                ("GET", "/api/cost-codes/tree"),
+                ("GET", "/api/cost-types"),
+                ("GET", "/api/trade-packages"),
+                ("GET", "/api/items"),
+                ("GET", "/api/items/{item_id}"),
+            ),
+        ),
+        Group(
+            "Estimates",
+            "List and read estimates, read one as a PDF, upload a file to "
+            "hold until the estimate is saved, and create an estimate with "
+            "its lines and that file. A file no estimate names cannot be "
+            "taken back through the pack: it goes on no record, no other "
+            "sign-in or token can use it, it cannot be used after 24 hours, "
+            "and the next upload after that deletes it.",
+            (
+                ("GET", "/api/estimates"),
+                ("GET", "/api/estimates/{estimate_id}"),
+                ("GET", "/api/estimates/{estimate_id}/pdf"),
+                ("POST", "/api/attachments/pending"),
+                ("POST", "/api/estimates"),
+            ),
+        ),
+    ),
+    not_in_it=(
+        "Changing an estimate: the same operation can accept it. A person "
+        "voids the one a new estimate replaces.",
+        "Accepting an estimate, turning it into an invoice, marking it lost, "
+        "voiding it or emailing it.",
+        "Changing or deleting a customer, a job, a cost code or an item.",
+        "A job's cost, profit, budget, contract terms and schedule of "
+        "values. The contract amount is the exception: the job list gives it "
+        "and adding a job can set it.",
+        "Any limit on what a new customer or job is saved with, the credit "
+        "limit, contract amount, status and tax exemption included: a pack "
+        "limits which operations a program calls, not what it sends.",
+        "Deleting a file it uploaded by mistake.",
+        "Invoices, bills, banking, payroll and the rest of the books.",
+    ),
+)
+
+
+PROGRESS_BILLING = Pack(
+    key="progress-billing",
+    title="Progress billing and change orders",
+    version=1,
+    about=(
+        "For the contractor's own project management program: it "
+        "reads a job's contract and schedule of values, prices change orders "
+        "and sends them for an answer, and fills in the month's pay "
+        "application. A person approves both in the app: approving a change "
+        "order moves the contract, and approving a pay application makes the "
+        "invoice. The reads carry the contractor's cost, markup and margin, "
+        "and every customer and purchase order, so it is not for a program "
+        "an owner signs in to."
+    ),
+    role="bookkeeper",
+    permissions=(),
+    groups=(
+        Group(
+            "Start",
+            "Who the token is, which version of the app answered, and what "
+            "this pack holds.",
+            (
+                ("GET", "/api/whoami"),
+                ("GET", "/api/system"),
+                ("GET", "/api/packs"),
+                ("GET", "/api/packs/{key}"),
+            ),
+        ),
+        Group(
+            "The job and its contract",
+            "Customers and jobs, a job's contract with its schedule of values "
+            "and the deposits its owner paid, the cost codes and cost types a "
+            "change is priced by, and the purchase orders and subcontracts a "
+            "sub's change order is written against.",
+            (
+                ("GET", "/api/customers"),
+                ("GET", "/api/customers/{customer_id}"),
+                ("GET", "/api/jobs"),
+                ("GET", "/api/jobs/{job_id}"),
+                ("GET", "/api/jobs/{job_id}/contract"),
+                ("GET", "/api/jobs/{job_id}/deposits"),
+                ("GET", "/api/cost-codes"),
+                ("GET", "/api/cost-types"),
+                ("GET", "/api/purchase-orders"),
+                ("GET", "/api/purchase-orders/{po_id}"),
+            ),
+        ),
+        Group(
+            "Change orders",
+            "List, read and print change orders and total the ones still "
+            "waiting; create one, change it, submit it, revise a potential "
+            "one and withdraw one the owner has not answered. Change, revise "
+            "and withdraw also work on a change order a person already "
+            "submitted, until it is approved or rejected: a changed one stays "
+            "submitted with its new price, and a revised one is replaced by a "
+            "new draft.",
+            (
+                ("GET", "/api/change-orders"),
+                ("GET", "/api/change-orders/pending-summary"),
+                ("GET", "/api/change-orders/{co_id}"),
+                ("GET", "/api/change-orders/{co_id}/pdf"),
+                ("POST", "/api/change-orders"),
+                ("PUT", "/api/change-orders/{co_id}"),
+                ("POST", "/api/change-orders/{co_id}/submit"),
+                ("POST", "/api/change-orders/{co_id}/revise"),
+                ("POST", "/api/change-orders/{co_id}/withdraw"),
+            ),
+        ),
+        Group(
+            "Pay applications",
+            "List, read and print pay applications and the payments received "
+            "on one; create one, fill in the period's work and stored "
+            "materials, take in new schedule of values lines, and submit it. "
+            "Changing one can also set the retainage percent, a retainage "
+            "release, the sales tax, the deposit applied and the lien waiver "
+            "status. Changing one also works on an application a person "
+            "already submitted, until it is approved: it stays submitted with "
+            "the new figures. Taking in lines changes a draft only. Making an "
+            "application on a job whose contract sum has no type saved "
+            "records the contract as a lump sum, with its original amount.",
+            (
+                ("GET", "/api/pay-applications"),
+                ("GET", "/api/pay-applications/{app_id}"),
+                ("GET", "/api/pay-applications/{app_id}/pdf"),
+                ("GET", "/api/pay-applications/{app_id}/payments"),
+                ("POST", "/api/pay-applications"),
+                ("PUT", "/api/pay-applications/{app_id}"),
+                ("POST", "/api/pay-applications/{app_id}/refresh-lines"),
+                ("POST", "/api/pay-applications/{app_id}/submit"),
+            ),
+        ),
+        Group(
+            "Retainage and lien waivers",
+            "The retainage held on each job, and the lien waivers given to "
+            "the owner, to list and to print.",
+            _with_files("/api/reports/retainage", "csv", "pdf")
+            + (
+                ("GET", "/api/lien-waivers"),
+                ("GET", "/api/lien-waivers/{waiver_id}/pdf"),
+            ),
+        ),
+    ),
+    not_in_it=(
+        "Approving, rejecting or voiding a change order, and making one from "
+        "a potential change order.",
+        "Approving, voiding or deleting a pay application.",
+        "Making a lien waiver: it gives up a right, so a person makes it.",
+        "Changing a job, its contract, its schedule of values, its deposits "
+        "or a purchase order.",
+        "Recording a payment, and invoices, bills, banking, payroll and the "
+        "rest of the books.",
+    ),
+)
+
+
+FIELD_TIME = Pack(
+    key="field-time",
+    title="Field time",
+    version=1,
+    about=(
+        "For a time clock or crew app: it sends each worker's hours to the "
+        "books, coded to a job and a cost code, and submits them. A person "
+        "approves the hours in the app and posts them to the job."
+    ),
+    role="bookkeeper",
+    permissions=(),
+    groups=(
+        Group(
+            "Start",
+            "Who the token is, which version of the app answered, and what "
+            "this pack holds.",
+            (
+                ("GET", "/api/whoami"),
+                ("GET", "/api/system"),
+                ("GET", "/api/packs"),
+                ("GET", "/api/packs/{key}"),
+            ),
+        ),
+        Group(
+            "Who and what the hours are for",
+            "The employees, the jobs and the cost codes. The employee list "
+            "gives names, email, work state, hire date and how each is paid "
+            "(hourly or salary), with the pay rate, tax elections and home "
+            "address blank. The job list gives every job with its contract "
+            "amount.",
+            (
+                ("GET", "/api/employees"),
+                ("GET", "/api/jobs"),
+                ("GET", "/api/cost-codes"),
+            ),
+        ),
+        Group(
+            "Time entries",
+            "List the hours, every employee's, with their notes; send new "
+            "ones; and submit them for approval. Send an Idempotency-Key "
+            "with each new entry, and an entry sent again after a dropped "
+            "connection is saved once. The hours are saved as sent, for any "
+            "day and any employee, and wait as a draft. For an employee on a "
+            "union sheet with an overtime rule, a new entry splits that "
+            "week's hours again into regular and overtime, approved ones "
+            "included. Submitting works on an entry whatever its status, "
+            "apart from time an employee entered in the portal: one a person "
+            "approved or rejected goes back to waiting for approval.",
+            (
+                ("GET", "/api/time-entries"),
+                ("POST", "/api/time-entries"),
+                ("POST", "/api/time-entries/{entry_id}/submit"),
+            ),
+        ),
+    ),
+    not_in_it=(
+        "Approving, rejecting or deleting hours, and posting them to a job.",
+        "Changing an entry: the same operation changes hours a person already "
+        "approved, and leaves them approved. A person corrects an entry in "
+        "the app.",
+        "Pay rates, pay runs, time off and the rest of payroll.",
+        "Adding or changing an employee, a job or a cost code.",
+        "Invoices, bills, banking and the rest of the books.",
+    ),
+)
+
+
+SUBCONTRACTOR_COMPLIANCE = Pack(
+    key="subcontractor-compliance",
+    title="Subcontractor compliance",
+    version=1,
+    about=(
+        "For a tracker that collects subcontractors' certificates of "
+        "insurance, W-9s and lien waivers: it reads what is on file and what "
+        "is missing, and records what came in. Where the company lets "
+        "SlowBooks Pro hold bills for missing paperwork, recording a paper "
+        "lifts the hold SlowBooks Pro placed for it, so the bill can be paid. "
+        "A hold a person placed stays until a person releases it."
+    ),
+    role="bookkeeper",
+    permissions=(),
+    groups=(
+        Group(
+            "Start",
+            "Who the token is, which version of the app answered, and what "
+            "this pack holds.",
+            (
+                ("GET", "/api/whoami"),
+                ("GET", "/api/system"),
+                ("GET", "/api/packs"),
+                ("GET", "/api/packs/{key}"),
+            ),
+        ),
+        Group(
+            "Paperwork on file",
+            "Every vendor's name, W-9, trade license and certificate of "
+            "insurance, and no tax ID, address or balance; change those facts "
+            "for one vendor; and the Compliance report, for a company whose "
+            "type is Construction, which lists what is missing or running "
+            "out, with the number and total of each paid bill whose waiver "
+            "status is not settled. The report goes by the status on the bill "
+            "itself, so a bill stays on it after a waiver is recorded, until "
+            "a person changes that status. An expired date or a W-9 taken off "
+            "holds that vendor's open bills where the company allows it, and "
+            "a current one lifts that hold.",
+            (
+                ("GET", "/api/vendors/compliance"),
+                ("GET", "/api/vendors/{vendor_id}/compliance"),
+                ("PATCH", "/api/vendors/{vendor_id}/compliance"),
+                ("GET", "/api/reports/compliance"),
+            ),
+        ),
+        Group(
+            "Lien waivers and notices received",
+            "The jobs, with their contract amounts; the lien waivers and lien "
+            "notices received; upload the signed paper, then record the "
+            "waiver or notice with it. An unconditional waiver lifts the hold "
+            "SlowBooks Pro placed for want of it. A waiver that names no bill "
+            "covers the job's paid bills up to its through date, or all of "
+            "them when it is final. A notice that asks for a joint check can "
+            "hold that subcontractor's bills on the job. A file nothing names "
+            "cannot be used after 24 hours, and the next upload after that "
+            "deletes it.",
+            (
+                ("GET", "/api/jobs"),
+                ("GET", "/api/incoming-lien-waivers"),
+                ("GET", "/api/lien-notices"),
+                ("POST", "/api/attachments/pending"),
+                ("POST", "/api/incoming-lien-waivers"),
+                ("POST", "/api/lien-notices"),
+            ),
+        ),
+    ),
+    not_in_it=(
+        "Releasing a hold, placing one, and paying a bill.",
+        "Applying the program's holds to every bill: the same operation also "
+        "lifts holds.",
+        "The vendor's own record, with its tax ID, address and balance, and "
+        "adding a vendor or marking one a subcontractor.",
+        "Changing or deleting a waiver or a notice, and reading or deleting " "a file.",
+        "Bills and purchase orders, the lien waivers given to an owner, "
+        "banking, payroll and the rest of the books.",
+    ),
+)
+
+
 PACKS: tuple[Pack, ...] = (
     TAX_PREPARATION,
     TAX_PREPARATION_READ_ONLY,
     PAYROLL_SERVICER,
     RECEIPT_CAPTURE,
+    JOB_COST_REPORTING,
+    CERTIFIED_PAYROLL_FILING,
+    ESTIMATING_HAND_OFF,
+    PROGRESS_BILLING,
+    FIELD_TIME,
+    SUBCONTRACTOR_COMPLIANCE,
 )
 
 

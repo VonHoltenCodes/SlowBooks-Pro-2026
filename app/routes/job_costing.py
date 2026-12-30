@@ -32,7 +32,7 @@ from app.schemas.job_costing import (
     JobCostResponse,
     JobCostReversesOn,
 )
-from app.services import accrued_job_costs, system_accounts
+from app.services import accrued_job_costs, labor_text, system_accounts
 from app.services.journal_controls import JOB_COST, refuse_control_line
 from app.services.closing_date import check_closing_date
 from app.services.job_costing import (
@@ -300,6 +300,26 @@ def delete_equipment(eq_id: int, db: Session = Depends(get_db)):
 job_costs_router = APIRouter(prefix="/api/job-costs", tags=["job-costs"])
 
 
+def _withhold_pay(data: JobCostResponse, jc: JobCost) -> None:
+    """The entry as a reader without payroll access is given it (2.34.1):
+    a line that names an employee keeps its hours and amount and gives
+    neither the rate nor who it is, so the two cannot be put together."""
+    names = set()
+    for lr, ln in zip(data.lines, jc.lines):
+        if ln.employee_id is None:
+            lr.description = labor_text.without_pay(lr.description)
+            continue
+        name = ln.employee.full_name if ln.employee else None
+        names.add(name)
+        lr.description = labor_text.without_name(lr.description, name)
+        lr.rate = None
+        lr.employee_id = None
+        lr.time_entry_id = None
+    data.memo = labor_text.without_pay(data.memo)
+    for name in names:
+        data.memo = labor_text.without_name(data.memo, name)
+
+
 def _jc_response(jc: JobCost) -> JobCostResponse:
     data = JobCostResponse.model_validate(jc)
     data.job_name = jc.job.full_name if jc.job else None
@@ -313,8 +333,10 @@ def _jc_response(jc: JobCost) -> JobCostResponse:
         lr.debit_account_name = ln.debit_account.name if ln.debit_account else None
         lr.credit_account_name = ln.credit_account.name if ln.credit_account else None
         data.lines.append(lr)
-    # an accrual (#897): what it put on 2010 and when it reverses
     db = object_session(jc)
+    if labor_text.withheld_from(db):
+        _withhold_pay(data, jc)
+    # an accrual (#897): what it put on 2010 and when it reverses
     if db is not None:
         data.accrued = accrued_job_costs.accrued_amount(
             jc, accrued_job_costs.account_id(db)

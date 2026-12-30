@@ -777,6 +777,10 @@ def _wire_app(TestSession):
             from app.services.audit import begin_request_save
 
             begin_request_save(session)
+            # and whether its reader is given an employee's rate (2.34.1)
+            from app.services.labor_text import stamp_reader
+
+            stamp_reader(session, request)
         # Mirror production's attribution stamping so tests exercise the
         # session.info path (the mechanism that works on frozen Windows),
         # not just the contextvar fallback.

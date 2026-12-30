@@ -22,7 +22,11 @@ from app.models.earnings_types import EarningsType
 from app.models.payroll import PayRun, PayStub, PayRunStatus
 from app.services.accounting import _q
 from app.services.earnings_types import lines_of, non_cash_total
-from app.services.payroll_service import FUTA_WAGE_BASE, stub_taxable_wages
+from app.services.payroll_service import (
+    FUTA_EFFECTIVE_RATE,
+    FUTA_WAGE_BASE,
+    stub_taxable_wages,
+)
 from app.services.pdf_service import _jinja_env, render_pdf
 
 # Credit reduction rates by return year and state, from Schedule A (Form 940).
@@ -271,6 +275,18 @@ def without_lines_4_to_6(figures: dict) -> dict:
     return {k: v for k, v in figures.items() if k not in _LINE_KEYS}
 
 
+def with_line_8_accrued(figures: dict) -> dict:
+    """A 940's figures as one generated before line 8 was line 7 times 0.006
+    (#1925) had them: line 8, and line 12 after it, from what the paychecks
+    accrued, and no `futa_tax_accrued` beside them."""
+    out = {k: v for k, v in figures.items() if k != "futa_tax_accrued"}
+    accrued = figures["futa_tax_accrued"]
+    out["total_futa_tax"] = accrued
+    if "total_futa_tax_after_adjustments" in out:
+        out["total_futa_tax_after_adjustments"] = accrued + out["credit_reduction"]
+    return out
+
+
 def compute_940(
     db, year: int, legacy: bool = False, employer_paid: bool = True
 ) -> dict:
@@ -284,6 +300,11 @@ def compute_940(
 
     What the employer pays into benefits is a payment on line 3 and exempt
     on line 4, so it moves no other line.
+
+    Line 8 is line 7 times 0.006, rounded once, as the form figures it
+    (#1925). `futa_tax_accrued` is what the paychecks and the opening
+    balances accrued, each paycheck's tax rounded to the cent: the sum the
+    books' FUTA payable account has, which can be a few cents from line 8.
 
     Line 5 is each employee's FUTA wages over the base, and line 4 the rest
     of what is not taxed, with the boxes for its kinds (`line_4_boxes`).
@@ -389,8 +410,11 @@ def compute_940(
         # Line 7 — total FUTA taxable wages
         "futa_taxable_wages": _q(total_taxable),
         "futa_wage_base": FUTA_WAGE_BASE,
-        # Line 8 — FUTA tax before adjustments
-        "total_futa_tax": _q(futa_tax),
+        # Line 8 — FUTA tax before adjustments: line 7 × 0.006, rounded once
+        "total_futa_tax": _q(_q(total_taxable) * FUTA_EFFECTIVE_RATE),
+        # What the paychecks accrued, each rounded to the cent, and the
+        # opening balances' FUTA tax: the books' FUTA payable has this sum
+        "futa_tax_accrued": _q(futa_tax),
     }
 
     if employer_paid:
@@ -428,7 +452,7 @@ def compute_940(
                 # Line 11 — FUTA taxable wages paid in the state × its rate
                 "credit_reduction": reduction,
                 # Line 12 — total FUTA tax after adjustments
-                "total_futa_tax_after_adjustments": _q(futa_tax) + reduction,
+                "total_futa_tax_after_adjustments": out["total_futa_tax"] + reduction,
             }
         )
     return out

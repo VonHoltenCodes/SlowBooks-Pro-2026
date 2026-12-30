@@ -1645,6 +1645,10 @@ td.actions > .actions-set { display: inline-block; }
     margin-right: auto;
 }
 .page-header__filters select { font-size: 11px; padding: 3px 6px; }
+/* a document list's From and To dates, beside its status filter (#1909) */
+.page-header__dates { display: inline-flex; align-items: center; gap: 6px; }
+.page-header__dates label { font-size: 10px; font-weight: 700; color: var(--text-secondary); margin: 0; }
+.page-header__dates input[type="date"] { font-size: 11px; padding: 2px 4px; width: auto; }
 /* A row's More and its menu (#1647, rowMore in utils.js): the menu opens
    fixed to the window (RowMore.place sets where), so the list's scrolling
    box never clips it; drawn as the toolbar's More list is (.tb-more-menu),

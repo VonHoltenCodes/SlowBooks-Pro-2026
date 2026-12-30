@@ -290,6 +290,14 @@ def get_deposit(deposit_id: int, db: Session = Depends(get_db)):
         .order_by(Transaction.date, Transaction.id, TransactionLine.id)
         .all()
     )
+    # in the order the deposit keeps (#1908: Make Deposits, its list sorted);
+    # a deposit that keeps none lists its payments oldest first, as before
+    taken.sort(
+        key=lambda row: (
+            row[0].deposit_position is None,
+            row[0].deposit_position or 0,
+        )
+    )
     details = _payment_details(db, [t for _, t in taken])
     bank = deposit_bank_line(txn)
     account = db.get(Account, bank.account_id) if bank else None
@@ -514,8 +522,11 @@ def create_deposit(data: DepositCreate, db: Session = Depends(get_db)):
         class_id=data.class_id,
         job_id=data.job_id,
     )
-    for line in chosen:
+    # asked to keep the order sent (Make Deposits, its list sorted), the
+    # deposit lists its payments in it (#1908); otherwise oldest first
+    for place, line in enumerate(chosen, start=1):
         line.deposit_transaction_id = txn.id
+        line.deposit_position = place if data.keep_order else None
     other.store(db, txn.id, others)
     other.store_fee(db, txn.id, fee)
 
@@ -765,6 +776,19 @@ def update_deposit(deposit_id: int, data: DepositUpdate, db: Session = Depends(g
     for ln in held:
         if ln.id not in chosen_ids:
             ln.deposit_transaction_id = None
+            ln.deposit_position = None
+    # A list sent is in the order to keep (#1908) when the edit says so, or
+    # says nothing and the deposit keeps an order already (its form lists
+    # the payments it holds in their order, then any added); with no list
+    # sent the payments keep the places they have.
+    if chosen is not held:
+        ordered = (
+            data.keep_order
+            if data.keep_order is not None
+            else any(ln.deposit_position is not None for ln in held)
+        )
+        for place, ln in enumerate(chosen, start=1):
+            ln.deposit_position = place if ordered else None
     for ln in chosen:
         ln.deposit_transaction_id = txn.id
     if standard and data.other_lines is not None:
@@ -812,6 +836,7 @@ def void_deposit(deposit_id: int, db: Session = Depends(get_db)):
     void_document(db, txn, "deposit_void")
     for line in items:
         line.deposit_transaction_id = None
+        line.deposit_position = None
     db.commit()
     bank = deposit_bank_line(txn)
     account = db.get(Account, bank.account_id) if bank else None
