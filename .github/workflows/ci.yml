@@ -939,7 +939,8 @@ jobs:
           # test_starting_quantity_counts_2341.py
           # 667 with the one-thread reading in test_ocr_integration.py, which
           # skips where Tesseract is not installed (#1952)
-          MAX_SKIPS: "667"
+          # 668 with the PostgreSQL case of test_one_at_a_time.py (#1956)
+          MAX_SKIPS: "668"
         run: |
           total=0
           for f in shards/*/skips.txt; do

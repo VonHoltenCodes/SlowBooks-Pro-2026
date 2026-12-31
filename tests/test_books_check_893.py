@@ -768,3 +768,47 @@ def test_none_of_the_other_programs_names_are_used():
     for text in (src, route):
         for word in ("Verify Data", "Rebuild Data", "Audit Log"):
             assert word not in text
+
+
+def test_a_voided_entry_on_inventory_is_not_named(agreeing, db_session, seed_accounts):
+    """#1957: a journal entry on Inventory that moved no item is named; once
+    it is voided, it and its reversal cancel and neither is."""
+    a = seed_accounts
+    txn = _entry(db_session, [(a["1300"].id, "40", "0"), (a["6000"].id, "0", "40")])
+    inv = _rows(db_session)["inventory"]
+    assert inv["status"] == "difference"
+    assert [(d["type"], d["id"], d["amount"]) for d in _names(inv, "journal")] == [
+        ("journal", txn.id, 40.0)
+    ]
+    back = _entry(
+        db_session,
+        [(a["1300"].id, "0", "40"), (a["6000"].id, "40", "0")],
+        source_type="manual_void",
+    )
+    back.source_id = txn.id
+    db_session.commit()
+    inv = _rows(db_session)["inventory"]
+    assert inv["status"] == "pass" and inv["documents"] == []
+
+
+def test_an_entry_on_inventory_voided_twice_is_named_for_the_rest(
+    agreeing, db_session, seed_accounts
+):
+    """Two reversals of one entry (#1956, in books that already hold one):
+    the entry is named for what the second took out."""
+    a = seed_accounts
+    txn = _entry(db_session, [(a["1300"].id, "40", "0"), (a["6000"].id, "0", "40")])
+    for _ in range(2):
+        back = _entry(
+            db_session,
+            [(a["1300"].id, "0", "40"), (a["6000"].id, "40", "0")],
+            source_type="manual_void",
+        )
+        back.source_id = txn.id
+        db_session.commit()
+    inv = _rows(db_session)["inventory"]
+    assert inv["status"] == "difference" and inv["difference"] == 40.0
+    assert [(d["type"], d["id"], d["amount"]) for d in inv["documents"]] == [
+        ("journal", txn.id, -40.0)
+    ]
+    assert "Voided more than once" in inv["documents"][0]["why"]
