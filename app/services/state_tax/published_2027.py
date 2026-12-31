@@ -179,6 +179,7 @@ APPLIED_2027: dict[tuple[str, str], Applied] = {
         Decimal(10000), "income tax rate on taxable income over $10,000,"
     ),
     ("ND", "suta_wage_base"): _suta(),
+    ("NM", "suta_wage_base"): _suta(),
     ("RI", "suta_wage_base"): _suta(),
     ("RI", "tdi_rate"): _item(
         _RI_TDI, "rate", "Temporary Disability Insurance rate", percent=True

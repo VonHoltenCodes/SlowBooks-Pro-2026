@@ -671,6 +671,8 @@ def test_published_figures_of_incomplete_states():
         ("LA", "suta_wage_base"): D(7000),
         ("MA", "suta_wage_base"): D(15000),
         ("ND", "suta_wage_base"): D(47800),
+        # read 2026-12-31
+        ("NM", "suta_wage_base"): D(36000),
         ("RI", "suta_wage_base"): D(32000),
         ("RI", "suta_wage_base_highest_rate"): D(33500),
         ("RI", "tdi_rate"): D("0.012"),
