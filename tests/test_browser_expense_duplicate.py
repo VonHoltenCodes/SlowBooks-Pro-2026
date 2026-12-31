@@ -1,4 +1,4 @@
-"""Duplicate an expense, and a late receipt scan is dropped.
+"""Duplicate an expense, and keep a late receipt scan for review.
 
 Duplicate (QuickBooks' Edit -> Duplicate Check): the Expenses list offers
 Duplicate on each expense. It opens Enter Expense filled in with the same
@@ -8,7 +8,7 @@ a void expense can be copied too.
 
 A late scan: a receipt scan still reading when its form is cancelled, or
 when another form opens, no longer lands in the form open by then. The
-result is dropped and its stored image deleted.
+stored image stays available for review.
 
 Reuses the contrast sweep's books and harness (tests/test_theme_contrast.py).
 Skipped, as one module, where playwright or its Chromium is not installed.
@@ -125,9 +125,9 @@ def test_a_void_expense_can_be_duplicated(browser, company, client, paid):
         page.close()
 
 
-def test_a_scan_still_reading_when_the_form_is_cancelled_is_dropped(browser, company):
+def test_a_late_scan_is_kept_without_filling_the_next_form(browser, company):
     """The scan's answer is held back until after Cancel and a new form:
-    it must not fill that form, and its stored image is deleted."""
+    it must not fill that form, and its stored image is kept."""
     page, handled = _open(browser, company)
     try:
         _visit(page, handled, "#/expenses")
@@ -137,8 +137,7 @@ def test_a_scan_still_reading_when_the_form_is_cancelled_is_dropped(browser, com
             window.fetch = (url, opts) => {
                 if (String(url).includes('/api/ocr/receipt')) {
                     return new Promise(res => { window._answer = () => res(new Response(
-                        JSON.stringify({ ocr_available: true, intake_id: 77,
-                                         vendor: 'Late Scan Ltd', total: 999.99 }),
+                        JSON.stringify({ state: 'waiting', intake_id: 77 }),
                         { status: 200, headers: { 'Content-Type': 'application/json' } })); });
                 }
                 if (String(url).includes('/api/ocr/intake/')
@@ -160,9 +159,7 @@ def test_a_scan_still_reading_when_the_form_is_cancelled_is_dropped(browser, com
         settle(page, handled)
         page.evaluate("async () => { window._answer(); await window._scanning; }")
         assert page.evaluate("() => window._applied") == 0
-        assert page.evaluate(
-            "() => window._deleted.some(u => u.endsWith('/api/ocr/intake/77'))"
-        )
+        assert page.evaluate("() => window._deleted") == []
         page.evaluate("() => closeModal()")
     finally:
         page.close()

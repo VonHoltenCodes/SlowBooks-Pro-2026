@@ -845,12 +845,14 @@ def _age_hours(row: StoredFile, now: datetime) -> float:
     return (now - _aware(row.created_at)).total_seconds() / 3600
 
 
-def save_intake(db, data: bytes, original_filename: str, mime_type: str) -> str:
+def save_intake(
+    db, data: bytes, original_filename: str, mime_type: str, *, owner=None
+) -> str:
     """Store a scan; returns the intake id. Sweeps expired entries first.
     Commits."""
-    sweep_intake(db)
+    sweep_intake(db, incoming=len(data))
     intake_id = uuid4().hex
-    file_store.store(
+    row = file_store.store(
         db,
         KIND_RECEIPT_SCAN,
         data,
@@ -858,8 +860,19 @@ def save_intake(db, data: bytes, original_filename: str, mime_type: str) -> str:
         mime_type,
         token=intake_id,
     )
+    if owner is not None:
+        row.scan_owner = owner
+        row.scan_state = "waiting"
     db.commit()
     return intake_id
+
+
+def visible_intakes(db):
+    # Only the original unowned scans retain the old company-wide visibility.
+    return _pending(db).filter(
+        (StoredFile.scan_owner == db.info.get("scan_owner"))
+        | StoredFile.scan_owner.is_(None)
+    )
 
 
 def intake_file(db, intake_id: str) -> Optional[StoredFile]:
@@ -867,7 +880,7 @@ def intake_file(db, intake_id: str) -> Optional[StoredFile]:
     An expired one is deleted on the way (and committed)."""
     if not _INTAKE_ID_RE.fullmatch(intake_id or ""):
         return None
-    row = _pending(db).filter(StoredFile.token == intake_id).first()
+    row = visible_intakes(db).filter(StoredFile.token == intake_id).first()
     if row is None:
         return None
     if _age_hours(row, datetime.now(timezone.utc)) > INTAKE_TTL_HOURS:
@@ -899,7 +912,9 @@ def delete_intake(db, intake_id: str) -> None:
     """Discard a pending scan, bytes and all. Idempotent. Commits."""
     if not _INTAKE_ID_RE.fullmatch(intake_id or ""):
         return
-    for row in _pending(db).filter(StoredFile.token == intake_id).all():
+    for row in visible_intakes(db).filter(StoredFile.token == intake_id).all():
+        if row.scan_state in ("waiting", "scanning"):
+            continue
         db.delete(row)
     db.commit()
 
@@ -909,7 +924,9 @@ def list_intake(db) -> list[dict]:
     created_at, age_hours}. The dashboard's "Receipts to Review" card."""
     now = datetime.now(timezone.utc)
     out = []
-    rows = _pending(db).order_by(StoredFile.created_at.desc(), StoredFile.id.desc())
+    rows = visible_intakes(db).order_by(
+        StoredFile.created_at.desc(), StoredFile.id.desc()
+    )
     for row in rows.all():
         age_h = _age_hours(row, now)
         if age_h > INTAKE_TTL_HOURS:
@@ -925,7 +942,11 @@ def list_intake(db) -> list[dict]:
     return out
 
 
-def sweep_intake(db) -> int:
+class IntakeFull(Exception):
+    """All remaining space is in use by active scans."""
+
+
+def sweep_intake(db, *, incoming=None) -> int:
     """Expire >24h-old intakes, then enforce the count / byte caps. Returns
     how many were removed. Opportunistic: called on each save. The caller
     commits (save_intake does)."""
@@ -939,12 +960,19 @@ def sweep_intake(db) -> int:
         else:
             kept.append(row)
     # Caps (evict oldest first)
-    total = sum(row.size or 0 for row in kept)
-    while kept and (len(kept) > INTAKE_MAX_FILES or total > INTAKE_MAX_BYTES):
-        row = kept.pop(0)
+    total = sum(row.size or 0 for row in kept) + (incoming or 0)
+    count = len(kept) + int(incoming is not None)
+    for row in kept:
+        if count <= INTAKE_MAX_FILES and total <= INTAKE_MAX_BYTES:
+            break
+        if row.scan_state in ("waiting", "scanning"):
+            continue
+        count -= 1
         total -= row.size or 0
         db.delete(row)
         removed += 1
+    if count > INTAKE_MAX_FILES or total > INTAKE_MAX_BYTES:
+        raise IntakeFull
     if removed:
         db.flush()
     return removed

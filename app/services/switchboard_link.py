@@ -126,6 +126,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+from app.services.process_locks import _open_lock, _try_lock, _unlock
 from app.switchboard import __version__ as SWITCHBOARD_VERSION
 from app.switchboard import account, line as line_client, logs as sb_logs
 from app.switchboard import remote as remote_sessions
@@ -801,48 +802,6 @@ def link_token_hashes() -> frozenset:
 
 def _lock_path(name: str) -> Path:
     return link_path().with_name(name)
-
-
-def _open_lock(path: Path) -> int:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    return os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
-
-
-def _try_lock(fd: int) -> bool:
-    """Take the kernel's lock on the file, without waiting. The operating
-    system lets go of it when the process ends, however it ends."""
-    try:
-        if os.name == "nt":
-            import msvcrt
-
-            os.lseek(fd, 0, os.SEEK_SET)
-            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return True
-    except OSError:
-        return False
-
-
-def _unlock(fd: int) -> None:
-    try:
-        if os.name == "nt":
-            import msvcrt
-
-            os.lseek(fd, 0, os.SEEK_SET)
-            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(fd, fcntl.LOCK_UN)
-    except OSError:
-        pass
-    try:
-        os.close(fd)
-    except OSError:
-        pass
 
 
 # One holder at a time in this process (the kernel's lock is the file's,

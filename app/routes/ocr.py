@@ -12,13 +12,23 @@
 # ============================================================================
 
 import functools
+import json
 import logging
 import re
 from datetime import date as date_cls
 from pathlib import Path
 
 import anyio
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    Request,
+    UploadFile,
+)
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.services.terminology import said
@@ -42,6 +52,7 @@ from app.services import (
     ocr_regions,
     ocr_service,
     ocr_template_store,
+    receipt_queue,
 )
 from app.services.rate_limit import limiter
 from app.services.settings_service import get_setting_raw
@@ -55,7 +66,12 @@ from app.services.upload_limits import (
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/ocr", tags=["ocr"])
+
+def _identify(request: Request, db: Session = Depends(get_db)):
+    db.info["scan_owner"] = receipt_queue.owner(request)
+
+
+router = APIRouter(prefix="/api/ocr", tags=["ocr"], dependencies=[Depends(_identify)])
 
 # Same MIME/extension philosophy as app/routes/attachments.py: reject anything
 # a browser could render-and-execute; OCR input is images + PDFs only.
@@ -108,7 +124,7 @@ def ocr_status(db: Session = Depends(get_db)):
 # Pillow preprocessing, OCR, and template replay keep uvicorn's event loop
 # free for everyone else on Server Edition, and at most MAX_SCANS_AT_ONCE
 # full-page scans run at a time in one process.
-MAX_SCANS_AT_ONCE = 2
+MAX_SCANS_AT_ONCE = receipt_queue.MAX_SCANS
 _scans_at_once: anyio.CapacityLimiter | None = None
 
 
@@ -124,13 +140,11 @@ async def _scan_in_worker(fn, *args, **kwargs):
 
 
 def _scan_receipt_sync(
-    db: Session, content: bytes, filename: str, content_type: str
+    db: Session, content: bytes, intake_id: str, content_type: str
 ) -> OcrReceiptResponse:
     """Synchronous receipt scan pipeline executed in a bounded worker thread."""
-    if content_type != "application/pdf":
-        _refuse_too_many_pixels(content)
-
     engine = ocr_engines.get_engine(get_setting_raw(db, "ocr_engine"))
+    db.commit()  # release the connection during recognition
     reason = engine.unavailable_reason()
     if reason:
         return OcrReceiptResponse(ocr_available=False, message=reason)
@@ -167,8 +181,6 @@ def _scan_receipt_sync(
     lang = result.language
 
     extracted = ocr_service.extract_receipt(raw_text)
-    # Kept in this company's own database until it is attached or discarded.
-    intake_id = ocr_service.save_intake(db, content, filename, content_type)
 
     # Date default: receipts without a readable date use today (flagged).
     date_value = extracted["date"]
@@ -252,6 +264,8 @@ def _scan_receipt_sync(
 @limiter.limit("30/minute")
 async def scan_receipt(
     request: Request,
+    background: BackgroundTasks,
+    queued: bool = False,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
 ):
@@ -275,13 +289,103 @@ async def scan_receipt(
             status_code=400, detail=said("File extension '{}' not allowed", extension)
         )
 
-    return await _scan_in_worker(
-        _scan_receipt_sync,
-        db,
-        content,
-        file.filename or "receipt",
-        content_type,
+    if content_type != "application/pdf":
+        await anyio.to_thread.run_sync(_refuse_too_many_pixels, content)
+    try:
+        intake_id = await anyio.to_thread.run_sync(
+            functools.partial(
+                ocr_service.save_intake,
+                db,
+                content,
+                file.filename or "receipt",
+                content_type,
+                owner=db.info["scan_owner"],
+            )
+        )
+    except ocr_service.IntakeFull:
+        raise HTTPException(
+            status_code=429, detail="Too many receipts waiting. Try again later."
+        )
+    if queued:
+        return _enqueue(background, db, intake_id)
+    # Existing API clients still get the extracted fields in one request.
+    return await _run(intake_id, db)
+
+
+async def _run(intake_id, db, *, wait=True):
+    while True:
+        for number in range(receipt_queue.MAX_SCANS):
+            with receipt_queue.slot(number) as free:
+                if free:
+                    return await _scan_in_worker(
+                        receipt_queue.read, db, intake_id, number, _scan_receipt_sync
+                    )
+        if not wait:
+            return
+        await anyio.sleep(0.25)
+
+
+async def _background(bind, intake_id, wait):
+    # Bind to the company that took the upload even if the window switches.
+    with Session(bind, join_transaction_mode="create_savepoint") as db:
+        try:
+            await _run(intake_id, db, wait=wait)
+        except HTTPException:
+            pass  # read() has already recorded the failed attempt
+        except Exception:
+            logger.exception("Receipt scan failed")
+
+
+def _enqueue(background, db, intake_id):
+    background.add_task(_background, db.get_bind(), intake_id, True)
+    return JSONResponse({"intake_id": intake_id, "state": "waiting"}, status_code=202)
+
+
+def _receipt(db, intake_id):
+    row = ocr_service.intake_file(db, intake_id)
+    if row is None or row.scan_owner is None:
+        raise HTTPException(
+            status_code=404, detail="Scan not found or expired — scan the receipt again"
+        )
+    receipt_queue.recover(db, row)
+    return row
+
+
+@router.get("/intake/{intake_id}")
+def scan_status(
+    intake_id: str, background: BackgroundTasks, db: Session = Depends(get_db)
+):
+    row = _receipt(db, intake_id)
+    state = row.scan_state
+    if state == "waiting":
+        db.commit()
+        # A restart can leave a saved upload without its original task.
+        background.add_task(_background, db.get_bind(), intake_id, False)
+    return {
+        "intake_id": intake_id,
+        "state": state,
+        "result": json.loads(row.scan_result) if state == "read" else None,
+    }
+
+
+@router.post("/intake/{intake_id}/retry")
+@limiter.limit("30/minute")
+def retry_scan(
+    request: Request,
+    intake_id: str,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    row = _receipt(db, intake_id)
+    changed = (
+        ocr_service.visible_intakes(db)
+        .filter_by(id=row.id, scan_state="failed")
+        .update({"scan_state": "waiting"})
     )
+    db.commit()
+    if not changed:
+        raise HTTPException(status_code=409, detail="Scanning")
+    return _enqueue(background, db, intake_id)
 
 
 @router.post(
@@ -305,6 +409,9 @@ def attach_intake(
             status_code=404,
             detail="Scan not found or expired — scan the receipt again",
         )
+
+    if intake.scan_state in ("waiting", "scanning"):
+        raise HTTPException(status_code=409, detail="Scanning")
 
     if body.entity_type == "invoice":
         entity = db.query(Invoice).filter(Invoice.id == body.entity_id).first()
