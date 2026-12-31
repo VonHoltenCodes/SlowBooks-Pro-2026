@@ -78,6 +78,7 @@ services:
       HSTS_MAX_AGE: "${HSTS_MAX_AGE:-63072000}"
       SESSION_IDLE_TIMEOUT_SECONDS: "${SESSION_IDLE_TIMEOUT_SECONDS:-14400}"
       RATE_LIMIT_ENABLED: "1"
+      SLOWBOOKS_RECEIPT_SCANS: "${SLOWBOOKS_RECEIPT_SCANS:-2}"
       # Client-IP trust at the uvicorn layer. This file puts the app behind a
       # TLS-terminating proxy, so uvicorn sees the PROXY's socket address and
       # trusts X-Forwarded-For only from the addresses listed here (default

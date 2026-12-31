@@ -115,15 +115,15 @@ def wage_base_ytd(
     home = None
     bases = {k: Decimal("0") for k in ("ss", "medicare", "futa", "suta", "state")}
     for s in _ytd_stubs(db, employee_id, year, before):
-        wages = stub_taxable_wages(s)
-        for tax in ("ss", "medicare", "futa"):
-            bases[tax] += wages[tax]
         stub_state = (s.work_state or "").strip().upper()
         if not stub_state:
             if home is None:
                 emp = db.query(Employee).filter(Employee.id == employee_id).first()
                 home = ((emp.work_state if emp else None) or "").strip().upper()
             stub_state = home
+        wages = stub_taxable_wages(s, stub_state)
+        for tax in ("ss", "medicare", "futa"):
+            bases[tax] += wages[tax]
         # a blank state is no state (#818): it fills no state's base
         if state and stub_state == state:
             bases["suta"] += wages["suta"]

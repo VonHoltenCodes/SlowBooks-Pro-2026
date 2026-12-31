@@ -54,6 +54,7 @@ LEFT_OUT = {
     "region",
     "remind",
     "replace",
+    "retry",  # Only a failed receipt can win the guarded update to waiting.
     "seed",
     "send",
     "send-test",
