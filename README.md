@@ -216,7 +216,10 @@ Full catalog in **[docs/features.md](docs/features.md)**. Highlights:
 - **Jobs & job costing** — Customer:Job on every form, cost codes and
   types with burden, time posted at loaded rates, budget vs actual
 - **Receipt intake** — scan a photo or PDF into a Bill, Expense or Sales
-  Receipt with the OCR built into macOS and Windows (Tesseract on Linux)
+  Receipt with the OCR built into macOS and Windows (Tesseract on Linux).
+  The upload waits in the company file for up to 24 hours. If reading fails,
+  try again or enter it by hand. See [receipt scanning](docs/design/receipt-intake.md)
+  to change how many receipts the server reads at once.
 - **Online payments** — [Stripe](docs/setup-stripe.md),
   [PayPal](docs/setup-paypal.md), [Square](docs/setup-square.md) behind
   one abstraction, desktop-mode recording included

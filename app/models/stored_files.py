@@ -18,6 +18,7 @@ from sqlalchemy import (
     DateTime,
     Integer,
     LargeBinary,
+    Text,
     String,
     false,
     func,
@@ -71,6 +72,11 @@ class StoredFile(Base):
     # The unguessable id a receipt scan is addressed by before any row points
     # at it (/api/ocr/intake/<token>/...). Cleared when it is attached.
     token = Column(String(32), nullable=True, unique=True)
+    # Only while waiting to be attached. Old scans have no recorded owner.
+    scan_owner = Column(String(255))
+    scan_state = Column(String(12))
+    scan_slot = Column(Integer)
+    scan_result = deferred(Column(Text))
     # The upgrade to 2.18.0 copied this file in from the shared folder
     # earlier versions used. Nothing there says which company wrote a file,
     # so every such copy is flagged and shown with a note.
