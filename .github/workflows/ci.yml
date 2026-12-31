@@ -937,7 +937,8 @@ jobs:
           # 665 with the PostgreSQL step of test_deposit_order_1908.py (#1908)
           # 666 with the PostgreSQL case of
           # test_starting_quantity_counts_2341.py
-          MAX_SKIPS: "666"
+          # 667 with the PostgreSQL case of test_one_at_a_time.py (#1956)
+          MAX_SKIPS: "667"
         run: |
           total=0
           for f in shards/*/skips.txt; do
