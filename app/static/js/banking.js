@@ -4501,6 +4501,14 @@ const BankingPage = {
         return splits.length ? splits : null;
     },
 
+    // The split lines, for ClassWarn: the rows _splitLines posts, so an
+    // empty one is not asked about.
+    _splitClassLines: {
+        rows: '#entry-split-rows tr',
+        cls: 'split',
+        used: r => !!(r.querySelector('.split-cat').value || r.querySelector('.split-amt').value),
+    },
+
     // The entry as the form has it now, for a post or an edit's save.
     // Throws the sentence to show when it can't be sent.
     _entryData(form, accountId) {
@@ -4547,7 +4555,9 @@ const BankingPage = {
         try { data = BankingPage._entryData(form, accountId); } catch (err) { toast(err.message, 'error'); return; }
         const entryId = form.dataset.entryId ? parseInt(form.dataset.entryId, 10) : null;
         if (!(await TxnWarn.ok(form, { editing: !!entryId }))) return;
-        if (!(await ClassWarn.ok(form))) return;
+        // a split asks about its lines, as a bill does: a class on every line
+        // is as good as one on the entry
+        if (!(await ClassWarn.ok(form, BankingPage._splitsOpen() ? BankingPage._splitClassLines : null))) return;
         if (entryId) { await BankingPage._putEntry(entryId, data, accountId); return; }
         try {
             const posted = await CheckNumberWarn.send(
