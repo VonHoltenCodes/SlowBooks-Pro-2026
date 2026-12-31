@@ -1,4 +1,12 @@
 {
+  "2.34.4": {
+    "title": "Pennsylvania unemployment wages count Section 125 deductions",
+    "items": [
+      "Nothing in your company file changes: 2.34.4 and 2.34.3 open the same files.",
+      "Pennsylvania employers: from pay dated in 2027, employer unemployment tax, the year's wage base and the state unemployment report count an employee's Section 125 deductions (health, dental, vision) as wages, as Pennsylvania does. Social Security, Medicare and federal unemployment are figured as before, and so is every other state.",
+      "Pay dated in 2026 is left as it was figured."
+    ]
+  },
   "2.34.3": {
     "title": "A void or a pay run sent twice at once is done once, and three smaller fixes",
     "items": [
