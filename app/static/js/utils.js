@@ -2247,6 +2247,22 @@ function _listColumn(c) {
     return col;
 }
 
+// A sortable heading is a button, so the keyboard reaches it (Tab, then
+// Enter or Space), and the header cell says how the column is sorted
+// (aria-sort) for a screen reader (#650). `col`: {label, key, cls, title};
+// `sort`: {column, direction}; `press`: the button's onclick.
+function sortableTh(col, sort, press) {
+    const cls = [col.cls || '', 'sortable'];
+    let arrow = '', ariaSort = 'none';
+    if (sort.column === col.key) {
+        cls.push('sort-active');
+        ariaSort = sort.direction === 'asc' ? 'ascending' : 'descending';
+        arrow = ` <span class="sort-arrow" aria-hidden="true">${sort.direction === 'asc' ? '▲' : '▼'}</span>`;
+    }
+    return `<th scope="col" class="${cls.filter(Boolean).join(' ')}" aria-sort="${ariaSort}"${col.title ? ` title="${col.title}"` : ''}>`
+        + `<button type="button" class="th-sort" onclick="${press}">${col.label}${arrow}</button></th>`;
+}
+
 function _listTableHtml(state) {
     const { columns, row, sort } = state;
     const view = _listPageOf(state);
@@ -2259,24 +2275,9 @@ function _listTableHtml(state) {
     if (!state.printing) state._shownIds = view.shown.map(r => r && r.id).join(',');
     const cols = columns.map(_listColumn);
     const ths = cols.map(col => {
-        const cls = [col.cls || ''];
-        if (!(sort && col.key)) {
-            const label = col.hidden ? `<span class="visually-hidden">${col.label}</span>` : col.label;
-            const c = cls.filter(Boolean).join(' ');
-            return `<th scope="col"${c ? ` class="${c}"` : ''}${col.title ? ` title="${col.title}"` : ''}>${label}</th>`;
-        }
-        // A sortable heading is a button, so the keyboard reaches it (Tab,
-        // then Enter or Space), and the header cell says how the column is
-        // sorted (aria-sort) for a screen reader (#650).
-        cls.push('sortable');
-        let arrow = '', ariaSort = 'none';
-        if (sort.column === col.key) {
-            cls.push('sort-active');
-            ariaSort = sort.direction === 'asc' ? 'ascending' : 'descending';
-            arrow = ` <span class="sort-arrow" aria-hidden="true">${sort.direction === 'asc' ? '▲' : '▼'}</span>`;
-        }
-        return `<th scope="col" class="${cls.filter(Boolean).join(' ')}" aria-sort="${ariaSort}"${col.title ? ` title="${col.title}"` : ''}>`
-            + `<button type="button" class="th-sort" onclick="sortListRows('${sort.id}', '${col.key}')">${col.label}${arrow}</button></th>`;
+        if (sort && col.key) return sortableTh(col, sort, `sortListRows('${sort.id}', '${col.key}')`);
+        const label = col.hidden ? `<span class="visually-hidden">${col.label}</span>` : col.label;
+        return `<th scope="col"${col.cls ? ` class="${col.cls}"` : ''}${col.title ? ` title="${col.title}"` : ''}>${label}</th>`;
     }).join('');
     // the filter left nothing: say so in the list's own box
     const backwards = state.dates && state.dateFrom && state.dateTo && state.dateFrom > state.dateTo;
