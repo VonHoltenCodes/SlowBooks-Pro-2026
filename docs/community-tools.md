@@ -45,8 +45,12 @@ support@slowbookspro.com. A tool is listed when:
   beside it, or in a settings screen the user fills in. They are not fixed in
   the code, so another business can use the tool as it comes.
 
-The license is the author's choice, and a tool need not be open source: an
-app sold or given away in an app store can be listed on the same four rules.
+The license is the author's choice, and a tool's source need not be public:
+an app sold or given away in an app store can be listed on the same four rules.
+
+A tool that stops working with the current release and is not fixed is taken
+off the list. Its author can put it back with a pull request once it works
+again.
 
 ## Saying a tool works with SlowBooks Pro
 
@@ -65,10 +69,6 @@ its store page or on its website, listed here or not. Three rules:
 
 A tool that stops working with the current release should stop saying it
 works.
-
-A tool that stops working with the current release and is not fixed is taken
-off the list. Its author can put it back with a pull request once it works
-again.
 
 ## When an idea belongs in SlowBooks Pro itself
 
