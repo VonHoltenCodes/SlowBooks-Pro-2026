@@ -7,6 +7,15 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+### v2.34.3 — A void or a pay run sent twice at once is done once, and three smaller fixes
+
+**Nothing in the company file changes.** 2.34.3 and 2.34.2 open the same files.
+
+- **An action sent twice at the same moment is done once.** A void, a pay run's Process, an approval, a post and the like are each refused a second time by a check: "already voided", "already processed". Two requests at the same moment, such as a double click or two people on one record, could both pass that check before either had saved, and both went on: a journal entry reversed twice (#1956), a draft pay run posted twice (GHSA-85g5-2q86-whw7, reported privately). The second request now waits for the first to finish and is then told it was already done. This holds on a desktop company file and on a PostgreSQL server alike.
+- **If your books already hold an entry that was voided twice**, nothing is changed for you. Books Check now names such an entry on an inventory account, with the amount the second reversal took out, and a journal entry for that amount puts it right.
+- **Books Check: a voided journal entry is no longer listed under Inventory** (#1957). The list of postings on an inventory account that moved no item left out the reversing entry but kept the entry it reversed. The two cancel, so neither is listed.
+- **Payroll: the Hours box on a pay run takes hundredths of an hour** (#1960). It took whole and half hours only, so hours from a time clock such as 86.75 were refused by the browser. The pay was always figured from whatever hours it was given.
+
 ### v2.34.2 — Security fixes for installs several people use, and for online payments
 
 **Nothing in the company file changes.** 2.34.2 and 2.34.1 open the same files. Most of what follows matters on an install that several people sign in to, or that runs on a server; on a desktop one person uses, the online payment fixes are the ones that apply.
