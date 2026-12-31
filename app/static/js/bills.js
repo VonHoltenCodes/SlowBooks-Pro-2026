@@ -12,6 +12,7 @@ const BillsPage = {
             title: 'Bills (Accounts Payable)',
             headerHtml: `<div class="btn-group">
                     <button class="btn btn-primary" ${App.shortcutAttrs('B', 'Enter Bill')} onclick="BillsPage.showForm()">+ Enter Bill</button>
+                    <button class="btn btn-secondary" data-write onclick="ScanHelper.openReview()">Scan Receipts</button>
                     <button class="btn btn-secondary" onclick="BillsPage.showPayForm()">Pay Bills</button>
                     <button class="btn btn-secondary" onclick="BillsPage.showPrintChecks()" title="Print the checks Pay Bills wrote, in one go">Print Checks</button>
                     <button class="btn btn-secondary" data-write onclick="App.navigate('#/bill-entry')" title="A stack of bills, one after another">Quick Entry</button>
