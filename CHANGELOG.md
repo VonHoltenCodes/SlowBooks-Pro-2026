@@ -7,6 +7,15 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+### v2.34.5 — A gift that was charged back comes off the giving statement
+
+**Nothing in the company file changes.** 2.34.5 and 2.34.4 open the same files.
+
+- **Nonprofits: the Year-End Giving Statement counts money that went back to a donor** (#1979). A gift entered on the bank register (or on a Make Deposits line) and later charged back, entered as a line below zero on the income account naming the donor, stayed on the donor's giving statement in full, while Contributions by Donor took it off. The statement now lists that line below zero, and its total and deductible amount are what the organization kept. A negative line on a processor's net payout counts the same way. The statement and Contributions by Donor agree for the donor.
+- **A donor whose gifts for the year all went back is left out of the all-donors batch** of statements and emails. That donor's own statement still prints what the books hold.
+- An acknowledgment letter is still never written for a line below zero.
+- **If you already sent 2026 statements:** a statement for a donor with a chargeback entered this way overstated the gift by the amount charged back. Print that donor's statement again after updating.
+
 ### v2.34.4 — Pennsylvania unemployment wages count Section 125 deductions, and New Mexico's 2027 wage base
 
 **Nothing in the company file changes.** 2.34.4 and 2.34.3 open the same files.
