@@ -1,4 +1,13 @@
 {
+  "2.34.3": {
+    "title": "A void or a pay run sent twice at once is done once, and three smaller fixes",
+    "items": [
+      "Nothing in your company file changes: 2.34.3 and 2.34.2 open the same files.",
+      "A void, a pay run's Process, an approval or a post sent twice at the same moment is now done once. The second request waits for the first and is then told it was already done.",
+      "Books Check no longer lists a voided journal entry under Inventory.",
+      "The Hours box on a pay run takes hundredths of an hour, such as 86.75."
+    ]
+  },
   "2.34.2": {
     "title": "Security fixes for installs several people use, and for online payments",
     "items": [

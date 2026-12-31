@@ -792,6 +792,11 @@ def _wire_app(TestSession):
             if isinstance(tp, dict) and tp.get("username"):
                 session.info["acting_username"] = tp["username"]
         try:
+            if request is not None:
+                # and one action on one record at a time (2.34.3)
+                from app.services.one_at_a_time import for_request
+
+                for_request(session, request)
             yield session
         finally:
             session.close()
