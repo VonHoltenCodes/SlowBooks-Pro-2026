@@ -525,8 +525,11 @@ def test_the_route_sales_pack_writes_sales_and_stock_and_deletes_nothing():
         ("POST", "/api/credit-memos/{cm_id}/void"),
         ("POST", "/api/payments"),
     }
-    # the whole settings answer is not a phone's to hold
-    assert not [path for _m, path in p.operations() if "/settings" in path]
+    # the whole settings answer is not a phone's to hold: only the part a
+    # ticket and a new invoice need
+    assert [path for _m, path in p.operations() if "/settings" in path] == [
+        "/api/settings/sales-defaults"
+    ]
 
 
 def test_a_route_app_sells_counts_and_sends_again_without_doubling(client):
@@ -612,6 +615,30 @@ def test_a_route_app_sells_counts_and_sends_again_without_doubling(client):
     assert len(_ok(c.get("/api/inventory/adjustments"))) == 1
     moves = _ok(c.get(f"/api/items/{item['id']}/movements"))
     assert float(moves[0]["balance_qty"]) == 43
+
+    # the part of the settings a ticket and a new invoice need, and no more
+    _ok(client.put("/api/settings", json={"company_name": "Made-Up Route Co"}))
+    defaults = _ok(c.get("/api/settings/sales-defaults"))
+    assert defaults["company_name"] == "Made-Up Route Co"
+    assert set(defaults) == {
+        "company_name",
+        "company_address1",
+        "company_address2",
+        "company_city",
+        "company_state",
+        "company_zip",
+        "company_phone",
+        "company_email",
+        "company_website",
+        "home_currency",
+        "default_terms",
+        "default_tax_rate",
+        "new_lines_taxable",
+        "invoice_prefix",
+        "allow_fractional_quantities",
+        "inventory_refuse_oversell",
+        "default_deposit_account_id",
+    }
 
     for refused in (
         c.delete(f"/api/invoices/{inv['id']}"),

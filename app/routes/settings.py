@@ -285,6 +285,46 @@ def get_unreadable_secrets(db: Session = Depends(get_db)):
     return {"keys": unreadable_secret_keys(db)}
 
 
+# What a program that writes sales away from the office needs of the
+# settings, and no more (#1984): the company as a ticket prints it, the
+# defaults a new invoice takes, and the switches that decide what an invoice
+# line may say. Not the tax ID, not a bank or mail server detail.
+SALES_DEFAULT_KEYS = (
+    "company_name",
+    "company_address1",
+    "company_address2",
+    "company_city",
+    "company_state",
+    "company_zip",
+    "company_phone",
+    "company_email",
+    "company_website",
+    "home_currency",
+    "default_terms",
+    "default_tax_rate",
+    "new_lines_taxable",
+    "invoice_prefix",
+    "allow_fractional_quantities",
+    "inventory_refuse_oversell",
+    "default_deposit_account_id",
+)
+
+
+@router.get("/sales-defaults")
+def read_sales_defaults(db: Session = Depends(get_db)):
+    """The part of the settings a program that writes invoices needs: the
+    company's name, address and contact lines as a document prints them, its
+    currency, the default terms and sales tax rate, whether a new line starts
+    taxable, the invoice number prefix, whether quantities may be fractions
+    and whether a sale past the stock on hand is refused, and the account
+    payments are deposited to. Each value is as `GET /api/settings` gives it
+    (`default_tax_rate` is a PERCENT string: "8.9" is 8.9%). Nothing else of
+    the settings is here: no tax ID, no bank detail, no mail or connection
+    setting."""
+    settings = get_all_settings(db)
+    return {key: settings.get(key, "") for key in SALES_DEFAULT_KEYS}
+
+
 @router.get("/features")
 def get_features(db: Session = Depends(get_db)):
     """The company's optional areas (#1320), as Settings → Company →

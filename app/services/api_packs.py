@@ -1155,6 +1155,17 @@ ROUTE_SALES = Pack(
             "of a line.",
             (("GET", "/api/accounts"),),
         ),
+        Group(
+            "The company's sales defaults",
+            "The company's name, address and contact lines as a ticket "
+            "prints them, its currency, the default terms and sales tax "
+            "rate, whether a new line starts taxable, the invoice number "
+            "prefix, whether quantities may be fractions, whether a sale "
+            "past the stock on hand is refused, and the account payments "
+            "are deposited to. It is the part of the settings such an app "
+            "needs, and nothing else of them.",
+            (("GET", "/api/settings/sales-defaults"),),
+        ),
     ),
     not_in_it=(
         "Deleting anything: a customer, an item, a draft invoice.",
@@ -1164,9 +1175,9 @@ ROUTE_SALES = Pack(
         "Adding or changing an item or its price, and an account.",
         "Emailing or printing an invoice, posting a draft, writing one off, "
         "and late fees.",
-        "The company's settings: the whole answer holds the company's tax "
-        "ID, its bank routing number and its mail server, which an app on a "
-        "phone has no use for.",
+        "The rest of the company's settings: the whole answer holds the "
+        "company's tax ID, its bank routing number and its mail server, "
+        "which an app on a phone has no use for.",
         "Estimates, sales receipts, bills, banking, payroll, reports and the "
         "rest of the books.",
     ),

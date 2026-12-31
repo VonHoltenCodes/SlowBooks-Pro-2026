@@ -102,7 +102,7 @@ with the company's name, the token's name, its role and its pack.
 | [Progress billing and change orders](#progress-billing-and-change-orders) | 1 | 36 (27 read, 9 write) | **Bookkeeper** token |
 | [Field time](#field-time) | 1 | 10 (8 read, 2 write) | **Bookkeeper** token |
 | [Subcontractor compliance](#subcontractor-compliance) | 1 | 14 (10 read, 4 write) | **Bookkeeper** token |
-| [Route sales](#route-sales) | 1 | 27 (16 read, 11 write) | **Bookkeeper** token |
+| [Route sales](#route-sales) | 1 | 28 (17 read, 11 write) | **Bookkeeper** token |
 
 ## Tax preparation
 
@@ -1086,6 +1086,14 @@ Every account with its type, its number and its balance, for the account a payme
 |---|---|
 | Read | `GET /api/accounts` |
 
+### The company's sales defaults
+
+The company's name, address and contact lines as a ticket prints them, its currency, the default terms and sales tax rate, whether a new line starts taxable, the invoice number prefix, whether quantities may be fractions, whether a sale past the stock on hand is refused, and the account payments are deposited to. It is the part of the settings such an app needs, and nothing else of them.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/settings/sales-defaults` |
+
 ### Not in the route sales pack
 
 - Deleting anything: a customer, an item, a draft invoice.
@@ -1093,5 +1101,5 @@ Every account with its type, its number and its balance, for the account a payme
 - Refunding a credit memo, and replacing one.
 - Adding or changing an item or its price, and an account.
 - Emailing or printing an invoice, posting a draft, writing one off, and late fees.
-- The company's settings: the whole answer holds the company's tax ID, its bank routing number and its mail server, which an app on a phone has no use for.
+- The rest of the company's settings: the whole answer holds the company's tax ID, its bank routing number and its mail server, which an app on a phone has no use for.
 - Estimates, sales receipts, bills, banking, payroll, reports and the rest of the books.
