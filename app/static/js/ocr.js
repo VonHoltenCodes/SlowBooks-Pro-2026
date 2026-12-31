@@ -697,8 +697,10 @@ const ScanHelper = {
     },
 };
 
-window.addEventListener('beforeunload', e => {
-    if (!ScanHelper.hasPendingUploads()) return;
-    e.preventDefault();
-    e.returnValue = '';
-});
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('beforeunload', e => {
+        if (!ScanHelper.hasPendingUploads()) return;
+        e.preventDefault();
+        e.returnValue = '';
+    });
+}
