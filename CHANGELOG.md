@@ -7,6 +7,8 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+- **New invoices, credit memos and credit applications honor an `Idempotency-Key`, as payments do (#1985).** A program that works offline and sends what it queued again after a dropped connection makes each one once: the same key with the same request answers with the first record, and the same key with a different request is refused.
+
 - **A receipt is kept while it waits to be read (#1952).** The form shows Waiting and Scanning. If the reader times out or the server stops during a scan, choose Try again or Enter it by hand without uploading the receipt again.
 
 - **Contact support: Reveal log file is offered only to an administrator (#1942).** In the installed app, the button and the request behind it now follow the same rule as the log lines in a support request: an administrator who is signed in. The other roles keep the note that an administrator can send the log. A company with no sign-in set up works as before.
