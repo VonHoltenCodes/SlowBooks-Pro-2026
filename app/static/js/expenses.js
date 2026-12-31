@@ -13,12 +13,20 @@ const ExpensesPage = {
     _accounts: [],
 
     async render() {
-        const expenses = await API.get('/expenses');
+        const [expenses, intake] = await Promise.all([
+            API.get('/expenses'),
+            API.get('/ocr/intake').catch(() => ({ count: 0, items: [], ttl_hours: 24 })),
+        ]);
+        const showReview = ScanHelper._panelOpen || (intake && intake.count > 0) || ScanHelper._localRows.length > 0;
         let html = `
             <div class="page-header">
                 <h2>Expenses</h2>
-                <button class="btn btn-primary" ${App.shortcutAttrs('E', 'Enter Expense')} onclick="ExpensesPage.showForm()">+ Enter Expense</button>
-            </div>`;
+                <div class="btn-group">
+                    <button class="btn btn-secondary" data-write onclick="ExpensesPage.toggleScanPanel()">Scan Receipts</button>
+                    <button class="btn btn-primary" ${App.shortcutAttrs('E', 'Enter Expense')} onclick="ExpensesPage.showForm()">+ Enter Expense</button>
+                </div>
+            </div>
+            <div id="expenses-receipt-review"${showReview ? '' : ' hidden'}>${ScanHelper.reviewPanelHtml(intake)}</div>`;
 
         if (expenses.length === 0) {
             html += `<div class="empty-state"><p>No expenses recorded yet ${hint("Enter a receipt you've already paid — by card, cash, or check. Scan it to fill the form.", 'Expenses')}</p></div>`;
@@ -57,6 +65,18 @@ const ExpensesPage = {
             });
         }
         return html;
+    },
+
+    toggleScanPanel() {
+        const panel = $('#expenses-receipt-review');
+        if (!panel) return;
+        panel.hidden = !panel.hidden;
+        ScanHelper._panelOpen = !panel.hidden;
+        if (!panel.hidden) {
+            ScanHelper.checkDropzones();
+            const btn = panel.querySelector('[data-receipt-choose]');
+            if (btn && !btn.disabled) btn.focus();
+        }
     },
 
     // The account column: the one account, or how many a split spreads over.

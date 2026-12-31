@@ -208,3 +208,75 @@ def test_closed_form_receipt_opens_from_corner_and_dashboard(
         )
     finally:
         page.close()
+
+
+def test_multi_receipt_upload_review_discard_and_open(
+    browser, company, monkeypatch, tmp_path
+):
+    from app.services import ocr_engines
+    from tests.splash import NO_SPLASH
+    from tests.test_company_files import PNG_ACME
+
+    class _FakeEngine:
+        def unavailable_reason(self):
+            return None
+
+        def recognize(self, _data):
+            return ocr_engines.OcrResult(
+                text="ACME OFFICE SUPPLY\n08/14/2026\nTOTAL $76.93\n",
+                words=[],
+                engine="fake",
+                language="eng",
+            )
+
+    monkeypatch.setattr(ocr_engines, "get_engine", lambda *_a, **_k: _FakeEngine())
+    monkeypatch.setattr(
+        ocr_engines,
+        "engine_status",
+        lambda *_a, **_k: {
+            "available": True,
+            "version": "1.0",
+            "languages": ["eng"],
+            "engine": "fake",
+        },
+    )
+
+    f1 = tmp_path / "receipt-one.png"
+    f2 = tmp_path / "receipt-two.png"
+    f1.write_bytes(PNG_ACME)
+    f2.write_bytes(PNG_ACME)
+
+    page, handled = _open(browser, company)
+    try:
+        _visit(page, handled, "#/expenses")
+        page.evaluate(NO_SPLASH)
+        page.evaluate("() => { ScanHelper._uploadPaceMs = 10; }")
+        page.get_by_role("button", name="Scan Receipts").click()
+        page.locator("#receipt-exp-files").set_input_files([str(f1), str(f2)])
+
+        page.locator(".receipt-batch-progress", has_text="2 of 2 ready").wait_for(
+            timeout=10000
+        )
+        rows = page.locator("#expenses-receipt-review [data-receipt-id]")
+        assert rows.count() == 2
+        assert "Ready" in rows.nth(0).inner_text()
+        assert "ACME OFFICE SUPPLY" in rows.nth(0).inner_text()
+
+        # Discard the first receipt after confirming.
+        rows.nth(0).get_by_text("Discard", exact=True).click()
+        page.locator(".choice-overlay").get_by_role("button", name="OK").click()
+        page.locator(
+            "#toast-container .toast", has_text="Receipt scan discarded"
+        ).wait_for(timeout=5000)
+        page.wait_for_function(
+            "() => document.querySelectorAll('#expenses-receipt-review [data-receipt-id]').length === 1"
+        )
+
+        # Open the remaining ready receipt into an Expense form.
+        rows.nth(0).get_by_text("Expense", exact=True).click()
+        page.wait_for_function(
+            "() => document.querySelector('#expense-form [name=amount]')?.value === '76.93'"
+        )
+        page.evaluate("() => closeModal()")
+    finally:
+        page.close()

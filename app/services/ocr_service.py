@@ -919,9 +919,24 @@ def delete_intake(db, intake_id: str) -> None:
     db.commit()
 
 
+def _result_merchant(row: StoredFile) -> Optional[str]:
+    if row.scan_state != "read" or not row.scan_result:
+        return None
+    try:
+        import json
+
+        data = json.loads(row.scan_result)
+        merchant = (data.get("merchant") or {}).get("value")
+        return str(merchant) if merchant else None
+    except Exception:
+        return None
+
+
 def list_intake(db) -> list[dict]:
     """Unexpired intake entries (newest first): {intake_id, original_filename,
-    created_at, age_hours}. The dashboard's "Receipts to Review" card."""
+    state, merchant, created_at, age_hours}. Used by Receipts to Review."""
+    from app.services import receipt_queue
+
     now = datetime.now(timezone.utc)
     out = []
     rows = visible_intakes(db).order_by(
@@ -931,11 +946,14 @@ def list_intake(db) -> list[dict]:
         age_h = _age_hours(row, now)
         if age_h > INTAKE_TTL_HOURS:
             continue
+        if row.scan_state == "scanning":
+            receipt_queue.recover(db, row)
         out.append(
             {
                 "intake_id": row.token,
                 "original_filename": row.original_name or "",
                 "state": row.scan_state,
+                "merchant": _result_merchant(row),
                 "created_at": _aware(row.created_at).isoformat(timespec="seconds"),
                 "age_hours": age_h,
             }
