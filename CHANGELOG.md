@@ -7,13 +7,14 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
-### v2.34.4 — Pennsylvania unemployment wages count Section 125 deductions
+### v2.34.4 — Pennsylvania unemployment wages count Section 125 deductions, and New Mexico's 2027 wage base
 
 **Nothing in the company file changes.** 2.34.4 and 2.34.3 open the same files.
 
 - **Payroll, Pennsylvania: employer unemployment tax is figured on wages before Section 125 deductions** (#1963). SlowBooks Pro took an employee's Section 125 deductions (health, dental and vision premiums, an HSA through the plan) off the wages for every state's unemployment tax, as federal unemployment tax does. Pennsylvania's Unemployment Compensation Law counts them: section 4(x) defines wages as all remuneration and leaves out only what an employer pays under a plan. From pay dated in 2027, a Pennsylvania paycheck's employer unemployment tax, the year's wage base and the state unemployment report are figured with those amounts left in. Social Security, Medicare and federal unemployment tax are as before, and so is every other state.
 - **Pay dated in 2026 is left as it was figured**, so each paycheck, the year's wage base and the fourth-quarter report still agree with each other. If Pennsylvania employees had Section 125 deductions in 2026, the unemployment wages SlowBooks Pro reported for them were low by those deductions.
 - A Pennsylvania paycheck dated in 2027 and processed before this update keeps the tax it was figured with; the wage base and the report count its full wages.
+- **Payroll, New Mexico: the 2027 unemployment wage base is $36,000** (it was $34,800 for 2026), as the Department of Workforce Solutions has published it. New Mexico's 2027 withholding tables are not out, so a 2027 pay date there is still figured with the 2026 tables when you choose to go on, now with this wage base.
 
 ### v2.34.3 — A void or a pay run sent twice at once is done once, and three smaller fixes
 
