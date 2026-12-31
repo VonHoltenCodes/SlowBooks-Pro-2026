@@ -18,7 +18,6 @@ from sqlalchemy import (
     DateTime,
     Integer,
     LargeBinary,
-    Text,
     String,
     false,
     func,
@@ -76,7 +75,8 @@ class StoredFile(Base):
     scan_owner = Column(String(255))
     scan_state = Column(String(12))
     scan_slot = Column(Integer)
-    scan_result = deferred(Column(Text))
+    # File content stays out of audit snapshots, including after deletion.
+    scan_result = deferred(Column(LargeBinary))
     # The upgrade to 2.18.0 copied this file in from the shared folder
     # earlier versions used. Nothing there says which company wrote a file,
     # so every such copy is flagged and shown with a note.

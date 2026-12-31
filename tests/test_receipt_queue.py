@@ -74,6 +74,8 @@ def test_timeout_retry_and_interrupted_scan(client, db_session, monkeypatch):
         assert held and client.get(path).json()["state"] == "scanning"
     assert client.get(path).json()["state"] == "failed"
     assert client.get(path + "/image").content == image
+    assert client.delete(path).status_code == 200
+    assert client.get(path).status_code == 404
 
 
 def test_three_saved_uploads_resume_with_two_slots(tmp_path, monkeypatch):

@@ -12,7 +12,7 @@ COLUMNS = {
     "scan_owner": sa.String(255),
     "scan_state": sa.String(12),
     "scan_slot": sa.Integer(),
-    "scan_result": sa.Text(),
+    "scan_result": sa.LargeBinary(),
 }
 
 

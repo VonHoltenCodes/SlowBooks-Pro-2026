@@ -84,7 +84,7 @@ def read(db, intake_id, number, recognize):
             {
                 "scan_state": "read" if ok else "failed",
                 "scan_slot": None,
-                "scan_result": result.model_dump_json() if ok else None,
+                "scan_result": result.model_dump_json().encode("utf-8") if ok else None,
             }
         )
         db.commit()
