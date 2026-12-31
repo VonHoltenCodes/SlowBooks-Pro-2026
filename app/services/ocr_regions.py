@@ -159,6 +159,7 @@ def ocr_region(
             input=png,
             capture_output=True,
             timeout=ocr_service.OCR_TIMEOUT_SECONDS,
+            env=ocr_service.tesseract_env(),
         )
     except subprocess.TimeoutExpired as exc:
         raise ocr_service.OCRRuntimeError("Region OCR timed out") from exc

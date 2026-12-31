@@ -190,7 +190,7 @@ const PayrollPage = {
                 <td>${escapeHtml(e.first_name)} ${escapeHtml(e.last_name)}</td>
                 <td>${e.pay_type}</td>
                 <td class="amount">${formatCurrency(e.pay_rate)}${e.pay_type==='hourly'?'/hr':'/yr'}</td>
-                <td><input type="number" step="0.5" class="pr-hours" data-emp="${e.id}" value="${e.pay_type==='hourly'?'80':'0'}" style="width:60px;"></td>
+                <td><input type="number" step="any" class="pr-hours" data-emp="${e.id}" value="${e.pay_type==='hourly'?'80':'0'}" style="width:60px;"></td>
                 <td class="pr-te-summary" data-emp="${e.id}" style="font-size:12px;color:var(--text-muted);">—</td>
             </tr>`).join('');
 

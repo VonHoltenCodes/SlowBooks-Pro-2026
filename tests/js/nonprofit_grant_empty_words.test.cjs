@@ -335,7 +335,7 @@ for (const [mode, word, Word, person] of [
         assert.match(html, new RegExp(`; budgets and committed cost are ${word}-to-date\\.`));
         // Past customers: the filters and the columns, as the report draws them
         for (const label of ['Last job from', 'Last job to', 'First job', 'Last job']) {
-            assert.ok(src.includes(`\${Terms.text('${label}')}`), label);
+            assert.ok(src.includes(`Terms.text('${label}')`), label);
             assert.equal(vm.runInContext(`Terms.text(${JSON.stringify(label)})`, ctx), label.replace('job', word));
         }
     });
@@ -343,9 +343,10 @@ for (const [mode, word, Word, person] of [
     test(`${mode}: every Past customers column heading reads ${word}`, () => {
         const src = read('reports.js');
         const ctx = context(mode);
-        const head = src.match(/<thead><tr><th scope="col">\$\{T\('Customer'\)\}<\/th><th scope="col">Company<\/th>[^\n]*?Lifetime sales[^\n]*?<\/thead>/)[0];
-        const html = vm.runInContext('`' + head + '`', ctx);
-        const cols = [...html.matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map(m => m[1]);
+        // the columns, as the report's sortable headings draw them (#1958)
+        const at = src.indexOf('    _pastColumns() {');
+        const columns = src.slice(at, src.indexOf('\n    },\n', at) + 6);
+        const cols = [...vm.runInContext(`({${columns}})._pastColumns()`, ctx)].map(c => c.label);
         const P = person[0].toUpperCase() + person.slice(1);
         assert.deepEqual(cols, [P, 'Company', 'Phone', 'Service address', `First ${word}`, `Last ${word}`,
             `${Word}s`, 'Lifetime sales', `Last ${word}`]);

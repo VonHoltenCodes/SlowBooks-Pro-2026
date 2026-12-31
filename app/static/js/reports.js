@@ -2743,10 +2743,35 @@ const ReportsPage = {
     // mail-merge CSV and Avery 5160 labels. Not a period report: the filter
     // bar is the whole of it, so it does not go through openPeriodModal; the
     // address carries every filter so a view can be bookmarked and saved (R7).
+    // The order is one of those params (#1958): the server sorts, so the
+    // rows, Save CSV and Labels PDF come in one order.
     _pastFilters: null,
+    _pastSeq: 0,
+
+    // The columns, by the key the server sorts them by.
+    _pastColumns() {
+        return [
+            { label: T('Customer'), key: 'name' },
+            { label: 'Company', key: 'company' },
+            { label: 'Phone', key: 'phone' },
+            { label: 'Service address', key: 'service_address' },
+            { label: Terms.text('First job'), key: 'first_job' },
+            { label: Terms.text('Last job'), key: 'last_job' },
+            { label: T('Jobs'), cls: 'amount', key: 'job_count' },
+            { label: 'Lifetime sales', cls: 'amount', key: 'lifetime_sales' },
+            { label: Terms.text('Last job'), key: 'last_job_name' },
+        ];
+    },
+
+    _pastHead() {
+        const f = ReportsPage._pastFilters || {};
+        return ReportsPage._pastColumns().map(c =>
+            sortableTh(c, { column: f.sort, direction: f.direction }, `ReportsPage.sortPastCustomers('${c.key}')`)).join('');
+    },
 
     async pastCustomers(prefill) {
         const p = prefill || {};
+        const sort = ReportsPage._pastColumns().some(c => c.key === p.sort) ? p.sort : '';
         ReportsPage._pastFilters = {
             last_job_from: p.last_job_from || '',
             last_job_to: p.last_job_to || '',
@@ -2758,6 +2783,8 @@ const ReportsPage = {
             min_sales: p.min_sales || '',
             active: ['all', 'active', 'inactive'].includes(p.active) ? p.active : 'all',
             include_do_not_contact: ['1', 'true'].includes(String(p.include_do_not_contact)) ? '1' : '',
+            sort,
+            direction: sort ? (p.direction === 'desc' ? 'desc' : 'asc') : '',
         };
         ReportsPage.setAddress('past-customers', ReportsPage._pastFilters);
         const f = ReportsPage._pastFilters;
@@ -2802,6 +2829,22 @@ const ReportsPage = {
         ReportsPage.loadPastCustomers();
     },
 
+    // A heading pressed: that column, or the other way if it is the one
+    // sorted by already. As on every list, a date starts newest first and
+    // the rest ascending.
+    sortPastCustomers(column) {
+        const f = ReportsPage._pastFilters;
+        if (!f || !ReportsPage._pastColumns().some(c => c.key === column)) return;
+        if (f.sort === column) {
+            f.direction = f.direction === 'asc' ? 'desc' : 'asc';
+        } else {
+            f.sort = column;
+            f.direction = ['first_job', 'last_job'].includes(column) ? 'desc' : 'asc';
+        }
+        ReportsPage.setAddress('past-customers', f);
+        return ReportsPage.loadPastCustomers({ sorted: true });
+    },
+
     _pastQs() {
         const qs = new URLSearchParams();
         for (const [k, v] of Object.entries(ReportsPage._pastFilters || {})) {
@@ -2810,13 +2853,24 @@ const ReportsPage = {
         return qs.toString();
     },
 
-    async loadPastCustomers() {
+    async loadPastCustomers({ sorted = false } = {}) {
         const content = $('#pc-content');
         if (!content) return;
-        content.innerHTML = '<div style="font-size:11px; color:var(--gray-500);">Loading…</div>';
+        const seq = ++ReportsPage._pastSeq;
+        // sorting keeps the rows up until they come back in their new order
+        if (!sorted) content.innerHTML = '<div style="font-size:11px; color:var(--gray-500);">Loading…</div>';
         try {
             const qs = ReportsPage._pastQs();
             const data = await API.get(`/customers/past${qs ? '?' + qs : ''}`);
+            if (seq !== ReportsPage._pastSeq) return;  // asked again since: the last press wins
+            // The keyboard stays on the control it is on by now, the heading
+            // pressed or one Tab has reached since: a row's link is found
+            // again by its row, which moves, and the buttons above the rows
+            // by their place, which does not. Focus outside is left alone.
+            const stops = () => [...content.querySelectorAll('a[href], button')];
+            const held = content.contains(document.activeElement) ? document.activeElement : null;
+            const heldRow = held && held.getAttribute('data-row-key');
+            const heldAt = held ? stops().indexOf(held) : -1;
             if (!data.rows.length) {
                 content.innerHTML = '<div class="empty-state"><p>Nothing in the books matches these filters.</p></div>';
                 return;
@@ -2840,11 +2894,16 @@ const ReportsPage = {
                     <button class="btn btn-sm btn-secondary" onclick="window.open('/api/customers/past/labels.pdf${qs ? '?' + qs : ''}','_blank')">Labels PDF</button>
                 </div>
                 <div class="table-container"><table>
-                    <thead><tr><th scope="col">${T('Customer')}</th><th scope="col">Company</th><th scope="col">Phone</th><th scope="col">Service address</th><th scope="col">${Terms.text('First job')}</th><th scope="col">${Terms.text('Last job')}</th><th scope="col" class="amount">${T('Jobs')}</th><th scope="col" class="amount">Lifetime sales</th><th scope="col">${Terms.text('Last job')}</th></tr></thead>
+                    <thead><tr>${ReportsPage._pastHead()}</tr></thead>
                     <tbody>${rows}</tbody>
                 </table></div>`;
-            ReportsPage._refocusRow(content);
+            if (!ReportsPage._refocusRow(content) && held) {
+                const back = heldRow ? content.querySelector(`[data-row-key="${CSS.escape(heldRow)}"]`) : stops()[heldAt];
+                // a row gone since leaves it on the heading sorted by
+                focusFor(back || content.querySelector('th.sort-active .th-sort'), _byKeyboard());
+            }
         } catch (err) {
+            if (seq !== ReportsPage._pastSeq) return;
             content.innerHTML = `<div style="color:var(--danger);">${escapeHtml(err.message)}</div>`;
         }
     },

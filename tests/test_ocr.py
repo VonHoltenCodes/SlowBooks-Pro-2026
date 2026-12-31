@@ -888,3 +888,206 @@ def test_parse_date_skips_return_policy_and_promo_lines():
         == "2026-08-14"
     )
     assert ocr_service.parse_date("Return by 02/15/2021") is None
+
+
+# ---------------------------------------------------------------------------
+# Server Edition concurrency — scans must not block the event loop
+# ---------------------------------------------------------------------------
+
+
+def test_scan_runs_off_the_event_loop_and_does_not_block_other_requests(
+    client, monkeypatch
+):
+    """POST /api/ocr/receipt must run its blocking OCR work in a worker
+    thread so other requests on the same single-worker event loop (Server
+    Edition) keep answering immediately while a scan is in flight."""
+    import asyncio
+    import threading
+
+    import httpx
+
+    from app.main import app
+
+    entered = threading.Event()
+    release = threading.Event()
+    worker_checks: list[str] = []
+
+    def blocking_ocr(data, lang=None):
+        try:
+            asyncio.get_running_loop()
+            worker_checks.append("event loop")
+        except RuntimeError:
+            worker_checks.append("worker thread")
+        entered.set()
+        assert release.wait(timeout=5), "test did not release blocked scan"
+        return (CANNED_RECEIPT_TEXT, [])
+
+    monkeypatch.setattr(ocr_service, "tesseract_available", lambda: True)
+    monkeypatch.setattr(ocr_service, "ocr_language", lambda: "eng")
+    monkeypatch.setattr(ocr_service, "preprocess_page", lambda data: (data, 1))
+    monkeypatch.setattr(ocr_service, "ocr_image_words", blocking_ocr)
+
+    async def exercise():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="http://testserver",
+            cookies=dict(client.cookies),
+        ) as ac:
+            scan_task = asyncio.create_task(
+                ac.post(
+                    "/api/ocr/receipt",
+                    files={"file": ("receipt.png", _png_bytes(), "image/png")},
+                    headers={"origin": "http://testserver"},
+                )
+            )
+            # Wait for the scan to enter OCR without blocking the loop
+            for _ in range(200):
+                if entered.is_set():
+                    break
+                await asyncio.sleep(0.01)
+            assert entered.is_set(), "scan never reached OCR"
+
+            # Another request on the SAME event loop must finish while OCR is blocked
+            try:
+                health = await asyncio.wait_for(ac.get("/health"), timeout=2.0)
+                assert health.status_code == 200
+            finally:
+                release.set()
+            resp = await asyncio.wait_for(scan_task, timeout=5.0)
+            return resp
+
+    resp = asyncio.run(exercise())
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["total"] == "76.93"
+    assert worker_checks == ["worker thread"]
+
+
+def test_pdf_rasterize_and_template_apply_run_off_the_event_loop(
+    client, db_session, monkeypatch
+):
+    """PDF rasterization, OCR, and merchant template replay must all run off
+    the event loop thread."""
+    import asyncio
+
+    from app.services import ocr_regions, ocr_template_store
+
+    seen: list[tuple[str, str]] = []
+
+    def record(stage):
+        try:
+            asyncio.get_running_loop()
+            seen.append((stage, "event loop"))
+        except RuntimeError:
+            seen.append((stage, "worker thread"))
+
+    words = [
+        {
+            "text": "ACME",
+            "left": 10,
+            "top": 10,
+            "width": 60,
+            "height": 20,
+            "conf": 95.0,
+        },
+        {
+            "text": "OFFICE",
+            "left": 75,
+            "top": 10,
+            "width": 60,
+            "height": 20,
+            "conf": 95.0,
+        },
+        {
+            "text": "TOTAL",
+            "left": 10,
+            "top": 100,
+            "width": 60,
+            "height": 18,
+            "conf": 95.0,
+        },
+        {
+            "text": "76.93",
+            "left": 100,
+            "top": 100,
+            "width": 50,
+            "height": 18,
+            "conf": 95.0,
+        },
+    ]
+    assert ocr_template_store.record_correction(
+        db_session,
+        "ACME OFFICE SUPPLY CO.",
+        "total",
+        {"left": 96, "top": 96, "width": 58, "height": 26},
+        words,
+    )
+
+    def fake_raster(data, dpi=300):
+        record("rasterize")
+        return (_png_bytes(), 2)
+
+    def fake_ocr(data, lang=None):
+        record("recognize")
+        return (CANNED_RECEIPT_TEXT, words)
+
+    def fake_region(image_data, left, top, width, height, field_type, engine=None):
+        record("template_region")
+        return {
+            "text": "76.93",
+            "value": "76.93",
+            "field_type": field_type,
+            "confidence": "high",
+        }
+
+    monkeypatch.setattr(ocr_service, "tesseract_available", lambda: True)
+    monkeypatch.setattr(ocr_service, "ocr_language", lambda: "eng")
+    monkeypatch.setattr(ocr_service, "preprocess_page", lambda data: (data, 1))
+    monkeypatch.setattr(ocr_service, "rasterize_pdf", fake_raster)
+    monkeypatch.setattr(ocr_service, "ocr_image_words", fake_ocr)
+    monkeypatch.setattr(ocr_regions, "ocr_region", fake_region)
+
+    r = client.post(
+        "/api/ocr/receipt",
+        files={"file": ("receipt.pdf", b"%PDF-1.4 fake", "application/pdf")},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["multi_page"] is True
+    assert seen == [
+        ("rasterize", "worker thread"),
+        ("recognize", "worker thread"),
+        ("template_region", "worker thread"),
+    ]
+
+
+def test_scans_take_turns_past_the_concurrency_limit(monkeypatch):
+    """No more than MAX_SCANS_AT_ONCE receipt scans run together; extras wait
+    asynchronously without consuming the default request thread pool."""
+    import asyncio
+    import threading
+    import time
+
+    from app.routes import ocr as ocr_route
+
+    monkeypatch.setattr(ocr_route, "MAX_SCANS_AT_ONCE", 2)
+    monkeypatch.setattr(ocr_route, "_scans_at_once", None)
+    lock = threading.Lock()
+    running: list[int] = []
+    most: list[int] = []
+
+    def scan(n):
+        with lock:
+            running.append(n)
+            most.append(len(running))
+        time.sleep(0.05)
+        with lock:
+            running.remove(n)
+        return n
+
+    async def five():
+        return await asyncio.gather(
+            *(ocr_route._scan_in_worker(scan, n) for n in range(5))
+        )
+
+    assert asyncio.run(five()) == [0, 1, 2, 3, 4]
+    assert max(most) == 2

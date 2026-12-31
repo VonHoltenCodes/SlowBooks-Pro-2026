@@ -358,6 +358,12 @@ def get_db(request: HTTPConnection = None):
     except Exception:
         pass  # attribution must never break a request
     try:
+        if request is not None:
+            # the second of two requests for one action on one record waits
+            # for the first, before its route reads anything (2.34.3)
+            from app.services.one_at_a_time import for_request
+
+            for_request(db, request)
         yield db
     except Exception:
         db.rollback()

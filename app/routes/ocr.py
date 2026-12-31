@@ -11,11 +11,13 @@
 # in an intake folder every company shared (2.18.0 gate).
 # ============================================================================
 
+import functools
 import logging
 import re
 from datetime import date as date_cls
 from pathlib import Path
 
+import anyio
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from sqlalchemy.orm import Session
 
@@ -101,32 +103,30 @@ def ocr_status(db: Session = Depends(get_db)):
     )
 
 
-@router.post("/receipt", response_model=OcrReceiptResponse)
-@limiter.limit("30/minute")
-async def scan_receipt(
-    request: Request,
-    file: UploadFile = File(...),
-    db: Session = Depends(get_db),
-):
-    """Scan a receipt image/PDF, extract fields, store the scan for later
-    attachment. Synchronous with a bounded Tesseract call (spec §5.2)."""
-    content = await read_limited(file, MAX_IMPORT_BYTES, "Receipt scan")
+# Receipt scans run off the event loop in their own bounded worker allowance
+# (separate from Starlette's 40-thread default pool) so PDF rasterization,
+# Pillow preprocessing, OCR, and template replay keep uvicorn's event loop
+# free for everyone else on Server Edition, and at most MAX_SCANS_AT_ONCE
+# full-page scans run at a time in one process.
+MAX_SCANS_AT_ONCE = 2
+_scans_at_once: anyio.CapacityLimiter | None = None
 
-    content_type = (file.content_type or "").lower()
-    if content_type not in ALLOWED_CONTENT_TYPES:
-        raise HTTPException(
-            status_code=400,
-            detail=said(
-                "Receipt must be a PNG, JPEG, WebP image or PDF (got '{}').",
-                file.content_type or "unknown",
-            ),
-        )
-    extension = Path(file.filename or "").suffix.lower()
-    if extension not in ALLOWED_EXTENSIONS:
-        raise HTTPException(
-            status_code=400, detail=said("File extension '{}' not allowed", extension)
-        )
 
+async def _scan_in_worker(fn, *args, **kwargs):
+    """Run a receipt scan off the event loop, at most MAX_SCANS_AT_ONCE at a
+    time, apart from the default thread pool the rest of the app uses."""
+    global _scans_at_once
+    if _scans_at_once is None:
+        _scans_at_once = anyio.CapacityLimiter(MAX_SCANS_AT_ONCE)
+    return await anyio.to_thread.run_sync(
+        functools.partial(fn, *args, **kwargs), limiter=_scans_at_once
+    )
+
+
+def _scan_receipt_sync(
+    db: Session, content: bytes, filename: str, content_type: str
+) -> OcrReceiptResponse:
+    """Synchronous receipt scan pipeline executed in a bounded worker thread."""
     if content_type != "application/pdf":
         _refuse_too_many_pixels(content)
 
@@ -150,10 +150,9 @@ async def scan_receipt(
         raise HTTPException(status_code=400, detail=str(exc))
 
     try:
-        # Deliberately synchronous inside this async route: Vision takes
-        # ~0.2 s and WinRT must stay on its one apartment thread (it
-        # already hops there itself). A single-user desktop app gains
-        # nothing from a threadpool here, so don't "fix" this into one.
+        # Runs on the bounded scan worker thread so Server Edition's event
+        # loop stays free for other users. WinRT still hops to its own
+        # persistent apartment thread inside WinRTEngine.recognize().
         result = engine.recognize(ocr_input)
     except ocr_engines.EngineUnavailable as exc:
         return OcrReceiptResponse(ocr_available=False, message=str(exc))
@@ -169,9 +168,7 @@ async def scan_receipt(
 
     extracted = ocr_service.extract_receipt(raw_text)
     # Kept in this company's own database until it is attached or discarded.
-    intake_id = ocr_service.save_intake(
-        db, content, file.filename or "receipt", content_type
-    )
+    intake_id = ocr_service.save_intake(db, content, filename, content_type)
 
     # Date default: receipts without a readable date use today (flagged).
     date_value = extracted["date"]
@@ -248,6 +245,42 @@ async def scan_receipt(
         raw_text=raw_text[:4000],
         template_applied=template_applied,
         template_fields=template_fields,
+    )
+
+
+@router.post("/receipt", response_model=OcrReceiptResponse)
+@limiter.limit("30/minute")
+async def scan_receipt(
+    request: Request,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    """Scan a receipt image/PDF, extract fields, store the scan for later
+    attachment. Offloads the blocking scan pipeline to a bounded worker thread
+    so concurrent requests on Server Edition stay responsive."""
+    content = await read_limited(file, MAX_IMPORT_BYTES, "Receipt scan")
+
+    content_type = (file.content_type or "").lower()
+    if content_type not in ALLOWED_CONTENT_TYPES:
+        raise HTTPException(
+            status_code=400,
+            detail=said(
+                "Receipt must be a PNG, JPEG, WebP image or PDF (got '{}').",
+                file.content_type or "unknown",
+            ),
+        )
+    extension = Path(file.filename or "").suffix.lower()
+    if extension not in ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=400, detail=said("File extension '{}' not allowed", extension)
+        )
+
+    return await _scan_in_worker(
+        _scan_receipt_sync,
+        db,
+        content,
+        file.filename or "receipt",
+        content_type,
     )
 
 

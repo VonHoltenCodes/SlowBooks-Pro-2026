@@ -13,6 +13,7 @@
 # ============================================================================
 
 import re
+import unicodedata
 from datetime import date
 from decimal import Decimal
 
@@ -165,7 +166,7 @@ def _build_rows(db: Session, *, active: str) -> list[dict]:
     than given a list of their ids: an IN list with one parameter per
     customer runs past SQLite's limit on a large customer list."""
     customers = _for_customers(db.query(Customer), active)
-    customers = customers.order_by(Customer.name).all()
+    customers = customers.order_by(Customer.name, Customer.id).all()
 
     jobs_by_customer: dict[int, list[Job]] = {}
     jobs = _for_customers(
@@ -352,6 +353,49 @@ def _filtered(
     return out
 
 
+# The columns the view's headings sort by (#1958), by their keys in a row.
+_SORT_COLUMNS = (
+    "name",
+    "company",
+    "phone",
+    "service_address",
+    "first_job",
+    "last_job",
+    "job_count",
+    "lifetime_sales",
+    "last_job_name",
+)
+
+
+def _sort_text(text: str) -> str:
+    """Text as the sort compares it: capitals and accents set aside."""
+    parts = unicodedata.normalize("NFKD", text.strip())
+    return "".join(ch for ch in parts if not unicodedata.combining(ch)).casefold()
+
+
+def _sorted_rows(
+    rows: list[dict], sort: str | None, direction: str | None
+) -> list[dict]:
+    """The rows in the order of the heading pressed (#1958).
+
+    Counts and money compare as numbers, ISO dates in date order and text
+    without regard to capitals. A row with nothing in the column comes last
+    whichever way it is sorted, and a tie keeps the list's own order, by
+    name. An unknown column is that order too, and any direction but desc
+    is ascending, so an old bookmark or saved report still opens."""
+    if sort not in _SORT_COLUMNS:
+        return rows
+
+    def key(row):
+        value = row[sort]
+        return _sort_text(value) if isinstance(value, str) else value
+
+    filled = [r for r in rows if key(r) not in (None, "")]
+    blank = [r for r in rows if key(r) in (None, "")]
+    # reverse keeps tied rows in the order they came in
+    return sorted(filled, key=key, reverse=direction == "desc") + blank
+
+
 def _collect(
     db: Session,
     *,
@@ -364,9 +408,11 @@ def _collect(
     customer_type,
     min_sales,
     active,
+    sort,
+    direction,
 ) -> list[dict]:
     rows = _build_rows(db, active=active)
-    return _filtered(
+    rows = _filtered(
         rows,
         last_job_from=last_job_from,
         last_job_to=last_job_to,
@@ -377,10 +423,11 @@ def _collect(
         customer_type=customer_type,
         min_sales=min_sales,
     )
+    return _sorted_rows(rows, sort, direction)
 
 
 # Shared query parameters for all three endpoints, so the CSV and labels
-# export exactly what the view shows.
+# export exactly what the view shows, in the order it shows it.
 _P_FROM = Query(default=None, description="last job on/after this date")
 _P_TO = Query(default=None, description="last job on/before this date")
 _P_CITY = Query(default=None, description="service city; repeatable or comma-joined")
@@ -390,6 +437,14 @@ _P_JOB_TYPE = Query(default=None)
 _P_CUST_TYPE = Query(default=None, description="customer type (donor_type)")
 _P_MIN_SALES = Query(default=None, description="lifetime sales at least")
 _P_ACTIVE = Query(default="all", pattern="^(all|active|inactive)$")
+_P_SORT = Query(
+    default=None,
+    description=(
+        f"column to sort by: {', '.join(_SORT_COLUMNS)}; anything else is by name, "
+        "the order without it"
+    ),
+)
+_P_DIRECTION = Query(default=None, description="asc (the default) or desc")
 
 
 def _public(row: dict) -> dict:
@@ -410,6 +465,8 @@ def past_customers(
     customer_type: str = _P_CUST_TYPE,
     min_sales: Decimal = _P_MIN_SALES,
     active: str = _P_ACTIVE,
+    sort: str = _P_SORT,
+    direction: str = _P_DIRECTION,
     db: Session = Depends(get_db),
 ):
     """Past Customers (#436): one row per customer the books know, with the
@@ -427,6 +484,8 @@ def past_customers(
         customer_type=customer_type,
         min_sales=min_sales,
         active=active,
+        sort=sort,
+        direction=direction,
     )
     total_sales = float(sum((r["lifetime_sales"] for r in rows), ZERO))
     return {
@@ -492,6 +551,8 @@ def past_customers_csv(
     customer_type: str = _P_CUST_TYPE,
     min_sales: Decimal = _P_MIN_SALES,
     active: str = _P_ACTIVE,
+    sort: str = _P_SORT,
+    direction: str = _P_DIRECTION,
     include_do_not_contact: bool = Query(default=False),
     db: Session = Depends(get_db),
 ):
@@ -511,6 +572,8 @@ def past_customers_csv(
             customer_type=customer_type,
             min_sales=min_sales,
             active=active,
+            sort=sort,
+            direction=direction,
         ),
         include_do_not_contact,
     )
@@ -556,6 +619,8 @@ def past_customers_labels(
     customer_type: str = _P_CUST_TYPE,
     min_sales: Decimal = _P_MIN_SALES,
     active: str = _P_ACTIVE,
+    sort: str = _P_SORT,
+    direction: str = _P_DIRECTION,
     include_do_not_contact: bool = Query(default=False),
     db: Session = Depends(get_db),
 ):
@@ -575,6 +640,8 @@ def past_customers_labels(
             customer_type=customer_type,
             min_sales=min_sales,
             active=active,
+            sort=sort,
+            direction=direction,
         ),
         include_do_not_contact,
     )
