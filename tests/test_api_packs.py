@@ -3,6 +3,7 @@ all reached by the token the pack names, and none of them one a pack must
 never hold."""
 
 import re
+import secrets
 import subprocess
 import sys
 from pathlib import Path
@@ -73,6 +74,7 @@ def test_the_packs_are_named_once_and_found_by_key():
         "progress-billing",
         "field-time",
         "subcontractor-compliance",
+        "route-sales",
     ]
     assert len(set(keys)) == len(keys)
     assert pack("tax-preparation") is PACKS[0]
@@ -505,6 +507,129 @@ def test_a_compliance_tracker_records_the_papers_and_never_sees_a_tax_id(
         assert "Subcontractor compliance pack" in refused.json()["detail"]
     held = _ok(client.get(bill))
     assert (held["on_hold"], held["hold_reason"]) == (True, "Wait for the inspection")
+
+
+def test_the_route_sales_pack_writes_sales_and_stock_and_deletes_nothing():
+    p = pack("route-sales")
+    assert (p.role, p.permissions) == ("bookkeeper", ())
+    assert set(p.writes()) == {
+        ("POST", "/api/customers"),
+        ("PUT", "/api/customers/{customer_id}"),
+        ("POST", "/api/items/{item_id}/adjust"),
+        ("POST", "/api/inventory/adjustments"),
+        ("POST", "/api/invoices"),
+        ("PUT", "/api/invoices/{invoice_id}"),
+        ("POST", "/api/invoices/{invoice_id}/void"),
+        ("POST", "/api/credit-memos"),
+        ("POST", "/api/credit-memos/{cm_id}/apply"),
+        ("POST", "/api/credit-memos/{cm_id}/void"),
+        ("POST", "/api/payments"),
+    }
+    # the whole settings answer is not a phone's to hold
+    assert not [path for _m, path in p.operations() if "/settings" in path]
+
+
+def test_a_route_app_sells_counts_and_sends_again_without_doubling(client):
+    """A driver's app adds a shop, sells it six cases, takes one back, is paid,
+    and corrects its count. Each new record goes twice over a bad connection
+    and is made once. It cannot delete, read the settings or change an item."""
+    cases = _ok(
+        client.post(
+            "/api/items",
+            json={
+                "name": "Made-up Soda, case",
+                "item_type": "product",
+                "rate": 20,
+                "cost": 12,
+                "is_taxable": False,
+                "track_inventory": True,
+                "quantity_on_hand": 50,
+            },
+        )
+    )
+
+    c = _pack_client(client, "route-sales")
+    me = _ok(c.get("/api/whoami"))
+    assert (me["pack"], me["pack_title"]) == ("route-sales", "Route sales")
+
+    def key():
+        return {"Idempotency-Key": "truck-" + secrets.token_hex(8)}
+
+    def twice(path, body, status=201):
+        """Sent, and sent again with the same key: one answer."""
+        k = key()
+        first, again = (c.post(path, json=body, headers=k) for _ in range(2))
+        assert first.status_code == again.status_code == status, again.text
+        assert again.headers["X-Replayed"] == "true" and again.json() == first.json()
+        return first.json()
+
+    shop = _ok(c.post("/api/customers", json={"name": "Made-up Corner Market"}))
+    _ok(c.put(f"/api/customers/{shop['id']}", json={"phone": "555-0100"}))
+    assert shop["id"] in [x["id"] for x in _ok(c.get("/api/customers"))]
+    (item,) = [i for i in _ok(c.get("/api/items")) if i["id"] == cases["id"]]
+    _ok(c.get("/api/accounts"))
+
+    line = {"item_id": item["id"], "description": "Soda", "rate": 20}
+    sale = {"customer_id": shop["id"], "date": "2026-11-03", "tax_rate": 0}
+    inv = twice("/api/invoices", {**sale, "lines": [{**line, "quantity": 6}]})
+    assert inv["total"] == "120.00"
+    (listed,) = _ok(c.get("/api/invoices"))
+    assert listed["id"] == inv["id"]
+
+    back = {**sale, "date": "2026-11-04", "original_invoice_id": inv["id"]}
+    memo = twice("/api/credit-memos", {**back, "lines": [{**line, "quantity": 1}]})
+    (kept,) = _ok(c.get("/api/credit-memos"))
+    assert kept["id"] == memo["id"]
+    twice(
+        f"/api/credit-memos/{memo['id']}/apply",
+        {"invoice_id": inv["id"], "amount": 20},
+        200,
+    )
+    paid = twice(
+        "/api/payments",
+        {
+            "customer_id": shop["id"],
+            "date": "2026-11-04",
+            "amount": "100.00",
+            "allocations": [{"invoice_id": inv["id"], "amount": "100.00"}],
+        },
+    )
+    (payment,) = _ok(c.get("/api/payments"))
+    assert payment["id"] == paid["id"]
+    _ok(c.get(f"/api/payments/{paid['id']}"))
+    assert _ok(c.get(f"/api/invoices/{inv['id']}"))["balance_due"] == "0.00"
+    assert _ok(c.get(f"/api/credit-memos/{memo['id']}"))["id"] == memo["id"]
+
+    # 50 on the truck, six sold, one back: one is broken, and the count
+    # finds one more short
+    _ok(c.post(f"/api/items/{item['id']}/adjust", json={"quantity_delta": -1}))
+    _ok(
+        c.post(
+            "/api/inventory/adjustments",
+            json={"item_id": item["id"], "new_quantity": 43},
+        )
+    )
+    assert len(_ok(c.get("/api/inventory/adjustments"))) == 1
+    moves = _ok(c.get(f"/api/items/{item['id']}/movements"))
+    assert float(moves[0]["balance_qty"]) == 43
+
+    for refused in (
+        c.delete(f"/api/invoices/{inv['id']}"),
+        c.delete(f"/api/customers/{shop['id']}"),
+        c.get("/api/settings"),
+        c.put(f"/api/items/{item['id']}", json={"rate": 1}),
+        c.get(f"/api/items/{item['id']}"),
+        c.post(f"/api/payments/{paid['id']}/void"),
+        c.post(f"/api/invoices/{inv['id']}/email", json={}),
+        c.get("/api/reports/profit-loss"),
+    ):
+        assert refused.status_code == 403, refused.text
+        assert "Route sales pack" in refused.json()["detail"]
+        assert "GET /api/packs/route-sales" in refused.json()["detail"]
+    # nothing was made twice, and a person still can do the rest
+    assert len(_ok(client.get("/api/invoices"))) == 1
+    assert len(_ok(client.get("/api/payments"))) == 1
+    _ok(client.get("/api/settings"))
 
 
 def test_the_document_is_written_from_the_packs():

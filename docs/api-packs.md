@@ -7,8 +7,9 @@ SlowBooks Pro has a local REST API, described in full at `/openapi.json` and
 outside service needs, listed together: the operations a tax preparer's
 program calls, a payroll service's, a receipt-capture program's, a job cost
 reporting program's, a certified payroll filing program's, an estimating
-program's, a progress billing program's, a field time program's, or a
-subcontractor compliance program's, in the order the job uses them.
+program's, a progress billing program's, a field time program's, a
+subcontractor compliance program's, or a route sales app's, in the order the
+job uses them.
 
 A pack is for a program that works **from outside the app**, signing in with
 an API token. A token's role and permissions, set under Settings → Users and
@@ -101,6 +102,7 @@ with the company's name, the token's name, its role and its pack.
 | [Progress billing and change orders](#progress-billing-and-change-orders) | 1 | 36 (27 read, 9 write) | **Bookkeeper** token |
 | [Field time](#field-time) | 1 | 10 (8 read, 2 write) | **Bookkeeper** token |
 | [Subcontractor compliance](#subcontractor-compliance) | 1 | 14 (10 read, 4 write) | **Bookkeeper** token |
+| [Route sales](#route-sales) | 1 | 27 (16 read, 11 write) | **Bookkeeper** token |
 
 ## Tax preparation
 
@@ -1001,3 +1003,95 @@ The jobs, with their contract amounts; the lien waivers and lien notices receive
 - The vendor's own record, with its tax ID, address and balance, and adding a vendor or marking one a subcontractor.
 - Changing or deleting a waiver or a notice, and reading or deleting a file.
 - Bills and purchase orders, the lien waivers given to an owner, banking, payroll and the rest of the books.
+
+## Route sales
+
+Pack `route-sales`, version 1. For an app a route-sales driver carries: it looks up customers and items, writes invoices and credit memos, records payments, counts the stock, and syncs with the company's own SlowBooks Pro. What it writes is entered in the books at once, with no person approving it. The reads carry every customer with its balance, every item with its cost, and the chart of accounts with each account's balance, so the token belongs on a device the company trusts.
+
+**The token:** a **Bookkeeper** token.
+
+### Start
+
+Who the token is, which version of the app answered, and what this pack holds.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/whoami` |
+| Read | `GET /api/system` |
+| Read | `GET /api/packs` |
+| Read | `GET /api/packs/{key}` |
+
+### Customers
+
+The customers on the route, each with its address, terms and balance; add one met on the route, and change one's details.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/customers` |
+| Read | `GET /api/customers/{customer_id}` |
+| **Write** | `POST /api/customers` |
+| **Write** | `PUT /api/customers/{customer_id}` |
+
+### Items and stock
+
+The items with their prices and quantities on hand, and one item's stock movements, newest first. After a count, correct one item's quantity, or several items in one adjustment, and list the adjustments of several items already made. Each adjustment posts a journal entry.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/items` |
+| Read | `GET /api/items/{item_id}/movements` |
+| **Write** | `POST /api/items/{item_id}/adjust` |
+| Read | `GET /api/inventory/adjustments` |
+| **Write** | `POST /api/inventory/adjustments` |
+
+### Invoices
+
+List and read invoices; write one, change one and void one. Send an Idempotency-Key with each new invoice, and an invoice sent again after a dropped connection is made once. An invoice takes the next number in the company's series and, unless it is sent as a draft, is entered in the books and takes its items off the stock on hand. A draft waits for a person to post it in the app.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/invoices` |
+| Read | `GET /api/invoices/{invoice_id}` |
+| **Write** | `POST /api/invoices` |
+| **Write** | `PUT /api/invoices/{invoice_id}` |
+| **Write** | `POST /api/invoices/{invoice_id}/void` |
+
+### Credit memos
+
+List and read credit memos; write one for goods a customer gives back, apply it to an invoice of the same customer, and void one. Send an Idempotency-Key with each new credit memo and each application, and one sent again is made, or applied, once. A credit memo for returned stock puts the quantity back on hand.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/credit-memos` |
+| Read | `GET /api/credit-memos/{cm_id}` |
+| **Write** | `POST /api/credit-memos` |
+| **Write** | `POST /api/credit-memos/{cm_id}/apply` |
+| **Write** | `POST /api/credit-memos/{cm_id}/void` |
+
+### Payments
+
+List and read the payments received, and record one against the invoices it pays. Send an Idempotency-Key with each new payment, and a payment sent again is recorded once.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/payments` |
+| Read | `GET /api/payments/{payment_id}` |
+| **Write** | `POST /api/payments` |
+
+### The chart of accounts
+
+Every account with its type, its number and its balance, for the account a payment is deposited to and the income account of a line.
+
+| | Operation |
+|---|---|
+| Read | `GET /api/accounts` |
+
+### Not in the route sales pack
+
+- Deleting anything: a customer, an item, a draft invoice.
+- Voiding a payment, applying one again, refunding one and recording a returned one.
+- Refunding a credit memo, and replacing one.
+- Adding or changing an item or its price, and an account.
+- Emailing or printing an invoice, posting a draft, writing one off, and late fees.
+- The company's settings: the whole answer holds the company's tax ID, its bank routing number and its mail server, which an app on a phone has no use for.
+- Estimates, sales receipts, bills, banking, payroll, reports and the rest of the books.
