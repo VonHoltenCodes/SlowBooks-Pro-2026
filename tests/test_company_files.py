@@ -523,13 +523,38 @@ def test_each_company_reviews_only_its_own_scanned_receipts(
     """The intake folder was shared too: every company's dashboard listed
     every company's scans waiting to be attached."""
     companies.open(companies.a)
-    _scan(client, monkeypatch, "acme-scan.png")
+    key = _scan(client, monkeypatch, "acme-scan.png")
+    path = f"/api/ocr/intake/{key}"
+    item = client.get("/api/dashboard/data?ids=receipts_review").json()[
+        "receipts_review"
+    ]["items"][0]
+    assert item["state"] == "read" and item["intake_id"] == key
     companies.open(companies.b)
+    assert client.get(path).status_code == 404
     assert "acme-scan.png" not in _receipts_to_review(client)
     _scan(client, monkeypatch, "bravo-scan.png")
     assert _receipts_to_review(client) == ["bravo-scan.png"]
     companies.open(companies.a)
     assert _receipts_to_review(client) == ["acme-scan.png"]
+    assert client.get(path).json()["result"]["total"] == "76.93"
+
+    # A different bookkeeper in the original company sees neither the
+    # dashboard entry nor the merchant in the answer to a status check.
+    import secrets
+
+    from app.services.auth import set_password
+
+    with companies.a.Session() as db:
+        set_password(db, secrets.token_urlsafe(18))
+    password = secrets.token_urlsafe(18)
+    login = {"username": "second", "password": password}
+    assert client.post(
+        "/api/users", json={**login, "display_name": "Second", "role": "bookkeeper"}
+    ).is_success
+    client.post("/api/auth/logout")
+    assert client.post("/api/auth/login", json=login).is_success
+    assert _receipts_to_review(client) == []
+    assert client.get(path).status_code == 404
 
 
 def test_a_scan_waits_in_the_company_database_and_discard_deletes_it(

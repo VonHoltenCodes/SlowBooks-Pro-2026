@@ -312,8 +312,14 @@ const DashboardPage = {
         },
         receipts_review(d) {
             if (!d.count) return '<div style="color:var(--gray-500);font-size:12px">Nothing waiting. Scan a receipt from a Bill or Expense form.</div>';
+            const rows = d.items.map(r => {
+                if (r.state === 'waiting' || r.state === 'scanning') ScanHelper.follow(r);
+                return `<li data-receipt-id="${escapeHtml(r.intake_id)}">${escapeHtml(r.filename || r.intake_id)}
+                    <span style="color:var(--gray-500)">(${r.expires_in_hours} h left)</span>
+                    ${ScanHelper.actions(r.intake_id, r.state)}</li>`;
+            });
             return `<div class="card-value">${d.count}</div><div style="font-size:11px;color:var(--gray-500)">scanned, not yet on a document · they expire after ${d.ttl_hours} h</div>
-                <ul style="font-size:12px;margin:6px 0 0 0;padding-left:16px">${d.items.map(r => `<li>${escapeHtml(r.filename || r.intake_id)} <span style="color:var(--gray-500)">(${r.expires_in_hours} h left)</span></li>`).join('')}</ul>
+                <ul style="font-size:12px;margin:6px 0 0;padding-left:16px;max-height:22rem;overflow:auto">${rows.join('')}</ul>
                 <div style="font-size:11px;margin-top:4px"><a href="#/expenses">Enter Expenses →</a></div>`;
         },
         // Billing schedule milestones ready to invoice on every job (#1090),
