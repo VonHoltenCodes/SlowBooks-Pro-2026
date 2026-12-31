@@ -149,7 +149,7 @@ against any of eight providers (Anthropic Claude and xAI Grok first, then
 Groq, Cloudflare Workers AI, OpenAI, Google Gemini, a Cloudflare Worker you
 host yourself, or any OpenAI-compatible endpoint you name) — keys encrypted at rest with versioned, rotatable ciphertext.
 And the whole app is agent-operable: every install serves a
-self-documenting local REST API (1214 operations) — built for Claude
+self-documenting local REST API (1216 operations) — built for Claude
 Code and Grok first, and any agentic CLI works; the
 [AI setup guide](https://www.slowbookspro.com/ai/) has the paste-prompt.
 Settings → Connections → **Connect to AI assistant** connects Claude or
@@ -216,7 +216,10 @@ Full catalog in **[docs/features.md](docs/features.md)**. Highlights:
 - **Jobs & job costing** — Customer:Job on every form, cost codes and
   types with burden, time posted at loaded rates, budget vs actual
 - **Receipt intake** — scan a photo or PDF into a Bill, Expense or Sales
-  Receipt with the OCR built into macOS and Windows (Tesseract on Linux)
+  Receipt with the OCR built into macOS and Windows (Tesseract on Linux).
+  The upload waits in the company file for up to 24 hours. If reading fails,
+  try again or enter it by hand. See [receipt scanning](docs/design/receipt-intake.md)
+  to change how many receipts the server reads at once.
 - **Online payments** — [Stripe](docs/setup-stripe.md),
   [PayPal](docs/setup-paypal.md), [Square](docs/setup-square.md) behind
   one abstraction, desktop-mode recording included

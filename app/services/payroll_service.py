@@ -646,7 +646,39 @@ def wage_base_note(year: int | None) -> str | None:
     )
 
 
-def stub_taxable_wages(stub) -> dict:
+# States whose unemployment law counts an employee's Section 125 salary
+# reductions (health, dental, vision, HSA through the plan) as wages, with
+# the first year SlowBooks Pro figures them so (#1963). FUTA leaves those
+# amounts out, and most states follow it; these do not.
+#
+# Pennsylvania: the Unemployment Compensation Law, section 4(x) (43 P.S.
+# section 753(x)), defines wages as "all remuneration" and lists what is
+# left out. The list has payments an employer makes under a plan (4(x)(2))
+# and nothing for an amount taken from the employee's own pay.
+#
+# The year is the pay date's. Pay dated before it stays as it was figured,
+# so a paycheck, the year's wage base and the state report still agree.
+SUTA_COUNTS_SECTION_125 = {"PA": 2027}
+
+
+def suta_counts_section_125(work_state: str | None, year: int | None) -> bool:
+    """Whether this state's unemployment wages keep the Section 125 amounts
+    in, for pay dated in ``year``."""
+    since = SUTA_COUNTS_SECTION_125.get((work_state or "").strip().upper())
+    return since is not None and year is not None and year >= since
+
+
+def _stub_state_and_year(stub, work_state: str | None = None):
+    """The state a stub was worked in (its own, else the employee's) and its
+    pay date's year, for the rules that go by both."""
+    state = work_state or getattr(stub, "work_state", None)
+    if not state:
+        state = getattr(getattr(stub, "employee", None), "work_state", None)
+    pay_date = getattr(getattr(stub, "pay_run", None), "pay_date", None)
+    return (state or "").strip().upper(), getattr(pay_date, "year", None)
+
+
+def stub_taxable_wages(stub, work_state: str | None = None) -> dict:
     """A pay stub's wages as each tax measured them, from what the stub
     recorded: its gross less the pre-tax amounts that reduce that tax.
 
@@ -668,7 +700,12 @@ def stub_taxable_wages(stub) -> dict:
 
     Wages not paid in cash (#1729: an earnings line marked so, the employer
     side of a benefit code taxable to the employee) are in the wages of each
-    tax that applies to them, never in "gross" or "fica"."""
+    tax that applies to them, never in "gross" or "fica".
+
+    "suta" keeps the Section 125 amounts in where the work state counts them
+    (#1963, suta_counts_section_125). ``work_state`` is the state the caller
+    already settled on for the stub; left out, it is the stub's own, else
+    the employee's."""
     gross = Decimal(str(stub.gross_pay or 0))
     pretax = Decimal(str(stub.pretax_deductions or 0))
     codes = [
@@ -694,6 +731,10 @@ def stub_taxable_wages(stub) -> dict:
         return max(Decimal("0"), gross + more - reduced - extra - exempt)
 
     none = Decimal("0")
+    suta_wages = less("reduces_fica", none, "suta")
+    if suta_counts_section_125(*_stub_state_and_year(stub, work_state)):
+        # the same wages with the Section 125 amounts left in
+        suta_wages = max(none, gross + added["suta"] - not_subject(stub, "suta"))
     return {
         "gross": gross,
         "federal": less("reduces_federal", adhoc, "federal"),
@@ -703,7 +744,7 @@ def stub_taxable_wages(stub) -> dict:
         "ss": less("reduces_fica", none, "ss"),
         "medicare": less("reduces_fica", none, "medicare"),
         "futa": less("reduces_fica", none, "futa"),
-        "suta": less("reduces_fica", none, "suta"),
+        "suta": suta_wages,
     }
 
 
@@ -920,7 +961,11 @@ def calculate_withholdings(
     ss_wages = wages_of("ss", pretax_fica_amt)
     medicare_wages = wages_of("medicare", pretax_fica_amt)
     futa_wages = wages_of("futa", pretax_fica_amt)
-    suta_wages = wages_of("suta", pretax_fica_amt)
+    # a state that counts the Section 125 amounts as unemployment wages (#1963)
+    suta_wages = wages_of(
+        "suta",
+        Decimal("0") if suta_counts_section_125(work_state, year) else pretax_fica_amt,
+    )
 
     # --- Federal income tax ---
     if supplemental:

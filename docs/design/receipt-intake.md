@@ -1,5 +1,22 @@
 # Receipt / Document Intake — design notes
 
+## Reading receipts on a server (#1952)
+
+The form posts to `/api/ocr/receipt?queued=true`. The server saves the upload
+in the company file before answering. The form checks the returned intake
+once a second until it is read. Closing the form leaves the receipt in the
+company file for up to 24 hours. A waiting receipt resumes on the next check
+after a restart. For an interrupted read, choose **Try again** or **Enter it
+by hand**. The original single-request API still returns the fields.
+
+Two receipts can be read at once across processes and companies sharing the
+server's data directory. On a larger server set `SLOWBOOKS_RECEIPT_SCANS` to
+a positive whole number in the environment and restart all workers together.
+The 20 seconds for Tesseract start when it runs. Waiting uses none of them.
+
+The original design follows.
+
+
 Status: DESIGN, revised 2026-08-25. Nothing here is committed product
 behavior yet. Revision: an outside contributor proposed a lightweight
 in-core Tesseract tier, and it fits — the "standalone repo" rule below

@@ -916,6 +916,15 @@ VERIFIED_2027: dict[str, dict[str, tuple]] = {
             "2027 Taxable Wage Base is $47,800 (This amount is set annually and is 70% of a statewide average wage)",
         ),
     },
+    # Read 2026-12-31 on the Department's page as printed that day; the copy
+    # carries no address.
+    "NM": {
+        "suta_wage_base": (
+            D(36000),
+            "New Mexico Department of Workforce Solutions, Unemployment Insurance Tax Information (Unemployment for a Business), Taxable Wage Base, as printed 2026-12-31",
+            "The taxable wage base for wages paid during calendar year 2027 is $36,000.00",
+        ),
+    },
 }
 
 # --- What each state without 2027 tables still waits for ----------------------
@@ -926,7 +935,9 @@ VERIFIED_2027: dict[str, dict[str, tuple]] = {
 # (its unemployment wage base), Vermont (GB-1210-2027, posted 2026-12-23) and
 # Virginia (its 2027 tables package) were found published in full and left
 # this list; Arkansas, Delaware, Georgia, Louisiana, Maryland, North Dakota
-# and Tennessee were read again with nothing new. A state here refuses a 2027 pay date by default with
+# and Tennessee were read again with nothing new. On 2026-12-31 New Mexico's
+# 2027 unemployment wage base was read and recorded; the others were not read
+# again that day. A state here refuses a 2027 pay date by default with
 # state_tables_refusal's sentence until its StateSpec is complete; the person
 # can tick to figure it with its 2026 tables and the figures recorded above
 # (published_2027.py). docs/state-withholding.md lists
@@ -942,7 +953,7 @@ WAITING_2027: dict[str, str] = {
     "MD": "The 2027 unemployment wage base ($8,500) and FAMLI, new in 2027 (0.9% of wages up to the Social Security wage base, half from the employee and half from the employer), are recorded. The Comptroller has not published a 2027 Employer Withholding Guide.",
     "MS": "The 2027 rate over $10,000 (3.75%, H.B. 1 of 2025) is recorded. The 2027 unemployment wage base has not been read on an agency page dated for 2027, and the Department of Revenue has not published 2027 withholding tables (Pub 89-700 is the 2026 edition).",
     "ND": "The 2027 unemployment wage base ($47,800) is recorded. The Office of State Tax Commissioner has not published 2027 Withholding Rates & Instructions (its page links the 2026 booklet).",
-    "NM": "The 2027 FYI-104 could not be read on the Taxation and Revenue Department's site, and the 2027 unemployment wage base has not been read.",
+    "NM": "The 2027 unemployment wage base ($36,000) is recorded. The 2027 FYI-104 could not be read on the Taxation and Revenue Department's site.",
     "RI": "The 2027 unemployment wage base ($32,000; $33,500 for employers at the highest tax rate) and TDI (1.2% of the first $100,000) are recorded. The Division of Taxation has not published a 2027 Withholding Tax Booklet that could be read (tax.ri.gov refuses automated readers).",
     "TN": "Tennessee taxes no wages, but its unemployment wage base varies with the trust fund, and the Department of Labor's table lists 2026 ($7,000) as its newest year.",
 }

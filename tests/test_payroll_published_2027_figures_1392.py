@@ -113,6 +113,7 @@ def test_each_applied_figure_replaces_the_2026_one_it_names():
         ("MD", "suta_wage_base"): D(8500),
         ("MS", "rate_over_10000"): D("0.04"),
         ("ND", "suta_wage_base"): D(46600),
+        ("NM", "suta_wage_base"): D(34800),
         ("RI", "suta_wage_base"): D(30800),
         ("RI", "tdi_rate"): D("0.011"),
         ("RI", "tdi_wage_base"): D(100000),
@@ -244,6 +245,10 @@ def test_the_figures_named_are_the_ones_the_paycheck_used():
     }
     # Georgia published no income tax figure, so one who only withholds
     # there used none
+    # New Mexico's 2027 base, read 2026-12-31
+    assert published_figures_used(2027, "NM") == {
+        "NM": ["unemployment wage base $36,000"]
+    }
     assert published_figures_used(2027, "DC", "GA") == {}
     assert published_figures_used(2026, "RI") == {}
     assert published_figures_used(2027, "KY") == {}
