@@ -254,3 +254,44 @@ def test_amount_and_date_normalization_tolerates_winrt_spacing():
     assert ocr_regions._normalize("49 .13", "amount") == ("49.13", "high")
     assert ocr_regions._normalize("46 . 24", "amount") == ("46.24", "high")
     assert ocr_regions._normalize("08 / 30 / 2026", "date") == ("2026-08-30", "high")
+
+
+@pytest.mark.parametrize("call", ["text", "words", "region"])
+def test_every_ocr_run_gives_tesseract_one_thread(monkeypatch, call):
+    """Tesseract's OpenMP threads, one per core, made receipts scanned at one
+    moment time out. Each of the three calls hands its child one thread, over
+    a value the server was started with, and the rest of the environment."""
+    import io as _io
+    import os
+    import subprocess as sp
+
+    from PIL import Image
+
+    given = []
+
+    class _Proc:
+        returncode = 0
+        stdout = b"49.13"
+        stderr = b""
+
+    def run(cmd, **kwargs):
+        given.append(kwargs["env"])
+        return _Proc()
+
+    monkeypatch.setenv("OMP_THREAD_LIMIT", "8")
+    monkeypatch.setattr(ocr_service, "ocr_language", lambda: "eng")
+    monkeypatch.setattr(ocr_service, "tesseract_cmd", lambda: "tesseract")
+    monkeypatch.setattr(sp, "run", run)
+
+    buf = _io.BytesIO()
+    Image.new("L", (200, 80), 255).save(buf, format="PNG")
+    if call == "text":
+        ocr_service.ocr_image_bytes(buf.getvalue())
+    elif call == "words":
+        ocr_service.ocr_image_words(buf.getvalue())
+    else:
+        ocr_regions.ocr_region(buf.getvalue(), 10, 10, 120, 40, field_type="amount")
+
+    assert len(given) == 1
+    assert given[0] == {**os.environ, "OMP_THREAD_LIMIT": "1"}
+    assert os.environ["OMP_THREAD_LIMIT"] == "8"  # the server's own is left alone
