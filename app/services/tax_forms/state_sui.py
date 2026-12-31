@@ -71,7 +71,8 @@ def compute_sui(db, year: int, quarter: int, state: str | None = None) -> dict:
         return (stub.work_state or (emp.work_state if emp else None) or "").upper()
 
     # SUTA-taxable wages are what the paycheck taxed: the stub's SUTA wages
-    # (gross less Section 125 and the like) up to what is left of the
+    # (gross less Section 125 and the like, where the state leaves those
+    # out, #1963) up to what is left of the
     # state's base, after the opening's SUTA wages for that state (#433)
     # and the year's earlier stubs worked there (ytd.wage_base_ytd).
     openings = po.openings_for_year(db, year)
@@ -92,7 +93,7 @@ def compute_sui(db, year: int, quarter: int, state: str | None = None) -> dict:
             )
         if st not in bases:
             bases[st] = Decimal(str(get_engine(st, year).suta_wage_base or 0))
-        wages = stub_taxable_wages(s)["suta"]
+        wages = stub_taxable_wages(s, st)["suta"]
         taxable_of[s.id] = _capped_wages(wages, filled[key], bases[st])
         filled[key] += wages
 
