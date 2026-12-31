@@ -8,10 +8,12 @@ CI setup (Ubuntu):
     apt-get install -y tesseract-ocr poppler-utils
 """
 
+import os
 from pathlib import Path
 
 import pytest
 
+from app.services import ocr_service
 from app.services.ocr_service import (
     extract_receipt,
     ocr_image_bytes,
@@ -113,3 +115,17 @@ class TestOCRIntegration:
         assert result["tax"] is None
         assert result["total"] == truth["total"]
         assert result["total_confidence"] == "high"
+
+    def test_one_thread_reads_the_same_text(self, monkeypatch):
+        """Tesseract with one thread reads what it reads with a thread per
+        core: the limit changes the time a scan takes, not its result."""
+        png, _ = rasterize_pdf(
+            (FIXTURES / "vendor-office-supply-receipt.pdf").read_bytes()
+        )
+        one_thread = ocr_image_bytes(png)
+
+        # CI sets the limit for the whole suite, so it is taken out here.
+        every_core = {k: v for k, v in os.environ.items() if k != "OMP_THREAD_LIMIT"}
+        monkeypatch.setattr(ocr_service, "tesseract_env", lambda: every_core)
+        assert ocr_image_bytes(png) == one_thread
+        assert "76.93" in one_thread

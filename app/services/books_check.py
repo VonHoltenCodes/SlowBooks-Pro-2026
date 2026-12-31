@@ -998,12 +998,38 @@ def check_inventory(db: Session, as_of: date, today: date, t) -> Check:
             .order_by(Transaction.date, Transaction.id)
             .all()
         )
+        # A voided entry and its reversal cancel, so neither is a difference
+        # to explain (#1957). What reversals took out of each entry they
+        # name: an entry reversed more than once is still off, by the rest.
+        from app.services.voids import TRANSACTION_KEYED_VOIDS, voided_transaction_ids
+
+        voided = voided_transaction_ids(db, [txn.id for txn, _ in rows])
+        taken_back: dict[int, Decimal] = {}
+        for txn, net in rows:
+            if txn.source_type in TRANSACTION_KEYED_VOIDS and txn.source_id:
+                taken_back[txn.source_id] = taken_back.get(txn.source_id, ZERO) + _d(
+                    net
+                )
         for txn, net in rows:
             st = txn.source_type or ""
             base = st[: -len("_void")] if st.endswith("_void") else st
             if txn.id in moved_txns or (base, txn.source_id) in moved_sources:
                 continue
             if st.endswith("_void") or _q(_d(net)) == ZERO:
+                continue
+            if txn.id in voided:
+                left = _q(_d(net) + taken_back.get(txn.id, -_d(net)))
+                if left == ZERO:
+                    continue
+                out.append(
+                    _txn_doc(
+                        txn,
+                        left,
+                        "Voided more than once, so its reversing entries took "
+                        "out more than it posted. A journal entry for this "
+                        "amount puts the inventory account back.",
+                    )
+                )
                 continue
             out.append(
                 _txn_doc(

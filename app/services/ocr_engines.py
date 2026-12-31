@@ -371,9 +371,11 @@ def _on_winrt_thread(fn):
 def _run_winrt_coroutine(factory):
     """Run a WinRT async operation to completion from ANY calling context.
 
-    asyncio.run() works only when no event loop is running — the scan
-    route is `async def` and lives ON the loop, where it raises (the VH308
-    500-on-every-scan regression). The coroutine is therefore created AND
+    asyncio.run() works only when no event loop is running — a caller on
+    the event loop's thread would hit that (the VH308 500-on-every-scan
+    regression). Callers may be on the loop or in a worker thread (the
+    scan route runs its pipeline in a worker); either way the coroutine is
+    created and run on the WinRT thread. The coroutine is therefore created AND
     run on the WinRT worker, whose own short-lived loop is fine because the
     thread underneath it — the one that owns the apartment — persists.
     """

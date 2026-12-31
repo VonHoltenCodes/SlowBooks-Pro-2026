@@ -166,6 +166,10 @@
     border-bottom-color: var(--panel-border);
     border-right-color: #2e3240;
 }
+/* the light theme's pale hover left the heading's light words unreadable */
+[data-theme="dark"] thead th.sortable:hover {
+    background: linear-gradient(180deg, #343a48 0%, #2b303c 100%);
+}
 
 [data-theme="dark"] tbody td {
     border-bottom-color: #252830;
