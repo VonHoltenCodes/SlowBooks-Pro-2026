@@ -9,8 +9,7 @@
  *   3. Attach — after the document is saved, POST
  *      /api/ocr/intake/{id}/attach moves the stored scan into the
  *      attachments store (spec §6.5).
- *   4. Discard — when the modal closes without saving, DELETE the pending
- *      scan; the 24h intake TTL is the safety net if the tab dies mid-flow.
+ *   4. Leaving the form stops polling. The upload stays for 24 hours.
  *
  * The scan row markup comes from scanRowHtml(); pages call wire() right
  * after openModal(). Only one modal is open at a time, so the intake id
@@ -47,7 +46,9 @@ const ScanHelper = {
             <input type="file" id="scan-file" accept="image/png,image/jpeg,image/webp,application/pdf" style="display:none;">
             <button type="button" id="scan-review-btn" class="btn btn-sm btn-secondary" style="display:none;"
                 onclick="ScanHelper.reviewBoxes()">🔍 Review boxes</button>
-            <span id="scan-status" style="font-size:12px; color:var(--gray-600);"></span>
+            <button type="button" id="scan-retry" class="btn btn-sm btn-secondary" hidden>Try again</button>
+            <button type="button" id="scan-manual" class="btn btn-sm btn-secondary" hidden>Enter it by hand</button>
+            <span role="status" id="scan-status" style="font-size:12px; color:var(--gray-600);"></span>
         </div>
         ${OcrCanvas.panelHtml()}`;
     },
@@ -64,7 +65,8 @@ const ScanHelper = {
     },
 
     async wire(applyCallback, applyField, fieldTargets) {
-        this._scanGen++;  // a new form: a scan still reading for the last one is dropped
+        this._scanGen++;
+        this._intakeId = this._lastResult = null;
         this._applyField = applyField || null;
         this._fieldTargets = fieldTargets || null;
         const btn = $('#scan-btn');
@@ -96,31 +98,60 @@ const ScanHelper = {
 
     _scanGen: 0,
 
-    async scan(file, applyCallback) {
-        // A scan the form was closed or cancelled during is dropped when it
-        // comes back (its stored image deleted), not written into whatever
-        // form is open by then.
+    async upload(file) {
+        const fd = new FormData();
+        fd.append('file', file);
+        let resp;
+        try { resp = await API.fetch('/api/ocr/receipt?queued=true', { method: 'POST', body: fd }); }
+        catch (err) { throw new Error("SlowBooks Pro isn't responding (network error) — if this keeps happening, close and relaunch SlowBooks Pro."); }
+        if (!resp.ok) throw new Error(await API.responseError(resp, 'Scan failed'));
+        return resp.json();
+    },
+
+    async scan(file, applyCallback, retryId) {
         const gen = ++this._scanGen;
         const btn = $('#scan-btn');
         const statusEl = $('#scan-status');
-        const fd = new FormData();
-        fd.append('file', file);
+        const retry = $('#scan-retry');
+        const manual = $('#scan-manual');
+        const active = () => gen === this._scanGen && statusEl === $('#scan-status')
+            && !$('#modal-overlay')?.classList.contains('hidden');
+        this._intakeId = this._lastResult = null;
         if (btn) btn.disabled = true;
-        if (statusEl) { statusEl.textContent = 'Scanning…'; statusEl.style.color = 'var(--gray-600)'; }
+        if (retry) retry.disabled = true;
+        if (manual) manual.disabled = true;
+        const review = $('#scan-review-btn');
+        if (review) review.style.display = 'none';
+        if (statusEl) { statusEl.textContent = 'Waiting'; statusEl.style.color = 'var(--gray-600)'; }
         try {
-            let resp;
-            try { resp = await API.fetch('/api/ocr/receipt', { method: 'POST', body: fd }); }
-            catch (err) { throw new Error("SlowBooks Pro isn't responding (network error) — if this keeps happening, close and relaunch SlowBooks Pro."); }
-            if (!resp.ok) throw new Error(await API.responseError(resp, 'Scan failed'));
-            const result = await resp.json();
-            if (gen !== this._scanGen) {
-                if (result.intake_id) API.del(`/ocr/intake/${result.intake_id}`).catch(() => {});
+            let job = retryId ? await API.post(`/ocr/intake/${retryId}/retry`) : await this.upload(file);
+            retry.hidden = manual.hidden = true;
+            while (active() && (job.state === 'waiting' || job.state === 'scanning')) {
+                statusEl.textContent = job.state === 'waiting' ? 'Waiting' : 'Scanning';
+                await new Promise(resolve => setTimeout(resolve, 1000));
+                if (!active()) return;
+                try {
+                    job = await API.get(`/ocr/intake/${job.intake_id}`);
+                } catch (err) {
+                    // A server restart should not send the person back to the file picker.
+                    if (err.status && err.status < 500) throw err;
+                    statusEl.textContent = err.message;
+                }
+            }
+            if (!active()) return;
+            if (job.state === 'failed') {
+                statusEl.textContent = 'Could not be read';
+                retry.hidden = manual.hidden = false;
+                retry.onclick = () => this.scan(null, applyCallback, job.intake_id);
+                manual.onclick = () => {
+                    this._intakeId = job.intake_id;
+                    retry.hidden = manual.hidden = true;
+                    statusEl.textContent = '';
+                    OcrCanvas.open(job, this._applyField, this._fieldTargets);
+                };
                 return;
             }
-            if (!result.ocr_available) {
-                if (statusEl) statusEl.textContent = result.message || 'Scanning unavailable.';
-                return;
-            }
+            const result = job.result;
             this._intakeId = result.intake_id || null;
             this._lastResult = result;
             applyCallback(result);
@@ -139,6 +170,8 @@ const ScanHelper = {
             if (statusEl) { statusEl.textContent = err.message; statusEl.style.color = 'var(--text-danger)'; }
         } finally {
             if (btn) btn.disabled = false;
+            if (retry) retry.disabled = false;
+            if (manual) manual.disabled = false;
         }
     },
 
@@ -169,20 +202,13 @@ const ScanHelper = {
         }
     },
 
-    async discard() {
+    discard() {
         // Runs from the modal's Cancel button ahead of closeModal(): nothing
         // in here may throw or block, or the modal never closes.
         try { if (window.OcrCanvas) OcrCanvas.close(); } catch (_) { /* never block Cancel */ }
         this._scanGen++;
         this._lastResult = null;
-        if (!this._intakeId) return;
-        const intakeId = this._intakeId;
         this._intakeId = null;
-        try {
-            await API.del(`/ocr/intake/${intakeId}`);
-        } catch (err) {
-            // Idempotent on the server; the TTL sweep is the backstop.
-        }
     },
 
     /**

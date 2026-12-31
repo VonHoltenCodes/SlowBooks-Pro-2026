@@ -146,6 +146,7 @@ def attach_stored(
     a record: the same bytes, no copy. Caller commits."""
     row.kind = KIND_ATTACHMENT
     row.token = None
+    row.scan_owner = row.scan_state = row.scan_slot = row.scan_result = None
     row.original_name = filename[:255]
     attachment = Attachment(
         entity_type=entity_type,
