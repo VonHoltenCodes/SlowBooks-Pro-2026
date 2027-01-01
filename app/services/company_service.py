@@ -857,11 +857,19 @@ def _free_database_name(db: Session, base: str, database: str) -> tuple[str, str
     return name, database_name
 
 
-def _unmake_company_file(filename: str, path: Path) -> None:
-    """Take back a new company file whose books could not be filled in."""
+def _unmake_company_file(filename: str, path: Path | None = None) -> None:
+    """Take back a new company file whose books could not be filled in.
+
+    The file is found from its own validated name in the companies folder,
+    never from a path handed in: what is removed is a company file of this
+    install and the two files SQLite keeps beside it, and nothing else."""
     _drop_manifest_entry(filename)
+    safe = safe_company_filename(filename)
+    if safe is None:
+        return
+    folder = companies_dir()
     for suffix in ("", "-wal", "-shm"):
-        Path(str(path) + suffix).unlink(missing_ok=True)
+        (folder / os.path.basename(safe + suffix)).unlink(missing_ok=True)
 
 
 def create_sample_company(db: Session) -> dict:

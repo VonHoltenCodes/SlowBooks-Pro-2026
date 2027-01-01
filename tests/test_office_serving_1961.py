@@ -64,7 +64,6 @@ What a Windows computer has to check, by hand, before this ships:
 """
 
 import json
-import re
 import secrets
 import subprocess
 from datetime import datetime
@@ -996,7 +995,9 @@ def test_a_serving_computers_window_opens_on_the_office_page():
 
 
 def test_the_office_pages_script_parses(tmp_path):
-    script = re.search(r"<script>([\s\S]*)</script>", dl.OFFICE_HOST_HTML).group(1)
+    page = dl.OFFICE_HOST_HTML
+    assert page.count("<script>") == 1 and page.count("</script>") == 1
+    script = page[page.index("<script>") + len("<script>") : page.index("</script>")]
     path = tmp_path / "host.js"
     path.write_text(script, encoding="utf-8")
     subprocess.run(["node", "--check", str(path)], check=True)
