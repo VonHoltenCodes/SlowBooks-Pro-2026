@@ -410,6 +410,14 @@ def test_the_customer_page_invoice_rows_open_the_invoice_and_its_reports_open_fo
         _open_customer(page, handled, cid)
         page.get_by_role("link", name="Job Profitability").click()
         _report(page)
+        assert _query(_hash(page))["period"] == "this_year_to_date"
+        # the books are dated in 2026: All dates holds them whatever the year
+        # is, and a new period keeps the customer in the address
+        page.select_option("#report-period-select", "all_dates")
+        settle(page, handled)
+        page.wait_for_function("() => /period=all_dates/.test(location.hash)")
+        _report(page)
+        assert _query(_hash(page))["customer_id"] == str(cid)
         body = page.evaluate(
             "() => document.getElementById('report-content').textContent"
         )
@@ -689,6 +697,20 @@ def test_the_drill_down_re_dates_in_place_and_its_selects_re_scope_it(
         assert q["start_date"] == f"{dt.date.today().year}-01-01"
         assert _history(page) == length
         assert "Jan 1, " in page.text_content("#drilldown-body p")
+
+        # the books are dated in 2026: All dates holds them whatever the year
+        # is, so the walk through the report's accounts is made on it
+        page.select_option("#report-period-select", "all_dates")
+        settle(page, handled)
+        page.wait_for_function("() => /period=all_dates/.test(location.hash)")
+        _drill(page)
+        assert _history(page) == length
+        accounts = page.eval_on_selector_all(
+            "#drill-account option", "os => os.map(o => [o.value, o.textContent])"
+        )
+        assert len(accounts) > 1 and page.input_value("#drill-account") == str(
+            cogs["id"]
+        )
 
         # Next: the report's next account, in place
         page.get_by_role("button", name="Next account").click()

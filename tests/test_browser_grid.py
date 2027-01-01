@@ -604,24 +604,6 @@ def test_the_unclassified_card_is_the_uncategorized_column_of_the_grid(
             f"#/reports/profit-loss-class?class_id={divisions['Uncategorized']}&period=this_year_to_date"
         )
         assert _history(page) == length + 1
-        q = _query(h)
-        grid = company.get(
-            "/api/reports/profit-loss-by-class",
-            params={"start_date": q["start_date"], "end_date": q["end_date"]},
-        ).json()
-        column = grid["classes"][0]
-        assert column["class_name"] == "Uncategorized"
-        own = company.get(
-            "/api/reports/profit-loss",
-            params={
-                "start_date": q["start_date"],
-                "end_date": q["end_date"],
-                "class_id": divisions["Uncategorized"],
-            },
-        ).json()
-        assert own["net_income"] == column["net_income"]
-        shown = page.inner_text("#class-pl-body tbody tr:has-text('Net Income')")
-        assert f"{column['net_income']:,.2f}".replace("-", "") in shown
         # Back is the Report Center, the report closed
         page.go_back()
         page.wait_for_function("() => location.hash === '#/reports'")
@@ -638,6 +620,25 @@ def test_the_unclassified_card_is_the_uncategorized_column_of_the_grid(
         wanted = f"#/reports/profit-loss-class?class_id={divisions['Uncategorized']}&start_date={SEPT[0]}&end_date={SEPT[1]}"
         page.wait_for_function("(h) => location.hash === h", arg=wanted)
         assert _hash(page) == wanted
+        # and its figures are the grid's Uncategorized column, on the dates
+        # the books hold (they are dated in 2026)
+        grid = company.get(
+            "/api/reports/profit-loss-by-class",
+            params={"start_date": SEPT[0], "end_date": SEPT[1]},
+        ).json()
+        [column] = [c for c in grid["classes"] if c["class_name"] == "Uncategorized"]
+        own = company.get(
+            "/api/reports/profit-loss",
+            params={
+                "start_date": SEPT[0],
+                "end_date": SEPT[1],
+                "class_id": divisions["Uncategorized"],
+            },
+        ).json()
+        assert own["net_income"] == column["net_income"] != 0
+        page.wait_for_selector("#class-pl-body table")
+        shown = page.inner_text("#class-pl-body tbody tr:has-text('Net Income')")
+        assert f"{column['net_income']:,.2f}".replace("-", "") in shown
     finally:
         page.close()
 
@@ -779,12 +780,18 @@ def test_p_and_l_by_job_is_the_grid_by_job_and_a_heading_opens_the_job_on_its_da
         # under the folded All reports (#794, #936)
         page.click('#all-reports-toggle[aria-expanded="false"]')
         page.get_by_text("P&L by Job", exact=True).click()
+        page.wait_for_function(f"({TITLE})() === 'P&L by Job'")
+        assert _hash(page).startswith(
+            "#/reports/profit-loss-by-job?period=this_year_to_date"
+        )
+        # the books are dated in 2026: All dates holds them whatever the year is
+        page.select_option("#report-period-select", "all_dates")
+        settle(page, handled)
         page.wait_for_selector("#report-content .pivot-grid")
         assert page.evaluate(TITLE) == "P&L by Job"
         by_job = _hash(page)
-        assert by_job.startswith(
-            "#/reports/profit-loss-by-job?period=this_year_to_date"
-        )
+        assert by_job.startswith("#/reports/profit-loss-by-job?")
+        assert _query(by_job)["period"] == "all_dates"
         assert _heads(page) == ["Account", "No job", "Waterfront Gala", "Total"]
         assert page.get_by_role("combobox", name="Go to job").count() == 1
         assert page.get_by_role("combobox", name="Jobs").count() == 1
