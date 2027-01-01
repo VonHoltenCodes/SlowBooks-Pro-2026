@@ -877,6 +877,9 @@ def test_the_customer_pages_invoice_rows_open_from_the_keyboard(
         )
         page.wait_for_function(AT, arg=href)
         page.go_back()
+        # the invoice's own dialog is still shown until Back lands: wait for
+        # the customer's page, then for its dialog
+        page.wait_for_function(AT, arg=f"#/customers/{books['customer']}")
         page.wait_for_function(MODAL_SHOWN)
         settle(page, handled)
         # a payment row the same: its date is the link, and opens the payment
