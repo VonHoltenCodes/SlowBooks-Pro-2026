@@ -1,4 +1,4 @@
-"""Combined Profit and Loss and Combined Balance Sheet (#1983, first stage).
+"""Combined Profit & Loss and Combined Balance Sheet (#1983, first stage).
 
 A column for each company file an install keeps, and a Total column. These
 tests build real company files in a temporary data folder, the way the
@@ -23,6 +23,7 @@ import hashlib
 import json
 from datetime import date
 from decimal import Decimal
+from html import escape
 
 import pytest
 from fastapi.testclient import TestClient
@@ -337,7 +338,7 @@ def test_each_column_is_the_companys_own_profit_and_loss(server, basis):
     client = _pat()
     query = f"{YEAR}&basis={basis}"
     data = _combined(client, f"/api/reports/combined-profit-loss?{query}")
-    assert data["title"] == "Combined Profit and Loss"
+    assert data["title"] == "Combined Profit & Loss"
     assert data["basis"] == basis
     assert [c["name"] for c in data["companies"]] == ["Alpha Hardware", "Bravo Rentals"]
     assert [c["current"] for c in data["companies"]] == [True, False]
@@ -636,7 +637,7 @@ def test_nothing_is_eliminated_and_the_report_says_so(server):
         page = client.get(f"{base}/print?{dates}&{picked}")
         assert page.status_code == 200, page.text
         assert sentence in page.text
-        assert data["title"] in page.text
+        assert escape(data["title"]) in page.text  # "&" as the page writes it
         assert "Alpha Hardware, Bravo Rentals" in page.text
         for section in combined_reports.sections(data):
             assert sentence in section["period"] and sentence in section["note"]
@@ -669,7 +670,7 @@ def test_the_print_page_is_the_page_the_pdf_is_made_from(server, monkeypatch):
     client = _pat()
     picked = "companies=alpha.db&companies=bravo.db"
     for name, dates, title in (
-        ("profit-loss", YEAR, "Combined Profit and Loss"),
+        ("profit-loss", YEAR, "Combined Profit & Loss"),
         ("balance-sheet", AS_OF, "Combined Balance Sheet"),
     ):
         rendered.clear()
@@ -684,9 +685,25 @@ def test_the_print_page_is_the_page_the_pdf_is_made_from(server, monkeypatch):
         assert PRINT_SCRIPT in page.text
         assert page.text == print_html(rendered[0])
         assert len(rendered) == 1  # the print page renders no PDF
-        for words in (title, combined_reports.NOT_ELIMINATED, "Bravo Rentals"):
+        for words in (escape(title), combined_reports.NOT_ELIMINATED, "Bravo Rentals"):
             assert words in rendered[0], words
         assert "landscape" in rendered[0]
+
+
+def test_the_statements_are_named_in_the_words_of_the_company_in_hand(server):
+    """A nonprofit's own statements are a Statement of Activities and a
+    Statement of Financial Position; its combined ones are named to match."""
+    from app.services.settings_service import set_setting
+
+    with db_module.use_company("alpha.db"):
+        with db_module.SessionLocal() as db:
+            set_setting(db, "company_type", "nonprofit")
+            db.commit()
+    client = _pat()
+    pl = _combined(client, f"/api/reports/combined-profit-loss?{YEAR}")
+    assert pl["title"] == "Combined Statement of Activities"
+    bs = _combined(client, f"/api/reports/combined-balance-sheet?{AS_OF}")
+    assert bs["title"] == "Combined Statement of Financial Position"
 
 
 def test_companies_in_different_currencies_are_refused(server):

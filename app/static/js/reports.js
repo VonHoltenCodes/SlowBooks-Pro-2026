@@ -23,8 +23,8 @@ const ReportsPage = {
         'profit-loss-by-job':   { label: () => `${T('P&L')} by ${T('Job')}`, open: (p) => ReportsPage.profitLossByJob(p) },
         // Combined reports (#1983): a column for each company file this
         // install keeps; offered only where there are several
-        'combined-profit-loss': { label: 'Combined Profit and Loss', open: (p) => ReportsPage.combinedProfitLoss(p) },
-        'combined-balance-sheet': { label: 'Combined Balance Sheet', open: (p) => ReportsPage.combinedBalanceSheet(p), asOf: true },
+        'combined-profit-loss': { label: () => `Combined ${T('Profit & Loss')}`, open: (p) => ReportsPage.combinedProfitLoss(p) },
+        'combined-balance-sheet': { label: () => `Combined ${T('Balance Sheet')}`, open: (p) => ReportsPage.combinedBalanceSheet(p), asOf: true },
         'account-transactions': { label: 'Drill-down',         open: (p) => (p.section || p.family)
             ? ReportsPage.openSetDrillDown({ section: p.section, family: p.family }, null, p.start_date, p.end_date, p.class_id || null, null, p.from || null, { job_id: p.job_id, period: p.period || null, exclude_adjusting: p.exclude_adjusting, basis: p.basis || '' })
             : (ReportsPage._addrBasis = p.basis || '', ReportsPage.openDrillDown(p.account_id, null, p.start_date, p.end_date, p.class_id || null, null, p.from || null, { job_id: p.job_id, period: p.period || null })) },
@@ -486,8 +486,8 @@ const ReportsPage = {
         // files; a server that serves one company has no card for them.
         if (ReportsPage._combined && ReportsPage._combined.available) {
             cards.push(
-                card('combined-profit-loss', 'Combined Profit and Loss', 'Each company\'s Profit and Loss side by side, with a total. Amounts between the companies are not eliminated'),
-                card('combined-balance-sheet', 'Combined Balance Sheet', 'Each company\'s Balance Sheet side by side, with a total. Amounts between the companies are not eliminated'),
+                card('combined-profit-loss', `Combined ${T('Profit & Loss')}`, Terms.text('Each company\'s Profit & Loss side by side, with a total. Amounts between the companies are not eliminated')),
+                card('combined-balance-sheet', `Combined ${T('Balance Sheet')}`, Terms.text('Each company\'s Balance Sheet side by side, with a total. Amounts between the companies are not eliminated')),
             );
         }
         // The job reports are construction-only cards (a Business or
@@ -4248,7 +4248,7 @@ ReportsPage.profitLossByClass = async function (prefill) {
 };
 
 // ---------------------------------------------------------------------------
-// Combined Profit and Loss and Combined Balance Sheet (#1983): a column for
+// Combined Profit & Loss and Combined Balance Sheet (#1983): a column for
 // each company file this install keeps and a Total column. Each column is
 // that company's own statement for the same dates and basis; the server
 // lines the accounts up by number and name and hands the rows down ready
@@ -4335,11 +4335,11 @@ ReportsPage._combinedReport = async function (name, title, asOf, prefill) {
 };
 
 ReportsPage.combinedProfitLoss = function (prefill) {
-    return ReportsPage._combinedReport('profit-loss', 'Combined Profit and Loss', false, prefill);
+    return ReportsPage._combinedReport('profit-loss', `Combined ${T('Profit & Loss')}`, false, prefill);
 };
 
 ReportsPage.combinedBalanceSheet = function (prefill) {
-    return ReportsPage._combinedReport('balance-sheet', 'Combined Balance Sheet', true, prefill);
+    return ReportsPage._combinedReport('balance-sheet', `Combined ${T('Balance Sheet')}`, true, prefill);
 };
 
 // P&L by Job (R13, #242): the same grid with a column per job and "No job"

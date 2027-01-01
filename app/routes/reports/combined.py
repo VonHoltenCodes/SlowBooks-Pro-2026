@@ -1,5 +1,5 @@
 # ============================================================================
-# Combined Profit and Loss and Combined Balance Sheet (#1983): the routes.
+# Combined Profit & Loss and Combined Balance Sheet (#1983): the routes.
 # What they answer is app/services/combined_reports.py's.
 #
 # For a signed-in person only. The reports read several company files, and
@@ -88,7 +88,7 @@ def combined_profit_loss(
     basis: Optional[str] = _BASIS,
     db: Session = Depends(get_db),
 ):
-    """The Combined Profit and Loss: a column for each company, each one
+    """The Combined Profit & Loss: a column for each company, each one
     that company's own Profit and Loss for the same dates and basis, and a
     Total column. Accounts line up by number and name. Amounts between the
     companies are not eliminated. Nothing is written to any company file.

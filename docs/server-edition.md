@@ -456,7 +456,7 @@ and two people can work in two companies at the same time.
   token whose name starts with "AI assistant" (the AI assistant connection's
   own, or one made for SlowBooks Switchboard): it stops working when the
   administrator who made it is no longer an administrator of that company.
-- **Combined reports.** Reports → Combined Profit and Loss and Combined Balance
+- **Combined reports.** Reports → Combined Profit & Loss and Combined Balance
   Sheet put the companies side by side, a column for each and a Total column,
   for the same dates and basis. A person sees only the companies their sign-in
   opens (the ones the company switch opens with a click), each with the role

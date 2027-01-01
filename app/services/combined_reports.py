@@ -1,5 +1,5 @@
 # ============================================================================
-# Combined Profit and Loss and Combined Balance Sheet (#1983, first stage).
+# Combined Profit & Loss and Combined Balance Sheet (#1983, first stage).
 #
 # One column for each company file an install keeps, and a Total column.
 #
@@ -26,8 +26,18 @@ from contextlib import ExitStack
 
 logger = logging.getLogger(__name__)
 
-PL_TITLE = "Combined Profit and Loss"
+PL_TITLE = "Combined Profit & Loss"
 BS_TITLE = "Combined Balance Sheet"
+
+
+def _title(db, words: str) -> str:
+    """The statement's name in the words of the company in hand, as its own
+    statements are named (a nonprofit's Statement of Activities)."""
+    from app.services.terminology import terms_from_db
+
+    return terms_from_db(db).text(words)
+
+
 NOT_ELIMINATED = "Amounts between these companies are not eliminated."
 
 ONE_COMPANY_SERVER = (
@@ -392,7 +402,7 @@ _PL_TOTALS = (
 
 
 def profit_loss(session, db, files, start_date, end_date, basis) -> dict:
-    """The Combined Profit and Loss: each company's own Profit and Loss for
+    """The Combined Profit & Loss: each company's own Profit and Loss for
     the same dates and basis, side by side. The dates and the basis left
     out are the ones of the company in hand."""
     from datetime import date
@@ -453,7 +463,7 @@ def profit_loss(session, db, files, start_date, end_date, basis) -> dict:
     rows.append(total("Net Income", "net_income", "grand-total"))
     return {
         "report": "combined-profit-loss",
-        "title": PL_TITLE,
+        "title": _title(db, PL_TITLE),
         "start_date": start_date.isoformat(),
         "end_date": end_date.isoformat(),
         "basis": basis,
@@ -531,7 +541,7 @@ def balance_sheet(session, db, files, as_of_date, basis) -> dict:
     ]
     return {
         "report": "combined-balance-sheet",
-        "title": BS_TITLE,
+        "title": _title(db, BS_TITLE),
         "as_of_date": as_of_date.isoformat(),
         "basis": basis,
         **_answer(
