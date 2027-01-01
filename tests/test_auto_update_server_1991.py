@@ -23,6 +23,7 @@ from app.services import (
     auto_update_windows,
 )
 from tests.test_auto_update_1991 import BYTES, SHA, _manifest, _Steps
+from tests.test_served_companies import served  # noqa: F401  (the fixture)
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "windows" / "auto-update-apply.ps1"
@@ -713,6 +714,206 @@ def test_off_windows_the_journal_is_not_looked_for():
 
 
 # ---------------------------------------------------------------------------
+# After the restart
+# ---------------------------------------------------------------------------
+
+
+def _pending(world, result=None, done=True, started_minutes_ago=20):
+    state = world.state()
+    state["pending"] = {
+        "to_version": NEW,
+        "from_version": RUNNING,
+        "started_at": auto_update._iso(
+            world.utc() - timedelta(minutes=started_minutes_ago)
+        ),
+        "night": "2027-01-11",
+    }
+    state["staged"] = {"version": NEW, "sha256": SHA, "plat": "windows"}
+    if result is not None:
+        state["apply_result"] = result
+    auto_update.save_state(world.places.state, state)
+    world.places.stage.mkdir(exist_ok=True)
+    auto_update.staged_path(world.places.stage, "windows").write_bytes(BYTES)
+    if done:
+        (world.places.stage / auto_update_server.DONE_FILE).write_text(
+            json.dumps(result or {}), encoding="utf-8"
+        )
+
+
+def _resolve(world, running):
+    return auto_update_server.resolve(
+        world.install, world.utc(), running=running, audit=world.audit
+    )
+
+
+def test_the_new_version_says_it_was_installed(world):
+    _pending(world, {"result": "installed", "detail": "ok", "to_version": NEW})
+    assert _resolve(world, NEW) == "installed"
+    state = world.state()
+    notice = auto_update.notice(state)
+    assert notice["kind"] == "installed"
+    assert notice["text"] == (
+        f"This server updated itself from version {RUNNING} to version {NEW}. "
+        "A backup of every company was made first."
+    )
+    assert state["pending"] == {} and "apply_result" not in state
+    assert state["last_result"]["outcome"] == "installed"
+    assert world.audited == [("install", "installed")]
+    assert not auto_update.staged_path(world.places.stage, "windows").exists()
+    assert not (world.places.stage / auto_update_server.DONE_FILE).exists()
+    # told once
+    assert _resolve(world, NEW) == "nothing"
+    assert world.audited == [("install", "installed")]
+
+
+def test_a_restored_server_says_so_and_never_tries_that_version_again(world):
+    detail = (
+        "The new version did not start. No company file had been changed, so "
+        f"the program folder was put back and the server is running version {RUNNING}."
+    )
+    _pending(world, {"result": "restored", "detail": detail, "restored": True})
+    assert _resolve(world, RUNNING) == "failed"
+    state = world.state()
+    assert auto_update.has_failed(state, NEW)
+    notice = auto_update.notice(state)
+    assert notice["kind"] == "failed" and detail in notice["text"]
+    assert f"will not try version {NEW} again by itself" in notice["text"]
+    assert state["last_result"]["restored"] is True
+    assert world.audited == [("install", "failed")]
+    # the night after: not retried
+    world.on()
+    world.later(hours=24)
+    assert world.tick() == "failed-before"
+    assert not world.handed
+
+
+def test_a_new_version_left_in_place_says_a_file_was_migrated(world):
+    detail = (
+        "The new version did not start, and a company file had already been "
+        "brought up to it, so the new version was left in place."
+    )
+    _pending(world, {"result": "left", "detail": detail, "migrated": True})
+    # it came up later (someone started it): the version is the new one, and
+    # the report of the failure is still what is told
+    assert _resolve(world, RUNNING) == "failed"
+    assert world.state()["last_result"]["migrated"] is True
+    assert "left in place" in auto_update.notice(world.state())["text"]
+
+
+def test_while_the_script_is_at_work_nothing_is_touched(world):
+    _pending(world, None, done=False)
+    before = world.places.state.read_bytes()
+    assert _resolve(world, NEW) == "waiting"
+    assert world.places.state.read_bytes() == before
+    assert world.audited == []
+
+
+def test_the_scripts_own_copy_of_its_report_is_enough(world):
+    _pending(world, None, done=False)
+    (world.places.stage / auto_update_server.DONE_FILE).write_text(
+        "\ufeff"
+        + json.dumps({"result": "failed", "detail": "The installer was not run."}),
+        encoding="utf-8",
+    )
+    assert _resolve(world, RUNNING) == "failed"
+    assert "The installer was not run." in auto_update.notice(world.state())["text"]
+
+
+def test_a_script_that_never_reported_is_a_failure_after_six_hours(world):
+    _pending(world, None, done=False, started_minutes_ago=6 * 60 + 1)
+    assert _resolve(world, RUNNING) == "failed"
+    assert auto_update.has_failed(world.state(), NEW)
+    assert "did not finish" in auto_update.notice(world.state())["text"]
+
+
+def test_a_power_cut_that_still_ended_on_the_new_version_is_installed(world):
+    _pending(world, None, done=False, started_minutes_ago=6 * 60 + 1)
+    assert _resolve(world, NEW) == "installed"
+
+
+def test_the_result_is_read_even_when_the_choice_was_turned_off(world):
+    _pending(world, {"result": "installed", "detail": "ok"})
+    auto_update.save_settings(world.places.settings, False, 2, "pat", world.utc())
+    world.night.running = NEW
+    assert world.tick() == "off"
+    assert auto_update.notice(world.state())["kind"] == "installed"
+
+
+def test_a_result_written_by_powershell_with_a_mark_in_front_is_read(world):
+    _pending(world, None, done=True)
+    state = json.loads(world.places.state.read_text())
+    state["apply_result"] = {"result": "installed", "detail": "ok"}
+    world.places.state.write_text("\ufeff" + json.dumps(state), encoding="utf-8")
+    assert _resolve(world, NEW) == "installed"
+
+
+def test_settings_says_how_the_last_install_ended(world):
+    from app.services import auto_update_admin
+
+    _pending(world, {"result": "installed", "detail": "ok"})
+    assert _resolve(world, NEW) == "installed"
+    settings = {"enabled": True, "hour": 2}
+    line = auto_update_admin.status_line(world.state(), settings, world.utc())
+    assert line == f"Version {NEW} was installed automatically on 2027-01-11."
+    # still said after the choice is turned off
+    off = {"enabled": False, "hour": 2}
+    assert auto_update_admin.status_line(world.state(), off, world.utc()) == line
+
+
+def test_settings_says_a_failed_install_will_not_be_tried_again(world):
+    from app.services import auto_update_admin
+
+    _pending(world, {"result": "restored", "detail": "put back", "restored": True})
+    assert _resolve(world, RUNNING) == "failed"
+    line = auto_update_admin.status_line(
+        world.state(), {"enabled": True, "hour": 2}, world.utc()
+    )
+    assert line == (
+        f"The automatic update to version {NEW} on 2027-01-11 did not finish. "
+        "It will not be tried again by itself."
+    )
+
+
+def test_settings_says_a_new_version_was_left_in_place(world):
+    from app.services import auto_update_admin
+
+    _pending(world, {"result": "left", "detail": "left", "migrated": True})
+    assert _resolve(world, RUNNING) == "failed"
+    line = auto_update_admin.status_line(
+        world.state(), {"enabled": True, "hour": 2}, world.utc()
+    )
+    assert line.endswith("did not finish, and the new version was left in place.")
+
+
+def test_the_result_is_an_audit_line_in_every_served_company(
+    served, tmp_path  # noqa: F811
+):
+    import app.database as db_module
+    from app.models.audit import AuditLog
+
+    (tmp_path / "w").mkdir()
+    w = _World(tmp_path / "w")
+    _pending(w, {"result": "installed", "detail": "ok"})
+    assert auto_update_server.resolve(w.install, w.utc(), running=NEW) == "installed"
+    for company in (None, "bravo.db"):
+        with db_module.use_company(company):
+            db = db_module.SessionLocal()
+            try:
+                row = (
+                    db.query(AuditLog)
+                    .filter(AuditLog.table_name == "app_updates")
+                    .order_by(AuditLog.id.desc())
+                    .first()
+                )
+            finally:
+                db.close()
+        assert row.action == "AUTO" and row.username == "automatic update"
+        assert row.new_values["result"] == "installed"
+        assert row.new_values["to_version"] == NEW
+        assert row.new_values["from_version"] == RUNNING
+
+
+# ---------------------------------------------------------------------------
 # The thread
 # ---------------------------------------------------------------------------
 
@@ -731,8 +932,6 @@ def test_the_server_starts_the_night_from_its_lifespan():
 # ---------------------------------------------------------------------------
 # The backups before an install
 # ---------------------------------------------------------------------------
-
-from tests.test_served_companies import served  # noqa: E402,F401  (the fixture)
 
 
 def test_every_served_company_is_backed_up_and_the_backups_are_kept(

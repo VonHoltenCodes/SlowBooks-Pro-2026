@@ -181,10 +181,30 @@ def _with_link(found: dict | None) -> dict | None:
     return found
 
 
-def status_line(state: dict, settings: dict, now: datetime) -> str:
-    """One sentence on where things stand, for an administrator."""
-    if not settings.get("enabled"):
+def _last_result_line(state: dict) -> str:
+    """How the last automatic install ended, and when."""
+    last = state.get("last_result") or {}
+    version, day = last.get("to_version"), str(last.get("at") or "")[:10]
+    if not version or not day:
         return ""
+    if last.get("outcome") == "installed":
+        return f"Version {version} was installed automatically on {day}."
+    if last.get("migrated") and not last.get("restored"):
+        return (
+            f"The automatic update to version {version} on {day} did not finish, "
+            "and the new version was left in place."
+        )
+    return (
+        f"The automatic update to version {version} on {day} did not finish. "
+        "It will not be tried again by itself."
+    )
+
+
+def status_line(state: dict, settings: dict, now: datetime) -> str:
+    """One sentence on where things stand, for an administrator. How the
+    last install ended is said whether or not the choice is still on."""
+    if not settings.get("enabled"):
+        return _last_result_line(state)
     if state.get("pending"):
         version = state["pending"].get("to_version", "")
         return f"Version {version} is being installed."
@@ -202,7 +222,7 @@ def status_line(state: dict, settings: dict, now: datetime) -> str:
                 f"Version {version} is out. It will be downloaded on or after "
                 f"{ready.date().isoformat()}."
             )
-    return ""
+    return _last_result_line(state)
 
 
 def save(
