@@ -93,6 +93,8 @@ const App = {
         '/sales-tax':     { page: 'sales-tax',       label: 'Sales Tax',          render: () => SalesTaxPage.render() },
         // Phase 6: Ambitious
         '/companies':     { page: 'companies',       label: 'Companies',          render: () => CompaniesPage.render() },
+        // Many companies from one sheet (#1961)
+        '/companies/bulk': { page: 'companies',      label: 'New Companies from a Spreadsheet', render: () => CompanyBulkPage.render() },
         '/employees':     { page: 'employees',       label: 'Employees',          render: () => EmployeesPage.render() },
         '/payroll':       { page: 'payroll',         label: 'Payroll',            render: () => PayrollPage.render() },
         '/payroll/:id':   { page: 'payroll',         label: 'Pay Run',            document: true, render: (id) => App.withDocument(() => PayrollPage.render(), () => PayrollPage.view(id)) },
