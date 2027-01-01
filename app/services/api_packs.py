@@ -3,8 +3,8 @@ named and kept together.
 
 A pack is a list, nothing more: which operations a tax preparer's program, a
 payroll service's, a receipt-capture, a job cost reporting, a certified
-payroll filing, an estimating, a progress billing, a field time or a subcontractor
-compliance program calls to do its job, grouped by the step of the job they belong to. This file is the record.
+payroll filing, an estimating, a progress billing, a field time, a subcontractor
+compliance or a route sales program calls to do its job, grouped by the step of the job they belong to. This file is the record.
 docs/api-packs.md is written from it (scripts/gen_api_packs_doc.py), and
 tests/test_api_packs.py holds every pack to three things: each operation is
 one the app really has, each is reached by the token the pack names, and none
@@ -1051,6 +1051,139 @@ SUBCONTRACTOR_COMPLIANCE = Pack(
 )
 
 
+ROUTE_SALES = Pack(
+    key="route-sales",
+    title="Route sales",
+    version=1,
+    about=(
+        "For an app a route-sales driver carries: it looks up customers and "
+        "items, writes invoices and credit memos, records payments, counts "
+        "the stock, and syncs with the company's own SlowBooks Pro. What it "
+        "writes is entered in the books at once, with no person approving "
+        "it. The reads carry every customer with its balance, every item "
+        "with its cost, and the chart of accounts with each account's "
+        "balance, so the token belongs on a device the company trusts."
+    ),
+    role="bookkeeper",
+    permissions=(),
+    groups=(
+        Group(
+            "Start",
+            "Who the token is, which version of the app answered, and what "
+            "this pack holds.",
+            (
+                ("GET", "/api/whoami"),
+                ("GET", "/api/system"),
+                ("GET", "/api/packs"),
+                ("GET", "/api/packs/{key}"),
+            ),
+        ),
+        Group(
+            "Customers",
+            "The customers on the route, each with its address, terms and "
+            "balance; add one met on the route, and change one's details.",
+            (
+                ("GET", "/api/customers"),
+                ("GET", "/api/customers/{customer_id}"),
+                ("POST", "/api/customers"),
+                ("PUT", "/api/customers/{customer_id}"),
+            ),
+        ),
+        Group(
+            "Items and stock",
+            "The items with their prices and quantities on hand, and one "
+            "item's stock movements, newest first. After a count, correct "
+            "one item's quantity, or several items in one adjustment, and "
+            "list the adjustments of several items already made. Each "
+            "adjustment posts a journal entry.",
+            (
+                ("GET", "/api/items"),
+                ("GET", "/api/items/{item_id}/movements"),
+                ("POST", "/api/items/{item_id}/adjust"),
+                ("GET", "/api/inventory/adjustments"),
+                ("POST", "/api/inventory/adjustments"),
+            ),
+        ),
+        Group(
+            "Invoices",
+            "List and read invoices; write one, change one and void one. "
+            "Send an Idempotency-Key with each new invoice, and an invoice "
+            "sent again after a dropped connection is made once. An invoice "
+            "takes the next number in the company's series and, unless it is "
+            "sent as a draft, is entered in the books and takes its items "
+            "off the stock on hand. A draft waits for a person to post it "
+            "in the app.",
+            (
+                ("GET", "/api/invoices"),
+                ("GET", "/api/invoices/{invoice_id}"),
+                ("POST", "/api/invoices"),
+                ("PUT", "/api/invoices/{invoice_id}"),
+                ("POST", "/api/invoices/{invoice_id}/void"),
+            ),
+        ),
+        Group(
+            "Credit memos",
+            "List and read credit memos; write one for goods a customer "
+            "gives back, apply it to an invoice of the same customer, and "
+            "void one. Send an Idempotency-Key with each new credit memo and "
+            "each application, and one sent again is made, or applied, once. "
+            "A credit memo for returned stock puts the quantity back on "
+            "hand.",
+            (
+                ("GET", "/api/credit-memos"),
+                ("GET", "/api/credit-memos/{cm_id}"),
+                ("POST", "/api/credit-memos"),
+                ("POST", "/api/credit-memos/{cm_id}/apply"),
+                ("POST", "/api/credit-memos/{cm_id}/void"),
+            ),
+        ),
+        Group(
+            "Payments",
+            "List and read the payments received, and record one against "
+            "the invoices it pays. Send an Idempotency-Key with each new "
+            "payment, and a payment sent again is recorded once.",
+            (
+                ("GET", "/api/payments"),
+                ("GET", "/api/payments/{payment_id}"),
+                ("POST", "/api/payments"),
+            ),
+        ),
+        Group(
+            "The chart of accounts",
+            "Every account with its type, its number and its balance, for "
+            "the account a payment is deposited to and the income account "
+            "of a line.",
+            (("GET", "/api/accounts"),),
+        ),
+        Group(
+            "The company's sales defaults",
+            "The company's name, address and contact lines as a ticket "
+            "prints them, its currency, the default terms and sales tax "
+            "rate, whether a new line starts taxable, the invoice number "
+            "prefix, whether quantities may be fractions, whether a sale "
+            "past the stock on hand is refused, and the account payments "
+            "are deposited to. It is the part of the settings such an app "
+            "needs, and nothing else of them.",
+            (("GET", "/api/settings/sales-defaults"),),
+        ),
+    ),
+    not_in_it=(
+        "Deleting anything: a customer, an item, a draft invoice.",
+        "Voiding a payment, applying one again, refunding one and recording "
+        "a returned one.",
+        "Refunding a credit memo, and replacing one.",
+        "Adding or changing an item or its price, and an account.",
+        "Emailing or printing an invoice, posting a draft, writing one off, "
+        "and late fees.",
+        "The rest of the company's settings: the whole answer holds the "
+        "company's tax ID, its bank routing number and its mail server, "
+        "which an app on a phone has no use for.",
+        "Estimates, sales receipts, bills, banking, payroll, reports and the "
+        "rest of the books.",
+    ),
+)
+
+
 PACKS: tuple[Pack, ...] = (
     TAX_PREPARATION,
     TAX_PREPARATION_READ_ONLY,
@@ -1062,6 +1195,7 @@ PACKS: tuple[Pack, ...] = (
     PROGRESS_BILLING,
     FIELD_TIME,
     SUBCONTRACTOR_COMPLIANCE,
+    ROUTE_SALES,
 )
 
 

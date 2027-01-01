@@ -284,6 +284,9 @@ _INTENTIONAL_BACKEND_ONLY: set[tuple[str, str]] = {
     # limited to, which reads what its pack holds. Settings reads the whole
     # list (GET /api/packs) and needs no single one.
     ("GET", "/api/packs/{key}"),
+    # The part of the settings an outside sales program needs (#1984): the
+    # window reads the whole settings, so only a pack-limited token asks.
+    ("GET", "/api/settings/sales-defaults"),
     # A vendor's paperwork facts on their own (#1897): for an outside
     # program that tracks subcontractor paperwork without reading the whole
     # vendor. The vendor form saves the same fields with the rest of it.
