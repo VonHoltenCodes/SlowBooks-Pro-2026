@@ -559,6 +559,32 @@ def test_an_api_token_never_changes_it(client, desktop):
     assert not desktop.places.settings.exists()
 
 
+@pytest.mark.parametrize("role", ["bookkeeper", "accountant", "readonly"])
+def test_an_api_token_never_reads_it(client, desktop, role):
+    auto_update.save_settings(desktop.places.settings, True, 4, "pat", T0)
+    r = client.post(
+        "/api/tokens", json={"label": f"t-{secrets.token_hex(3)}", "role": role}
+    )
+    assert r.status_code == 201, r.text
+    token = TestClient(app)
+    token.headers["Authorization"] = f"Bearer {r.json()['token']}"
+    r = token.get("/api/system/auto-update")
+    assert r.status_code == 403
+    assert "enabled" not in r.text and "hour" not in r.text
+    # a person signed in still reads it
+    assert client.get("/api/system/auto-update").json()["hour"] == 4
+
+
+def test_a_token_is_refused_the_read_even_where_the_role_check_would_pass(desktop):
+    request = SimpleNamespace(
+        state=SimpleNamespace(token_principal={"role": "admin", "username": "t"}),
+        session={},
+    )
+    with pytest.raises(system_routes.HTTPException) as refused:
+        system_routes.auto_update_choice(request)
+    assert refused.value.status_code == 403
+
+
 def test_a_token_is_refused_even_where_the_role_check_would_pass(desktop):
     request = SimpleNamespace(
         state=SimpleNamespace(token_principal={"role": "admin", "username": "t"}),

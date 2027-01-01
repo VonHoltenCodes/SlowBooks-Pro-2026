@@ -322,9 +322,16 @@ def auto_update_choice(request: Request):
     """Whether this install can update itself (and the one sentence that
     says why not), whether an administrator turned that on and for which
     hour, what will happen, and, for an administrator, the notice of the
-    last automatic update."""
+    last automatic update. For a person signed in, of any role; an API
+    token is refused."""
     from app.services import auto_update_admin
 
+    # never an API token, the AI assistant's included: not the read either
+    if getattr(getattr(request, "state", None), "token_principal", None):
+        raise HTTPException(
+            status_code=403,
+            detail="An API token cannot read the automatic updates setting.",
+        )
     return auto_update_admin.describe(_this_install(), admin=_signed_in_admin(request))
 
 
