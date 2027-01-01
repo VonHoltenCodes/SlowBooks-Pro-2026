@@ -569,10 +569,9 @@ and two people can work in two companies at the same time.
   journal entries) are on the page, asked once for the whole run: they apply
   to every row that starts from a company, and each such row's result says
   what came with it. A row that is refused does not stop the others. One
-  sheet makes at most 500 companies. Each company is built and brought to the current
-  version as + New Company builds one, which takes some seconds to a minute
-  on a modest host, so plan a long sheet for a quiet hour and keep the page
-  open. Each new company is then opened and set up by an administrator, as
+  sheet makes at most 500 companies. The first company of a run can take as
+  long as + New Company always has, some seconds to a minute on a modest
+  host; the rest are quick. Keep the page open until the report appears. Each new company is then opened and set up by an administrator, as
   any new company is.
 - **API tokens** belong to the company they were made in. A token's request
   names that company with an `X-SlowBooks-Company: <file>.db` header; without

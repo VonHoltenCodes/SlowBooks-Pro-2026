@@ -249,19 +249,26 @@ LOCK_FILE_NAME = ".firm.lock"
 
 
 @contextmanager
-def _between_processes():
+def _between_processes(lock_file: Path | None = None):
     """One change at a time across processes too: the desktop app runs a
     server per open company, each with this directory. An advisory lock on
     a small file beside it, held for the read, the change and the write.
     Where the lock cannot be taken (a file system without locks), the
     change goes on as it would in one process: reading again first and
-    writing whole."""
+    writing whole.
+
+    ``lock_file`` is another small file to lock in place of the
+    directory's, for other work of this install that one process does at a
+    time (app/services/blank_company.py). What the block is given says
+    whether the lock is held."""
     fd = None
     held = False
     try:
         try:
             fd = os.open(
-                path().with_name(LOCK_FILE_NAME), os.O_RDWR | os.O_CREAT, 0o600
+                lock_file or path().with_name(LOCK_FILE_NAME),
+                os.O_RDWR | os.O_CREAT,
+                0o600,
             )
             if os.name == "nt":
                 import msvcrt
@@ -283,8 +290,11 @@ def _between_processes():
                 fcntl.flock(fd, fcntl.LOCK_EX)
             held = True
         except OSError:
-            logger.warning("the firm directory's lock could not be taken")
-        yield
+            logger.warning(
+                "the lock could not be taken: %s",
+                lock_file.name if lock_file else "the firm directory's",
+            )
+        yield held
     finally:
         if fd is not None:
             try:
