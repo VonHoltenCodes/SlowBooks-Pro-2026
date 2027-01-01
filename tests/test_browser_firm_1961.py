@@ -665,6 +665,9 @@ def test_setting_a_firm_profile_up_says_what_changes_before_it_asks(
                 "username": "morgan",
                 "password": first,
                 "current_password": current,
+                # no other administrator's sign-in: asked for only on a
+                # server serving several companies
+                "also": [],
             }
         ]
     finally:
@@ -858,6 +861,9 @@ def test_the_firms_page_from_the_company_list(browser):
         page.click("#auth-firm-page")
         page.wait_for_selector("#firm-page #firm-staff-list table")
         assert page.locator("#auth-overlay").count() == 0
+        # no company is open, so the start-up screen is still up: it is put
+        # away while this page is, or it would cover it and take its clicks
+        assert not page.is_visible("#splash")
         # every company, where it stands, and its own address in full
         page.wait_for_selector("#firm-page-companies table")
         rows = page.locator("#firm-page-companies tbody tr").all_inner_texts()

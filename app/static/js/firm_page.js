@@ -194,6 +194,12 @@ const FirmPage = {
                 </div>
             </div>`;
         document.body.appendChild(panel);
+        // Opened from the list of companies there is no company open yet,
+        // and the start-up screen is still up under the sign-in: it would
+        // cover this page and take its clicks. It comes back with the list.
+        const splash = $('#splash');
+        FirmPage._splashWasUp = !!(splash && !splash.classList.contains('hidden'));
+        if (FirmPage._splashWasUp) splash.classList.add('hidden');
         $('#firm-page-close').focus();
         if (!staffHere) FirmStaff.load();
         FirmPage.look();
@@ -202,6 +208,11 @@ const FirmPage = {
     close() {
         const panel = $('#firm-page');
         if (panel) panel.remove();
+        if (FirmPage._splashWasUp) {
+            const splash = $('#splash');
+            if (splash) splash.classList.remove('hidden');
+            FirmPage._splashWasUp = false;
+        }
         const then = FirmPage._onClose;
         FirmPage._onClose = null;
         if (then) then();
