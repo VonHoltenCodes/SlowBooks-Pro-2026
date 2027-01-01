@@ -1118,7 +1118,25 @@
             '<button type="button" id="auth-forgot" aria-expanded="false" aria-controls="auth-forgot-panel" style="' +
             linkButtonStyle() + '">Forgot your password?</button></div>' +
             '<div id="auth-forgot-panel" hidden style="' + noticeStyle() + 'margin-top:10px;">' +
-            "Ask a firm administrator to reset it under Firm Staff.</div>"
+            "Ask a firm administrator to reset it under Firm Staff." +
+            // a firm administrator's own, at the computer that holds the
+            // books: the link is shown once the window's bridge is there
+            '<span id="auth-firm-reset-offer" hidden> A firm administrator who has forgotten theirs can set a new one here, ' +
+            "on the computer that holds the books: " +
+            '<button type="button" id="auth-firm-reset" style="' + linkButtonStyle() +
+            '">Set a new firm administrator password</button></span></div>' +
+            // a company's own users land here too: say where they sign in
+            '<div style="margin-top:8px;text-align:center;">' +
+            '<button type="button" id="auth-own-company" aria-expanded="false" aria-controls="auth-own-company-panel" style="' +
+            linkButtonStyle() + '">Not one of the firm\u2019s staff?</button></div>' +
+            '<div id="auth-own-company-panel" hidden style="' + noticeStyle() + 'margin-top:10px;">' +
+            "This sign-in is for the firm\u2019s staff. Your company has a sign-in address of its own: " +
+            "use the link you were given, or ask the firm for your company\u2019s address." +
+            (firm && firm.own_sign_in === true
+                ? ' On this computer: <button type="button" id="auth-own-here" style="' + linkButtonStyle() +
+                  '">Sign in to this company with its own sign-in</button>'
+                : "") +
+            "</div>"
         );
     }
 
@@ -1208,6 +1226,89 @@
         );
     }
 
+    // A firm administrator's forgotten password, set in the app's own
+    // window (#1961): the launcher sends it with the window's secret, as it
+    // sends a company administrator's reset.
+    async function renderFirmReset(onSuccess) {
+        const api = await bridgeFor("reset_firm_admin_password");
+        let admins = [];
+        if (api && typeof api.reset_firm_admins === "function") {
+            try {
+                const out = await api.reset_firm_admins();
+                if (out && out.success && Array.isArray(out.admins)) admins = out.admins;
+            } catch (err) { /* the form still works for a lone administrator */ }
+        }
+        removeOverlay();
+        const who = admins.length > 1
+            ? '<label for="auth-reset-user" style="' + labelStyle() + '">Firm administrator</label>' +
+              '<select id="auth-reset-user" required style="' + inputStyle() + '">' +
+              admins.map(function (a) {
+                  const e = document.createElement("option");
+                  e.value = a; e.textContent = a;
+                  return e.outerHTML;
+              }).join("") + '</select><div style="height:10px"></div>'
+            : "";
+        const overlay = buildShell(firmFormHTML(
+            "Set a new firm administrator password",
+            "The firm administrator signs in with this password from now on, and is signed out everywhere else. " +
+            "The firm\u2019s activity log says it was set at this computer.",
+            who +
+            field("auth-new-password", "New password", {
+                type: "password",
+                required: true,
+                minlength: MIN_PASSWORD_LEN,
+                autocomplete: "new-password",
+                placeholder: MIN_PASSWORD_LEN + "+ characters",
+            }) +
+            '<div style="height:10px"></div>' +
+            field("auth-new-password-confirm", "Confirm the new password", {
+                type: "password",
+                required: true,
+                minlength: MIN_PASSWORD_LEN,
+                autocomplete: "new-password",
+            }) +
+            '<div style="height:14px"></div>' +
+            '<button type="submit" id="auth-submit" style="' + primaryButtonStyle() + '">Set the password and sign in</button>'
+        ));
+        document.body.appendChild(overlay);
+        paintStatusBar("login");
+        firmLinkRow(overlay, ['<button type="button" id="auth-firm-back" style="' + linkButtonStyle() + '">Back to sign in</button>']);
+        overlay.querySelector("#auth-firm-back").addEventListener("click", function () { renderFirm(onSuccess); });
+        const errBox = overlay.querySelector("#auth-error");
+        const btn = overlay.querySelector("#auth-submit");
+        const pw = overlay.querySelector("#auth-new-password");
+        const chosen = overlay.querySelector("#auth-reset-user");
+        (chosen || pw).focus();
+        overlay.querySelector("#auth-form").addEventListener("submit", async function (e) {
+            e.preventDefault();
+            errBox.textContent = "";
+            if (pw.value.length < MIN_PASSWORD_LEN) {
+                errBox.textContent = "Password must be at least " + MIN_PASSWORD_LEN + " characters.";
+                return;
+            }
+            if (pw.value !== overlay.querySelector("#auth-new-password-confirm").value) {
+                errBox.textContent = "Passwords do not match.";
+                return;
+            }
+            btn.disabled = true;
+            let result = null;
+            try {
+                if (api) result = await api.reset_firm_admin_password(chosen ? chosen.value : "", pw.value);
+            } catch (err) { result = null; }
+            if (!result || !result.success) {
+                errBox.textContent = (result && result.error) ||
+                    "A new firm administrator password can be set only in the SlowBooks Pro window, on the computer that holds the books.";
+                btn.disabled = false;
+                return;
+            }
+            try {
+                await postJSON(FIRM_LOGIN_URL, { username: result.username, password: pw.value });
+            } catch (err) { /* set, but not signed in: the sign-in says so below */ }
+            // from the start, signed in or at the sign-in with the new password
+            window.location.reload();
+        });
+    }
+
     // ----- first run: one business, or many clients? (#1961) ---------------
     //
     // On a new install that can hold a firm profile, first-run setup asks
@@ -1274,11 +1375,56 @@
             ]) +
             '<p id="auth-serving-note" hidden style="' + noticeStyle() + 'margin:12px 0 0;">' +
             "Several people work in the same books when this computer serves them to the office network, " +
-            "and each of them signs in from a browser. That is turned on after setup, on the computer that holds the books: " +
-            '<a href="' + SERVING_GUIDE_URL + '" target="_blank" rel="noopener">the Server Edition guide</a> has the steps. ' +
-            "Nothing is served until you turn it on there.</p>",
+            "and each of them signs in from a browser. " +
+            '<span id="auth-serving-how">' + SERVING_AFTER_SETUP + "</span> " +
+            '<a href="' + SERVING_GUIDE_URL + '" target="_blank" rel="noopener">The Server Edition guide</a> has the steps. ' +
+            "Nothing is served until you say so there.</p>",
             "Continue"
         );
+    }
+
+    // "Several people" (#1961): when setup is done, Serve this office from
+    // this computer is offered by its own screen (serve_office.js), which
+    // explains, asks, and where this install cannot do it says why with the
+    // guide. Here, before anyone has signed in, only the launcher can say
+    // what this computer can do; its refusal is shown as it is.
+    const SERVING_AFTER_SETUP =
+        "When setup is done, SlowBooks Pro shows how this office is served from this computer and asks before it does anything.";
+    const SERVE_AFTER_KEY = "slowbooks-serve-after-setup";
+
+    function wantServingAfterSetup(wanted) {
+        try {
+            if (wanted) sessionStorage.setItem(SERVE_AFTER_KEY, "1");
+            else sessionStorage.removeItem(SERVE_AFTER_KEY);
+        } catch (e) { /* the section under Settings is there either way */ }
+    }
+
+    // Once someone is signed in after a setup that answered "Several
+    // people": the screen of Serve this office from this computer, once.
+    function serveAfterSetup() {
+        let wanted = false;
+        try {
+            wanted = sessionStorage.getItem(SERVE_AFTER_KEY) === "1";
+            sessionStorage.removeItem(SERVE_AFTER_KEY);
+        } catch (e) { return; }
+        if (!wanted) return;
+        // after the app has drawn its first page, which closes any dialog
+        setTimeout(function () {
+            if (window.ServeOffice && typeof window.ServeOffice.start === "function") window.ServeOffice.start();
+        }, 1500);
+    }
+
+    // What the launcher says of this computer, for the note: its refusal
+    // (a Mac, Linux, a copy installed for one user), or nothing to add.
+    async function servingRefusalHere() {
+        const api = await bridgeFor("office_serving_state");
+        if (!api) return "";
+        try {
+            const here = await api.office_serving_state();
+            return (here && typeof here.refusal === "string" && here.refusal) || "";
+        } catch (e) {
+            return "";
+        }
     }
 
     function firmProfileHTML() {
@@ -1348,15 +1494,26 @@
         const several = overlay.querySelector("#auth-people-several");
         const me = overlay.querySelector("#auth-people-me");
         const many = overlay.querySelector("#auth-clients-many");
+        const how = overlay.querySelector("#auth-serving-how");
+        let refusal = "";
         const sync = function () { note.hidden = !several.checked; };
         several.addEventListener("change", sync);
         me.addEventListener("change", sync);
+        servingRefusalHere().then(function (said) {
+            // this computer cannot serve the office: said now, in the
+            // launcher's own words, and nothing is offered after setup
+            refusal = said;
+            if (said && how.isConnected) how.textContent = said;
+        });
         overlay.querySelector("#auth-clients-one").focus();
         overlay.querySelector("#auth-form").addEventListener("submit", function (e) {
             e.preventDefault();
-            if (many.checked) renderFirmProfile(onSuccess);
+            wantServingAfterSetup(several.checked && !refusal);
+            // where setup ends without loading the page again
+            const done = onSuccess ? function () { onSuccess(); serveAfterSetup(); } : onSuccess;
+            if (many.checked) renderFirmProfile(done);
             // one business: the setup it always was
-            else renderView("setup", onSuccess);
+            else renderView("setup", done);
         });
     }
 
@@ -1467,7 +1624,8 @@
         const signedIn = firm.signed_in === true;
         let view = "who";
         if (signedIn) view = firm.must_change_password ? "password" : "companies";
-        else if (code) view = "company";
+        // "own": the desktop window's one company, which needs no code
+        else if (code || asked === "own") view = "company";
         else if (asked === "change") view = "change";
         const html = view === "who" ? firmSignInHTML()
             : view === "company" ? companySignInHTML()
@@ -1496,6 +1654,23 @@
                 panel.hidden = !panel.hidden;
                 forgotLink.setAttribute("aria-expanded", panel.hidden ? "false" : "true");
             });
+            // offered only where the launcher can send it: the app's window
+            bridgeFor("reset_firm_admin_password").then(function (api) {
+                const offer = overlay.querySelector("#auth-firm-reset-offer");
+                if (!api || !offer || !offer.isConnected) return;
+                offer.hidden = false;
+                overlay.querySelector("#auth-firm-reset").addEventListener("click", function () {
+                    renderFirmReset(onSuccess);
+                });
+            });
+            const ownLink = overlay.querySelector("#auth-own-company");
+            const ownPanel = overlay.querySelector("#auth-own-company-panel");
+            ownLink.addEventListener("click", function () {
+                ownPanel.hidden = !ownPanel.hidden;
+                ownLink.setAttribute("aria-expanded", ownPanel.hidden ? "false" : "true");
+            });
+            const ownHere = overlay.querySelector("#auth-own-here");
+            if (ownHere) ownHere.addEventListener("click", function () { renderFirm(onSuccess, "own"); });
         } else if (view === "change") {
             firmLinkRow(overlay, ['<button type="button" id="auth-firm-back" style="' + linkButtonStyle() + '">Back to sign in</button>']);
             overlay.querySelector("#auth-firm-back").addEventListener("click", function () {
@@ -1506,8 +1681,22 @@
         } else if (view === "company") {
             firmLinkRow(overlay, ['<a id="auth-firm-staff" href="/" style="' + linkButtonStyle() + '">Firm staff sign in here</a>']);
         } else {
-            firmLinkRow(overlay, [signOut]);
+            // a firm administrator reaches Firm Staff and the firm's
+            // companies from here, with no company open
+            const firmPage = view === "companies" && firm.admin === true && window.FirmPage;
+            firmLinkRow(overlay, (firmPage
+                ? ['<button type="button" id="auth-firm-page" style="' + linkButtonStyle() + '">Firm staff and companies</button>']
+                : []).concat([signOut]));
             wireFirmSignOut(overlay, onSuccess);
+            if (firmPage) {
+                const openFirmPage = function () {
+                    removeOverlay();
+                    window.FirmPage.open({ onClose: function () { promptAuth(onSuccess); } });
+                };
+                overlay.querySelector("#auth-firm-page").addEventListener("click", openFirmPage);
+                // straight there after a firm profile was just set up
+                if (window.FirmPage.wantedAfterReload()) { openFirmPage(); return; }
+            }
         }
         const first = overlay.querySelector("#auth-username, #auth-new-password, #auth-company, #auth-firm-sign-out");
         if (first) first.focus();
@@ -1525,7 +1714,7 @@
                 };
                 if (view === "company") {
                     url = FIRM_COMPANY_LOGIN_URL;
-                    body.link = code;
+                    if (code) body.link = code;
                 }
             } else if (view === "password" || view === "change") {
                 const pw = overlay.querySelector("#auth-new-password").value;
@@ -1658,7 +1847,11 @@
                     hasData: status.has_data === true,
                 };
                 const ssoSentence = takeSsoSentence();
-                if (status.authenticated) return false;
+                if (status.authenticated) {
+                    // a setup that answered "Several people" just ended
+                    serveAfterSetup();
+                    return false;
+                }
                 firm = status.firm && typeof status.firm === "object" && status.firm.sign_in === true ? status.firm : null;
                 if (firm) {
                     // an install with a firm profile (#1961): who you are

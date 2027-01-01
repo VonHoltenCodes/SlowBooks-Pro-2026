@@ -2048,24 +2048,21 @@ const SettingsPage = {
                         and Admin also makes them an administrator of the firm itself. Their role
                         inside a company is set in that company, under Users.` },
                     ])}</div>
-                    <div id="firm-staff-list" style="margin-bottom:12px;"></div>
-                    <div class="form-grid" style="align-items:end;">
-                        <div class="form-group"><label for="firm-new-username">Username</label>
-                            <input id="firm-new-username" autocomplete="off"></div>
-                        <div class="form-group"><label for="firm-new-display">Display name</label>
-                            <input id="firm-new-display" autocomplete="off"></div>
-                        <div class="form-group"><label for="firm-new-role">Role</label>
-                            <select id="firm-new-role" data-no-search>
-                                <option value="bookkeeper">Bookkeeper — daily books, no admin</option>
-                                <option value="accountant">Accountant — reads everything, posts journal entries</option>
-                                <option value="readonly">Read-only — reports and lookups</option>
-                                <option value="admin">Admin — everything, and the firm's staff</option>
-                            </select></div>
-                    </div>
-                    <label style="display:flex; gap:8px; align-items:center; margin:0 0 10px; font-size:12px;">
-                        <input type="checkbox" id="firm-new-here" checked> Put them in this company too, with that role</label>
-                    <button type="button" class="btn btn-primary" onclick="FirmStaff.add()">Add Person</button>
-                    <button type="button" class="btn btn-secondary" onclick="FirmStaff.showLog()">Firm activity…</button>
+                    ${typeof FirmStaff !== 'undefined' ? FirmStaff.formHtml() : ''}
+                </div>
+
+                <!-- A firm profile on an install that already has companies (#1961):
+                     setting one up, and the firm's page once there is one. Shown by
+                     FirmPage.renderSettings. -->
+                <div class="settings-section" data-group="security" id="settings-firm-profile" data-admin hidden role="group" aria-labelledby="settings-h-firm-profile">
+                    <div class="settings-h-row"><h3 id="settings-h-firm-profile">Firm profile</h3>${hintList('Firm profile', [
+                        { id: 'settings-firm-profile-help', text: `For a bookkeeping or accounting firm that keeps books for many clients on this install.
+                        Setting a firm profile up changes the sign-in page for everyone at once: it asks for a firm username and password and names
+                        no company. No company is changed by it. Each company gets a sign-in address of its own, and stays out of the firm, with its
+                        own users and passwords, until one of its own administrators brings it in. Remove the firm profile puts every company back
+                        on its own sign-in.` },
+                    ])}</div>
+                    <div id="firm-profile-panel" aria-describedby="settings-firm-profile-help"></div>
                 </div>
 
                 <div class="settings-section" data-group="security" id="settings-api-tokens" data-admin hidden role="group" aria-labelledby="settings-h-api-tokens-agents-integrations">
@@ -2761,6 +2758,9 @@ const SettingsPage = {
             // a company of a firm profile (#1961): its firm staff, its own
             // sign-in address, and the Firm Staff section (firm_staff.js)
             if (typeof FirmStaff !== 'undefined') FirmStaff.show(status);
+            if (typeof FirmPage !== 'undefined' && await FirmPage.renderSettings($('#firm-profile-panel'), status)) {
+                SettingsPage._showSection($('#settings-firm-profile'), true);
+            }
         } catch (e) { /* non-admin or pre-upgrade server: section stays hidden */ }
     },
 

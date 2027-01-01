@@ -42,6 +42,13 @@ STAFF_OPERATIONS = [
     ("GET", "/api/auth/firm/company-link", None),
     ("POST", "/api/auth/firm/company-link", None),
     ("DELETE", "/api/auth/firm/company-link", None),
+    ("POST", "/api/auth/firm/staff/lee/companies", {"action": "remove"}),
+    ("GET", "/api/auth/firm/runs/none", None),
+    (
+        "PUT",
+        "/api/auth/firm/staff/lee/companies/alpha-hardware.db",
+        {"is_active": False},
+    ),
 ]
 
 

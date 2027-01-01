@@ -292,10 +292,27 @@ def _sentence(exc: Exception) -> str:
     return "That change could not be made."
 
 
+def own_sign_in_here(request: Request) -> str | None:
+    """The one company open in the desktop app's own window, when its own
+    users may sign in there without an address: the window has no address
+    bar to put a company's code in. Only for a company that has a direct
+    sign-in address (taking the address away still shuts its own users
+    out), and never on a server serving several companies."""
+    from app.routes.auth import _desktop_window
+
+    if served_companies.enabled() or not _desktop_window(request):
+        return None
+    started = served_companies.started_file()
+    if not started or firm_store.link_for(started) is None:
+        return None
+    return started
+
+
 class CompanyLogin(StrictModel):
     # the company's direct sign-in code, from the address its own users
-    # were given
-    link: str = Field(..., min_length=1, max_length=100)
+    # were given. Left out only in the desktop app's own window, which has
+    # no address to type one in and has one company open.
+    link: Optional[str] = Field(None, min_length=1, max_length=100)
     username: str = Field(..., min_length=1, max_length=100)
     password: str = Field(..., min_length=1, max_length=512)
 
@@ -323,7 +340,10 @@ def company_login(request: Request, payload: CompanyLogin):
     _firm_or_404()
     _no_token(request)
     dummy = firm_store.dummy_hash()
-    target = firm_store.company_for_link(payload.link)
+    if payload.link is None:
+        target = own_sign_in_here(request)
+    else:
+        target = firm_store.company_for_link(payload.link)
     session = request.session
     signed_in = False
     checked = False
@@ -370,6 +390,99 @@ def company_login(request: Request, payload: CompanyLogin):
             status_code=status.HTTP_401_UNAUTHORIZED, detail=SIGN_IN_REFUSAL
         )
     return {"status": "ok", "authenticated": True}
+
+
+# ---------------------------------------------------------------------------
+# A firm administrator's forgotten password, set at the computer that holds
+# the books: the same proof as a company administrator's reset
+# (app/routes/auth.py, reset-at-computer). The launcher sends it for its
+# window with this run's window secret, and the recovery key when the open
+# company file is encrypted under one; a browser, an API token and a server
+# are refused.
+# ---------------------------------------------------------------------------
+
+
+NOT_A_FIRM_ADMIN = "That is not an active administrator of the firm."
+
+
+@router.get("/reset-at-computer")
+@limiter.limit("30/minute")
+def firm_reset_at_computer_options(request: Request):
+    """Whose firm password the window may set: the firm administrators'
+    usernames, for the reset form's choice. Only the launcher can ask."""
+    from app.routes.auth import WINDOW_ONLY_MESSAGE, _from_the_window
+
+    _firm_or_404()
+    if not _from_the_window(request):
+        raise HTTPException(status_code=403, detail=WINDOW_ONLY_MESSAGE)
+    return {"admins": firm_store.admin_usernames()}
+
+
+class FirmResetAtComputer(StrictModel):
+    # which firm administrator; may be left out when there is one
+    username: Optional[str] = Field(None, max_length=100)
+    new_password: str = Field(..., min_length=1, max_length=512)
+    # the recovery key the picker opened the company with, sent on by the
+    # launcher; required when that file is encrypted under one
+    recovery_key: Optional[str] = Field(None, max_length=200)
+
+
+@router.post("/reset-at-computer")
+@limiter.limit("5/minute")
+def firm_reset_at_computer(request: Request, payload: FirmResetAtComputer):
+    """Set a new password for a firm administrator who has forgotten
+    theirs, from the desktop app's own window alone, on the proof a company
+    administrator's reset takes: being at the computer that holds the
+    books, or the recovery key when the open company file is encrypted
+    under one. Only a firm administrator's password is set this way; anyone
+    else's is reset under Firm Staff. Their other sign-ins end, and the
+    firm's log says how it was done."""
+    from app.routes.auth import (
+        CHOOSE_ADMIN_MESSAGE,
+        RESET_BY_RECOVERY_KEY,
+        WINDOW_ONLY_MESSAGE,
+        _from_the_window,
+        _proof_at_the_computer,
+    )
+    from app.services import company_file
+    from app.services.auth import MIN_PASSWORD_LEN
+
+    _firm_or_404()
+    if not _from_the_window(request):
+        raise HTTPException(status_code=403, detail=WINDOW_ONLY_MESSAGE)
+    path = company_file.active_path()
+    if path is None:
+        raise HTTPException(status_code=403, detail=WINDOW_ONLY_MESSAGE)
+    if len(payload.new_password) < MIN_PASSWORD_LEN:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Password must be at least {MIN_PASSWORD_LEN} characters",
+        )
+    how, _key = _proof_at_the_computer(path, payload.recovery_key)
+    admins = firm_store.admin_usernames()
+    wanted = firm_store.clean_username(payload.username or "")
+    if wanted:
+        if wanted not in admins:
+            raise HTTPException(status_code=400, detail=NOT_A_FIRM_ADMIN)
+        username = wanted
+    elif len(admins) == 1:
+        username = admins[0]
+    else:
+        raise HTTPException(status_code=400, detail=CHOOSE_ADMIN_MESSAGE)
+    try:
+        firm_store.reset_at_the_computer(
+            username,
+            payload.new_password,
+            (
+                "by the recovery key"
+                if how == RESET_BY_RECOVERY_KEY
+                else "at the computer that holds the books"
+            ),
+        )
+    except firm_store.FirmError as exc:
+        raise HTTPException(status_code=400, detail=_sentence(exc)) from None
+    logger.info("a firm administrator's password was reset (%s)", how)
+    return {"status": "ok", "username": username}
 
 
 # ---------------------------------------------------------------------------
@@ -448,20 +561,31 @@ class StaffCreate(StrictModel):
     username: str = Field(..., min_length=1, max_length=100)
     display_name: str = Field("", max_length=200)
     role: str = Field(..., max_length=30)
+    # put them in every company the firm has, with this role, as a run
+    every_company: bool = False
 
 
 @router.post("/staff", status_code=201)
 def firm_staff_add(request: Request, payload: StaffCreate):
     """Add a person to the firm. The answer carries a one-time password,
     shown once; the person replaces it at their first sign-in. They are in
-    every company made from now on, with this role; an administrator of a
-    company that already exists adds them to it under Settings, Users."""
+    every company made from now on, with this role. With `every_company`
+    they are put in every company the firm already has too: the answer's
+    `run` is that run's id (GET /api/auth/firm/runs/{id}), or `run_refused`
+    says why it was not started (the person is added all the same)."""
     me = _firm_admin(request)
     made = _changed(
         lambda: firm_store.add_person(
             me, payload.username, payload.display_name, payload.role
         )
     )
+    if payload.every_company:
+        from app.routes.firm_companies import start_person_run
+
+        try:
+            made["run"] = start_person_run(me, made["username"], "add", None)
+        except HTTPException as exc:
+            made["run_refused"] = exc.detail
     return made
 
 
@@ -750,6 +874,9 @@ def status_before_a_company(request: Request, unavailable: str | None = None) ->
     }
     username = firm_users.identity(request.session)
     if username is None:
+        if own_sign_in_here(request):
+            # the window's one company has a sign-in of its own
+            firm["own_sign_in"] = True
         return out
     record = firm_store.person(username) or {}
     must_change = bool(request.session.get(firm_users.SESSION_MUST_CHANGE_KEY))
@@ -759,6 +886,8 @@ def status_before_a_company(request: Request, unavailable: str | None = None) ->
         display_name=record.get("display_name") or "",
         must_change_password=must_change,
         companies=[] if must_change else firm_users.granted_companies(username),
+        # Firm Staff, and the firm's companies, from the list of companies
+        admin=not must_change and firm_store.is_admin(username),
     )
     if not must_change and _first_company_waits(username):
         # a new firm profile: its first company is still to be set up

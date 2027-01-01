@@ -617,6 +617,44 @@ def set_own_password(username: str, new_password: str) -> int:
     return version
 
 
+def admin_usernames() -> list[str]:
+    """The firm's active administrators, by username."""
+    return [u for u, r in active_people() if r.get("role") == ROLE_ADMIN]
+
+
+def reset_at_the_computer(username: str, new_password: str, how: str) -> int:
+    """A firm administrator's new password, set at the computer that holds
+    the books when theirs is forgotten (the caller has proven that). Only
+    an active administrator's; their sessions end, a lock from wrong
+    passwords is lifted, and the firm's log says how it was done."""
+    from app.services.auth import hash_password
+
+    username = clean_username(username)
+    problem = _password_problem(new_password)
+    if problem:
+        raise FirmError(problem)
+    hashed = hash_password(new_password)
+
+    def work(data):
+        record = data["people"].get(username)
+        if (
+            record is None
+            or not record.get("is_active")
+            or record.get("role") != ROLE_ADMIN
+        ):
+            raise FirmError(NO_PERSON_MESSAGE)
+        record["password_hash"] = hashed
+        record["must_change_password"] = False
+        record["failed_attempts"] = 0
+        record["locked_until"] = None
+        record["session_version"] = int(record.get("session_version") or 0) + 1
+        return record["session_version"]
+
+    version = _change(work)
+    audit("at the computer", "administrator password reset", username, {"how": how})
+    return version
+
+
 # ---------------------------------------------------------------------------
 # The sign-in check
 # ---------------------------------------------------------------------------
@@ -753,6 +791,36 @@ def make_link(actor: str, filename: str) -> str:
     return code
 
 
+def make_missing_links(actor: str, filenames) -> int:
+    """A direct sign-in code for every company named that has none yet, in
+    one change (an install turned into a firm: each company's own users
+    keep a way in). Returns how many were made."""
+    wanted = [f for f in filenames if isinstance(f, str) and f]
+
+    def work(data):
+        links = dict(data.get("links", {}))
+        have = set(links.values())
+        made = 0
+        for filename in wanted:
+            if filename not in have:
+                links[secrets.token_urlsafe(18)] = filename
+                have.add(filename)
+                made += 1
+        data["links"] = links
+        return made
+
+    made = _change(work)
+    if made:
+        audit(actor, "direct sign-in links made", "", {"companies": made})
+    return made
+
+
+def links() -> dict:
+    """{company file: its direct sign-in code}."""
+    data = load()
+    return {f: c for c, f in (data or {}).get("links", {}).items()}
+
+
 def remove_link(actor: str, filename: str) -> bool:
     def work(data):
         links = data.get("links", {})
@@ -764,6 +832,83 @@ def remove_link(actor: str, filename: str) -> bool:
     if removed:
         audit(actor, "direct sign-in link removed", filename, {})
     return removed
+
+
+# ---------------------------------------------------------------------------
+# Proving to be a company's administrator (bringing a company into the
+# firm): a firm administrator types a company's own administrator's username
+# and password. Ten attempts in a row that prove nothing lock that firm
+# administrator's proving for fifteen minutes, as ten wrong passwords lock a
+# sign-in.
+# ---------------------------------------------------------------------------
+
+
+def proving_locked(username: str, now: float | None = None) -> bool:
+    record = person(username) or {}
+    until = record.get("proofs_locked_until")
+    now = clock() if now is None else now
+    return isinstance(until, (int, float)) and until > now
+
+
+def note_proof(username: str, proved: bool) -> None:
+    """Count an attempt to prove: one that proved something clears the
+    count; the tenth in a row that proved nothing locks."""
+    username = clean_username(username)
+    locked_now = False
+
+    def work(data):
+        nonlocal locked_now
+        record = data["people"].get(username)
+        if record is None:
+            return
+        if proved:
+            record["proofs_failed"] = 0
+            record["proofs_locked_until"] = None
+            return
+        failed = int(record.get("proofs_failed") or 0) + 1
+        if failed >= LOCKOUT_FAILURES:
+            record["proofs_failed"] = 0
+            record["proofs_locked_until"] = clock() + LOCKOUT_SECONDS
+            locked_now = True
+        else:
+            record["proofs_failed"] = failed
+
+    _change(work, keep_previous=False)
+    if locked_now:
+        audit("system", "proving locked", username, {"minutes": LOCKOUT_SECONDS // 60})
+
+
+# ---------------------------------------------------------------------------
+# Removing the firm profile: the directory is kept aside, never deleted
+# ---------------------------------------------------------------------------
+
+REMOVED_PREFIX = "firm-removed-"
+
+
+def set_aside(actor: str) -> Path | None:
+    """Take the firm profile away: the directory file is moved aside under
+    a dated name beside where it was (as private as it was), and the
+    install has no firm profile from that moment. Returns where it went."""
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    with _lock, _between_processes():
+        target = path()
+        if not target.exists():
+            return None
+        aside = target.with_name(f"{REMOVED_PREFIX}{stamp}.json")
+        n = 2
+        while aside.exists():
+            aside = target.with_name(f"{REMOVED_PREFIX}{stamp}-{n}.json")
+            n += 1
+        os.replace(target, aside)
+        previous = target.with_name(PREVIOUS_FILE_NAME)
+        if previous.exists():
+            try:
+                os.replace(previous, aside.with_name(aside.name + ".bak"))
+            except OSError:
+                logger.warning("could not move the previous firm directory aside")
+        _cache.update(stamp=None, data=None)
+    audit(actor, "firm profile removed", "", {"kept_as": aside.name})
+    return aside
 
 
 # ---------------------------------------------------------------------------
@@ -833,7 +978,13 @@ def audit_lines(limit: int = 200) -> list[dict]:
 
 # What each sign-in changes in a person's record. A copy beside the backups
 # that differs from the directory only in these is as good as a new one.
-_SIGN_IN_COUNTERS = ("failed_attempts", "locked_until", "last_login_at")
+_SIGN_IN_COUNTERS = (
+    "failed_attempts",
+    "locked_until",
+    "last_login_at",
+    "proofs_failed",
+    "proofs_locked_until",
+)
 
 
 def _what_a_copy_is_for(text: str):

@@ -235,6 +235,7 @@ def add_firm_user(
     )
     db.add(user)
     db.commit()
+    firm_users.forget_grants()
     return _user_out(user)
 
 
@@ -319,6 +320,9 @@ def update_user(
 
         bump_session_version(user)
     db.commit()
+    if user.auth_source == firm_users.FIRM:
+        # the list of companies this person is offered is worked out again
+        firm_users.forget_grants()
     # an administrator removed, demoted or reset no longer unlocks the
     # company file (#290); a reset one is wrapped again once they set a
     # password of their own

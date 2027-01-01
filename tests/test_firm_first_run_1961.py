@@ -109,6 +109,8 @@ def test_many_clients_makes_the_firm_and_then_the_first_company(fresh):
         "display_name": "Morgan Reyes",
         "must_change_password": False,
         "companies": [],
+        # Firm Staff is reached from the list of companies too
+        "admin": True,
         "first_company": True,
         "first_company_name": "",
     }
@@ -368,3 +370,39 @@ def test_a_new_firms_administrator_is_asked_for_the_first_company():
         }
     ]
     assert out["reloads"] == 1
+
+
+def test_several_people_is_wired_to_serve_this_office():
+    """Stage 4's own functions, called and not copied: in the app the
+    ServeOffice screen after setup, in the picker the launcher's bridge."""
+    import re
+    from pathlib import Path
+
+    import desktop_launcher as dl
+
+    root = Path(__file__).resolve().parent.parent
+    auth = (root / "app/static/js/auth.js").read_text(encoding="utf-8")
+    assert "window.ServeOffice.start()" in auth
+    assert 'bridgeFor("office_serving_state")' in auth
+    # the page never asks for the set-up itself, nor a ticket
+    assert "serve_office(" not in auth and "/server-edition/office" not in auth
+    picker = dl.PICKER_HTML
+    for call in (
+        "api.office_serving_state()",
+        "pywebview.api.serve_office('')",
+        "pywebview.api.open_served_office()",
+    ):
+        assert picker.count(call) == 1, call
+    # no sentence of stage 4's is written again in the picker: the refusal,
+    # what will happen, the warning and the result are the launcher's
+    from app.services import office_serving
+
+    for sentence in (
+        office_serving.SIGN_IN_FIRST,
+        office_serving.DECLINED,
+        office_serving.NOT_INSTALLED,
+        *office_serving.WHAT_WILL_HAPPEN,
+    ):
+        assert sentence not in picker
+    block = re.search(r'<section class="office".*?</section>', picker, re.S).group(0)
+    assert 'id="office" hidden' in block and block.count("<button") == 5

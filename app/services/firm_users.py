@@ -100,6 +100,7 @@ def seed(db: Session, directory: dict) -> int:
     # company never shows the first-run screen to whoever reaches it, and
     # nothing that checks "the company's password" can be satisfied.
     set_setting(db, AUTH_PASSWORD_KEY, NO_PASSWORD)
+    forget_grants()
     return made
 
 
@@ -205,11 +206,97 @@ def still_in_firm(db: Session, user) -> bool:
     return bool(record and record.get("is_active"))
 
 
-def granted_companies(username: str) -> list[dict]:
+# The list of companies a person is offered is asked for on every page load.
+# On a server serving a few hundred companies, opening each company at each
+# sign-in is seconds (1.8 s for 100, measured), so what each company says is
+# kept: the people its firm rows grant it to, with the file's size and
+# modified time as they were when it was read (its write-ahead log's too).
+# A company whose file has changed since is read again, and only that one.
+# It is a list to choose from and nothing more: entering a company asks that
+# company's own row again (firm_row), and every request of a session is
+# checked against its row, so a list that is behind opens nothing. Every
+# change this server makes to a firm row, and a new company, drop what is
+# kept; nothing is kept longer than GRANTS_KEPT_SECONDS whatever the files
+# say.
+GRANTS_KEPT_SECONDS = 3600.0
+_grants: dict = {}
+
+
+def forget_grants() -> None:
+    _grants.clear()
+
+
+def _file_mark(filename: str):
+    """The company file as it is on disk now, or None when it cannot be
+    told (then nothing is kept for it)."""
+    import os
+
+    from app.services.company_service import companies_dir
+
+    try:
+        path = os.path.join(str(companies_dir()), filename)
+        main = os.stat(path)
+        mark = [main.st_size, main.st_mtime_ns]
+        try:
+            wal = os.stat(path + "-wal")
+            mark += [wal.st_size, wal.st_mtime_ns]
+        except OSError:
+            pass
+        return tuple(mark)
+    except Exception:
+        return None
+
+
+def _granted_people(filename: str, directory: dict) -> dict:
+    """{username: end date or None} for the firm rows that grant this
+    company, read from the company or from what is kept of it. Empty when
+    the company is not the firm's or cannot be opened now."""
+    import time
+
+    from app.models.users import User
+    from app.services import firm_companies
+
+    firm = directory.get("firm_id")
+    mark = _file_mark(filename)
+    now = time.monotonic()
+    kept = _grants.get(filename)
+    if (
+        kept is not None
+        and mark is not None
+        and kept[1] == (firm, mark)
+        and now - kept[0] < GRANTS_KEPT_SECONDS
+    ):
+        return kept[2]
+    people: dict = {}
+    try:
+        # looked at for a moment, not opened for serving: a server just
+        # started would otherwise open every company of the firm (its
+        # start-up jobs and all) at the first sign-in, 18 seconds for 100
+        # companies, measured
+        with firm_companies.opened(filename) as db:
+            if belongs(db, directory):
+                for user in (
+                    db.query(User)
+                    .filter(User.auth_source == FIRM, User.is_active)
+                    .all()
+                ):
+                    people[user.username] = getattr(user, "expires_on", None)
+    except Exception:
+        return {}
+    # The file as it is once the look is over: closing the last connection
+    # to a company file can set its modified time with nothing changed.
+    mark = _file_mark(filename)
+    if mark is not None:
+        _grants[filename] = (now, (firm, mark), people)
+    return people
+
+
+def granted_companies(username: str, fresh: bool = False) -> list[dict]:
     """The companies on this install this person has an active row in:
     [{"file", "name"}], by name. On a server serving several, each served
     company is asked; elsewhere the one company this server has open. A
-    company that cannot be opened now is not offered."""
+    company that cannot be opened now is not offered. ``fresh`` reads every
+    company now, whatever is kept."""
     import app.database as db_module
     from app.database import use_company
     from app.services import served_companies
@@ -220,6 +307,9 @@ def granted_companies(username: str) -> list[dict]:
     except firm_store.FirmError:
         return []
     if not directory:
+        return []
+    username = firm_store.clean_username(username)
+    if not username:
         return []
 
     def granted(filename) -> bool:
@@ -234,11 +324,21 @@ def granted_companies(username: str) -> list[dict]:
             return False
 
     if served_companies.enabled():
-        rows = [
-            {"file": r["file"], "name": r["name"] or r["file"].removesuffix(".db")}
-            for r in served_companies.listed()
-            if granted(r["file"])
-        ]
+        if fresh:
+            forget_grants()
+        today = date.today()
+        rows = []
+        for r in served_companies.listed():
+            people = _granted_people(r["file"], directory)
+            if username in people and (
+                people[username] is None or today <= people[username]
+            ):
+                rows.append(
+                    {
+                        "file": r["file"],
+                        "name": r["name"] or r["file"].removesuffix(".db"),
+                    }
+                )
         return by_name(rows)
     started = served_companies.started_file()
     if started is None or not granted(None):
