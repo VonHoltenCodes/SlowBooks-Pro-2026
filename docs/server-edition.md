@@ -540,6 +540,24 @@ and two people can work in two companies at the same time.
   and password) is an administrator. A company where you have another
   password, or are not an administrator, is not listed: open it and make the
   new company from there. The new company's audit log names the template.
+  With a company chosen, two check boxes appear, both off until you tick
+  them:
+  - **Bring its bank rules.** Each rule comes with its patterns, amounts,
+    direction, account, class, memo, priority and whether it is active.
+    Vendors, customers and jobs are never copied into a new company, so a
+    rule comes without them, and without the cost code and cost type that
+    go with a job. A rule that would then do nothing (it sets no account,
+    no class and no memo) is left out.
+  - **Bring its memorized journal entries.** Each arrives paused and set to
+    remind, with nothing entered and no job, and its next date moved
+    forward so it is not in the past. Nothing is entered until you open
+    Memorized transactions in the new company and resume one. Memorized
+    bills name a vendor and are left out, and so is a journal entry with a
+    line on Accounts Receivable or Accounts Payable. Recurring invoices are
+    not copied.
+
+  The message after the company is made says what came and what was left
+  out, and the new company's audit log keeps the counts.
 - **Many companies from a spreadsheet** (#1961). Companies → **New companies
   from a spreadsheet…** makes a company for each row of a sheet: Company
   Name, Legal Entity, Company Type, First Month of Fiscal Year and Start From
@@ -547,8 +565,11 @@ and two people can work in two companies at the same time.
   blank sheet from the page and keep its headings. The page shows every row
   as it understood it, and every problem, before anything is made; after you
   confirm it makes the companies one at a time and ends with a report you can
-  save. A row that is refused does not stop the others. One sheet makes at
-  most 500 companies. Each company is built and brought to the current
+  save. The same two check boxes as + New Company (bank rules, memorized
+  journal entries) are on the page, asked once for the whole run: they apply
+  to every row that starts from a company, and each such row's result says
+  what came with it. A row that is refused does not stop the others. One
+  sheet makes at most 500 companies. Each company is built and brought to the current
   version as + New Company builds one, which takes some seconds to a minute
   on a modest host, so plan a long sheet for a quiet hour and keep the page
   open. Each new company is then opened and set up by an administrator, as

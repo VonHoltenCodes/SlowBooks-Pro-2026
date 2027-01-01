@@ -20,6 +20,9 @@ from app.services import company_bulk as bulk
 from app.services import company_service
 from app.services import company_template as ct
 from tests.test_company_template_1961 import (  # noqa: F401  (the fixture)
+    ALL_RULES_SENTENCE,
+    MEMORIZED_SENTENCE,
+    _add_extras,
     _make,
     _rows,
     _setting,
@@ -367,6 +370,66 @@ def test_the_run_makes_each_row_and_a_failure_leaves_the_others(install, monkeyp
     assert [r["ok"] for r in again["rows"]] == [False, True]
 
 
+def test_the_runs_two_choices_reach_every_row_that_starts_from_a_company(install):
+    """What the page sends when both boxes are ticked: the two choices on
+    each row that starts from a company, and on no other row. Each answer
+    says what came, which the page puts in the row's details."""
+    _add_extras(install.data, install.template, install.ids)
+    client = install.sign_in("pat", install.password)
+    seen = _upload(
+        client,
+        _sheet(
+            ("Juniper Row Bakery", "", "", "", "Firm Standard"),
+            ("Cedar Point Arts", "", "", "", ""),
+            ("Alder Street Toys", "", "", "", "Firm Standard"),
+        ),
+    ).json()
+    assert seen["ready"] == 3
+    # the sheet has no column for either choice
+    assert seen["columns"] == list(bulk.HEADINGS)
+    assert not [h for h in bulk.HEADINGS if "rule" in h.lower() or "memor" in h.lower()]
+    made = []
+    for row in seen["rows"]:
+        body = {"name": row["name"]}
+        if row["template"]:
+            body["template"] = row["template"]
+            body["copy_bank_rules"] = True
+            body["copy_memorized_transactions"] = True
+        r = client.post("/api/companies", json=body)
+        assert r.status_code == 201, r.text
+        made.append(r.json())
+    both = ALL_RULES_SENTENCE + " " + MEMORIZED_SENTENCE
+    assert [m.get("summary") for m in made] == [both, None, both]
+    for m, rules, memorized in zip(made, (4, 0, 4), (1, 0, 1)):
+        assert _rows(install.data, m["file"], "SELECT COUNT(*) FROM bank_rules") == [
+            (rules,)
+        ]
+        assert _rows(
+            install.data, m["file"], "SELECT COUNT(*) FROM memorized_transactions"
+        ) == [(memorized,)]
+        assert _rows(install.data, m["file"], "SELECT COUNT(*) FROM transactions") == [
+            (0,)
+        ]
+    # the report takes the row's details as the page writes them
+    details = f"Started from Firm Standard. {both}"
+    report = client.post(
+        "/api/companies/bulk/report",
+        json={
+            "rows": [
+                {
+                    "row": 2,
+                    "name": "Juniper Row Bakery",
+                    "result": "made",
+                    "file": made[0]["file"],
+                    "details": details,
+                }
+            ]
+        },
+    )
+    assert report.status_code == 200, report.text
+    assert list(csv.reader(io.StringIO(report.text)))[1][4] == details
+
+
 def test_the_report_comes_back_as_a_csv_file(install):
     client = install.sign_in("pat", install.password)
     r = client.post(
@@ -465,3 +528,21 @@ def test_the_page_is_wired_and_says_its_limit():
     # every heading of the blank sheet is named on the page
     for heading in bulk.HEADINGS:
         assert heading in page, heading
+
+
+def test_the_page_asks_the_two_choices_once_for_the_whole_run():
+    src = (ROOT / "app" / "static" / "js" / "companies.js").read_text(encoding="utf-8")
+    page = src.split("const CompanyBulkPage = {", 1)[1]
+    render = page.split("render() {", 1)[1].split("async preview(", 1)[0]
+    # the same two boxes as the New Company form, shown from the start
+    assert "CompaniesPage._extrasHTML('bulk-companies')" in render
+    assert '<div class="form-group" id="bulk-companies-extras">' in render
+    assert "every row that starts from a company" in render
+    make = page.split("async make()", 1)[1].split("async saveReport()", 1)[0]
+    assert "bulk-companies-bank-rules" in make and "bulk-companies-memorized" in make
+    # sent only on a row that starts from a company
+    sent = make.split("if (r.template) {", 1)[1].split("} else if", 1)[0]
+    assert "body.copy_bank_rules = true" in sent
+    assert "body.copy_memorized_transactions = true" in sent
+    assert "copy_" not in make.split("} else if (r.company_type)", 1)[1]
+    assert "made.summary" in make

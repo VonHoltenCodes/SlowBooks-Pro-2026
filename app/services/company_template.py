@@ -10,13 +10,19 @@ COPIED_TABLES (and only the columns each names) and the settings in
 COPIED_SETTINGS. Everything else stays what a new company normally has. A
 table, a column or a setting added to the app later is NOT copied until
 someone puts it on a list here, and tests/test_company_template_1961.py
-fails until it is on one list or the other, so the choice is always made by
-a person.
+fails until it is on one list (copied, copied when chosen, or never
+copied), so the choice is always made by a person.
 
 Never copied, whatever a list says: a transaction, a customer, a vendor, an
 employee, a bank feed, an attachment, the audit log, the closing date, a
 reconciliation, a user, an API token, any secret or credential, and the
 company's own identity (name, address, tax ID, logo, phone, email).
+
+Two things come only when the person asks for them, each by its own choice:
+the template's bank rules and its memorized journal entries
+(CHOSEN_TABLES). A rule comes without its vendor, customer and job, which
+are never copied; a memorized journal entry arrives paused, set to remind,
+with nothing entered. Nothing is posted in the new company by the copy.
 
 A copied row keeps the id it has in the template. The copied tables are
 replaced whole in a company that holds nothing else yet, so every link
@@ -229,9 +235,9 @@ KEPT_FROM_NEW_COMPANY = frozenset({"settings", "alembic_version"})
 # its bank accounts and feeds, attachments and stored files, the audit log,
 # reconciliations, users and their preferences, API tokens, sign-in
 # records, backups, and setup this stage does not carry yet (payroll and
-# union setup, bank rules, memorized transactions, saved reports, tax-line
-# assignments, budgets). Written out so that a table added later fails the
-# test until someone puts it on one list or the other.
+# union setup, saved reports, tax-line assignments, budgets). Written out so
+# that a table added later fails the test until someone puts it on one of
+# the three lists.
 NEVER_COPIED_TABLES = frozenset(
     {
         "accountants_copies",
@@ -247,7 +253,6 @@ NEVER_COPIED_TABLES = frozenset(
         "bank_check_details",
         "bank_feed_check_images",
         "bank_feed_statements",
-        "bank_rules",
         "bank_transactions",
         "benefit_codes",
         "benefit_rates",
@@ -325,8 +330,6 @@ NEVER_COPIED_TABLES = frozenset(
         "local_tax_jurisdictions",
         "local_tax_rates",
         "login_attempts",
-        "memorized_transaction_lines",
-        "memorized_transactions",
         "ocr_templates",
         "oidc_logins",
         "onboarding_tasks",
@@ -397,6 +400,122 @@ NEVER_COPIED_TABLES = frozenset(
         "wip_entry_locks",
     }
 )
+
+
+# ---------------------------------------------------------------------------
+# The tables that are copied only when the person chooses them
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ChosenCopy:
+    """One table copied by choice. ``columns`` are read from the template;
+    ``given`` are set to the value beside them on every row that comes;
+    ``fresh`` are never read and are left to what a new row gets (empty, or
+    the column's own default). Every column of the table is in exactly one
+    of the three."""
+
+    columns: tuple[str, ...]
+    given: dict = field(default_factory=dict)
+    fresh: tuple[str, ...] = ()
+
+
+BANK_RULES = "bank_rules"
+MEMORIZED = "memorized_transactions"
+MEMORIZED_LINES = "memorized_transaction_lines"
+
+CHOSEN_TABLES: dict[str, ChosenCopy] = {
+    # Bank rules: what a statement line must look like, and the account,
+    # class and memo it is given. A rule's vendor, customer and job are
+    # never copied (none of them is in the new company), and its cost code
+    # and cost type go with the job: the app takes them only on a rule with
+    # a job (routes/bank_rules._check_costs), and the rules engine reads
+    # them only then (bank_rules_engine.rule_costs).
+    BANK_RULES: ChosenCopy(
+        columns=(
+            "id",
+            "name",
+            "pattern",
+            "rule_type",
+            "description_pattern",
+            "description_rule_type",
+            "description_join",
+            "amount_min",
+            "amount_max",
+            "amount_direction",
+            "account_id",
+            "class_id",
+            "memo",
+            "priority",
+            "is_active",
+        ),
+        fresh=(
+            "vendor_id",
+            "customer_id",
+            "job_id",
+            "cost_code_id",
+            "cost_type",
+            "created_at",
+        ),
+    ),
+    # Memorized journal entries only (a memorized bill names a vendor). Each
+    # arrives paused and set to remind, with nothing entered: its counter
+    # and last-entered fields are a new row's. The next date is read and
+    # then moved forward so it is not in the past (_fill_memorized). The
+    # bill's header columns are a bill's and stay empty.
+    MEMORIZED: ChosenCopy(
+        columns=(
+            "id",
+            "kind",
+            "name",
+            "frequency",
+            "interval",
+            "start_date",
+            "next_date",
+            "anchor_day",
+            "end_date",
+            "occurrences_limit",
+            "description",
+            "reference",
+            "is_adjusting",
+            "basis",
+            "class_id",
+        ),
+        given={"mode": "remind", "is_active": False, "entered_count": 0},
+        fresh=(
+            "last_entered_on",
+            "last_document_id",
+            "vendor_id",
+            "bill_number",
+            "terms",
+            "payment_term_id",
+            "tax_rate",
+            "notes",
+            "job_id",
+            *_STAMPS,
+        ),
+    ),
+    # A journal line's account, amounts and what it is filed under. No job,
+    # so not billable to one; the item, quantity, rate and use tax are a
+    # bill line's.
+    MEMORIZED_LINES: ChosenCopy(
+        columns=(
+            "id",
+            "memorized_id",
+            "line_order",
+            "account_id",
+            "description",
+            "class_id",
+            "cost_code_id",
+            "cost_type",
+            "function",
+            "debit",
+            "credit",
+        ),
+        given={"is_billable": False},
+        fresh=("job_id", "item_id", "quantity", "rate", "use_tax"),
+    ),
+}
 
 
 # ---------------------------------------------------------------------------
@@ -757,6 +876,10 @@ COPY_FAILED = (
     "The company could not be filled in from the template, so it was not "
     "made. Check the logs for details."
 )
+EXTRAS_NEED_A_TEMPLATE = (
+    "Bank rules and memorized transactions come from the company a new one "
+    "starts from. Choose a company in Start from, or leave them out."
+)
 MONTH_REFUSAL = "The first month of the fiscal year must be a month, 1 to 12."
 MONTH_ON_PERIOD_CALENDAR = (
     "The template keeps a calendar of weeks, not months, so its fiscal year "
@@ -791,6 +914,11 @@ class Snapshot:
     company_type: str
     tables: dict[str, list[dict]] = field(default_factory=dict)
     settings: dict[str, str | None] = field(default_factory=dict)
+    # What the person chose to bring besides (CHOSEN_TABLES): the rows of
+    # each chosen table, and how many memorized bills were passed over. A
+    # table that was not chosen is not here, and was not read.
+    chosen: dict[str, list[dict]] = field(default_factory=dict)
+    memorized_bills: int = 0
 
 
 def _tables() -> dict:
@@ -800,9 +928,18 @@ def _tables() -> dict:
     return Base.metadata.tables
 
 
-def read_template(db: Session, *, name: str, file: str) -> Snapshot:
+def read_template(
+    db: Session,
+    *,
+    name: str,
+    file: str,
+    bank_rules: bool = False,
+    memorized: bool = False,
+) -> Snapshot:
     """Read what is copied out of the template company ``db`` is open on.
-    Only the listed columns and settings are ever selected."""
+    Only the listed columns and settings are ever selected. ``bank_rules``
+    and ``memorized`` are the person's two choices: the template's bank
+    rules and its memorized journal entries are read only when chosen."""
     from app.models.settings import Settings
     from app.services.company_type import DEFAULT_COMPANY_TYPE, STORED_AS
     from app.services.crypto import is_encrypted
@@ -824,7 +961,40 @@ def read_template(db: Session, *, name: str, file: str) -> Snapshot:
         snap.settings[row.key] = row.value
     stored = (snap.settings.get("company_type") or "").strip()
     snap.company_type = STORED_AS.get(stored, stored) or DEFAULT_COMPANY_TYPE
+    if bank_rules:
+        snap.chosen[BANK_RULES] = _read_chosen(db, BANK_RULES)
+    if memorized:
+        _read_memorized(db, snap)
     return snap
+
+
+def _read_chosen(db: Session, table_name: str, *where) -> list[dict]:
+    table = _tables()[table_name]
+    columns = [table.c[c] for c in CHOSEN_TABLES[table_name].columns]
+    query = select(*columns).order_by(table.c.id)
+    if where:
+        query = query.where(*where)
+    return [dict(r) for r in db.execute(query).mappings().all()]
+
+
+def _read_memorized(db: Session, snap: Snapshot) -> None:
+    """The template's memorized journal entries and their lines. A memorized
+    bill is counted and not read: it names a vendor."""
+    from sqlalchemy import func
+
+    from app.models.memorized import KIND_JOURNAL
+
+    headers, lines = _tables()[MEMORIZED], _tables()[MEMORIZED_LINES]
+    journal = headers.c.kind == KIND_JOURNAL
+    snap.chosen[MEMORIZED] = _read_chosen(db, MEMORIZED, journal)
+    snap.chosen[MEMORIZED_LINES] = _read_chosen(
+        db,
+        MEMORIZED_LINES,
+        lines.c.memorized_id.in_(select(headers.c.id).where(journal)),
+    )
+    snap.memorized_bills = db.execute(
+        select(func.count()).select_from(headers).where(~journal)
+    ).scalar_one()
 
 
 # ---------------------------------------------------------------------------
@@ -869,8 +1039,198 @@ def apply_snapshot(session: Session, snap: Snapshot) -> dict:
     return counts
 
 
-def _audit(session: Session, snap: Snapshot, counts: dict, username: str | None):
+def _ids(session: Session, table_name: str) -> set:
+    table = _tables()[table_name]
+    return set(session.execute(select(table.c.id)).scalars())
+
+
+def _insert(session: Session, table_name: str, rows: list[dict]) -> None:
+    given = CHOSEN_TABLES[table_name].given
+    for chunk in _chunks([{**row, **given} for row in rows]):
+        session.execute(_tables()[table_name].insert(), chunk)
+
+
+def _fill_bank_rules(session: Session, rows: list[dict]) -> dict:
+    """The template's bank rules, each without its vendor, customer and job.
+
+    A rule that would then do nothing is left out. What a rule does to a
+    statement line it matches is set its category (the account), its class
+    and its memo (bank_rules_engine: settle_line, rule_dimensions,
+    rule_memo); the rest of what it can give is the vendor, customer and
+    job that stay behind, and the cost code and type that go with the job.
+    So a rule with no account, no class and no memo is left out, and so is
+    one whose patterns can match nothing without its vendor's name
+    (bank_rules_engine.rule_problem, which the rule's own form refuses)."""
+    from app.services.bank_rules_engine import rule_problem
+
+    accounts, classes = _ids(session, "accounts"), _ids(session, "classes")
+    coming, left_out = [], 0
+    for row in rows:
+        row = dict(row)
+        # an account or class the template no longer has is not named
+        if row["account_id"] not in accounts:
+            row["account_id"] = None
+        if row["class_id"] not in classes:
+            row["class_id"] = None
+        row["memo"] = (row["memo"] or "").strip() or None
+        does_something = (
+            row["account_id"] is not None
+            or row["class_id"] is not None
+            or row["memo"] is not None
+        )
+        matches_nothing = rule_problem(
+            row["pattern"], row["description_join"], row["description_pattern"]
+        )
+        if does_something and not matches_nothing:
+            coming.append(row)
+        else:
+            left_out += 1
+    _insert(session, BANK_RULES, coming)
+    return {"copied": len(coming), "left_out": left_out}
+
+
+def _fill_memorized(session: Session, snap: Snapshot, today) -> dict:
+    """The template's memorized journal entries, each paused, set to remind
+    and with nothing entered (CHOSEN_TABLES), its next date moved forward
+    the way resuming a paused one moves it (memorized_service.roll_forward)
+    so that it is not in the past.
+
+    Left out: every memorized bill (it names a vendor), and a journal entry
+    with a line the journal form would refuse today: on an account the
+    chart does not have, or on Accounts Receivable or Accounts Payable
+    (#897; the template keeps entering one saved before that rule, a new
+    company does not start with one)."""
+    from types import SimpleNamespace
+
+    from app.models.accounts import Account
+    from app.services.control_accounts import is_receivable_or_payable
+    from app.services.memorized_service import roll_forward
+
+    accounts = {a.id: a for a in session.query(Account).all()}
+    classes = _ids(session, "classes")
+    cost_codes = _ids(session, "cost_codes")
+    lines_of: dict[int, list[dict]] = {}
+    for line in snap.chosen.get(MEMORIZED_LINES) or []:
+        lines_of.setdefault(line["memorized_id"], []).append(dict(line))
+
+    headers, lines, refused = [], [], 0
+    for row in snap.chosen.get(MEMORIZED) or []:
+        mine = lines_of.get(row["id"], [])
+        if any(
+            ln["account_id"] not in accounts
+            or is_receivable_or_payable(accounts[ln["account_id"]])
+            for ln in mine
+        ):
+            refused += 1
+            continue
+        row = dict(row)
+        if row["class_id"] not in classes:
+            row["class_id"] = None
+        schedule = SimpleNamespace(**row)
+        roll_forward(schedule, today)
+        row["next_date"] = schedule.next_date
+        headers.append(row)
+        for ln in mine:
+            if ln["class_id"] not in classes:
+                ln["class_id"] = None
+            if ln["cost_code_id"] not in cost_codes:
+                ln["cost_code_id"] = None
+            lines.append(ln)
+    _insert(session, MEMORIZED, headers)
+    _insert(session, MEMORIZED_LINES, lines)
+    return {
+        "copied": len(headers),
+        "left_out_bills": snap.memorized_bills,
+        "left_out_journal": refused,
+    }
+
+
+def apply_chosen(session: Session, snap: Snapshot, today=None) -> dict:
+    """Put what the person chose to bring (bank rules, memorized journal
+    entries) into the new company, after apply_snapshot has put its chart
+    there. The caller commits. Returns what came and what was left out,
+    under "bank_rules" and "memorized", each there only when chosen."""
+    from datetime import date
+
+    came = {}
+    if BANK_RULES in snap.chosen:
+        came["bank_rules"] = _fill_bank_rules(session, snap.chosen[BANK_RULES])
+    if MEMORIZED in snap.chosen:
+        came["memorized"] = _fill_memorized(session, snap, today or date.today())
+    session.flush()
+    return came
+
+
+def _count(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def came_with_sentence(came: dict) -> str:
+    """What came with the new company by choice, in plain words: "12 bank
+    rules (3 left out: ...). 4 memorized journal entries, paused." Empty
+    when nothing was chosen."""
+    said_parts = []
+    rules = came.get("bank_rules")
+    if rules is not None:
+        text = (
+            _count(rules["copied"], "bank rule", "bank rules")
+            if rules["copied"]
+            else "No bank rules"
+        )
+        n = rules["left_out"]
+        if n:
+            text += (
+                f" ({n} left out: without a vendor, customer or job "
+                f"{'it' if n == 1 else 'they'} would do nothing)"
+            )
+        said_parts.append(text + ".")
+    memorized = came.get("memorized")
+    if memorized is not None:
+        n = memorized["copied"]
+        text = (
+            _count(n, "memorized journal entry", "memorized journal entries")
+            + ", paused"
+            if n
+            else "No memorized journal entries"
+        )
+        why = []
+        bills = memorized["left_out_bills"]
+        if bills:
+            why.append(
+                _count(bills, "memorized bill", "memorized bills")
+                + " left out: a bill names a vendor"
+            )
+        journal = memorized["left_out_journal"]
+        if journal:
+            why.append(
+                _count(journal, "journal entry", "journal entries")
+                + " left out: a line is on Accounts Receivable, Accounts "
+                "Payable or an account that is gone"
+            )
+        if why:
+            text += " (" + "; ".join(why) + ")"
+        said_parts.append(text + ".")
+    return " ".join(said_parts)
+
+
+def _audit(
+    session: Session,
+    snap: Snapshot,
+    counts: dict,
+    username: str | None,
+    came: dict | None = None,
+):
     from app.services.audit import log_event
+
+    chosen = {}
+    rules, memorized = (came or {}).get("bank_rules"), (came or {}).get("memorized")
+    if rules is not None:
+        chosen["bank_rules_copied"] = rules["copied"]
+        chosen["bank_rules_left_out"] = rules["left_out"]
+    if memorized is not None:
+        chosen["memorized_journal_entries_copied"] = memorized["copied"]
+        chosen["memorized_bills_left_out"] = memorized["left_out_bills"]
+        chosen["memorized_journal_entries_left_out"] = memorized["left_out_journal"]
 
     log_event(
         session,
@@ -882,6 +1242,7 @@ def _audit(session: Session, snap: Snapshot, counts: dict, username: str | None)
             "template_file": snap.file,
             "copied": ", ".join(f"{n} {t}" for t, n in counts.items() if n),
             "settings_copied": len(snap.settings),
+            **chosen,
         },
         source="admin",
         username=username,
@@ -995,7 +1356,7 @@ def make_company(
     filename = result["file"]
     path = company_service.company_db_path(filename)
     try:
-        counts = _fill(path, template, month, entity_type, username)
+        counts, came = _fill(path, template, month, entity_type, username)
     except Exception:
         logger.exception("Failed to fill in the new company %s", filename)
         company_service._unmake_company_file(filename, Path(path))
@@ -1006,19 +1367,23 @@ def make_company(
             "template": {"name": template.name, "file": template.file},
             "copied": counts,
         }
+        if came:
+            result["came_with"] = came
+            result["summary"] = came_with_sentence(came)
     return result
 
 
-def _fill(path, template, month, entity_type, username) -> dict:
+def _fill(path, template, month, entity_type, username) -> tuple[dict, dict]:
     engine = create_engine("sqlite:///" + Path(path).as_posix(), hide_parameters=True)
     try:
         with Session(engine) as session:
-            counts = {}
+            counts, came = {}, {}
             if template is not None:
                 counts = apply_snapshot(session, template)
-                _audit(session, template, counts, username)
+                came = apply_chosen(session, template)
+                _audit(session, template, counts, username, came)
             _apply_typed(session, month, entity_type)
             session.commit()
-            return counts
+            return counts, came
     finally:
         engine.dispose()
