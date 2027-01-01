@@ -15,6 +15,15 @@ on what the software does, not on what sprint shipped what.
 - **Receipt scans: several at once no longer hold each other up past the time limit (#1952).** On an install that reads receipts with Tesseract (Linux and Docker), each scan started a thread for every processor core, so scans at the same moment slowed each other down and could end in "Tesseract timed out after 20s". Each scan now uses one thread. What is read from a receipt does not change. The Mac and Windows apps use the system's own reader unless Tesseract is chosen in Settings, so most see no difference.
 - **Past customers (a nonprofit's Past donors) sorts by its column headings (#1958).** Press a heading to sort by it, and again to reverse it: two presses on Lifetime sales put the largest first, and two on Last job (Last grant) the longest since. A customer with nothing in that column comes last either way. Save CSV and Labels PDF come in the order on the screen, still without the customers marked do not contact unless they are included. The order is in the report's address, so a bookmark opens in it. In the dark theme, a heading that sorts stays readable under the pointer on every list.
 
+### v2.34.5 — A gift that was charged back comes off the giving statement
+
+**Nothing in the company file changes.** 2.34.5 and 2.34.4 open the same files.
+
+- **Nonprofits: the Year-End Giving Statement counts money that went back to a donor** (#1979). A gift entered on the bank register (or on a Make Deposits line) and later charged back, entered as a line below zero on the income account naming the donor, stayed on the donor's giving statement in full, while Contributions by Donor took it off. The statement now lists that line below zero, and its total and deductible amount are what the organization kept. A negative line on a processor's net payout counts the same way. The statement and Contributions by Donor agree for the donor.
+- **A donor whose gifts for the year all went back is left out of the all-donors batch** of statements and emails. That donor's own statement still prints what the books hold.
+- An acknowledgment letter is still never written for a line below zero.
+- **If you already sent 2026 statements:** a statement for a donor with a chargeback entered this way overstated the gift by the amount charged back. Print that donor's statement again after updating.
+
 ### v2.34.4 — Pennsylvania unemployment wages count Section 125 deductions, and New Mexico's 2027 wage base
 
 **Nothing in the company file changes.** 2.34.4 and 2.34.3 open the same files.
