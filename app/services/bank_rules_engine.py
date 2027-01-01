@@ -559,6 +559,54 @@ def _run_by_account(db: Session, lines, rules, names) -> dict[int, int]:
     return changed
 
 
+def apply_bank_rules_report(
+    db: Session, bank_account_id: int | None = None
+) -> tuple[dict[int, int], dict[str, int]]:
+    """apply_bank_rules_by_account, with what the rules found, so a run that
+    changed nothing can say why. One pass over every To Review line of the
+    account (or of all of them). The second value counts:
+
+    - ``active_rules``: the rules that ran;
+    - ``rules_matched``: the lines some rule matches;
+    - ``already_set``: of those, the lines that had the rule's category
+      before the run;
+    - ``kept_by_hand``: of those, the lines left alone because their
+      category was picked by hand;
+    - ``without_category``: of those, the lines whose rule names no
+      category, so it gives them none.
+
+    Commits."""
+    rules = _active_rules(db)
+    names = _vendor_names(db, rules)
+    q = db.query(BankTransaction).filter(BankTransaction.match_status == "unmatched")
+    if bank_account_id:
+        q = q.filter(BankTransaction.bank_account_id == bank_account_id)
+    changed: dict[int, int] = {}
+    found = {
+        "active_rules": len(rules),
+        "rules_matched": 0,
+        "already_set": 0,
+        "kept_by_hand": 0,
+        "without_category": 0,
+    }
+    for line in q.order_by(BankTransaction.id).all():
+        rule = _follows(rules, names, line)
+        by_hand = line.category_account_id is not None and line.category_rule_id is None
+        if rule is not None:
+            found["rules_matched"] += 1
+        if by_hand:
+            # never replaced, and so never one of _waiting_lines
+            if rule is not None:
+                found["kept_by_hand"] += 1
+            continue
+        if settle_line(line, rule):
+            changed[line.bank_account_id] = changed.get(line.bank_account_id, 0) + 1
+        elif rule is not None:
+            found["already_set" if rule.account_id else "without_category"] += 1
+    db.commit()
+    return changed, found
+
+
 def apply_bank_rules_by_account(
     db: Session, bank_account_id: int | None = None
 ) -> dict[int, int]:
@@ -567,11 +615,7 @@ def apply_bank_rules_by_account(
     a category a rule set follows the rules as they are now, a category
     picked by hand stays. Returns {bank account id: lines whose category
     changed}. Commits."""
-    rules = _active_rules(db)
-    lines = _waiting_lines(db, bank_account_id)
-    changed = _run_by_account(db, lines, rules, _vendor_names(db, rules))
-    db.commit()
-    return changed
+    return apply_bank_rules_report(db, bank_account_id)[0]
 
 
 def apply_bank_rules(db: Session, bank_account_id: int | None = None) -> int:

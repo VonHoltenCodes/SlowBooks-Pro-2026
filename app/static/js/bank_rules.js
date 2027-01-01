@@ -626,6 +626,23 @@ const BankRulesPage = {
 
     lineCount(n) { return `${n} line${n === 1 ? '' : 's'}`; },
 
+    // Why a run changed nothing: no rule is on, no line matches one, or the
+    // lines the rules match were left as they are, and for which reason. An
+    // answer without the counts (an older server) says nothing more.
+    whyUnchanged(result) {
+        const r = result || {};
+        if (typeof r.rules_matched !== 'number') return '';
+        if (!r.active_rules) return 'No rule is active.';
+        if (!r.rules_matched) return 'No line there matches an active rule.';
+        const of = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+        const parts = [];
+        if (r.already_set) parts.push(of(r.already_set, 'already has its rule’s category', 'already have their rule’s category'));
+        if (r.kept_by_hand) parts.push(of(r.kept_by_hand, 'keeps a category picked by hand', 'keep a category picked by hand'));
+        if (r.without_category) parts.push(of(r.without_category, 'follows a rule that sets no category', 'follow a rule that sets no category'));
+        const lines = BankRulesPage.lineCount(r.rules_matched);
+        return parts.length ? `The rules match ${lines}: ${parts.join(', ')}.` : `The rules match ${lines}.`;
+    },
+
     // What a run of the rules did (#1578): the lines whose category
     // changed, by account (#1577); a category picked by hand is never
     // replaced, so it is not counted. `where` names the one account a run
@@ -633,7 +650,11 @@ const BankRulesPage = {
     applyMessage(result, where = null) {
         const n = (result && result.matched) || 0;
         const accounts = (result && result.accounts) || [];
-        if (!n) return where ? `No categories changed in ${where}'s To Review.` : 'No categories changed in To Review.';
+        if (!n) {
+            const none = where ? `No categories changed in ${where}'s To Review.` : 'No categories changed in To Review.';
+            const why = BankRulesPage.whyUnchanged(result);
+            return why ? `${none} ${why}` : none;
+        }
         const lines = BankRulesPage.lineCount(n);
         if (accounts.length <= 1) {
             const name = where || (accounts[0] && accounts[0].name);
