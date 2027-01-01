@@ -215,7 +215,8 @@ one more reason Server Edition is for trusted networks.
 | Journal entries, Reclassify Transactions | yes | yes | yes | posts, voids its own | no |
 | Pay runs, pay stubs, payroll tax forms, benefits, garnishments, union payroll | yes | no | yes | no | no |
 | Employee records | everything | a directory, pay blanked | the record and its pay; adds and edits | none | a directory, pay blanked |
-| An employee's bank accounts, documents, E-Verify, portal sign-in, full Social Security number; the direct deposit file; onboarding; weekly timesheet review | yes | no | no | no | no |
+| The direct deposit file for a pay run; weekly timesheet review and the hours report | yes | no | yes | no | no |
+| An employee's bank accounts, documents, E-Verify, portal sign-in, full Social Security number; onboarding | yes | no | no | no | no |
 | Pay in job costing, field tickets, time off and the ledger's labor lines | shown | hidden | shown | hidden | hidden |
 | Audit log | all of it | without the payroll and HR tables | without the payroll and HR tables | without the payroll and HR tables | no |
 | Users, API tokens, settings, backups, companies, bank connections, Migrate Data | yes | no | no | no | no |
@@ -230,8 +231,8 @@ Payroll and HR are an administrator's. A bookkeeper who runs payroll used to
 need the Administrator role, which also hands over users, settings and
 backups. Since #2010 an administrator can tick **Can run payroll** beside a
 Bookkeeper under **Settings → Users and security → Users** instead. It is the
-same permission an API token has had since #755, and it reaches the same
-things:
+same permission an API token has had since #755. It reaches the same things,
+and two more that a person running payroll does at the screen:
 
 - Payroll & HR opens: pay runs, pay stubs, the payroll tax forms and their
   history, benefits, deductions and garnishments, earnings types, local tax
@@ -240,12 +241,17 @@ things:
 - Pay is shown wherever the books show it: the rate and the name on job
   labor, a field ticket's cost side, a time-off bank's dollars, the ledger's
   labor lines, and those lines in the audit log.
-- It does **not** open what stays with an administrator for a token too: an
-  employee's bank accounts, documents, E-Verify and portal sign-in, entering,
-  clearing, showing or printing a full Social Security number, the direct
-  deposit (NACHA) file, onboarding, the review of employees' weekly
-  timesheets, deleting an employee's opening balance, and the payroll and HR
-  tables' own rows in the audit log. Nor anything else that is an
+- For the person, not for a token: the **Direct deposit file** button on a
+  processed pay run, which makes the file for the bank from the originating
+  account saved in Settings (each download is in the audit log), and the
+  employees' weekly timesheets on Time Entries, with their review and the
+  hours report.
+- It does **not** open what stays with an administrator: an employee's bank
+  accounts, documents, E-Verify and portal sign-in, entering, clearing,
+  showing or printing a full Social Security number, a direct deposit file
+  made for an originating account other than the saved one, onboarding,
+  deleting an employee's opening balance, and the payroll and HR tables' own
+  rows in the audit log. Nor anything else that is an
   administrator's: users, tokens, settings, backups, companies, Migrate Data.
   A Bookkeeper who runs payroll enters a new hire's last four digits; an
   administrator adds the full number and the bank account.

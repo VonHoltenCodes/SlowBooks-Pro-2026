@@ -29,9 +29,10 @@ and is not offered Copy Payment Link (#822; the customer's page at
 garnishments and onboarding are an administrator's, reads included; an
 administrator can tick **Can run payroll** on a Bookkeeper's sign-in (#2010),
 which opens pay runs, tax forms, benefits, garnishments, union payroll and
-employees with their pay, and shows pay in job costing and field tickets,
-without users, settings, direct deposit or an employee's bank accounts and
-full Social Security number
+employees with their pay, the direct deposit file for a pay run and weekly
+timesheet review, and shows pay in job costing and field tickets, without
+users, settings or an employee's bank accounts and full Social Security
+number
 ([what it reaches](server-edition.md#can-run-payroll-on-a-bookkeepers-sign-in)).
 A sign-in whose role this version does not know opens nothing and is told so
 (#1935). A
