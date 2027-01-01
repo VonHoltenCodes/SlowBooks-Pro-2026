@@ -676,6 +676,9 @@ COPIED_SETTINGS = frozenset(
         # pause, not a schedule (those are a pay run's own, never copied)
         "auto_email_pause_pay_stubs",
         "pay_stub_email_days_before",
+        # what an hourly employee's Hours box starts at on a new pay run
+        # (#1966): a preference
+        "pay_run_default_hours",
     }
 )
 

@@ -46,6 +46,7 @@ EXPECTED = {
         "settings-h-email-recent-sends",
     ],
     "payroll": [
+        "settings-h-pay-runs",  # hours on a new pay run (#1966)
         "settings-h-direct-deposit",
         # emailed pay stubs (#1950): the rule, the day and the pause
         "settings-h-pay-stub-emails",
@@ -122,7 +123,7 @@ def test_the_groups_are_the_nine_in_order_with_their_names():
 def test_every_section_carries_a_known_group():
     known = {key for key, _ in _groups()}
     tags = _section_tags()
-    assert len(tags) == 50  # every section of the page, the conditional ones too
+    assert len(tags) == 51  # every section of the page, the conditional ones too
     missing = [t for t in tags if 'data-group="' not in t]
     assert missing == [], "a section with no data-group: " + "; ".join(missing)
     unknown = [
