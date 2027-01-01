@@ -1631,6 +1631,9 @@ def logout(request: Request):
         # only a sign-in that is still good ends the others: a copy that was
         # ended already signs itself out and leaves the current ones alone
         _end_sessions_of(request.session.get(SESSION_USER_ID_KEY))
+    # a firm person's sign-in is the firm's, in a company or at the list of
+    # companies: signing out ends it in every company, by the same rule
+    _end_firm_sessions_of(request.session)
     request.session.clear()
     if company and served_companies.enabled():
         request.session[served_companies.SESSION_FILE_KEY] = company
@@ -1651,6 +1654,30 @@ def _still_good(session) -> bool:
         logger.warning("could not check a sign-in at sign-out")
         return False
     return refusal is None or refusal == IDLE_EXPIRED_MESSAGE
+
+
+def _end_firm_sessions_of(session) -> None:
+    """End every session of the firm person this session is a still-current
+    sign-in of (idle past the limit or not: its version still matches, so a
+    copy kept active elsewhere must end too). Never fatal: a sign-out
+    succeeds whether or not the firm profile can be read or written."""
+    username = session.get(firm_users.SESSION_USER_KEY)
+    if not username or not isinstance(username, str):
+        return
+    try:
+        from app.services import firm_store
+
+        directory = firm_store.load()
+        if not directory or directory.get("firm_id") != session.get(
+            firm_users.SESSION_FIRM_KEY
+        ):
+            return
+        if firm_store.session_current(
+            username, session.get(firm_users.SESSION_VERSION_KEY)
+        ):
+            firm_store.end_sessions(username)
+    except Exception:
+        logger.warning("could not end a firm sign-in's other sessions at sign-out")
 
 
 def _wait_for_the_restore() -> None:

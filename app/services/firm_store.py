@@ -627,6 +627,21 @@ def set_own_password(username: str, new_password: str) -> int:
     return version
 
 
+def end_sessions(username: str) -> None:
+    """End every session this person has, in every company, at its next
+    request (they signed out). Nothing else about them changes, and the
+    firm's log has no line for it: nothing in the firm profile changed."""
+    username = clean_username(username)
+
+    def work(data):
+        record = data["people"].get(username)
+        if record is None:
+            raise FirmError(NO_PERSON_MESSAGE)
+        record["session_version"] = int(record.get("session_version") or 0) + 1
+
+    _change(work, keep_previous=False)
+
+
 def admin_usernames() -> list[str]:
     """The firm's active administrators, by username."""
     return [u for u, r in active_people() if r.get("role") == ROLE_ADMIN]
