@@ -21,6 +21,7 @@ import pytest
 
 import app.services.pdf_service as pdf_service
 from app.services.pdf_service import check_amount_figures, render_checks_html
+from tests.pdf_runs import extract_runs
 
 _COMPANY = {
     "company_name": "Acme Builders",
@@ -317,16 +318,17 @@ def _face_words(settings, checks=None):
     pdf = pdf_service.render_pdf(render_checks_html(checks or [_check()], settings))
     words = []
 
-    def visit(text, cm, tm, font, size):
+    def visit(text, cm, tm, font, size, lead):
         if text.strip():
             x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
             y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
             points = size * tm[0] * cm[0]
-            # the face's fonts are monospaced (0.6 em a letter)
-            x += (len(text) - len(text.lstrip())) * 0.6 * points
+            # the face's fonts are monospaced (0.6 em a letter); `lead` is
+            # the spaces the page shows before the word (tests/pdf_runs)
+            x += lead * 0.6 * points
             words.append((text.strip(), round(x, 2), round(y, 2), round(points, 2)))
 
-    pypdf.PdfReader(io.BytesIO(pdf)).pages[0].extract_text(visitor_text=visit)
+    extract_runs(pypdf.PdfReader(io.BytesIO(pdf)).pages[0], visit)
     return words
 
 
