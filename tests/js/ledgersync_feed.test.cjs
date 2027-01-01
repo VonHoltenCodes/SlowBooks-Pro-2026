@@ -48,12 +48,12 @@ const feeds = [{ id: 3, name: 'Operating Checking', is_active: true, bank_kind: 
 const off = { connected: false };
 const account = (id, type, more = {}) => ({
     id, name: `Prairie ${id}`, last_four: '0001', type, currency: 'USD', balance: '1000.00',
-    importable: type === 'checking' || type === 'savings', ...more,
+    importable: ['checking', 'savings', 'credit_card'].includes(type), ...more,
 });
 const feed = (more = {}) => ({
     connected: true, client_name: 'Example & Company', since: '2026-12-01', last_sync: '',
-    accounts: [account('a1', 'checking'), account('a2', 'savings'), account('a3', 'credit_card'),
-        account('a4', 'checking', { currency: 'CAD', importable: false })],
+    accounts: [account('a1', 'checking'), account('a2', 'savings'), account('a3', 'credit_card', { balance: '-812.40' }),
+        account('a4', 'checking', { currency: 'CAD', importable: false }), account('a5', 'loan')],
     account_map: { a1: 3 }, ...more,
 });
 const row = (html, id) => {
@@ -89,11 +89,20 @@ test('connected: who it is, a box for each account that imports, the rest grayed
     assert.match(html, /<strong>Example &amp; Company<\/strong>/);
     assert.match(row(html, 'a1'), /<select class="ledgersync-map" data-ledgersync-id="a1" data-admin aria-label="Import Prairie a1 into"/);
     assert.match(row(html, 'a1'), /<option value="acct:7" selected>/);
-    // bank accounts only
-    assert.doesNotMatch(html, /acct:8/);
+    // a checking or savings account is offered the bank accounts only,
+    // and a credit card the credit-card accounts only (#1989)
+    for (const id of ['a1', 'a2']) assert.doesNotMatch(row(html, id), /acct:8/);
+    assert.match(row(html, 'a3'), /<select class="ledgersync-map" data-ledgersync-id="a3" data-admin aria-label="Import Prairie a3 into"/);
+    assert.match(row(html, 'a3'), /<option value="acct:8">/);
+    assert.doesNotMatch(row(html, 'a3'), /acct:7|feed:3/);
+    assert.ok(row(html, 'a3').includes('>Credit card</td>'));
+    // its two buttons say which kind the row takes
+    assert.match(row(html, 'a3'), /data-row="a3" data-row-name="Prairie a3" data-kinds="credit_card"\s+onclick="BankingPage\.showUseOwnAccount\(this\)"/);
+    assert.match(row(html, 'a1'), /data-row="a1" data-row-name="Prairie a1" data-kinds="bank"\s+onclick="BankingPage\.showUseOwnAccount\(this\)"/);
     // nothing is chosen for the person
     assert.doesNotMatch(row(html, 'a2'), / selected/);
-    for (const [id, type] of [['a3', 'Credit card'], ['a4', 'Checking (CAD)']]) {
+    assert.doesNotMatch(row(html, 'a3'), / selected/);
+    for (const [id, type] of [['a5', 'Loan'], ['a4', 'Checking (CAD)']]) {
         const cells = row(html, id);
         assert.ok(cells.includes(`>${type}</td>`), cells);
         assert.equal(cells.split('<td style="color:var(--text-muted);">').length, 4, cells);
@@ -146,8 +155,16 @@ test('Bank Accounts has the sync and its date, first of the feeds, and no setup'
     assert.match(html, /<form onsubmit="BankingPage\.syncLedgersync\(event\)" data-write>/);
     assert.match(html, /<label for="ledgersync-since">Import transactions posted since<\/label>\s*<input type="date" id="ledgersync-since" value="2026-12-01"[^>]*aria-describedby="ledgersync-since-help"/);
     assert.match(html, /id="ledgersync-since-help"/);
-    assert.match(row(html, 'a1'), /1000\.00 USD/);
-    assert.doesNotMatch(html, /data-ledgersync-account="a3"/);
+    assert.match(row(html, 'a1'), /1000\.00 USD<\/td>/);
+    // a card's balance as LedgerSync sends it, with a word for which way it is
+    assert.match(row(html, 'a3'), /-812\.40 USD<div[^>]*>owed on the card<\/div><\/td>/);
+    assert.match(row(html, 'a3'), /Not imported/);
+    const overpaid = B._ledgersyncCard(feed({ accounts: [account('a3', 'credit_card', { balance: '101.31' })] }), feeds, rows);
+    assert.match(row(overpaid, 'a3'), /101\.31 USD<div[^>]*>overpaid, in your favor<\/div>/);
+    const mapped = B._ledgersyncCard(feed({ account_map: { a3: 5 } }), [...feeds, { id: 5, name: 'Company Card', is_active: true, bank_kind: 'credit_card' }], rows);
+    assert.match(row(mapped, 'a3'), /<span class="feed-imports-into">Company Card<\/span>/);
+    // a loan is on the setup's list only
+    assert.doesNotMatch(html, /data-ledgersync-account="a5"/);
     assert.doesNotMatch(html, /<select|Disconnect/);
     assert.match(B._feedCards(off, off, feeds, rows, off), /No bank feed is connected/);
 });
@@ -232,4 +249,31 @@ test('disconnecting passes on that the token may still be active', async () => {
     await B.disconnectLedgersync({});
     assert.deepEqual(seen.toasts, [['May still be active.', 'error']]);
     assert.equal(seen.drawn, 1);
+});
+
+test('a row says which kind of account it takes, and the two ways to make one keep to it', async () => {
+    const chart = [
+        { id: 21, name: 'Petty Cash', account_type: 'asset', is_active: true },
+        { id: 22, name: 'Store Card', account_type: 'liability', is_active: true },
+        { id: 23, name: 'Accounts Payable', account_type: 'liability', detail_type: 'accounts_payable', is_active: true },
+    ];
+    const { B, seen } = load({ answers: { '/accounts?active_only=true': chart } });
+    assert.deepEqual([...B._rowKinds('ledgersync', 'credit_card')], ['credit_card']);
+    assert.deepEqual([...B._rowKinds('ledgersync', 'bank')], ['bank']);
+    assert.deepEqual([...B._rowKinds('simplefin', undefined)], ['bank', 'credit_card']);
+    assert.deepEqual([...B._rowKinds('mercury', undefined)], ['bank']);
+    const offered = async (kinds) => {
+        await B.showUseOwnAccount({ dataset: { source: 'ledgersync', row: 'a3', rowName: 'Prairie a3', kinds } });
+        return seen.modals[seen.modals.length - 1][1];
+    };
+    // a credit card: the chart's liabilities, never an asset
+    let html = await offered('credit_card');
+    assert.match(html, /<option value="22">/);
+    assert.doesNotMatch(html, /<option value="2[13]">/);
+    assert.match(html, /It becomes a credit-card account/);
+    // a checking account: its assets, never a liability
+    html = await offered('bank');
+    assert.match(html, /<option value="21">/);
+    assert.doesNotMatch(html, /<option value="2[23]">/);
+    assert.match(html, /It becomes a bank account\s/);
 });
