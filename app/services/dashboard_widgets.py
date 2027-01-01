@@ -762,12 +762,13 @@ def receipts_review(db: Session) -> dict:
             {
                 "intake_id": e["intake_id"],
                 "filename": e["original_filename"],
+                "state": e["state"],
                 "created_at": e["created_at"],
                 "expires_in_hours": round(
                     ocr_service.INTAKE_TTL_HOURS - e["age_hours"], 1
                 ),
             }
-            for e in entries[:8]
+            for e in entries
         ],
         "ttl_hours": ocr_service.INTAKE_TTL_HOURS,
     }
