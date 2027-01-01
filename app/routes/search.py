@@ -57,7 +57,7 @@ from app.models.payroll import Employee
 from app.models.users import ROLE_ACCOUNTANT
 from app.routes._roles import current_role
 from app.models.transactions import Transaction, TransactionLine
-from app.services import labor_text
+from app.services import imported_pay, labor_text
 from app.services.bank_register import (
     payees_for,
     references_for,
@@ -508,11 +508,15 @@ def _transactions(
             its_header = its_header & ~func.coalesce(Transaction.description, "").like(
                 f"%{mark}%"
             )
+    its_text = its_header | Transaction.memo.ilike(pattern) | line_memo
+    if labor_text.withheld_from(db):
+        # ... nor an imported paycheck by the employee it names (#1934):
+        # found by its number and amount only
+        not_pay = ~imported_pay.is_pay_clause(Transaction)
+        its_text = its_text & not_pay
     direct = (
-        its_header
-        | Transaction.memo.ilike(pattern)
+        its_text
         | Transaction.reference.ilike(pattern)
-        | line_memo
         | ((kind == "bill_payment") & Transaction.source_id.in_(bp_check))
         | _is_amount(total, amount)
     )
@@ -523,6 +527,8 @@ def _transactions(
         | Transaction.vendor_id.in_(vendors_named)
         | line_customer
     )
+    if labor_text.withheld_from(db):
+        named = named & not_pay
     query = db.query(Transaction, total).filter(
         kind.notin_(_OWN_SECTION),
         *[~kind.endswith(end, autoescape=True) for end in _SIDE_POSTINGS],
@@ -584,8 +590,8 @@ def _transactions(
             "source_type": t.source_type or "journal",
             "source_kind": t.source_kind,
             "reference": refs.get(t.id, ""),
-            "description": labor_text.for_reader(db, t.description or ""),
-            "memo": labor_text.for_reader(db, _memo(t)),
+            "description": imported_pay.for_reader(db, t, t.description or ""),
+            "memo": imported_pay.for_reader(db, t, _memo(t)),
             "payee": payees.get(t.id, ""),
             "total": float(tot or 0),
             "voided": t.id in voided,

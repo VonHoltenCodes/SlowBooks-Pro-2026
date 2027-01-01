@@ -7,6 +7,7 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+- **A paycheck imported from QuickBooks Desktop is an administrator's to read, like pay recorded here (#1934).** The ledger import (Transaction Detail by Account) brings each paycheck in as a journal entry named for the employee. A Bookkeeper, Accountant or Read-only sign-in now reads that entry and its amounts with "Paycheck" in place of the employee's name and the line memos: on the journal, the General Ledger, the registers, an account's transactions, Profit & Loss Detail, Find, the CSV files saved from them and the audit log. Find no longer lists a paycheck for a search by the employee's name; its number or amount still finds it. The AI assistant is given these entries the same way. An administrator reads them as imported. Nothing in the company file changes, so paychecks imported before this update are covered. A liability check and every other imported entry read as before.
 - **A receipt is kept while it waits to be read (#1952).** The form shows Waiting and Scanning. If the reader times out or the server stops during a scan, choose Try again or Enter it by hand without uploading the receipt again.
 
 - **Contact support: Reveal log file is offered only to an administrator (#1942).** In the installed app, the button and the request behind it now follow the same rule as the log lines in a support request: an administrator who is signed in. The other roles keep the note that an administrator can send the log. A company with no sign-in set up works as before.
