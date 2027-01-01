@@ -37,6 +37,15 @@ class CompanyCreate(StrictModel):
     # and feature switches are copied; nothing entered in it is, and no
     # secret. The new company is of the template's type.
     template: Optional[str] = Field(None, max_length=80)
+    # With a template, by choice (each off unless sent true): the
+    # template's bank rules, without their vendors, customers and jobs (a
+    # rule that would then do nothing is left out), and its memorized
+    # journal entries, which arrive paused and set to remind (memorized
+    # bills name a vendor and are left out). The answer's `summary` says
+    # what came and what was left out. Either one without `template` is
+    # refused.
+    copy_bank_rules: bool = False
+    copy_memorized_transactions: bool = False
     # The first month of the fiscal year, 1 to 12 (left out: January, or
     # the template's), and the legal entity, as Settings, Company names it.
     fiscal_year_start_month: Optional[int] = None
@@ -209,21 +218,22 @@ def _admin_there(request: Request, filename: str) -> bool:
         return False
 
 
-def _read_from(request: Request, db: Session, company: dict):
+def _read_from(request: Request, db: Session, company: dict, **chosen):
     """The template's setup, read from the company in hand or from another
-    one this server serves."""
+    one this server serves. ``chosen`` are the person's choices of what
+    comes besides (read_template's bank_rules and memorized)."""
     import app.database as db_module
     from app.database import use_company
 
     if company["current"]:
         return company_template.read_template(
-            db, name=company["name"], file=company["file"]
+            db, name=company["name"], file=company["file"], **chosen
         )
     with use_company(company["file"]):
         other = db_module.SessionLocal()
         try:
             return company_template.read_template(
-                other, name=company["name"], file=company["file"]
+                other, name=company["name"], file=company["file"], **chosen
             )
         finally:
             other.close()
@@ -250,7 +260,7 @@ def _usable_templates(request: Request, db: Session) -> list[dict]:
     return out
 
 
-def _template_for(request: Request, db: Session, wanted: str):
+def _template_for(request: Request, db: Session, wanted: str, **chosen):
     """The snapshot of the template named by its file, or a refusal."""
     from app.services import company_service
 
@@ -266,7 +276,7 @@ def _template_for(request: Request, db: Session, wanted: str):
     if wanted not in usable:
         raise HTTPException(status_code=403, detail=company_template.TEMPLATE_NOT_YOURS)
     try:
-        return _read_from(request, db, usable[wanted])
+        return _read_from(request, db, usable[wanted], **chosen)
     except Exception:
         import logging
 
@@ -281,7 +291,17 @@ def new_company(data: CompanyCreate, request: Request, db: Session = Depends(get
     _firm_admin_on_a_firms_install(request)
     template = None
     if data.template:
-        template = _template_for(request, db, data.template)
+        template = _template_for(
+            request,
+            db,
+            data.template,
+            bank_rules=data.copy_bank_rules,
+            memorized=data.copy_memorized_transactions,
+        )
+    elif data.copy_bank_rules or data.copy_memorized_transactions:
+        raise HTTPException(
+            status_code=400, detail=company_template.EXTRAS_NEED_A_TEMPLATE
+        )
     result = company_template.make_company(
         db,
         data.name,

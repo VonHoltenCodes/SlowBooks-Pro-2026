@@ -335,6 +335,18 @@ const CompaniesPage = {
         return `The name of this company's file on ${CompaniesPage._isDesktop() ? 'this computer' : 'the server'}: letters, numbers, hyphens and underscores, saved in lowercase. Leave it blank to use the company name.`;
     },
 
+    // What a company started from another may also bring, each by its own
+    // choice and off until chosen (#1961): that company's bank rules and
+    // its memorized journal entries. The same two boxes, with the same
+    // words, on the New Company form and on the spreadsheet page.
+    _extrasHTML(prefix) {
+        const note = 'font-size:11px; color:var(--text-muted); margin:2px 0 6px;';
+        return `<label style="font-weight:normal;display:block"><input type="checkbox" name="copy_bank_rules" id="${prefix}-bank-rules" aria-describedby="${prefix}-bank-rules-note"> Bring its bank rules</label>
+                        <div id="${prefix}-bank-rules-note" style="${note}">Each rule comes with its patterns, amounts, account, ${T('class')} and memo. Vendors, ${T('customers')} and ${T('jobs')} are not copied, so a rule comes without them, and a rule that would then do nothing is left out.</div>
+                        <label style="font-weight:normal;display:block"><input type="checkbox" name="copy_memorized_transactions" id="${prefix}-memorized" aria-describedby="${prefix}-memorized-note"> Bring its memorized journal entries</label>
+                        <div id="${prefix}-memorized-note" style="${note}">They arrive paused and set to remind, so nothing is entered until you resume one. Memorized bills name a vendor and are left out. Recurring ${T('invoices')} are not copied.</div>`;
+    },
+
     // The companies this person may start a new one from (#1961): the one
     // in hand and, on a server serving several, each other company they are
     // an administrator of. None on a server that keeps databases.
@@ -349,7 +361,9 @@ const CompaniesPage = {
                         <select id="new-company-template" name="template" onchange="CompaniesPage.templateChosen(this)">
                             <option value="">The standard starter for the company type</option>
                             ${CompaniesPage._templates.map(t => `<option value="${escapeHtml(t.file)}" data-type="${escapeHtml(t.company_type || 'business')}">${escapeHtml(t.name || t.file)}${t.current ? ' (this company)' : ''}</option>`).join('')}
-                        </select></div>` : '';
+                        </select></div>
+                    <div class="form-group full-width" id="new-company-extras" hidden>
+                        ${CompaniesPage._extrasHTML('new-company')}</div>` : '';
         openModal('New Company', `
             <form onsubmit="CompaniesPage.create(event)">
                 <div class="form-grid">
@@ -384,6 +398,13 @@ const CompaniesPage = {
         const form = select.form;
         const type = form && form.querySelector('#new-company-type');
         const note = form && form.querySelector('#new-company-type-note');
+        // the two choices of what else comes are shown only with a company
+        // to bring them from, and a box ticked before is cleared with them
+        const extras = form && form.querySelector('#new-company-extras');
+        if (extras) {
+            extras.hidden = !select.value;
+            if (!select.value) extras.querySelectorAll('input[type="checkbox"]').forEach(box => { box.checked = false; });
+        }
         if (!type) return;
         const chosen = select.selectedOptions[0];
         if (select.value && chosen) {
@@ -409,6 +430,12 @@ const CompaniesPage = {
         // (a disabled box sends nothing either way)
         if (!data.template) delete data.template;
         else delete data.company_type;
+        // the two choices are sent only when ticked, and only with a
+        // company to bring them from (a ticked box is "on" in FormData)
+        for (const choice of ['copy_bank_rules', 'copy_memorized_transactions']) {
+            if (data.template && form[choice] && form[choice].checked) data[choice] = true;
+            else delete data[choice];
+        }
         // Building a company file (its tables and chart of accounts) takes a
         // few seconds, and the dialog used to sit unchanged until it was done
         // (explore 2.17.3, skytech M18). Say so, and take away a second click.
@@ -424,11 +451,13 @@ const CompaniesPage = {
             if (made && made.file && !CompaniesPage._isDesktop()) {
                 try { serves = ((await API.get('/auth/status')).companies || []).length > 1; } catch (err) { /* said below */ }
             }
-            toast(CompaniesPage._isDesktop()
+            // what came with it by choice, in the server's own words
+            const came = made && made.summary ? ` It came with: ${Terms.text(made.summary)}` : '';
+            toast((CompaniesPage._isDesktop()
                 ? 'Company created. Switch company… opens it.'
                 : serves
                 ? 'Company created. Open it here to set it up; this server serves it with the others.'
-                : `Company created as its own database${data.database_name ? ` (${data.database_name})` : ''}. To open it, run a second server pointed at that database, or point this one at it and restart (docs/operations.md, "Several companies on a server").`);
+                : `Company created as its own database${data.database_name ? ` (${data.database_name})` : ''}. To open it, run a second server pointed at that database, or point this one at it and restart (docs/operations.md, "Several companies on a server").`) + came);
             closeModal();
             App.navigate('#/companies');
         } catch (err) {
@@ -478,6 +507,9 @@ const CompanyBulkPage = {
                 <form id="bulk-companies-form" onsubmit="CompanyBulkPage.preview(event)">
                     <div class="form-group"><label for="bulk-companies-file">Sheet (.xlsx or .csv) ${hint(`Keep the blank sheet's headings as they are and put one company on each row. Its example row is made up: delete it or leave it, it is never made.<br><br><strong>Company Name</strong>: the company's name; its file is named from it.<br><strong>Legal Entity</strong>: Sole proprietor, General partnership, Limited partnership, LLP, LLC, C corporation, S corporation, Nonprofit corporation, or blank.<br><strong>Company Type</strong>: Business, Nonprofit, Construction, Real Estate, or blank for Business. A company started from another is of that company's type.<br><strong>First Month of Fiscal Year</strong>: a month's name or 1 to 12; blank for January.<br><strong>Start From</strong>: the name of one of your companies, or blank for the standard starter.<br><br>Preview shows every row as it was read and every problem. Nothing is made until you confirm.`, 'Sheet')}</label>
                         <input type="file" id="bulk-companies-file" name="file" accept=".csv,.tsv,.txt,.xlsx" required></div>
+                    <div class="form-group" id="bulk-companies-extras">
+                        <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px;">For every row that starts from a company (rows with Start From blank get neither):</div>
+                        ${CompaniesPage._extrasHTML('bulk-companies')}</div>
                     <button type="submit" class="btn btn-primary">Preview</button>
                 </form>
                 <div id="bulk-companies-results" style="margin-top:12px;"></div>
@@ -507,7 +539,7 @@ const CompanyBulkPage = {
     _statusHtml(row) {
         const done = (CompanyBulkPage._results || {})[row.row];
         if (done) {
-            if (done.result === 'made') return `<span style="color:var(--text-success);">Made</span>${done.file ? ` <span style="color:var(--text-muted);">(${escapeHtml(done.file)})</span>` : ''}`;
+            if (done.result === 'made') return `<span style="color:var(--text-success);">Made</span>${done.file ? ` <span style="color:var(--text-muted);">(${escapeHtml(done.file)})</span>` : ''}${done.details ? `<div style="font-size:10px;">${escapeHtml(done.details)}</div>` : ''}`;
             if (done.result === 'making') return 'Making…';
             const word = done.result === 'refused' ? 'Refused' : 'Not made';
             return `<span style="color:var(--danger);">${word}</span>${done.details ? `<div style="font-size:10px;">${escapeHtml(done.details)}</div>` : ''}`;
@@ -580,7 +612,14 @@ const CompanyBulkPage = {
         if (!p || CompanyBulkPage._run || CompanyBulkPage._results) return;
         const ready = p.rows.filter(r => r.ok);
         if (!ready.length) return;
-        if (!(await askConfirm(`Make ${ready.length} ${ready.length === 1 ? 'company' : 'companies'}? Each one takes some seconds, so a long sheet takes a while. Keep this page open until it is done.`))) return;
+        // the two choices, as they stand when the run is confirmed: one
+        // answer for the whole run, for every row that starts from a company
+        const ticked = id => { const box = document.getElementById(id); return !!(box && box.checked); };
+        const bring = { copy_bank_rules: ticked('bulk-companies-bank-rules'), copy_memorized_transactions: ticked('bulk-companies-memorized') };
+        const from = ready.filter(r => r.template).length;
+        const brought = [bring.copy_bank_rules ? 'bank rules' : '', bring.copy_memorized_transactions ? 'memorized journal entries' : ''].filter(Boolean).join(' and ');
+        const bringing = brought && from ? ` ${from === 1 ? 'The 1 company that starts' : `Each of the ${from} companies that start`} from another also gets that company's ${brought}.` : '';
+        if (!(await askConfirm(`Make ${ready.length} ${ready.length === 1 ? 'company' : 'companies'}?${bringing} Each one takes some seconds, so a long sheet takes a while. Keep this page open until it is done.`))) return;
         const run = { stop: false };
         CompanyBulkPage._run = run;
         const results = {};
@@ -599,13 +638,16 @@ const CompanyBulkPage = {
             results[r.row] = { result: 'making', file: '', details: '' };
             CompanyBulkPage._setStatus(r);
             const body = { name: r.name };
-            if (r.template) body.template = r.template;
-            else if (r.company_type) body.company_type = r.company_type;
+            if (r.template) {
+                body.template = r.template;
+                if (bring.copy_bank_rules) body.copy_bank_rules = true;
+                if (bring.copy_memorized_transactions) body.copy_memorized_transactions = true;
+            } else if (r.company_type) body.company_type = r.company_type;
             if (r.month) body.fiscal_year_start_month = parseInt(r.month, 10);
             if (r.entity_type) body.entity_type = r.entity_type;
             try {
                 const made = await API.post('/companies', body);
-                results[r.row] = { result: 'made', file: (made && made.file) || '', details: r.template_name ? `Started from ${r.template_name}.` : '' };
+                results[r.row] = { result: 'made', file: (made && made.file) || '', details: r.template_name ? `Started from ${r.template_name}.${made && made.summary ? ` ${Terms.text(made.summary)}` : ''}` : '' };
             } catch (err) {
                 results[r.row] = { result: 'refused', file: '', details: (err && err.message) || 'The company could not be made.' };
             }

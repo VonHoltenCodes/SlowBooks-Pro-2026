@@ -109,6 +109,87 @@ def test_a_firm_administrator_starts_a_company_from_another_firm_company(install
     }
 
 
+def test_a_firm_administrator_brings_the_bank_rules_and_memorized_entries(install):
+    """The two choices go the firm administrator's way exactly as Start from
+    does: by their firm row in the template company."""
+    from datetime import date
+    from decimal import Decimal
+
+    from app.models.accounts import Account
+    from app.models.bank_rules import BankRule
+    from app.models.memorized import (
+        KIND_JOURNAL,
+        MODE_AUTO,
+        MemorizedTransaction,
+        MemorizedTransactionLine,
+    )
+
+    alpha, bravo, _cedar = install.files
+    with firm_1961.company(install, bravo) as db:
+        first, second = db.query(Account).order_by(Account.id).limit(2).all()
+        db.add(BankRule(name="Fees", pattern="SERVICE FEE", account_id=first.id))
+        db.add(BankRule(name="Nothing to set", pattern="HARBOR", vendor_id=3))
+        entry = MemorizedTransaction(
+            kind=KIND_JOURNAL,
+            name="Month-end accrual",
+            mode=MODE_AUTO,
+            frequency="monthly",
+            interval=1,
+            start_date=date(2025, 1, 15),
+            next_date=date(2025, 2, 15),
+            anchor_day=15,
+            entered_count=1,
+        )
+        entry.lines = [
+            MemorizedTransactionLine(
+                line_order=0, account_id=first.id, debit=Decimal("10.00")
+            ),
+            MemorizedTransactionLine(
+                line_order=1, account_id=second.id, credit=Decimal("10.00")
+            ),
+        ]
+        db.add(entry)
+        db.commit()
+        on_control = {
+            a.id for a in (first, second) if str(a.account_number) in ("1100", "2000")
+        }
+    assert not on_control  # the entry is one the journal form takes
+
+    body = {
+        "name": "Juniper Row Bakery",
+        "template": bravo,
+        "copy_bank_rules": True,
+        "copy_memorized_transactions": True,
+    }
+    # a firm bookkeeper is not an administrator of the template
+    lee = _in(install, "lee", alpha)
+    assert lee.post("/api/companies", json=body).status_code == 403
+
+    client = _in(install, "morgan", alpha)
+    r = client.post("/api/companies", json=body)
+    assert r.status_code == 201, r.text
+    made = r.json()
+    assert made["summary"] == (
+        "1 bank rule (1 left out: without a vendor, customer or job it would "
+        "do nothing). 1 memorized journal entry, paused."
+    )
+    with firm_1961.company(install, made["file"]) as db:
+        rule = db.query(BankRule).one()
+        assert (rule.name, rule.vendor_id) == ("Fees", None)
+        mem = db.query(MemorizedTransaction).one()
+        assert (mem.mode, mem.is_active, mem.entered_count) == ("remind", False, 0)
+        assert mem.next_date >= date.today()
+        assert len(mem.lines) == 2
+
+    # a firm administrator whose row in the template is not an
+    # administrator's brings nothing
+    _set_row(install, bravo, "morgan", role="bookkeeper")
+    body["name"] = "Alder Street Toys"
+    r = client.post("/api/companies", json=body)
+    assert r.status_code == 403, r.text
+    assert r.json()["detail"] == company_template.TEMPLATE_NOT_YOURS
+
+
 def test_the_templates_firm_id_is_never_copied(install):
     alpha = install.files[0]
     assert "firm_id" in company_template.NEVER_COPIED_SETTINGS

@@ -7,6 +7,11 @@ And New companies from a spreadsheet: the preview table with each row's
 problems, nothing sent before the confirm, one request a row in order, a
 refused row beside the made ones, and the report.
 
+And the two choices of what else a company started from another brings
+(its bank rules, its memorized journal entries): on the dialog they show
+only with a company chosen, and on the spreadsheet page they are asked once
+for the whole run.
+
 The company list, the templates, the preview and the POSTs are answered
 here: what the routes do is tests/test_company_template_1961.py's and
 tests/test_company_bulk_1961.py's."""
@@ -38,6 +43,13 @@ TEMPLATES = [
         "fiscal_calendar": "months",
     },
 ]
+
+
+# what the server answers came with a company, when either choice was sent
+SUMMARY = (
+    "12 bank rules (3 left out: without a vendor, customer or job they would "
+    "do nothing). 4 memorized journal entries, paused."
+)
 
 
 def _row(row, name, **more):
@@ -131,14 +143,12 @@ def page(client):
                         status=400,
                         json={"detail": "The company could not be filled in."},
                     )
-                return route.fulfill(
-                    status=201,
-                    json={
-                        "success": True,
-                        "name": "Juniper Row Bakery",
-                        "file": "x.db",
-                    },
-                )
+                made = {"success": True, "name": "Juniper Row Bakery", "file": "x.db"}
+                if body.get("copy_bank_rules") or body.get(
+                    "copy_memorized_transactions"
+                ):
+                    made["summary"] = SUMMARY
+                return route.fulfill(status=201, json=made)
             answer = client.request(
                 asked.method,
                 url.path + (f"?{url.query}" if url.query else ""),
@@ -221,6 +231,70 @@ def test_with_no_company_to_start_from_the_box_is_not_drawn(page, seed_accounts)
     _open_dialog(page)
     assert page.locator("#new-company-template").count() == 0
     assert page.locator("#new-company-type").is_enabled()
+    assert page.locator("#new-company-extras").count() == 0
+
+
+def test_the_two_choices_show_only_with_a_company_chosen(page, seed_accounts):
+    _open_dialog(page)
+    extras = page.locator("#new-company-extras")
+    rules = page.get_by_label("Bring its bank rules")
+    memorized = page.get_by_label("Bring its memorized journal entries")
+    # there, and really hidden, until a company is chosen in Start from
+    assert extras.count() == 1
+    assert not extras.is_visible()
+    assert not rules.is_visible() and not memorized.is_visible()
+
+    start = page.locator("#new-company-template")
+    start.select_option("firm-standard.db")
+    assert extras.is_visible()
+    assert rules.is_visible() and memorized.is_visible()
+    # both off until chosen, each with its sentence
+    assert not rules.is_checked() and not memorized.is_checked()
+    said = extras.inner_text()
+    assert "a rule that would then do nothing is left out" in said
+    assert "They arrive paused and set to remind" in said
+    assert "Memorized bills name a vendor and are left out" in said
+
+    # back to the standard starter: hidden again, and a ticked box cleared
+    rules.check()
+    start.select_option("")
+    assert not extras.is_visible()
+    start.select_option("firm-standard.db")
+    assert not rules.is_checked()
+
+    rules.check()
+    page.locator('#modal-body input[name="name"]').fill("Juniper Row Bakery")
+    page.get_by_role("button", name="Create Company").click()
+    page.wait_for_selector("text=Company created")
+    assert page.posted == [
+        {
+            "name": "Juniper Row Bakery",
+            "template": "firm-standard.db",
+            "copy_bank_rules": True,
+            "description": "",
+        }
+    ]
+    # the toast says what came, in the server's words
+    assert SUMMARY in page.locator("body").inner_text()
+
+
+def test_both_choices_ticked_are_both_sent(page, seed_accounts):
+    _open_dialog(page)
+    page.locator("#new-company-template").select_option("firm-builders.db")
+    page.get_by_label("Bring its bank rules").check()
+    page.get_by_label("Bring its memorized journal entries").check()
+    page.locator('#modal-body input[name="name"]').fill("Juniper Row Bakery")
+    page.get_by_role("button", name="Create Company").click()
+    page.wait_for_selector("text=Company created")
+    assert page.posted == [
+        {
+            "name": "Juniper Row Bakery",
+            "template": "firm-builders.db",
+            "copy_bank_rules": True,
+            "copy_memorized_transactions": True,
+            "description": "",
+        }
+    ]
 
 
 def _open_bulk(page):
@@ -298,3 +372,57 @@ def test_preview_confirm_run_and_report(page, seed_accounts):
     ]
     assert sent[0]["details"] == "Started from Firm Standard."
     assert "already exists" in sent[2]["details"]
+
+
+def test_the_runs_two_choices_go_to_each_row_that_starts_from_a_company(
+    page, seed_accounts
+):
+    _open_bulk(page)
+    # asked once, on the page, and off until chosen
+    rules = page.locator("#bulk-companies-bank-rules")
+    memorized = page.locator("#bulk-companies-memorized")
+    assert rules.is_visible() and memorized.is_visible()
+    assert not rules.is_checked() and not memorized.is_checked()
+    assert "For every row that starts from a company" in (
+        page.locator("#bulk-companies-extras").inner_text()
+    )
+    rules.check()
+    memorized.check()
+    page.locator("#bulk-companies-file").set_input_files(
+        {"name": "clients.csv", "mimeType": "text/csv", "buffer": b"Company Name\n"}
+    )
+    page.get_by_role("button", name="Preview").click()
+    page.wait_for_selector("text=Nothing has been made yet.")
+    # the boxes are still there, as ticked, after the preview is drawn
+    assert rules.is_checked() and memorized.is_checked()
+
+    page.get_by_role("button", name="Make 3 companies").click()
+    confirm = page.locator("body").inner_text()
+    assert (
+        "The 1 company that starts from another also gets that company's bank "
+        "rules and memorized journal entries." in confirm
+    )
+    page.get_by_role("button", name="OK", exact=True).click()
+    page.wait_for_selector("text=Done.")
+    # on the row that starts from a company, and on no other
+    assert page.posted == [
+        {
+            "name": "Juniper Row Bakery",
+            "template": "firm-standard.db",
+            "copy_bank_rules": True,
+            "copy_memorized_transactions": True,
+            "fiscal_year_start_month": 7,
+            "entity_type": "s_corp",
+        },
+        {"name": "Alder Street Toys", "company_type": "nonprofit"},
+        {"name": "Cedar Point Arts"},
+    ]
+    # the row's result says what came with it, and so does the report
+    rows = page.locator("#bulk-companies-results tbody tr")
+    assert SUMMARY in rows.nth(0).inner_text()
+    assert SUMMARY not in rows.nth(3).inner_text()
+    with page.expect_response("**/api/companies/bulk/report"):
+        page.get_by_role("button", name="Save report (CSV)").click()
+    sent = page.reports[0]["rows"]
+    assert sent[0]["details"] == f"Started from Firm Standard. {SUMMARY}"
+    assert sent[3]["details"] == ""

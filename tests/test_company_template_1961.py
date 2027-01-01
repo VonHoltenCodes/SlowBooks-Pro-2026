@@ -48,17 +48,31 @@ def _tables():
 
 
 def test_every_table_is_on_the_copy_list_or_the_never_copied_list():
+    """Three lists: copied, copied only when chosen, never copied. A table
+    is on exactly one."""
     tables = set(_tables())
     copied = set(ct.COPIED_TABLES)
+    chosen = set(ct.CHOSEN_TABLES)
     never = set(ct.NEVER_COPIED_TABLES) | set(ct.KEPT_FROM_NEW_COMPANY)
-    undecided = tables - copied - never
+    undecided = tables - copied - chosen - never
     assert not undecided, (
-        "New table(s) with no decision: put each in COPIED_TABLES or "
-        f"NEVER_COPIED_TABLES in app/services/company_template.py: {sorted(undecided)}"
+        "New table(s) with no decision: put each in COPIED_TABLES, "
+        "CHOSEN_TABLES or NEVER_COPIED_TABLES in "
+        f"app/services/company_template.py: {sorted(undecided)}"
     )
     assert not copied & never
+    assert not copied & chosen
+    assert not chosen & never
     # a list that names a table the schema no longer has is out of date
-    assert not (copied | set(ct.NEVER_COPIED_TABLES)) - tables
+    assert not (copied | chosen | set(ct.NEVER_COPIED_TABLES)) - tables
+
+
+def test_what_comes_only_when_chosen_is_these_three_tables():
+    assert set(ct.CHOSEN_TABLES) == {
+        "bank_rules",
+        "memorized_transactions",
+        "memorized_transaction_lines",
+    }
 
 
 def test_every_column_of_a_copied_table_is_copied_or_left_fresh():
@@ -73,6 +87,20 @@ def test_every_column_of_a_copied_table_is_copied_or_left_fresh():
         assert not set(spec.columns) & set(spec.fresh), name
 
 
+def test_every_column_of_a_chosen_table_is_copied_given_or_left_fresh():
+    for name, spec in ct.CHOSEN_TABLES.items():
+        columns = {c.name for c in _tables()[name].columns}
+        parts = (set(spec.columns), set(spec.given), set(spec.fresh))
+        listed = set().union(*parts)
+        assert columns - listed == set(), (
+            f"{name} has new column(s) with no decision: put each in the "
+            "table's columns (copied), given (set on every row) or fresh "
+            f"(not copied): {sorted(columns - listed)}"
+        )
+        assert listed - columns == set(), (name, sorted(listed - columns))
+        assert sum(len(part) for part in parts) == len(listed), name
+
+
 def test_a_copied_link_points_only_into_a_copied_table():
     """Rows keep their ids, so a copied column that names another row must
     name one that was copied with it."""
@@ -81,6 +109,34 @@ def test_a_copied_link_points_only_into_a_copied_table():
         for column in spec.columns:
             for fk in table.c[column].foreign_keys:
                 assert fk.column.table.name in ct.COPIED_TABLES, (name, column)
+    # a chosen table's links: into the copied tables or its own header
+    for name, spec in ct.CHOSEN_TABLES.items():
+        table = _tables()[name]
+        for column in spec.columns:
+            for fk in table.c[column].foreign_keys:
+                target = fk.column.table.name
+                assert target in ct.COPIED_TABLES or target in ct.CHOSEN_TABLES, (
+                    name,
+                    column,
+                )
+
+
+def test_no_vendor_customer_or_job_is_ever_read_from_a_chosen_table():
+    from app.models.memorized import MODE_REMIND
+
+    for name, spec in ct.CHOSEN_TABLES.items():
+        for column in ("vendor_id", "customer_id", "job_id"):
+            if column in _tables()[name].c:
+                assert column in spec.fresh, (name, column)
+    memorized = ct.CHOSEN_TABLES["memorized_transactions"]
+    assert memorized.given == {
+        "mode": MODE_REMIND,
+        "is_active": False,
+        "entered_count": 0,
+    }
+    assert {"last_entered_on", "last_document_id"} <= set(memorized.fresh)
+    # a rule's cost code and type mean something only with its job
+    assert {"cost_code_id", "cost_type"} <= set(ct.CHOSEN_TABLES["bank_rules"].fresh)
 
 
 def test_every_stored_figure_is_left_fresh():
@@ -689,6 +745,650 @@ def test_a_construction_template_keeps_its_cost_codes_pointing_at_its_chart(inst
 
 
 # ---------------------------------------------------------------------------
+# Bank rules and memorized transactions, each by the person's choice
+# ---------------------------------------------------------------------------
+
+
+def _add_extras(data, filename, ids):
+    """Bank rules and memorized transactions in the template: ones that
+    come, and ones that must be left out."""
+    from datetime import date
+
+    from app.models.accounts import Account
+    from app.models.bank_rules import BankRule
+    from app.models.classes import TxnClass
+    from app.models.contacts import Customer, Vendor
+    from app.models.memorized import (
+        KIND_BILL,
+        KIND_JOURNAL,
+        MODE_AUTO,
+        MemorizedTransaction,
+        MemorizedTransactionLine,
+    )
+
+    engine = _open(data, filename)
+    try:
+        with Session(engine) as db:
+            vendor = db.query(Vendor).first()
+            customer = db.query(Customer).first()
+            season = db.query(TxnClass).filter(TxnClass.name == "Tax Season").one()
+            receivable = (
+                db.query(Account).filter(Account.account_number == "1100").one()
+            )
+            fees, sub = ids["fees_id"], ids["sub_id"]
+            job = 41  # a job of the template's; none is in the new company
+            db.add_all(
+                [
+                    # keeps its account; loses its vendor, job and cost code
+                    BankRule(
+                        name="Office supplies",
+                        pattern="HARBOR OFFICE",
+                        rule_type="starts_with",
+                        account_id=fees,
+                        vendor_id=vendor.id,
+                        job_id=job,
+                        cost_code_id=7,
+                        cost_type="material",
+                        amount_min=Decimal("10.00"),
+                        amount_max=Decimal("500.00"),
+                        amount_direction="out",
+                        priority=5,
+                    ),
+                    # these three do nothing without what stays behind
+                    BankRule(name="Vendor only", pattern="HARBOR", vendor_id=vendor.id),
+                    BankRule(
+                        name="Customer only",
+                        pattern="BIRCHWOOD",
+                        customer_id=customer.id,
+                        job_id=job,
+                    ),
+                    BankRule(
+                        name="Job costs only",
+                        pattern="LUMBER",
+                        job_id=job,
+                        cost_code_id=7,
+                        cost_type="material",
+                    ),
+                    BankRule(name="Memo only", pattern="SERVICE FEE", memo="Bank fee"),
+                    BankRule(
+                        name="Class only",
+                        pattern="SEASONAL",
+                        class_id=season.id,
+                        is_active=False,
+                    ),
+                    BankRule(
+                        name="By the description",
+                        pattern="",
+                        description_pattern="METER 5512",
+                        description_rule_type="contains",
+                        description_join="and",
+                        account_id=sub,
+                    ),
+                    # found only by its vendor's name: matches nothing now
+                    BankRule(
+                        name="Star",
+                        pattern="*",
+                        account_id=fees,
+                        vendor_id=vendor.id,
+                    ),
+                    # its account is no longer on the chart
+                    BankRule(name="Gone", pattern="GONE", account_id=987654),
+                ]
+            )
+            accrual = MemorizedTransaction(
+                kind=KIND_JOURNAL,
+                name="Month-end accrual",
+                mode=MODE_AUTO,
+                frequency="monthly",
+                interval=1,
+                start_date=date(2025, 1, 31),
+                next_date=date(2025, 4, 30),
+                anchor_day=31,
+                occurrences_limit=None,
+                entered_count=3,
+                is_active=True,
+                last_entered_on=date(2025, 3, 31),
+                last_document_id=812,
+                description="Accrue the month",
+                reference="ACC",
+                class_id=season.id,
+                job_id=job,
+            )
+            accrual.lines = [
+                MemorizedTransactionLine(
+                    line_order=0,
+                    account_id=fees,
+                    description="Accrual",
+                    debit=Decimal("250.00"),
+                    job_id=job,
+                    is_billable=True,
+                    class_id=season.id,
+                ),
+                MemorizedTransactionLine(
+                    line_order=1, account_id=sub, credit=Decimal("250.00")
+                ),
+            ]
+            rent = MemorizedTransaction(
+                kind=KIND_BILL,
+                name="Office rent",
+                mode=MODE_AUTO,
+                frequency="monthly",
+                interval=1,
+                start_date=date(2025, 1, 1),
+                next_date=date(2025, 4, 1),
+                anchor_day=1,
+                vendor_id=vendor.id,
+                bill_number="RENT",
+            )
+            rent.lines = [
+                MemorizedTransactionLine(
+                    line_order=0,
+                    account_id=fees,
+                    quantity=Decimal("1"),
+                    rate=Decimal("900.00"),
+                )
+            ]
+            # saved before a journal line on Accounts Receivable was refused
+            old = MemorizedTransaction(
+                kind=KIND_JOURNAL,
+                name="Old receivable entry",
+                frequency="monthly",
+                interval=1,
+                start_date=date(2025, 1, 1),
+                next_date=date(2025, 4, 1),
+                anchor_day=1,
+            )
+            old.lines = [
+                MemorizedTransactionLine(
+                    line_order=0, account_id=receivable.id, debit=Decimal("5.00")
+                ),
+                MemorizedTransactionLine(
+                    line_order=1, account_id=fees, credit=Decimal("5.00")
+                ),
+            ]
+            db.add_all([accrual, rent, old])
+            db.commit()
+            return {"class_id": season.id, "accrual_id": accrual.id}
+    finally:
+        engine.dispose()
+
+
+ALL_RULES_SENTENCE = (
+    "4 bank rules (5 left out: without a vendor, customer or job they would "
+    "do nothing)."
+)
+MEMORIZED_SENTENCE = (
+    "1 memorized journal entry, paused (1 memorized bill left out: a bill "
+    "names a vendor; 1 journal entry left out: a line is on Accounts "
+    "Receivable, Accounts Payable or an account that is gone)."
+)
+
+
+def _nothing_posted(data, filename):
+    for table in (
+        "transactions",
+        "transaction_lines",
+        "bills",
+        "bill_lines",
+        "vendors",
+        "customers",
+        "jobs",
+        "bank_transactions",
+    ):
+        assert _rows(data, filename, f'SELECT COUNT(*) FROM "{table}"') == [(0,)], table
+    assert _rows(
+        data, filename, "SELECT COUNT(*) FROM accounts WHERE balance != 0"
+    ) == [(0,)]
+
+
+def test_neither_comes_unless_chosen(install):
+    _add_extras(install.data, install.template, install.ids)
+    client = install.sign_in("pat", install.password)
+    r = _make(client, name="Juniper Row Bakery", template=install.template)
+    assert r.status_code == 201, r.text
+    made = r.json()
+    assert "summary" not in made and "came_with" not in made
+    for table in ct.CHOSEN_TABLES:
+        assert _rows(install.data, made["file"], f'SELECT COUNT(*) FROM "{table}"') == [
+            (0,)
+        ], table
+    # false is the same as left out
+    r = _make(
+        client,
+        name="Alder Street Toys",
+        template=install.template,
+        copy_bank_rules=False,
+        copy_memorized_transactions=False,
+    )
+    assert r.status_code == 201, r.text
+    assert "summary" not in r.json()
+    assert _rows(install.data, r.json()["file"], "SELECT COUNT(*) FROM bank_rules") == [
+        (0,)
+    ]
+
+
+def test_bank_rules_come_without_their_vendor_customer_and_job(install):
+    extras = _add_extras(install.data, install.template, install.ids)
+    client = install.sign_in("pat", install.password)
+    r = _make(
+        client,
+        name="Juniper Row Bakery",
+        template=install.template,
+        copy_bank_rules=True,
+    )
+    assert r.status_code == 201, r.text
+    made = r.json()
+    assert made["came_with"] == {"bank_rules": {"copied": 4, "left_out": 5}}
+    assert made["summary"] == ALL_RULES_SENTENCE
+    new = made["file"]
+    rules = {
+        row[0]: row[1:]
+        for row in _rows(
+            install.data,
+            new,
+            "SELECT name, pattern, rule_type, account_id, class_id, memo, priority, "
+            "is_active, amount_min, amount_max, amount_direction, "
+            "description_pattern, description_rule_type, description_join "
+            "FROM bank_rules",
+        )
+    }
+    assert sorted(rules) == [
+        "By the description",
+        "Class only",
+        "Memo only",
+        "Office supplies",
+    ]
+    # a rule with a vendor keeps its account, its pattern and its amounts
+    supplies = rules["Office supplies"]
+    assert supplies[:7] == (
+        "HARBOR OFFICE",
+        "starts_with",
+        install.ids["fees_id"],
+        None,
+        None,
+        5,
+        1,
+    )
+    assert (Decimal(str(supplies[7])), Decimal(str(supplies[8])), supplies[9]) == (
+        Decimal("10"),
+        Decimal("500"),
+        "out",
+    )
+    assert rules["Memo only"][4] == "Bank fee"
+    # an inactive rule stays inactive
+    assert rules["Class only"][3] == extras["class_id"] and not rules["Class only"][6]
+    assert rules["By the description"][10:] == ("METER 5512", "contains", "and")
+    assert rules["By the description"][2] == install.ids["sub_id"]
+    # no vendor, customer or job on any rule, and no cost code without a job
+    assert _rows(
+        install.data,
+        new,
+        "SELECT COUNT(*) FROM bank_rules WHERE vendor_id IS NOT NULL "
+        "OR customer_id IS NOT NULL OR job_id IS NOT NULL "
+        "OR cost_code_id IS NOT NULL OR cost_type IS NOT NULL",
+    ) == [(0,)]
+    # every rule that came is one the rule form would save
+    from app.services.bank_rules_engine import rule_problem
+
+    for name, rule in rules.items():
+        assert rule_problem(rule[0], rule[12], rule[10]) is None, name
+    # memorized transactions were not asked for
+    assert _rows(install.data, new, "SELECT COUNT(*) FROM memorized_transactions") == [
+        (0,)
+    ]
+    _nothing_posted(install.data, new)
+    # the template keeps every rule, as it was
+    assert _rows(install.data, install.template, "SELECT COUNT(*) FROM bank_rules") == [
+        (9,)
+    ]
+    assert _rows(
+        install.data,
+        install.template,
+        "SELECT COUNT(*) FROM bank_rules WHERE vendor_id IS NOT NULL",
+    ) == [(3,)]
+
+
+def test_a_memorized_journal_entry_arrives_paused_and_a_bill_is_left_out(install):
+    from datetime import date, timedelta
+
+    from app.models.memorized import MODE_REMIND
+
+    extras = _add_extras(install.data, install.template, install.ids)
+    client = install.sign_in("pat", install.password)
+    before = date.today()
+    r = _make(
+        client,
+        name="Juniper Row Bakery",
+        template=install.template,
+        copy_memorized_transactions=True,
+    )
+    after = date.today()
+    assert r.status_code == 201, r.text
+    made = r.json()
+    assert made["came_with"] == {
+        "memorized": {"copied": 1, "left_out_bills": 1, "left_out_journal": 1}
+    }
+    assert made["summary"] == MEMORIZED_SENTENCE
+    new = made["file"]
+    rows = _rows(
+        install.data,
+        new,
+        "SELECT id, kind, name, mode, is_active, entered_count, last_entered_on, "
+        "last_document_id, job_id, vendor_id, next_date, frequency, interval, "
+        "anchor_day, start_date, class_id, description, reference "
+        "FROM memorized_transactions",
+    )
+    assert len(rows) == 1
+    row = rows[0]
+    assert row[:3] == (extras["accrual_id"], "journal", "Month-end accrual")
+    # paused, remind only, nothing entered, no job
+    assert row[3] == MODE_REMIND
+    assert not row[4]
+    assert row[5] == 0
+    assert row[6:10] == (None, None, None, None)
+    # the next date is not in the past: the first month end from today
+    next_date = date.fromisoformat(str(row[10])[:10])
+    assert next_date >= before
+    assert next_date <= after + timedelta(days=31)
+    assert (next_date + timedelta(days=1)).day == 1  # a schedule held to the 31st
+    assert row[11:14] == ("monthly", 1, 31)
+    assert str(row[14])[:10] == "2025-01-31"
+    assert row[15:] == (extras["class_id"], "Accrue the month", "ACC")
+
+    lines = _rows(
+        install.data,
+        new,
+        "SELECT memorized_id, line_order, account_id, debit, credit, job_id, "
+        "is_billable, class_id, item_id, description "
+        "FROM memorized_transaction_lines ORDER BY line_order",
+    )
+    assert [(ln[0], ln[1], ln[2]) for ln in lines] == [
+        (extras["accrual_id"], 0, install.ids["fees_id"]),
+        (extras["accrual_id"], 1, install.ids["sub_id"]),
+    ]
+    assert Decimal(str(lines[0][3])) == Decimal("250") and lines[0][4] is None
+    assert Decimal(str(lines[1][4])) == Decimal("250") and lines[1][3] is None
+    assert [(ln[5], bool(ln[6]), ln[8]) for ln in lines] == [(None, False, None)] * 2
+    assert lines[0][7] == extras["class_id"] and lines[0][9] == "Accrual"
+
+    # nothing is entered by the copy, and nothing is due to be
+    _nothing_posted(install.data, new)
+    assert _rows(install.data, new, "SELECT COUNT(*) FROM bank_rules") == [(0,)]
+    # the template's own schedule is as it was
+    assert _rows(
+        install.data,
+        install.template,
+        "SELECT mode, is_active, entered_count, last_document_id "
+        f"FROM memorized_transactions WHERE id = {extras['accrual_id']}",
+    ) == [("auto", 1, 3, 812)]
+
+
+def test_what_arrives_paused_enters_nothing_when_the_scheduler_runs(install):
+    """The new company's own run of due memorized transactions finds none:
+    what came is paused and set to remind."""
+    from datetime import date, timedelta
+
+    from app.services.memorized_service import enter_due_memorized, schedule_rows
+
+    _add_extras(install.data, install.template, install.ids)
+    client = install.sign_in("pat", install.password)
+    new = _make(
+        client,
+        name="Juniper Row Bakery",
+        template=install.template,
+        copy_memorized_transactions=True,
+    ).json()["file"]
+    engine = _open(install.data, new)
+    try:
+        with Session(engine) as db:
+            far = date.today() + timedelta(days=400)
+            assert enter_due_memorized(db, as_of=far) == []
+            listed = schedule_rows(db, as_of=far)
+            assert [(r["name"], r["status"], r["is_due"]) for r in listed] == [
+                ("Month-end accrual", "paused", False)
+            ]
+    finally:
+        engine.dispose()
+    _nothing_posted(install.data, new)
+
+
+def test_the_next_date_is_moved_the_way_resuming_moves_it():
+    """apply_chosen uses the memorized service's own roll forward: a date
+    already ahead is left alone, a past one lands on the schedule's next
+    occurrence on or after the day the company is made."""
+    from datetime import date
+
+    from app.services.recurring_service import roll_next_due_forward
+
+    today = date(2027, 2, 10)
+    for frequency, interval, anchor, current in (
+        ("monthly", 1, 31, date(2025, 4, 30)),
+        ("weekly", 2, 5, date(2026, 12, 4)),
+        ("yearly", 1, 15, date(2024, 6, 15)),
+        ("monthly", 1, 1, date(2027, 6, 1)),
+    ):
+        rolled = roll_next_due_forward(current, frequency, today, interval, anchor)
+        assert rolled >= today
+        engine = create_engine("sqlite://")
+        Base.metadata.create_all(engine)
+        try:
+            with Session(engine) as db:
+                snap = ct.Snapshot(name="T", file="t.db", company_type="business")
+                snap.chosen[ct.MEMORIZED] = [
+                    {
+                        "id": 1,
+                        "kind": "journal",
+                        "name": "Entry",
+                        "frequency": frequency,
+                        "interval": interval,
+                        "start_date": current,
+                        "next_date": current,
+                        "anchor_day": anchor,
+                        "end_date": None,
+                        "occurrences_limit": None,
+                        "description": None,
+                        "reference": None,
+                        "is_adjusting": False,
+                        "basis": None,
+                        "class_id": None,
+                    }
+                ]
+                snap.chosen[ct.MEMORIZED_LINES] = []
+                came = ct.apply_chosen(db, snap, today)
+                assert came == {
+                    "memorized": {
+                        "copied": 1,
+                        "left_out_bills": 0,
+                        "left_out_journal": 0,
+                    }
+                }
+                from app.models.memorized import MemorizedTransaction
+
+                mem = db.query(MemorizedTransaction).one()
+                assert mem.next_date == rolled, frequency
+                assert mem.is_active is False and mem.mode == "remind"
+                assert mem.entered_count == 0
+        finally:
+            engine.dispose()
+
+
+def test_both_chosen_and_the_audit_log_carries_the_counts(install):
+    _add_extras(install.data, install.template, install.ids)
+    client = install.sign_in("pat", install.password)
+    r = _make(
+        client,
+        name="Juniper Row Bakery",
+        template=install.template,
+        copy_bank_rules=True,
+        copy_memorized_transactions=True,
+    )
+    assert r.status_code == 201, r.text
+    made = r.json()
+    assert made["summary"] == ALL_RULES_SENTENCE + " " + MEMORIZED_SENTENCE
+    rows = _rows(install.data, made["file"], "SELECT new_values FROM audit_log")
+    assert len(rows) == 1
+    values = json.loads(rows[0][0]) if isinstance(rows[0][0], str) else rows[0][0]
+    assert values["started_from"] == "Firm Standard"
+    assert (values["bank_rules_copied"], values["bank_rules_left_out"]) == (4, 5)
+    assert values["memorized_journal_entries_copied"] == 1
+    assert values["memorized_bills_left_out"] == 1
+    assert values["memorized_journal_entries_left_out"] == 1
+    # a company that chose neither says nothing of them
+    plain = _make(client, name="Alder Street Toys", template=install.template).json()
+    plain_rows = _rows(install.data, plain["file"], "SELECT new_values FROM audit_log")
+    plain_values = (
+        json.loads(plain_rows[0][0])
+        if isinstance(plain_rows[0][0], str)
+        else plain_rows[0][0]
+    )
+    assert not [k for k in plain_values if "bank_rules" in k or "memorized" in k]
+
+
+def test_a_template_with_none_says_so(install):
+    client = install.sign_in("pat", install.password)
+    r = _make(
+        client,
+        name="Juniper Row Bakery",
+        template=install.template,
+        copy_bank_rules=True,
+        copy_memorized_transactions=True,
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["summary"] == "No bank rules. No memorized journal entries."
+
+
+def test_the_sentence_counts_in_plain_words():
+    assert ct.came_with_sentence({}) == ""
+    assert (
+        ct.came_with_sentence({"bank_rules": {"copied": 1, "left_out": 1}})
+        == "1 bank rule (1 left out: without a vendor, customer or job it would "
+        "do nothing)."
+    )
+    assert (
+        ct.came_with_sentence(
+            {
+                "bank_rules": {"copied": 12, "left_out": 0},
+                "memorized": {
+                    "copied": 4,
+                    "left_out_bills": 0,
+                    "left_out_journal": 0,
+                },
+            }
+        )
+        == "12 bank rules. 4 memorized journal entries, paused."
+    )
+    assert (
+        ct.came_with_sentence(
+            {
+                "memorized": {
+                    "copied": 0,
+                    "left_out_bills": 2,
+                    "left_out_journal": 0,
+                }
+            }
+        )
+        == "No memorized journal entries (2 memorized bills left out: a bill "
+        "names a vendor)."
+    )
+
+
+def test_either_choice_without_a_template_is_refused(install):
+    client = install.sign_in("pat", install.password)
+    before = sorted(p.name for p in (install.data / "companies").iterdir())
+    for choice in ("copy_bank_rules", "copy_memorized_transactions"):
+        r = _make(client, name="Alder Street Toys", **{choice: True})
+        assert r.status_code == 400, r.text
+        assert r.json()["detail"] == ct.EXTRAS_NEED_A_TEMPLATE
+    assert sorted(p.name for p in (install.data / "companies").iterdir()) == before
+
+
+def test_the_choices_are_an_administrators_of_the_template_only(install):
+    """Exactly as Start from: a bookkeeper here, and an administrator here
+    who is a bookkeeper there, bring nothing and make nothing."""
+    other = install.serve(
+        "Second Standard",
+        [
+            ("pat", install.password, "admin"),
+            ("kim", install.password, "bookkeeper"),
+        ],
+    )
+    engine = _open(install.data, install.template)
+    with Session(engine) as db:
+        _add_user(db, "kim", install.password, "admin")
+        db.commit()
+    engine.dispose()
+    _add_extras(install.data, other, _ids_of(install.data, other))
+
+    lee = install.sign_in("lee", install.password)
+    r = _make(
+        lee, name="Alder Street Toys", template=install.template, copy_bank_rules=True
+    )
+    assert r.status_code == 403, r.text
+    kim = install.sign_in("kim", install.password)
+    r = _make(
+        kim,
+        name="Alder Street Toys",
+        template=other,
+        copy_bank_rules=True,
+        copy_memorized_transactions=True,
+    )
+    assert r.status_code == 403, r.text
+    assert r.json()["detail"] == ct.TEMPLATE_NOT_YOURS
+    assert not list((install.data / "companies").glob("alder-street-toys.db*"))
+
+    # its administrator brings them from the other company
+    pat = install.sign_in("pat", install.password)
+    r = _make(
+        pat,
+        name="Alder Street Toys",
+        template=other,
+        copy_bank_rules=True,
+        copy_memorized_transactions=True,
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["summary"] == ALL_RULES_SENTENCE + " " + MEMORIZED_SENTENCE
+
+
+def _ids_of(data, filename):
+    found = dict(
+        _rows(
+            data,
+            filename,
+            "SELECT account_number, id FROM accounts "
+            "WHERE account_number IN ('4110', '4111')",
+        )
+    )
+    return {"fees_id": found["4110"], "sub_id": found["4111"]}
+
+
+def test_an_api_token_brings_nothing(install):
+    """A token is refused a template as before, whatever it asks to bring:
+    the choices are read only after that refusal."""
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from app.routes.companies import _template_for
+
+    request = SimpleNamespace(
+        state=SimpleNamespace(token_principal={"role": "admin"}),
+        session={},
+    )
+    read = []
+    real = ct.read_template
+    try:
+        ct.read_template = lambda *a, **k: read.append(k) or real(*a, **k)
+        with pytest.raises(HTTPException) as refused:
+            _template_for(
+                request, None, install.template, bank_rules=True, memorized=True
+            )
+    finally:
+        ct.read_template = real
+    assert refused.value.status_code == 403
+    assert read == []
+
+
+# ---------------------------------------------------------------------------
 # Who may use a company as a template
 # ---------------------------------------------------------------------------
 
@@ -805,3 +1505,28 @@ def test_the_new_company_form_offers_start_from():
     assert 'name="template"' in form
     assert "Start from" in form
     assert "/companies/templates" in form
+
+
+def test_the_form_offers_the_two_choices_only_with_a_company_chosen():
+    src = (ROOT / "app" / "static" / "js" / "companies.js").read_text(encoding="utf-8")
+    # the two boxes, neither ticked to start with
+    boxes = src.split("_extrasHTML(prefix) {", 1)[1].split("\n    },", 1)[0]
+    for name in ("copy_bank_rules", "copy_memorized_transactions"):
+        assert f'type="checkbox" name="{name}"' in boxes
+    assert "checked" not in boxes
+    assert "paused" in boxes and "left out" in boxes
+    # on the form they sit in one form group that starts hidden (a form
+    # group is one of the two things the hidden attribute hides in this
+    # app's CSS)
+    form = src.split("async showCreate()", 1)[1].split("async create(", 1)[0]
+    assert 'class="form-group full-width" id="new-company-extras" hidden>' in form
+    assert "CompaniesPage._extrasHTML('new-company')" in form
+    css = (ROOT / "app" / "static" / "css" / "style.css").read_text(encoding="utf-8")
+    assert ".form-group[hidden] { display: none; }" in css
+    chosen = src.split("    templateChosen(select) {", 1)[1].split("async create(", 1)[
+        0
+    ]
+    assert "#new-company-extras" in chosen and "extras.hidden = !select.value" in chosen
+    create = src.split("async create(", 1)[1].split("const CompanyBulkPage", 1)[0]
+    assert "copy_bank_rules" in create and "copy_memorized_transactions" in create
+    assert "made.summary" in create
