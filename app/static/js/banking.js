@@ -668,6 +668,27 @@ const BankingPage = {
         </div>`;
     },
 
+    // The sync, in the setup too, once an account has somewhere to land: a
+    // person who connects and chooses here and sees nothing come in has
+    // not found the sync on Bank Accounts. The same form and the same
+    // handler; a sync from here ends on Bank Accounts, where the lines are.
+    _ledgersyncSyncHere(feed) {
+        if (!Object.keys({ ...(feed.account_map || {}), ...(feed.document_map || {}) }).length) return '';
+        return `<p style="font-size:12px; margin:12px 0 0;">${feed.last_sync
+            ? 'Last successful sync: ' + escapeHtml(formatDateTime(feed.last_sync))
+            : 'Not synced yet. Choose how far back to bring transactions in, then sync.'}</p>
+                <p id="ledgersync-documents-status" role="status" aria-live="polite" style="font-size:12px; margin:8px 0;"></p>
+                <form onsubmit="BankingPage.syncLedgersync(event)" data-write>
+                    <div class="form-group">
+                        <label for="ledgersync-since">Import transactions posted since</label>
+                        <input type="date" id="ledgersync-since" value="${escapeHtml(feed.since)}" max="${todayISO()}" required aria-describedby="ledgersync-since-help">
+                    </div>
+                    <div class="form-actions">
+                        <button type="submit" class="btn btn-primary">Sync LedgerSync</button>
+                    </div>
+                </form>`;
+    },
+
     _renderLedgersyncSection(feed, feeds, rows = []) {
         let body;
         if (!feed.connected) {
@@ -702,12 +723,13 @@ const BankingPage = {
                 ${a.documents ? '<td>' : td(a)}${cell(a)}</td></tr>`).join('');
             body = `<p class="form-hint hidden" data-admin-note>${BankingPage._onlyAdminMaps(feed.account_map)}</p>
                 <p style="font-size:12px; margin-bottom:8px;">Connected${feed.client_name ? ` as <strong>${escapeHtml(feed.client_name)}</strong>` : ''}. Choose which bank account each LedgerSync account imports into;
-                    a choice is saved as you make it. Sync from <a href="#/banking">Bank Accounts</a>.</p>
+                    a choice is saved as you make it. Nothing comes in until you sync: below, or any time from <a href="#/banking">Bank Accounts</a>.</p>
                 ${BankingPage._ledgersyncNotices(feed)}
                 <div class="table-container"><table id="ledgersync-accounts">
                     <thead><tr><th scope="col">LedgerSync account</th><th scope="col">Type</th><th scope="col">Imports into</th></tr></thead>
                     <tbody>${tableRows}</tbody>
                 </table></div>
+                ${BankingPage._ledgersyncSyncHere(feed)}
                 <div class="form-actions" style="margin-top:12px;">
                     <button type="button" class="btn btn-secondary" data-write onclick="BankingPage.refreshLedgersync(this)">Refresh accounts</button>
                     <button type="button" class="btn btn-secondary" data-admin onclick="BankingPage.disconnectLedgersync(this)">Disconnect</button>
@@ -721,6 +743,9 @@ const BankingPage = {
             Such an account brings no transactions: choose the bank account its files are for. They are kept in your company file, encrypted, and opened from
             the bank account's register by people signed in to SlowBooks Pro. An API token and the AI assistant cannot read them.
             Disconnecting keeps the files already brought in.` },
+            { name: 'Import transactions posted since', id: 'ledgersync-since-help', text: `A sync brings posted deposits and withdrawals into each bank account's
+            <em>To review</em> list on Bank Accounts; nothing is added to your books until you review a line. The first sync keeps what is dated on or after this date:
+            choose an earlier one to bring in more history. A later sync brings what is new and skips what is already imported.` },
         ] : [
             { text: `SlowBooks Pro trades the setup token for a read-only one, stored encrypted on this server, and reads your
             transactions from LedgerSync directly. It cannot move money.` },
@@ -757,7 +782,9 @@ const BankingPage = {
             // still to come are brought before the page is drawn again
             const brought = r.documents ? await BankingPage._restOfDocuments(r.documents) : null;
             const files = brought ? BankingPage._documentsSummary(brought) : '';
-            toast(`LedgerSync: ${r.imported} new, ${r.skipped} already imported, ${r.matched} matched${files ? `. ${files}` : ''}`);
+            // synced from the setup: say where the lines went, and go there
+            const where = BankingPage._inFeedSetup() && r.imported ? '. They are in To review on Bank Accounts' : '';
+            toast(`LedgerSync: ${r.imported} new, ${r.skipped} already imported, ${r.matched} matched${where}${files ? `. ${files}` : ''}`);
             if (!document.getElementById('ledgersync-documents-status')) return;  // the page was left
             BankingPage.go('#/banking');
             const notes = [...r.warnings, ...(brought ? brought.messages : [])];

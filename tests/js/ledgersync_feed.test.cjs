@@ -102,7 +102,26 @@ test('connected: who it is, a box for each account that imports, the rest grayed
     }
     assert.match(html, /data-write onclick="BankingPage\.refreshLedgersync\(this\)">Refresh accounts/);
     assert.match(html, /data-admin onclick="BankingPage\.disconnectLedgersync\(this\)">Disconnect/);
-    assert.doesNotMatch(html, /syncLedgersync|ledgersync-since|ledgersync-token/);
+    assert.doesNotMatch(html, /ledgersync-token/);
+});
+
+test('the setup has the sync too, once an account has somewhere to land', () => {
+    const { B } = load();
+    const html = B._renderLedgersyncSection(feed(), feeds, rows);
+    assert.match(html, /Nothing comes in until you sync: below, or any time from <a href="#\/banking">Bank Accounts<\/a>/);
+    assert.match(html, /Not synced yet\. Choose how far back to bring transactions in, then sync\./);
+    assert.match(html, /<form onsubmit="BankingPage\.syncLedgersync\(event\)" data-write>/);
+    assert.match(html, /<label for="ledgersync-since">Import transactions posted since<\/label>\s*<input type="date" id="ledgersync-since" value="2026-12-01"[^>]*aria-describedby="ledgersync-since-help"/);
+    assert.match(html, /id="ledgersync-since-help"/);
+    assert.match(html, /id="ledgersync-documents-status" role="status"/);
+    assert.equal(html.split('Sync LedgerSync</button>').length, 2);
+    // nothing chosen yet: a sync would bring nothing, so it is not offered
+    const none = B._renderLedgersyncSection(feed({ account_map: {} }), feeds, rows);
+    assert.doesNotMatch(none, /syncLedgersync|id="ledgersync-since"|Not synced yet/);
+    // an account chosen only for its statements and check images has a sync
+    assert.match(B._renderLedgersyncSection(feed({ account_map: {}, document_map: { a9: 3 } }), feeds, rows), /syncLedgersync/);
+    // a sync already made says when
+    assert.match(B._renderLedgersyncSection(feed({ last_sync: '2026-12-30T10:00:00' }), feeds, rows), /Last successful sync: /);
 });
 
 test('a sign-in that may not map reads where each account imports', () => {

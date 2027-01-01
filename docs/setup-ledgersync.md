@@ -29,10 +29,13 @@ LedgerSync is a paid service billed by LedgerSync.
    on the list a second time, marked **Statements and check images**. Choose
    the bank account its files are for under **Statements and check images for**
    (see [Statements and check images](#statements-and-check-images) below).
-5. Open **Bank Accounts** (in the sidebar's Banking section). In its **Bank
-   Feed (LedgerSync)** card, choose **Import transactions posted since** and
-   click **Sync LedgerSync**. The date starts as the first of the current month.
-   Choose an earlier one for older history, as far back as LedgerSync has it.
+5. Sync. Nothing comes in until you do. Once an account has a bank account
+   chosen, the same card has **Import transactions posted since** and
+   **Sync LedgerSync** under the list: choose the date and click it. The date
+   starts as the first of the current month. Choose an earlier one for older
+   history, as far back as LedgerSync has it. A sync from here ends on **Bank
+   Accounts** (in the sidebar's Banking section), where the same sync is in
+   the **Bank Feed (LedgerSync)** card for every day after.
 6. Open the bank account's **To review** list. Match each line to what you have
    already recorded, or choose its category and add it to the books. Importing
    a deposit does not mark an invoice paid.
