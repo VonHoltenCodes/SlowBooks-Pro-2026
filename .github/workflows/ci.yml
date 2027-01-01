@@ -940,7 +940,9 @@ jobs:
           # 667 with the one-thread reading in test_ocr_integration.py, which
           # skips where Tesseract is not installed (#1952)
           # 668 with the PostgreSQL case of test_one_at_a_time.py (#1956)
-          MAX_SKIPS: "668"
+          # 669 with the browser module test_browser_auto_update_1991.py
+          # (#1991)
+          MAX_SKIPS: "669"
         run: |
           total=0
           for f in shards/*/skips.txt; do
