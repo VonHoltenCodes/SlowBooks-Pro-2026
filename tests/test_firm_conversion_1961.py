@@ -166,6 +166,65 @@ def test_on_a_server_it_takes_an_administrators_sign_in_for_every_company(plain)
     assert firm_store.exists()
 
 
+def _setup_lines(install, filename):
+    with firm_1961.company(install, filename) as db:
+        return [
+            (a.action, a.username, a.source, a.new_values)
+            for a in db.query(AuditLog)
+            .filter_by(table_name=routes.AUDIT_TABLE)
+            .order_by(AuditLog.id)
+        ]
+
+
+def test_sign_ins_that_prove_no_company_are_written_to_the_audit_log(plain):
+    alpha, bravo, _cedar = plain.files
+    # nothing given: nothing to record
+    _client, r = _convert(plain, also=[])
+    assert r.status_code == 403
+    assert _setup_lines(plain, alpha) == []
+
+    guesses = [made_up.password() for _ in range(3)]
+    _client, r = _convert(
+        plain, also=[{"username": "admin", "password": word} for word in guesses]
+    )
+    assert r.status_code == 403 and "Bravo Food Pantry" in r.json()["detail"]
+    (line,) = _setup_lines(plain, alpha)
+    assert line[:3] == ("CHECK", "admin", "admin")
+    assert line[3] == {
+        "what": routes.AUDIT_WORDS,
+        "sign_ins_given": 3,
+        "proved_no_company": 3,
+    }
+    # never a password, and never the usernames that were tried
+    with firm_1961.company(plain, alpha) as db:
+        everything = " ".join(
+            str((a.old_values, a.new_values, a.changed_fields))
+            for a in db.query(AuditLog)
+        )
+    assert not any(word in everything for word in guesses)
+    assert plain.admins[alpha][1] not in everything
+    # the other companies' logs say nothing of it
+    assert _setup_lines(plain, bravo) == []
+
+    # one wrong and the right one: the profile is made, and the line is
+    # written all the same
+    also = [{"username": "admin", "password": made_up.password()}]
+    also += _other_sign_ins(plain, alpha)
+    _client, r = _convert(plain, also=also)
+    assert r.status_code == 201, r.text
+    assert _setup_lines(plain, alpha)[1][3] == {
+        "what": routes.AUDIT_WORDS,
+        "sign_ins_given": 2,
+        "proved_no_company": 1,
+    }
+
+
+def test_sign_ins_that_all_prove_a_company_write_no_line(plain):
+    _client, r = _convert(plain)
+    assert r.status_code == 201, r.text
+    assert _setup_lines(plain, plain.files[0]) == []
+
+
 def test_the_refusal_names_at_most_ten_companies():
     names = [f"Company {n}" for n in range(1, 14)]
     said = routes._not_every_company(names)

@@ -731,7 +731,11 @@ screen says what changes before it asks, and it is worth reading twice:
   password you type; for any other company, **Add another administrator's
   sign-in** takes that company's administrator's username and password (up
   to ten). If a company is left unproved, the screen names it and nothing
-  is changed. A company nobody has set up yet needs no sign-in.
+  is changed. A company nobody has set up yet needs no sign-in. When a
+  sign-in added there is not an administrator's in any company, the Audit
+  Log of the company you are signed in to gets a line (`firm_profile`,
+  CHECK) with how many were given and how many opened nothing, never what
+  was typed.
 
 - **The sign-in page changes for everyone at once.** It asks for a firm
   username and password and names no company. The next time anyone else

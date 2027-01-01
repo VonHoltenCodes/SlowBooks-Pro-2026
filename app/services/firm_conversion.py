@@ -267,7 +267,9 @@ def _own_admin(db: Session, username: str, password: str, dummy: str) -> bool:
     return bool(good and user is not None and user.role == ROLE_ADMIN)
 
 
-def not_administered(sign_ins: list[tuple[str, str]]) -> list[str]:
+def not_administered(
+    sign_ins: list[tuple[str, str]], proved_nothing: list | None = None
+) -> list[str]:
     """Before there is a firm profile, on a server serving several
     companies: the names of the companies somebody has set up that none of
     these usernames and passwords is an active administrator of.
@@ -279,16 +281,25 @@ def not_administered(sign_ins: list[tuple[str, str]]) -> list[str]:
     the others. So it takes an administrator's sign-in for each of them:
     the person's own, and any others typed with it. A company nobody has
     set up does not count, nor one whose file is missing; a company that
-    cannot be opened to ask (locked, or behind this version) does."""
+    cannot be opened to ask (locked, or behind this version) does.
+
+    ``proved_nothing``, when given, is filled with the positions in
+    ``sign_ins`` of those that were checked against a company and were an
+    administrator's in none."""
     dummy = firm_store.dummy_hash()
     out = []
+    refused: set[int] = set()
+    proved: set[int] = set()
     for company in firm_companies.listed():
 
         def step(db):
-            if firm_users.unclaimed(db) or any(
-                _own_admin(db, name, word, dummy) for name, word in sign_ins
-            ):
+            if firm_users.unclaimed(db):
                 return {"outcome": firm_companies.DONE}
+            for at, (name, word) in enumerate(sign_ins):
+                if _own_admin(db, name, word, dummy):
+                    proved.add(at)
+                    return {"outcome": firm_companies.DONE}
+                refused.add(at)
             return {"outcome": firm_companies.SKIPPED, "note": NOT_PROVED}
 
         result = firm_companies.in_one(company["file"], step)
@@ -297,6 +308,8 @@ def not_administered(sign_ins: list[tuple[str, str]]) -> list[str]:
         if result.get("note") == firm_companies.MISSING:
             continue
         out.append(company["name"])
+    if proved_nothing is not None:
+        proved_nothing.extend(sorted(refused - proved))
     return out
 
 
