@@ -856,12 +856,9 @@ def reset_at_computer(
     under one, else proven by being at the computer that holds the file.
     The administrator's other sessions end, the reset is in the audit log
     by how it was made, and the page signs in with the new password."""
-    import hmac
 
-    from app.models.users import User
-    from app.services import company_file, company_keyring
-    from app.services.audit import log_event
-    from app.services.auth import AUTH_PASSWORD_KEY, MIN_PASSWORD_LEN, hash_password
+    from app.services import company_file
+    from app.services.auth import MIN_PASSWORD_LEN
 
     if not _from_the_window(request):
         raise HTTPException(
@@ -883,13 +880,41 @@ def reset_at_computer(
             detail=f"Password must be at least {MIN_PASSWORD_LEN} characters",
         )
 
-    # How it is proven: the recovery key for a file encrypted under one (it
-    # must derive the key this server has the file open with), being at the
-    # computer for a file that is not encrypted at all.
+    how, key = _proof_at_the_computer(path, payload.recovery_key)
+
+    ensure_admin_user(db)  # a legacy book: its operator as the admin row
+    admins = _active_admins(db)
+    wanted = (payload.username or "").strip().lower()
+    if wanted:
+        user = next((u for u in admins if u.username == wanted), None)
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=NOT_AN_ADMIN_MESSAGE
+            )
+    elif len(admins) == 1:
+        user = admins[0]
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=CHOOSE_ADMIN_MESSAGE
+        )
+    return _finish_reset_at_computer(db, payload, path, user, how, key)
+
+
+def _proof_at_the_computer(path, recovery_key: str | None):
+    """How a reset from the desktop app's own window is proven, or the
+    refusal: the recovery key for a file encrypted under one (it must derive
+    the key this server has the file open with), being at the computer for
+    a file that is not encrypted at all. Returns (how, key); the key is the
+    file's, when the recovery key gave it. A company's administrator and a
+    firm's (#1961) are reset on the same proof."""
+    import hmac
+
+    from app.services import company_file, company_keyring
+
     key = None
     if company_keyring.exists(path):
         running = company_file.resolve_key()
-        typed = payload.recovery_key or ""
+        typed = recovery_key or ""
         if not typed.strip():
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -915,22 +940,14 @@ def reset_at_computer(
         )
     else:
         how = RESET_AT_COMPUTER
+    return how, key
 
-    ensure_admin_user(db)  # a legacy book: its operator as the admin row
-    admins = _active_admins(db)
-    wanted = (payload.username or "").strip().lower()
-    if wanted:
-        user = next((u for u in admins if u.username == wanted), None)
-        if user is None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST, detail=NOT_AN_ADMIN_MESSAGE
-            )
-    elif len(admins) == 1:
-        user = admins[0]
-    else:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail=CHOOSE_ADMIN_MESSAGE
-        )
+
+def _finish_reset_at_computer(db: Session, payload, path, user, how, key) -> dict:
+    from app.models.users import User
+    from app.services import company_keyring
+    from app.services.audit import log_event
+    from app.services.auth import AUTH_PASSWORD_KEY, hash_password
 
     db.info["acting_username"] = user.username
     new_hash = hash_password(payload.new_password)

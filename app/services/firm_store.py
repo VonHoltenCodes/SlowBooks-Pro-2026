@@ -613,6 +613,44 @@ def set_own_password(username: str, new_password: str) -> int:
     return version
 
 
+def admin_usernames() -> list[str]:
+    """The firm's active administrators, by username."""
+    return [u for u, r in active_people() if r.get("role") == ROLE_ADMIN]
+
+
+def reset_at_the_computer(username: str, new_password: str, how: str) -> int:
+    """A firm administrator's new password, set at the computer that holds
+    the books when theirs is forgotten (the caller has proven that). Only
+    an active administrator's; their sessions end, a lock from wrong
+    passwords is lifted, and the firm's log says how it was done."""
+    from app.services.auth import hash_password
+
+    username = clean_username(username)
+    problem = _password_problem(new_password)
+    if problem:
+        raise FirmError(problem)
+    hashed = hash_password(new_password)
+
+    def work(data):
+        record = data["people"].get(username)
+        if (
+            record is None
+            or not record.get("is_active")
+            or record.get("role") != ROLE_ADMIN
+        ):
+            raise FirmError(NO_PERSON_MESSAGE)
+        record["password_hash"] = hashed
+        record["must_change_password"] = False
+        record["failed_attempts"] = 0
+        record["locked_until"] = None
+        record["session_version"] = int(record.get("session_version") or 0) + 1
+        return record["session_version"]
+
+    version = _change(work)
+    audit("at the computer", "administrator password reset", username, {"how": how})
+    return version
+
+
 # ---------------------------------------------------------------------------
 # The sign-in check
 # ---------------------------------------------------------------------------

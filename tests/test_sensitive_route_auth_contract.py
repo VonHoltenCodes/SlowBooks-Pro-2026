@@ -141,6 +141,8 @@ _FIRM_ROUTES = {
         "PUT",
         "/api/auth/firm/staff/{username}/companies/{file}",
     ): "a signed-in firm administrator",
+    ("GET", "/api/auth/firm/reset-at-computer"): "the launcher, for its window",
+    ("POST", "/api/auth/firm/reset-at-computer"): "the launcher, for its window",
     # an install that already has companies (stage 2)
     ("GET", "/api/auth/firm/convert"): "an administrator signed in to a company",
     ("POST", "/api/auth/firm/convert"): "an administrator signed in to a company",
@@ -185,6 +187,8 @@ def _firm_body(path: str) -> dict:
             "password": word,
             "current_password": word,
         }
+    if path.endswith("/firm/reset-at-computer"):
+        return {"new_password": word}
     if path.endswith("/companies/prove"):
         return {"username": "admin", "password": word}
     if path.endswith("/companies/bring-in"):

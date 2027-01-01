@@ -393,6 +393,99 @@ def company_login(request: Request, payload: CompanyLogin):
 
 
 # ---------------------------------------------------------------------------
+# A firm administrator's forgotten password, set at the computer that holds
+# the books: the same proof as a company administrator's reset
+# (app/routes/auth.py, reset-at-computer). The launcher sends it for its
+# window with this run's window secret, and the recovery key when the open
+# company file is encrypted under one; a browser, an API token and a server
+# are refused.
+# ---------------------------------------------------------------------------
+
+
+NOT_A_FIRM_ADMIN = "That is not an active administrator of the firm."
+
+
+@router.get("/reset-at-computer")
+@limiter.limit("30/minute")
+def firm_reset_at_computer_options(request: Request):
+    """Whose firm password the window may set: the firm administrators'
+    usernames, for the reset form's choice. Only the launcher can ask."""
+    from app.routes.auth import WINDOW_ONLY_MESSAGE, _from_the_window
+
+    _firm_or_404()
+    if not _from_the_window(request):
+        raise HTTPException(status_code=403, detail=WINDOW_ONLY_MESSAGE)
+    return {"admins": firm_store.admin_usernames()}
+
+
+class FirmResetAtComputer(StrictModel):
+    # which firm administrator; may be left out when there is one
+    username: Optional[str] = Field(None, max_length=100)
+    new_password: str = Field(..., min_length=1, max_length=512)
+    # the recovery key the picker opened the company with, sent on by the
+    # launcher; required when that file is encrypted under one
+    recovery_key: Optional[str] = Field(None, max_length=200)
+
+
+@router.post("/reset-at-computer")
+@limiter.limit("5/minute")
+def firm_reset_at_computer(request: Request, payload: FirmResetAtComputer):
+    """Set a new password for a firm administrator who has forgotten
+    theirs, from the desktop app's own window alone, on the proof a company
+    administrator's reset takes: being at the computer that holds the
+    books, or the recovery key when the open company file is encrypted
+    under one. Only a firm administrator's password is set this way; anyone
+    else's is reset under Firm Staff. Their other sign-ins end, and the
+    firm's log says how it was done."""
+    from app.routes.auth import (
+        CHOOSE_ADMIN_MESSAGE,
+        RESET_BY_RECOVERY_KEY,
+        WINDOW_ONLY_MESSAGE,
+        _from_the_window,
+        _proof_at_the_computer,
+    )
+    from app.services import company_file
+    from app.services.auth import MIN_PASSWORD_LEN
+
+    _firm_or_404()
+    if not _from_the_window(request):
+        raise HTTPException(status_code=403, detail=WINDOW_ONLY_MESSAGE)
+    path = company_file.active_path()
+    if path is None:
+        raise HTTPException(status_code=403, detail=WINDOW_ONLY_MESSAGE)
+    if len(payload.new_password) < MIN_PASSWORD_LEN:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Password must be at least {MIN_PASSWORD_LEN} characters",
+        )
+    how, _key = _proof_at_the_computer(path, payload.recovery_key)
+    admins = firm_store.admin_usernames()
+    wanted = firm_store.clean_username(payload.username or "")
+    if wanted:
+        if wanted not in admins:
+            raise HTTPException(status_code=400, detail=NOT_A_FIRM_ADMIN)
+        username = wanted
+    elif len(admins) == 1:
+        username = admins[0]
+    else:
+        raise HTTPException(status_code=400, detail=CHOOSE_ADMIN_MESSAGE)
+    try:
+        firm_store.reset_at_the_computer(
+            username,
+            payload.new_password,
+            (
+                "by the recovery key"
+                if how == RESET_BY_RECOVERY_KEY
+                else "at the computer that holds the books"
+            ),
+        )
+    except firm_store.FirmError as exc:
+        raise HTTPException(status_code=400, detail=_sentence(exc)) from None
+    logger.info("a firm administrator's password was reset (%s)", how)
+    return {"status": "ok", "username": username}
+
+
+# ---------------------------------------------------------------------------
 # Firm Staff: the firm administrator's page
 # ---------------------------------------------------------------------------
 

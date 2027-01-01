@@ -3211,6 +3211,73 @@ class PickerApi:
             "multi_user": bool(out.get("multi_user")),
         }
 
+    def _firm_reset_call(self, method: str, body: dict | None):
+        """GET or POST /api/auth/firm/reset-at-computer on this computer's
+        own server, with this run's window secret and never through a proxy.
+        Returns (answer, error sentence)."""
+        from app.services import desktop_window
+
+        headers = {desktop_window.SECRET_HEADER: self._window_secret}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{self._port}/api/auth/firm/reset-at-computer",
+            data=data,
+            method=method,
+            headers=headers,
+        )
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        try:
+            with opener.open(request, timeout=60) as resp:
+                return json.loads(resp.read().decode("utf-8") or "{}"), ""
+        except urllib.error.HTTPError as exc:
+            try:
+                detail = json.loads(exc.read().decode("utf-8")).get("detail")
+            except Exception:
+                detail = None
+            if not isinstance(detail, str):
+                detail = "The new password could not be set."
+            return None, detail
+        except (OSError, ValueError):
+            return None, (
+                "The company is not open. Open it from the company list, then try again."
+            )
+
+    def reset_firm_admins(self) -> dict:
+        """The firm administrators whose password the window may set
+        (#1961), asked for with this run's window secret. Returns
+        {"success": True, "admins": [...]} or {"success": False}."""
+        out, _error = self._firm_reset_call("GET", None)
+        if out is None:
+            return {"success": False}
+        admins = out.get("admins")
+        return {
+            "success": True,
+            "admins": [str(a) for a in admins] if isinstance(admins, list) else [],
+        }
+
+    def reset_firm_admin_password(
+        self, username: str = "", new_password: str = ""
+    ) -> dict:
+        """The firm sign-in's "Set a new firm administrator password"
+        (#1961): sent from here with this run's window secret, and the
+        recovery key when the company was opened with one, as the company
+        administrator's reset is. Returns {"success": True, "username"} or
+        {"success": False, "error"}; the page then signs in itself."""
+        out, error = self._firm_reset_call(
+            "POST",
+            {
+                "username": str(username or "") or None,
+                "new_password": str(new_password or ""),
+                "recovery_key": self._recovery_key or None,
+            },
+        )
+        if out is None:
+            return {"success": False, "error": error}
+        return {"success": True, "username": out.get("username") or ""}
+
     # -- Serve this office from this computer (#1961) -----------------------
 
     def office_serving_state(self) -> dict:

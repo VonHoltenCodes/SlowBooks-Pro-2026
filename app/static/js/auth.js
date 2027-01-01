@@ -1118,7 +1118,13 @@
             '<button type="button" id="auth-forgot" aria-expanded="false" aria-controls="auth-forgot-panel" style="' +
             linkButtonStyle() + '">Forgot your password?</button></div>' +
             '<div id="auth-forgot-panel" hidden style="' + noticeStyle() + 'margin-top:10px;">' +
-            "Ask a firm administrator to reset it under Firm Staff.</div>" +
+            "Ask a firm administrator to reset it under Firm Staff." +
+            // a firm administrator's own, at the computer that holds the
+            // books: the link is shown once the window's bridge is there
+            '<span id="auth-firm-reset-offer" hidden> A firm administrator who has forgotten theirs can set a new one here, ' +
+            "on the computer that holds the books: " +
+            '<button type="button" id="auth-firm-reset" style="' + linkButtonStyle() +
+            '">Set a new firm administrator password</button></span></div>' +
             // a company's own users land here too: say where they sign in
             '<div style="margin-top:8px;text-align:center;">' +
             '<button type="button" id="auth-own-company" aria-expanded="false" aria-controls="auth-own-company-panel" style="' +
@@ -1218,6 +1224,89 @@
             '<div style="height:14px"></div>' +
             '<button type="submit" id="auth-submit" style="' + primaryButtonStyle() + '">Open</button>'
         );
+    }
+
+    // A firm administrator's forgotten password, set in the app's own
+    // window (#1961): the launcher sends it with the window's secret, as it
+    // sends a company administrator's reset.
+    async function renderFirmReset(onSuccess) {
+        const api = await bridgeFor("reset_firm_admin_password");
+        let admins = [];
+        if (api && typeof api.reset_firm_admins === "function") {
+            try {
+                const out = await api.reset_firm_admins();
+                if (out && out.success && Array.isArray(out.admins)) admins = out.admins;
+            } catch (err) { /* the form still works for a lone administrator */ }
+        }
+        removeOverlay();
+        const who = admins.length > 1
+            ? '<label for="auth-reset-user" style="' + labelStyle() + '">Firm administrator</label>' +
+              '<select id="auth-reset-user" required style="' + inputStyle() + '">' +
+              admins.map(function (a) {
+                  const e = document.createElement("option");
+                  e.value = a; e.textContent = a;
+                  return e.outerHTML;
+              }).join("") + '</select><div style="height:10px"></div>'
+            : "";
+        const overlay = buildShell(firmFormHTML(
+            "Set a new firm administrator password",
+            "The firm administrator signs in with this password from now on, and is signed out everywhere else. " +
+            "The firm\u2019s activity log says it was set at this computer.",
+            who +
+            field("auth-new-password", "New password", {
+                type: "password",
+                required: true,
+                minlength: MIN_PASSWORD_LEN,
+                autocomplete: "new-password",
+                placeholder: MIN_PASSWORD_LEN + "+ characters",
+            }) +
+            '<div style="height:10px"></div>' +
+            field("auth-new-password-confirm", "Confirm the new password", {
+                type: "password",
+                required: true,
+                minlength: MIN_PASSWORD_LEN,
+                autocomplete: "new-password",
+            }) +
+            '<div style="height:14px"></div>' +
+            '<button type="submit" id="auth-submit" style="' + primaryButtonStyle() + '">Set the password and sign in</button>'
+        ));
+        document.body.appendChild(overlay);
+        paintStatusBar("login");
+        firmLinkRow(overlay, ['<button type="button" id="auth-firm-back" style="' + linkButtonStyle() + '">Back to sign in</button>']);
+        overlay.querySelector("#auth-firm-back").addEventListener("click", function () { renderFirm(onSuccess); });
+        const errBox = overlay.querySelector("#auth-error");
+        const btn = overlay.querySelector("#auth-submit");
+        const pw = overlay.querySelector("#auth-new-password");
+        const chosen = overlay.querySelector("#auth-reset-user");
+        (chosen || pw).focus();
+        overlay.querySelector("#auth-form").addEventListener("submit", async function (e) {
+            e.preventDefault();
+            errBox.textContent = "";
+            if (pw.value.length < MIN_PASSWORD_LEN) {
+                errBox.textContent = "Password must be at least " + MIN_PASSWORD_LEN + " characters.";
+                return;
+            }
+            if (pw.value !== overlay.querySelector("#auth-new-password-confirm").value) {
+                errBox.textContent = "Passwords do not match.";
+                return;
+            }
+            btn.disabled = true;
+            let result = null;
+            try {
+                if (api) result = await api.reset_firm_admin_password(chosen ? chosen.value : "", pw.value);
+            } catch (err) { result = null; }
+            if (!result || !result.success) {
+                errBox.textContent = (result && result.error) ||
+                    "A new firm administrator password can be set only in the SlowBooks Pro window, on the computer that holds the books.";
+                btn.disabled = false;
+                return;
+            }
+            try {
+                await postJSON(FIRM_LOGIN_URL, { username: result.username, password: pw.value });
+            } catch (err) { /* set, but not signed in: the sign-in says so below */ }
+            // from the start, signed in or at the sign-in with the new password
+            window.location.reload();
+        });
     }
 
     // ----- first run: one business, or many clients? (#1961) ---------------
@@ -1564,6 +1653,15 @@
             forgotLink.addEventListener("click", function () {
                 panel.hidden = !panel.hidden;
                 forgotLink.setAttribute("aria-expanded", panel.hidden ? "false" : "true");
+            });
+            // offered only where the launcher can send it: the app's window
+            bridgeFor("reset_firm_admin_password").then(function (api) {
+                const offer = overlay.querySelector("#auth-firm-reset-offer");
+                if (!api || !offer || !offer.isConnected) return;
+                offer.hidden = false;
+                overlay.querySelector("#auth-firm-reset").addEventListener("click", function () {
+                    renderFirmReset(onSuccess);
+                });
             });
             const ownLink = overlay.querySelector("#auth-own-company");
             const ownPanel = overlay.querySelector("#auth-own-company-panel");
