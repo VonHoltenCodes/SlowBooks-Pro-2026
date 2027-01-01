@@ -161,7 +161,8 @@ def test_the_change_touches_its_fields_and_nothing_else(client, db_session):
 
     after = client.get(f"/api/vendors/{v['id']}").json()
     changed = {k for k in after if after[k] != before[k]}
-    assert changed <= {"coi_expires", "w9_on_file", "updated_at"}, changed
+    # the record's version moves with any change to it (#1949)
+    assert changed <= {"coi_expires", "w9_on_file", "updated_at", "version"}, changed
     assert after["tax_id"] == TAX_ID and after["notes"] == "Gate code on file"
     assert client.get(f"/api/vendors/{v['id']}/compliance").json() == r.json()
 
