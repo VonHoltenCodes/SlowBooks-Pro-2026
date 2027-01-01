@@ -710,7 +710,8 @@ def test_on_a_server_the_form_takes_other_administrators_sign_ins(
         assert page.evaluate("() => document.activeElement.id") == (
             "firm-convert-also-u2"
         )
-        assert page.locator('label[for="firm-convert-also-p1"]').inner_text() == (
+        # (labels are drawn in capitals: read the words as written)
+        assert page.locator('label[for="firm-convert-also-p1"]').text_content() == (
             "Their password (1)"
         )
         firm_word, current, other = (
