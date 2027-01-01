@@ -199,8 +199,13 @@ say({...none, active_rules: 3, rules_matched: 6, already_set: 3, kept_by_hand: 2
 say({matched: 0, accounts: []}, 'Checking');
 say({matched: 2, accounts: [{name: 'Checking', changed: 2}], active_rules: 1, rules_matched: 5, kept_by_hand: 3});
 """
+    # node writes UTF-8, and the message holds a curly apostrophe
     out = subprocess.run(
-        [node, "-e", script], capture_output=True, text=True, check=True
+        [node, "-e", script],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
     ).stdout.splitlines()
     assert out == [
         "No categories changed in Checking's To Review. No rule is active.",
