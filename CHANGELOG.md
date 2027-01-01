@@ -7,6 +7,8 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+- **Update now takes an installer only from the published version's own release.** The download's address has to sit in the release it names, as every published one does. The signature, the publisher and the version were already checked and still are.
+
 ### v2.34.5 — A gift that was charged back comes off the giving statement
 
 **Nothing in the company file changes.** 2.34.5 and 2.34.4 open the same files.
