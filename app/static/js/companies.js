@@ -357,7 +357,7 @@ const CompaniesPage = {
         try { templates = (await API.get('/companies/templates')) || []; } catch (e) { /* an older server, or not an administrator */ }
         CompaniesPage._templates = Array.isArray(templates) ? templates : [];
         const startFrom = CompaniesPage._templates.length ? `
-                    <div class="form-group full-width"><label for="new-company-template">Start from ${hint(`A new company normally starts with the standard chart of accounts for its type. Start it from one of your companies instead and it gets that company's chart of accounts (every balance zero), items, ${T('classes')}, payment terms, sales tax setup, document choices and feature switches. Nothing entered in that company is copied: no transactions, ${T('customers')}, vendors, employees or users, and no password, key or connection of any kind. You can start from a company you are an administrator of.`, 'Start from')}</label>
+                    <div class="form-group full-width"><label for="new-company-template">Start from ${hint(`A new company normally starts with the standard chart of accounts for its type. Start it from one of your companies instead and it gets that company's chart of accounts (every balance zero), items, ${T('classes')}, payment terms, sales tax setup, document choices and feature switches. Its document wording comes too (invoice notes and footers, statement and giving-statement wording, email templates): check it for the new company. Nothing entered in that company is copied: no transactions, ${T('customers')}, vendors, employees or users, and no password, key or connection of any kind. You can start from a company you are an administrator of.`, 'Start from')}</label>
                         <select id="new-company-template" name="template" onchange="CompaniesPage.templateChosen(this)">
                             <option value="">The standard starter for the company type</option>
                             ${CompaniesPage._templates.map(t => `<option value="${escapeHtml(t.file)}" data-type="${escapeHtml(t.company_type || 'business')}">${escapeHtml(t.name || t.file)}${t.current ? ' (this company)' : ''}</option>`).join('')}
@@ -453,11 +453,13 @@ const CompaniesPage = {
             }
             // what came with it by choice, in the server's own words
             const came = made && made.summary ? ` It came with: ${Terms.text(made.summary)}` : '';
+            // a company started from another has that company's wording
+            const wording = data.template ? ' It has the other company\'s document wording (invoice notes and footers, statement and giving-statement wording, email templates). Check it for this company.' : '';
             toast((CompaniesPage._isDesktop()
                 ? 'Company created. Switch company… opens it.'
                 : serves
                 ? 'Company created. Open it here to set it up; this server serves it with the others.'
-                : `Company created as its own database${data.database_name ? ` (${data.database_name})` : ''}. To open it, run a second server pointed at that database, or point this one at it and restart (docs/operations.md, "Several companies on a server").`) + came);
+                : `Company created as its own database${data.database_name ? ` (${data.database_name})` : ''}. To open it, run a second server pointed at that database, or point this one at it and restart (docs/operations.md, "Several companies on a server").`) + wording + came);
             closeModal();
             App.navigate('#/companies');
         } catch (err) {
@@ -490,7 +492,7 @@ const CompanyBulkPage = {
         CompanyBulkPage._run = null;
         return `
             <div class="page-header">
-                <div style="display:flex; gap:4px; align-items:center;"><h2>New Companies from a Spreadsheet</h2>${hint(`Make a company for each client in one run. The sheet has one row per company: its name, its legal entity, its company type, the first month of its fiscal year, and the company to start it from. Leave Start From blank for the standard starter of the company type, or name one of your companies to copy its chart of accounts, items, ${T('classes')}, terms, document choices and feature switches (nothing entered in it, no users, and no password, key or connection). This is SlowBooks Pro's own sheet: start from the blank one.`, 'New Companies from a Spreadsheet')}</div>
+                <div style="display:flex; gap:4px; align-items:center;"><h2>New Companies from a Spreadsheet</h2>${hint(`Make a company for each client in one run. The sheet has one row per company: its name, its legal entity, its company type, the first month of its fiscal year, and the company to start it from. Leave Start From blank for the standard starter of the company type, or name one of your companies to copy its chart of accounts, items, ${T('classes')}, terms, document choices and feature switches (nothing entered in it, no users, and no password, key or connection). Its document wording comes too (invoice notes and footers, statement and giving-statement wording, email templates): check it for each new company. This is SlowBooks Pro's own sheet: start from the blank one.`, 'New Companies from a Spreadsheet')}</div>
                 <div><a class="btn btn-secondary" href="#/companies">Company Files</a></div>
             </div>
             <p class="hidden" data-admin-note style="font-size:11px;color:var(--text-muted);margin-bottom:12px;">New company files are created by an administrator.</p>

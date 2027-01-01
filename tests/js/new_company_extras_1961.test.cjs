@@ -100,6 +100,15 @@ test('a ticked box is sent as true, an unticked one is not sent', async () => {
     assert.equal(said.length, 1);
     assert.ok(said[0].startsWith('Company created.'));
     assert.ok(said[0].endsWith(` It came with: ${SUMMARY}`));
+    // and that it has the other company's document wording, to be checked
+    assert.ok(said[0].includes("It has the other company's document wording ("));
+    assert.ok(said[0].includes('Check it for this company'));
+});
+
+test('a company started from the standard starter says nothing of wording', async () => {
+    const { said } = await create({ name: 'Plain Co', description: '' }, [], { file: 'plain-co.db' });
+    assert.equal(said.length, 1);
+    assert.ok(!said[0].includes('wording'));
 });
 
 test('both ticked are both sent; neither ticked sends neither and says nothing more', async () => {

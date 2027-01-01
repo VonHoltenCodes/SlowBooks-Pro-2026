@@ -1238,8 +1238,9 @@ def _audit(
         record_id=0,
         action="INSERT",
         new_values={
-            "started_from": snap.name,
-            "template_file": snap.file,
+            # never the other company's name or file: it is another
+            # client's, and this log is read by this company's people
+            "started_from": "another company",
             "copied": ", ".join(f"{n} {t}" for t, n in counts.items() if n),
             "settings_copied": len(snap.settings),
             **chosen,
@@ -1362,6 +1363,7 @@ def make_company(
         company_service._unmake_company_file(filename, Path(path))
         return _refused(COPY_FAILED)
     if template is not None:
+        _note_in_the_firms_log(username, name, filename, template)
         result = {
             **result,
             "template": {"name": template.name, "file": template.file},
@@ -1371,6 +1373,29 @@ def make_company(
             result["came_with"] = came
             result["summary"] = came_with_sentence(came)
     return result
+
+
+def _note_in_the_firms_log(username, name, filename, template: Snapshot) -> None:
+    """On an install with a firm profile, the firm's own log says which
+    company the new one was started from: both are the firm's clients. The
+    new company's own log does not name the other. Never fatal."""
+    from app.services import firm_store
+
+    try:
+        if not firm_store.exists():
+            return
+        firm_store.audit(
+            username or "",
+            "company started from another",
+            filename,
+            {
+                "company": (name or "").strip(),
+                "started_from": template.name,
+                "started_from_file": template.file,
+            },
+        )
+    except Exception:
+        logger.warning("could not write the firm's log for a new company")
 
 
 def _fill(path, template, month, entity_type, username) -> tuple[dict, dict]:

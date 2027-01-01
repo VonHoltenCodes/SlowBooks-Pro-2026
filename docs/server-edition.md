@@ -546,13 +546,18 @@ and two people can work in two companies at the same time.
   way keeps one company as its standard and chooses it under **Start from** in
   the + New Company dialog. The new company gets that company's chart of
   accounts (every balance zero), items, classes, payment terms, sales tax
-  setup, document choices and templates, and feature switches. It gets
+  setup, document choices and templates, and feature switches. **Its
+  document wording comes too**: invoice notes and footers, statement and
+  giving-statement wording, and email templates. Check that wording for the
+  new company, since it was written for another. It gets
   nothing that was entered there, no user, and no password, key or connection
   of any kind; its name is the one you type. **Start from** lists the company
   you are in and every other company where your sign-in (the same username
   and password) is an administrator. A company where you have another
   password, or are not an administrator, is not listed: open it and make the
-  new company from there. The new company's audit log names the template.
+  new company from there. The new company's audit log says it was started
+  from another company and what was copied, without naming that company;
+  on an install with a firm profile, the firm's log names both.
   With a company chosen, two check boxes appear, both off until you tick
   them:
   - **Bring its bank rules.** Each rule comes with its patterns, amounts,

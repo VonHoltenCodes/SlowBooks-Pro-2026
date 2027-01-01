@@ -96,6 +96,25 @@ def test_a_firm_administrator_starts_a_company_from_another_firm_company(install
     ]
     # ...and it is the firm's by its own setting
     assert _setting(install, new, "firm_id") == firm_store.firm_id()
+    # the firm's own log has both names; the new company's log has neither
+    # the other company's name nor its file
+    (line,) = [
+        entry
+        for entry in firm_store.audit_lines()
+        if entry["action"] == "company started from another"
+    ]
+    assert (line["actor"], line["subject"]) == ("morgan", new)
+    assert line["details"] == {
+        "company": "Juniper Row Bakery",
+        "started_from": "Bravo Food Pantry",
+        "started_from_file": bravo,
+    }
+    from app.models.audit import AuditLog
+
+    with firm_1961.company(install, new) as db:
+        (row,) = db.query(AuditLog).filter_by(table_name="company").all()
+        assert row.new_values["started_from"] == "another company"
+        assert "Bravo" not in str(row.new_values) and bravo not in str(row.new_values)
     # so the every-company actions reach it as they reach the others
     firm_store.add_person("morgan", "kim", "Kim Osei", "accountant")
     run = firm_companies.person_run("morgan", "kim", firm_companies.ADD)
