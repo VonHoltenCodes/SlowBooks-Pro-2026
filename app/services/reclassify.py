@@ -53,7 +53,7 @@ from decimal import Decimal
 from fastapi import HTTPException
 from sqlalchemy.orm import Session, object_session
 
-from app.services import job_cost_billing, labor_text
+from app.services import imported_pay, job_cost_billing
 from app.services.account_label import label_for
 from app.models.accounts import Account
 from app.models.bills import Bill, BillLine
@@ -368,8 +368,8 @@ def _line_out(ctx: _Context, line: TransactionLine, classes: dict, jobs: dict) -
         "reference": txn.reference,
         "vendor_id": vendor_id,
         "payee": payee,
-        "description": labor_text.for_reader(
-            object_session(line), line.description or txn.description or ""
+        "description": imported_pay.for_reader(
+            object_session(line), txn, line.description or txn.description or ""
         ),
         "debit": str(debit),
         "credit": str(credit),
@@ -728,8 +728,10 @@ def reclassify(
                 "source_label": ctx.label(txn.source_type, txn),
                 "document": ctx.document(txn),
                 "reference": txn.reference,
-                "description": labor_text.for_reader(
-                    object_session(line), line.description or txn.description or ""
+                "description": imported_pay.for_reader(
+                    object_session(line),
+                    txn,
+                    line.description or txn.description or "",
                 ),
                 "amount": str(Decimal(line.debit or 0) - Decimal(line.credit or 0)),
                 "from_account": _account_out(from_account),

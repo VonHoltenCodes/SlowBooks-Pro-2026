@@ -33,7 +33,7 @@ from app.models.contacts import Customer, Vendor
 from app.models.invoices import INVOICE_NOT_POSTED, Invoice, InvoiceStatus
 from app.models.payments import Payment
 from app.models.transactions import Transaction
-from app.services import labor_text
+from app.services import imported_pay, labor_text
 
 
 # Shared utility to convert Decimal → float for JSON serialization
@@ -171,8 +171,9 @@ def search_transactions(
 
     What this returns goes to the AI provider the company chose, which is a
     reader without payroll access whoever asked the question: a labor or
-    time-off entry is given without the employee's name, and is not found by
-    the words of its description (the name is among them).
+    time-off entry, or a paycheck imported from QuickBooks Desktop, is given
+    without the employee's name, and is not found by the words of its
+    description (the name is among them).
     """
     q = db.query(Transaction)
 
@@ -182,6 +183,8 @@ def search_transactions(
             by_words = by_words & ~func.coalesce(Transaction.description, "").like(
                 f"%{mark}%"
             )
+        # ... nor an imported paycheck, named for its employee (#1934)
+        by_words = by_words & ~imported_pay.is_pay_clause(Transaction)
         q = q.filter(
             or_(
                 by_words,
@@ -211,7 +214,7 @@ def search_transactions(
                 "id": t.id,
                 "date": t.date.isoformat() if t.date else None,
                 "reference": t.reference,
-                "description": labor_text.without_pay(t.description),
+                "description": imported_pay.without_name(t, t.description),
                 "source_type": t.source_type,
             }
             for t in txns
