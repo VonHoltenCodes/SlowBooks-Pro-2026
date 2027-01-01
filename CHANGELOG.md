@@ -9,6 +9,7 @@ on what the software does, not on what sprint shipped what.
 
 - **Update now takes an installer only from the published version's own release.** The download's address has to sit in the release it names, as every published one does. The signature, the publisher and the version were already checked and still are.
 - **"Warn when a transaction is saved without a class": no question when every line has a class.** A split register entry and Make Deposits' other lines asked "No class is chosen" whenever the class at the top was blank, even with a class on each line. They now go by the lines, as a bill does: a line with no class, or a fee with none, is still asked about, and so is a deposit that takes payments. What was posted was right either way, so nothing in the books changes.
+- **Close on a document opened from a report goes back to the report** (#1990). A line on a drill-down, or on any report, opens its journal entry, invoice or other document, and Close (or the ×, or Escape) used to leave you on that kind's list (Journal Entries, say) with the report gone. Close now returns to the report at the line you clicked, as the toolbar's Back always did. A document opened any other way closes as before.
 
 ### v2.34.5 — A gift that was charged back comes off the giving statement
 
