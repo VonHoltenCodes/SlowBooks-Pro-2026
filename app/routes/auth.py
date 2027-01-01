@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db, use_company
 from app.models.auth import LoginAttempt
-from app.services import served_companies
+from app.services import firm_users, served_companies
 from app.services.auth import (
     IDLE_EXPIRED_MESSAGE,
     RESTORED_MESSAGE,
@@ -1048,6 +1048,9 @@ def set_own_password(
     user = db.get(User, user_id) if user_id else None
     if user and user.auth_source == "oidc":
         raise HTTPException(403, "Password managed by your identity provider")
+    if user and user.auth_source == firm_users.FIRM:
+        # the firm's password, kept in the firm directory (#1961)
+        raise HTTPException(403, firm_users.OWN_PASSWORD_REFUSAL)
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -1144,6 +1147,15 @@ def setup(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Password already set — use /login",
+        )
+    if firm_users.has_firm_rows(db):
+        # A company file made under a firm profile (#1961) and never set up:
+        # setup here would sign in as the file's first user row, a firm
+        # person's, and leave the file with an operator password nobody's
+        # row answers to. The firm's own install sets it up.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=firm_users.FIRM_FILE_SETUP_REFUSAL,
         )
     # The company this request works in: the cookie's choice, or the one a
     # request with no sign-in names in its company header.

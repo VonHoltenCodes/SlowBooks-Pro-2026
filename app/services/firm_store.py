@@ -151,11 +151,16 @@ DAMAGED_MESSAGE = (
 )
 
 
-def load() -> dict | None:
+def load(assume_supported: bool = False) -> dict | None:
     """The directory, or None when this install has no firm profile. Read
     again only when the file has changed. The answer is the cache's own
-    object: callers read it and never change it (``_change`` does)."""
-    if not supported():
+    object: callers read it and never change it (``_change`` does).
+
+    ``assume_supported`` is for the code that makes a company FILE, which
+    is a SQLite install's by definition: the desktop launcher makes one
+    before any server has started, in a process that has no database URL
+    of its own to ask."""
+    if not assume_supported and not supported():
         return None
     target = path()
     try:
@@ -564,7 +569,7 @@ def set_own_password(username: str, new_password: str) -> int:
 # ---------------------------------------------------------------------------
 
 
-def _dummy_hash() -> str:
+def dummy_hash() -> str:
     """A hash nobody's password matches, made once with the app's own
     hasher, so a sign-in for a username that is not there, is turned off or
     is locked costs the same one argon2 check as a wrong password."""
@@ -590,7 +595,7 @@ def check_sign_in(username: str, password: str, now: float | None = None):
 
     # made before anything is looked up: the first call after a start pays
     # for it whoever is asked for
-    dummy = _dummy_hash()
+    dummy = dummy_hash()
     username = clean_username(username)
     at = clock() if now is None else now
     outcome: dict = {}

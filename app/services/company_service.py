@@ -483,6 +483,27 @@ def _set_company_type(url: str, company_type: str | None) -> None:
         engine.dispose()
 
 
+def _seed_firm_staff(url: str) -> None:
+    """On an install with a firm profile (#1961), a new company starts with
+    the firm's staff and their roles: a users row for each, with no
+    password of its own, and the firm's id (app/services/firm_users.py).
+    Nothing on an install without one. A firm profile that cannot be read
+    raises, and the company is not made: a firm's company is never made
+    with no one in it."""
+    from app.services import firm_store, firm_users
+
+    directory = firm_store.load(assume_supported=True)
+    if directory is None:
+        return
+    engine = create_engine(url, hide_parameters=True)
+    try:
+        with Session(engine) as session:
+            firm_users.seed(session, directory)
+            session.commit()
+    finally:
+        engine.dispose()
+
+
 def manifest_create_company(
     name: str,
     *,
@@ -575,6 +596,7 @@ def manifest_create_company(
     try:
         _init_company_db(url, company_name=books_name or name)
         _set_company_type(url, company_type)
+        _seed_firm_staff(url)
     except Exception:
         logger.exception("Failed to create company database %s", filename)
         db_path.unlink(missing_ok=True)

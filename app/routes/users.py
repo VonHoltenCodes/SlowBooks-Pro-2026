@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.users import ROLE_ACCOUNTANT, ROLE_ADMIN, VALID_ROLES, User
-from app.services import oidc
+from app.services import firm_users, oidc
 from app.services.auth import MIN_PASSWORD_LEN, hash_password, one_time_password
 
 
@@ -72,6 +72,20 @@ def _other_active_admin_exists(db: Session, user: User) -> bool:
     if oidc.settings():
         others = others.filter(User.expires_on.is_(None))
     return others.count() > 0
+
+
+def _another_admin_of_a_firm_company(db: Session, user: User) -> bool:
+    return (
+        db.query(User)
+        .filter(
+            User.auth_source.in_(("local", firm_users.FIRM)),
+            User.role == ROLE_ADMIN,
+            User.is_active,
+            User.id != user.id,
+        )
+        .count()
+        > 0
+    )
 
 
 class UserCreate(StrictModel):
@@ -148,6 +162,10 @@ def update_user(
 
     if user.auth_source == "oidc" and payload.password is not None:
         raise HTTPException(409, "Password managed by your identity provider")
+    if user.auth_source == firm_users.FIRM and payload.password is not None:
+        # a firm person's password is the firm directory's (#1961): a row
+        # in a company never carries one
+        raise HTTPException(409, firm_users.PASSWORD_REFUSAL)
     if user.auth_source == "oidc" and payload.role is not None:
         raise HTTPException(409, "Role managed by your identity provider")
     demoting = payload.role is not None and payload.role != ROLE_ADMIN
@@ -166,6 +184,19 @@ def update_user(
         and (demoting or deactivating or ending)
         and not _other_active_admin_exists(db, user)
     ):
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot remove the last active admin",
+        )
+    if (
+        user.role == ROLE_ADMIN
+        and user.is_active
+        and user.auth_source == firm_users.FIRM
+        and (demoting or deactivating)
+        and not _another_admin_of_a_firm_company(db, user)
+    ):
+        # a firm's company (#1961) keeps an administrator too: a firm
+        # person's row or a sign-in of the company's own
         raise HTTPException(
             status_code=409,
             detail="Cannot remove the last active admin",
