@@ -63,7 +63,9 @@
     .totals .label { font-weight: 700; color: #4a4a6a; white-space: nowrap; }
     .totals .grand { font-size: 12pt; font-weight: 700; color: #003366; border-top: 2px solid #003366; padding-top: 4px; }
     .notes { clear: both; break-before: avoid; page-break-before: avoid; margin-top: 16px; padding-top: 12px; border-top: 1px solid #ccc; font-size: 9pt; color: #666; }
-    .footer { clear: both; margin-top: 12px; break-before: avoid; page-break-before: avoid; break-inside: avoid; page-break-inside: avoid; text-align: center; font-size: 7pt; color: #999; padding: 8px 0; }
+    .footer { clear: both; margin-top: 12px; break-before: avoid; page-break-before: avoid; break-inside: avoid; page-break-inside: avoid; text-align: center; font-size: 7pt; color: #999; padding: 8px 0; }{% if line_item_fields %}
+    /* an item's Code and custom fields under a line's description (#2015): smaller, and a long value wraps in the description's own column */
+    .item-field { font-size: 8pt; color: #4a4a6a; }{% endif %}
 </style>
 </head>
 <body>
@@ -128,14 +130,14 @@
             {% if loop.last and not long_last %}</tbody><tbody class="doc-tail">{% endif %}
             {#- a long last line: its end opens the group (W-187) #}
             {%- set cut = loop.last and long_last %}
-            {%- set d_head, d_end = line_cut(line.description or (line.item.name if line.item else '')) if cut else (line.description or (line.item.name if line.item else ''), '') %}
+            {%- set d_head, d_end = line_cut(line.description or (line.item.name if line.item else '')) if cut else (line.description or (line.item.name if line.item else ''), '') %}{% set item_fields %}{% if line_item_fields %}{% for f in line_item_fields.get(line.id, ()) %}<div class="item-field">{{ f.label }}: {{ f.value }}</div>{% endfor %}{% endif %}{% endset %}
             <tr{% if loop.index is even or cut %} class="{{ ['alt' if loop.index is even, 'row-head' if cut, 'joined' if d_end] | select | join(' ') }}"{% endif %}{% if cut %} data-last-line{% endif %}>
-                <td>{{ d_head | desc }}</td>
+                <td>{{ d_head | desc }}{% if not d_end %}{{ item_fields }}{% endif %}</td>
                 <td class="r">{{ line.quantity | qty }}</td>
                 <td class="r">{{ line.rate | currency }}</td>
                 <td class="r">{{ line.amount | currency }}</td>
             </tr>
-            {% if cut %}</tbody><tbody class="doc-tail"><tr class="{% if loop.index is even %}alt {% endif %}row-end"><td>{{ d_end | desc }}</td><td colspan="3"></td></tr>{% endif %}
+            {% if cut %}</tbody><tbody class="doc-tail"><tr class="{% if loop.index is even %}alt {% endif %}row-end"><td>{{ d_end | desc }}{% if d_end %}{{ item_fields }}{% endif %}</td><td colspan="3"></td></tr>{% endif %}
         {% endfor %}
         {% if not bill.lines %}</tbody><tbody class="doc-tail">{% endif %}
         <tr class="doc-end"><td colspan="4">

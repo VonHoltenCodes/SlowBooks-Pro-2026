@@ -35,7 +35,7 @@ from app.services.accounting import (
     get_checking_account_id,
     void_line_memo,
 )
-from app.services.check_numbers import refuse_duplicate
+from app.services.check_numbers import check_written, refuse_duplicate
 from app.services.closing_date import check_closing_date
 from app.services.dimensions import require_dimensions
 from app.services import request_keys
@@ -194,6 +194,12 @@ def _discounts(db: Session, payment: BillPayment) -> list[BillPaymentDiscountRes
     return rows
 
 
+def _by_check(payment: BillPayment) -> bool:
+    """A payment made by check: its method says so, or it names none (the
+    same test the print list makes, check_numbers.unprinted_payments)."""
+    return (payment.method or "check") == "check"
+
+
 @router.post("", response_model=BillPaymentResponse, status_code=201)
 def create_bill_payment(
     data: BillPaymentCreate,
@@ -330,6 +336,10 @@ def create_bill_payment(
     )
     db.add(payment)
     db.flush()
+    # a payment made by check moves the account's next check number
+    # (#1911); one made by ACH, cash or card does not, whatever its number
+    if _by_check(payment):
+        check_written(db, bank_id, data.check_number)
 
     # Home-currency value of A/P relieved per allocation (at each bill's
     # booked rate) — the realized-FX basis, mirroring the A/R side.
@@ -695,7 +705,13 @@ def update_bill_payment_number(
             allow=allow_duplicate_check_number,
             exclude_bill_payment_id=payment.id,
         )
+    renumbered = number != ((payment.check_number or "").strip() or None)
     payment.check_number = number
+    # the number of the check that was written (#1911), as a new check's
+    if number and renumbered and _by_check(payment):
+        check_written(
+            db, payment.pay_from_account_id or get_checking_account_id(db), number
+        )
     db.commit()
     db.refresh(payment)
     resp = _validated(db, payment)

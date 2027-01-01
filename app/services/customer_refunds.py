@@ -268,7 +268,7 @@ def post_refund(
     provider made (#1692): the money left its clearing account, which is not
     a bank account a person may pick."""
     from app.services.bank_posting import require_bank_account
-    from app.services.check_numbers import refuse_duplicate
+    from app.services.check_numbers import check_written, refuse_duplicate
 
     doc = _locked(db, kind, document_id)
     what = "payment" if kind == PAYMENT_REFUND else "credit memo"
@@ -313,6 +313,10 @@ def post_refund(
         )
     reference = (data.reference or "").strip()
     refuse_duplicate(db, account.id, reference, allow=allow_duplicate)
+    # a refund paid out of a bank account under a number is a check (#1911);
+    # one a payment provider made is not
+    if not from_clearing:
+        check_written(db, account.id, reference)
 
     customer = db.get(Customer, doc.customer_id)
     memo = f"Refund to {customer.name if customer else 'customer'}"

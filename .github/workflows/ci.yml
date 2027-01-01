@@ -952,7 +952,11 @@ jobs:
           # test_browser_company_template_1961.py (#1961)
           # 677 with the browser module test_browser_auto_update_1991.py
           # (#1991)
-          MAX_SKIPS: "677"
+          # 678 with the PostgreSQL step of
+          # test_migration_next_check_number_1911.py (#1911)
+          # 679 with the PostgreSQL step of
+          # test_migration_item_custom_fields_2015.py (#2015)
+          MAX_SKIPS: "679"
         run: |
           total=0
           for f in shards/*/skips.txt; do

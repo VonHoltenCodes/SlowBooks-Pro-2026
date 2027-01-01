@@ -42,6 +42,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from app.services import company_service
+from app.services import item_custom_fields as _item_custom_fields
 from app.services.terminology import said
 
 logger = logging.getLogger(__name__)
@@ -83,7 +84,8 @@ COPIED_TABLES: dict[str, TableCopy] = {
             "detail_type",
             "cost_category_id",
         ),
-        fresh=("balance", *_STAMPS),
+        # the next check number is the template company's own (#1911)
+        fresh=("balance", "next_check_number", *_STAMPS),
     ),
     # Cost categories: which accounts an invoice line posts to, and markup.
     "cost_categories": TableCopy(
@@ -123,6 +125,12 @@ COPIED_TABLES: dict[str, TableCopy] = {
             "reorder_point",
             "asset_account_id",
             "cost_category_id",
+            # the company's own fields on an item (#2015): a bin, a shelf
+            "custom1",
+            "custom2",
+            "custom3",
+            "custom4",
+            "custom5",
         ),
         fresh=("quantity_on_hand", "avg_cost", "stripe_product_id", *_STAMPS),
     ),
@@ -604,6 +612,7 @@ COPIED_SETTINGS = frozenset(
         "deposit_account_ids",
         "default_pay_from_account_id",
         "customer_deposit_account_ids",
+        "inventory_adjustment_account_id",  # #1918
         "payroll_net_pay_account_id",
         "payroll_wages_account_id",
         "payroll_employer_tax_account_id",
@@ -647,6 +656,8 @@ COPIED_SETTINGS = frozenset(
         "allow_fractional_quantities",
         "new_items_allow_fractional_quantities",
         "program_payment_holds",
+        # the names of the items' custom fields and where they print (#2015)
+        *_item_custom_fields.SETTING_DEFAULTS,
         # feature switches
         "feature_estimates",
         "feature_purchase_orders",
@@ -676,6 +687,9 @@ COPIED_SETTINGS = frozenset(
         # pause, not a schedule (those are a pay run's own, never copied)
         "auto_email_pause_pay_stubs",
         "pay_stub_email_days_before",
+        # what an hourly employee's Hours box starts at on a new pay run
+        # (#1966): a preference
+        "pay_run_default_hours",
     }
 )
 

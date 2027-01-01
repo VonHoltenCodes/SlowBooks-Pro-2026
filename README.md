@@ -70,7 +70,10 @@ them on (#1991). A pay run emails each employee a pay stub locked with a
 password (#1950), the 2026 W-2 prints box 12 code TT (#1924), and a Bookkeeper
 can be given Can run payroll (#2010). Several receipts scan at once (#1952),
 and Reports has a combined Profit & Loss and Balance Sheet across company
-files (#1983). The notes are in
+files (#1983). A bank account has a next check number you set, which only
+checks move (#1911), and an item can carry custom fields, such as a bin
+location, that print on purchase orders and bills when you choose (#2015).
+The notes are in
 [docs/release-notes/2.35.0-rc.1.md](docs/release-notes/2.35.0-rc.1.md).
 
 **v2.34.0 — one balance wherever you read it, draft

@@ -19,7 +19,7 @@ from app.schemas.items import (
     LowStockResponse,
 )
 from app.routes._helpers import get_or_404, reject_null_updates
-from app.services import whole_quantities
+from app.services import item_custom_fields, whole_quantities
 from app.services.settings_service import new_lines_taxable
 from app.services.inventory_service import (
     current_valuation,
@@ -288,10 +288,14 @@ def list_items(
         # "50% deposit" and not every name with a 50 in it.
         escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         like = f"%{escaped}%"
+        # and the custom fields the company uses (#2015): "A-14" finds what
+        # is in bin A-14. A field with no name is not searched.
+        in_use = item_custom_fields.names_from_db(db)
         query = query.filter(
             sqla_or_(
                 Item.name.ilike(like, escape="\\"),
                 Item.code.ilike(like, escape="\\"),
+                *(getattr(Item, key).ilike(like, escape="\\") for key in in_use),
             )
         )
     return _flag_discounts(db, query.order_by(Item.name).all())
@@ -303,15 +307,20 @@ def _flag_discounts(db: Session, items):
     QuickBooks Online discount came in on it) so the sales forms let its
     line's price go negative. Each also says whether it takes whole
     quantities only (whole_quantities_only, #1885), so the forms hold its
-    line's quantity to a whole number."""
+    line's quantity to a whole number. Each carries the names of the
+    custom fields the company uses (custom_field_names, #2015), so a
+    program that reads an item can tell which of custom1 to custom5 is
+    which without reading the settings."""
     from app.services.discount_items import negative_price_item_ids
 
     discounts = negative_price_item_ids(db)
     fractions = whole_quantities.fractions_allowed(db)
+    field_names = item_custom_fields.names_from_db(db)
     out = []
     for item in items:
         resp = ItemResponse.model_validate(item)
         resp.is_discount = item.id in discounts
+        resp.custom_field_names = dict(field_names)
         resp.whole_quantities_only = whole_quantities.takes_whole_only(
             db, item, fractions
         )
@@ -432,10 +441,11 @@ def adjust_inventory(
 ):
     """Manual inventory adjustment (count correction, shrinkage, spoilage).
 
-    Posts the offsetting entry to #5900 Inventory Adjustments when the chart
-    has it, else to the item's own cost of goods account (the chart's first
-    COGS account when the item names none). Quantity delta can be positive
-    or negative.
+    Posts the offsetting entry to the account chosen under Settings,
+    "Inventory adjustments post to" (#1918); with none chosen, to #5900
+    Inventory Adjustments when the chart has it, else to the item's own cost
+    of goods account (the chart's first COGS account when the item names
+    none). Quantity delta can be positive or negative.
     """
     item = get_or_404(db, Item, item_id)
     if not item.track_inventory:

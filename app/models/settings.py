@@ -5,6 +5,9 @@
 from sqlalchemy import Column, Integer, String, Text, DateTime, func
 
 from app.database import Base
+from app.services.item_custom_fields import (
+    SETTING_DEFAULTS as ITEM_CUSTOM_FIELD_SETTINGS,
+)
 from app.services.statements_pack import PACK_SETTINGS
 
 
@@ -394,6 +397,13 @@ DEFAULT_SETTINGS = {
     # services/whole_quantities.py.
     "allow_fractional_quantities": "true",
     "new_items_allow_fractional_quantities": "true",
+    # Custom fields on items (#2015, services/item_custom_fields.py): the
+    # name of each of the five fields (item_custom1_name ...; "" is a field
+    # not in use), and for each field and for the item's Code whether it
+    # prints under the lines of a purchase order (item_custom1_print_po,
+    # item_code_print_po) and of a bill (..._print_bill). All "false": both
+    # documents print exactly as they did before the fields existed.
+    **ITEM_CUSTOM_FIELD_SETTINGS,
     # Payment holds from the paperwork (#1569): "true" lets SlowBooks Pro put
     # a Sub's open bill on payment hold when its certificate of insurance has
     # expired, its W-9 is not on file, or an earlier paid bill of the job has
@@ -450,6 +460,11 @@ DEFAULT_SETTINGS = {
     "ach_immediate_origin": "",
     "ach_company_id": "",
     "ach_company_account": "",
+    # Inventory adjustments post to (#1918): the id of the expense or cost of
+    # goods sold account an adjustment's other side posts to, "" for the rule
+    # that was always there (5900 when the chart has it, else the item's cost
+    # of goods account). inventory_service.adjustment_offset_account_id.
+    "inventory_adjustment_account_id": "",
     # Where a pay run posts (#620): the account id for each piece, "" for the
     # seeded account it always used (services/payroll_accounts.py holds the
     # table). Net pay takes a bank account or a liability such as 2300
@@ -525,6 +540,10 @@ DEFAULT_SETTINGS = {
     # date a scheduled send goes (0 is the pay date itself).
     "auto_email_pause_pay_stubs": "false",
     "pay_stub_email_days_before": "1",
+    # Hours on a new pay run (#1966): what an hourly employee's Hours box
+    # starts at. "80" until it is set; "" (saved blank) starts the box empty,
+    # so each employee's hours are typed.
+    "pay_run_default_hours": "80",
     # Outbound email safe mode: when "true", every outgoing email (invoices,
     # statements, collection reminders, portal invites, test emails) is
     # redirected to email_safe_mode_redirect_to with CC/BCC stripped so

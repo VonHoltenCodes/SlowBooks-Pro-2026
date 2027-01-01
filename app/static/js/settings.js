@@ -381,6 +381,46 @@ const SettingsPage = {
         return h;
     },
 
+    // Inventory adjustments post to (#1918): a labelled picker of the
+    // chart's active expense and cost of goods sold accounts, blank for the
+    // rule that was always there (the account numbered 5900 when the chart
+    // has it, else each item's own cost of goods account). A saved id that
+    // is no longer one of them stays selected and named "(unavailable)",
+    // and the line under the picker says adjustments post as if none were
+    // chosen, which is what the server does. String concatenation, like
+    // _payFromAccountsHtml.
+    _adjustmentAccountKinds: ['expense', 'cogs'],
+    _inventoryAdjustmentAccountHtml(s, accounts) {
+        const all = Array.isArray(accounts) ? accounts : [];
+        const offered = all.filter(a => SettingsPage._adjustmentAccountKinds.includes(a.account_type) && a.is_active !== false);
+        const sel = String(s.inventory_adjustment_account_id || '');
+        const usual = all.find(a => String(a.account_number || '') === '5900');
+        const usualWords = usual ? accountWords(usual) : 'each item’s own cost of goods sold account';
+        let h = '<div class="form-grid">';
+        h += '<div class="form-group full-width"><label for="settings-inventory-adjustment-account">Inventory adjustments post to</label>';
+        h += '<select name="inventory_adjustment_account_id" id="settings-inventory-adjustment-account" aria-describedby="settings-inventory-adjustment-account-help" data-admin>';
+        h += '<option value=""' + (sel ? '' : ' selected') + '>None chosen: ' + escapeHtml(usualWords) + '</option>';
+        let matched = false;
+        for (const a of offered) {
+            const isSel = String(a.id) === sel;
+            if (isSel) matched = true;
+            h += '<option value="' + Number(a.id) + '"' + (isSel ? ' selected' : '') + '>' + escapeHtml(accountWords(a)) + '</option>';
+        }
+        let gone = '';
+        if (sel && !matched) {
+            const was = all.find(a => String(a.id) === sel);
+            const words = was ? accountWords(was) : '#' + sel;
+            h += '<option value="' + escapeHtml(sel) + '" selected>(unavailable) ' + escapeHtml(words) + '</option>';
+            const why = !was ? 'is no longer in the chart' : (was.is_active === false ? 'is inactive' : 'is no longer an expense or cost of goods sold account');
+            gone = 'The account chosen (' + words + ') ' + why + ', so the choice no longer stands: inventory adjustments post as if none were chosen, to ' + usualWords + '. Choose another account, or None chosen.';
+        }
+        // its description is in the Inventory note (#977)
+        h += '</select>';
+        if (gone) h += '<div class="form-hint" id="settings-inventory-adjustment-account-gone" style="color:var(--text-warning); margin-top:4px;">' + escapeHtml(gone) + '</div>';
+        h += '</div></div>';
+        return h;
+    },
+
     // Customer deposits and retainers (#1237): a labelled box per active
     // liability account canHoldCustomerDeposits takes (no bank or credit
     // card account, no control account, no construction account the app
@@ -1359,6 +1399,16 @@ const SettingsPage = {
                     </div>
                 </div>
 
+                <div class="settings-section" data-group="payroll" data-feature="payroll"${SettingsPage._featureHidden(s, 'payroll')} id="settings-pay-runs" role="group" aria-labelledby="settings-h-pay-runs">
+                    <div class="settings-h-row"><h3 id="settings-h-pay-runs">Pay Runs</h3>${hintList('Pay Runs', [
+                        { name: 'Hours on a new pay run', id: 'settings-pay-run-hours-help', text: 'What each hourly employee’s Hours box starts at on a new pay run: 80 until it is changed. Left empty, the Hours box starts empty and each employee’s hours are typed; an employee left with no hours and no other pay is refused by name when the run is calculated. Hours from approved time entries are used instead when the pay run is told to use them.' },
+                    ])}</div>
+                    <div class="form-grid">
+                        <div class="form-group"><label for="settings-pay-run-hours">Hours on a new pay run</label>
+                            <input id="settings-pay-run-hours" name="pay_run_default_hours" type="number" min="0" max="744" step="any" aria-describedby="settings-pay-run-hours-help" value="${escapeHtml(s.pay_run_default_hours ?? '80')}"></div>
+                    </div>
+                </div>
+
                 <div class="settings-section" data-group="payroll" data-feature="payroll"${SettingsPage._featureHidden(s, 'payroll')} role="group" aria-labelledby="settings-h-direct-deposit">
                     <div class="settings-h-row"><h3 id="settings-h-direct-deposit">Direct Deposit (ACH)</h3>${hintList('Direct Deposit (ACH)', [
                         { id: 'settings-direct-deposit-help', text: `What the bank prints on its ACH origination agreement. With these saved, a processed
@@ -1465,6 +1515,13 @@ const SettingsPage = {
                                 Hold bills for missing paperwork
                             </label>
                         </div>` : ''}
+                </div>
+
+                <div class="settings-section" data-group="connections" id="settings-inventory" role="group" aria-labelledby="settings-h-inventory">
+                    <div class="settings-h-row"><h3 id="settings-h-inventory">Inventory</h3>${hintList('Inventory', [
+                        { name: 'Inventory adjustments post to', id: 'settings-inventory-adjustment-account-help', text: 'An inventory adjustment (a count correction, shrinkage, spoilage) changes the item’s inventory account, and its other side posts to the account chosen here, wherever the adjustment is made: Adjust Inventory, an item’s own adjustment, or the API. With none chosen it posts as it always has: to the account numbered 5900 (Inventory Adjustments) when the chart has one, else to the item’s own cost of goods sold account. Only active expense and cost of goods sold accounts can be chosen. If the account chosen is later made inactive or deleted, adjustments post as if none were chosen until another is picked. Adjustments already saved are not changed.' },
+                    ])}</div>
+                    ${SettingsPage._inventoryAdjustmentAccountHtml(s, accounts)}
                 </div>
 
                 <div class="settings-section" data-group="connections" data-feature="online_payments"${SettingsPage._featureHidden(s, 'online_payments')} role="group" aria-labelledby="settings-h-online-payments">
@@ -1906,6 +1963,8 @@ const SettingsPage = {
                     </div>
                     <div id="equipment-list"></div>
                 </div>
+
+                ${SettingsPage._itemCustomFieldsHtml(s)}
 
                 <div class="settings-section" data-group="payroll" role="group" aria-labelledby="settings-h-check-printing">
                     <div class="settings-h-row"><h3 id="settings-h-check-printing">Check Printing</h3>${hintList('Check Printing', [
@@ -6680,6 +6739,40 @@ SettingsPage.loadBankFeeds = async function () {
         }
     }
 };
+
+// Item Custom Fields (#2015): up to five fields of the company's own on
+// every item, named here, and whether each (and the item's Code) prints
+// under the lines of a purchase order and of a bill. Every box starts
+// unticked, and both documents print as they always have until one is
+// ticked. The fields are ordinary fields of the Settings form, so Save
+// Settings saves them and the form's own rule keeps them an administrator's.
+SettingsPage._itemCustomFieldsHtml = function (s) {
+    const box = (key, doc, what, where) => {
+        const name = `item_${key}_print_${doc}`;
+        return `<td style="text-align:center;"><input type="checkbox" id="item-${key}-print-${doc}" name="${name}" value="true" data-bool aria-label="Print ${what} on ${where}" aria-describedby="item-custom-print-${doc}-help" style="width:auto;" ${s[name] === 'true' ? 'checked' : ''}></td>`;
+    };
+    const row = (key, first, what) => `<tr>${first}${box(key, 'po', what, 'purchase orders')}${box(key, 'bill', what, 'bills')}</tr>`;
+    const fields = [1, 2, 3, 4, 5].map(n => row(`custom${n}`,
+        `<td><label for="item-custom${n}-name">Field ${n}</label></td>
+                                <td><input id="item-custom${n}-name" name="item_custom${n}_name" maxlength="40" aria-describedby="item-custom-name-help" placeholder="Not in use" value="${escapeHtml(s[`item_custom${n}_name`] || '')}" style="width:220px;"></td>`,
+        `custom field ${n}`)).join('');
+    return `<div class="settings-section" data-group="lists" id="settings-item-custom-fields" role="group" aria-labelledby="settings-h-item-custom-fields">
+                    <div class="settings-h-row"><h3 id="settings-h-item-custom-fields">Item Custom Fields</h3>${hintList('Item Custom Fields', [
+                        { id: 'settings-item-custom-fields-help', text: 'Up to five fields of your own on every item, such as a warehouse bin or a shelf. Each holds up to 200 characters of text and is filled in on the item. The items export and import carry them as Custom 1 to Custom 5.' },
+                        { name: 'Field name', id: 'item-custom-name-help', text: 'What the field is called on the item form and on paper, up to 40 characters, such as Bin. A field with no name is not in use: it is not on the item form and prints nowhere. Taking a name away hides the field and keeps what was typed in it.' },
+                        { name: 'Print on purchase orders', id: 'item-custom-print-po-help', text: "Ticked, the value prints in small type under the description of each purchase order line that has an item, such as Bin: A-14-3. A line with no item, or an item with nothing in the field, prints nothing extra. Unticked, as every box starts, purchase orders print exactly as they always have." },
+                        { name: 'Print on bills', id: 'item-custom-print-bill-help', text: 'The same for a printed bill. Unticked, as every box starts, bills print exactly as they always have.' },
+                    ])}</div>
+                    <table class="data-table" id="item-custom-fields-table" style="font-size:12px; width:auto;" aria-describedby="settings-item-custom-fields-help">
+                        <thead><tr><th scope="col">Field</th><th scope="col">Name</th><th scope="col">Print on purchase orders</th><th scope="col">Print on bills</th></tr></thead>
+                        <tbody>
+                            ${row('code', '<td>Code</td><td>The item\'s Code</td>', "the item's Code")}
+                            ${fields}
+                        </tbody>
+                    </table>
+                </div>`;
+};
+
 
 // --- The groups (#720) ----------------------------------------------------
 // One group of sections at a time, chosen from the list down the left, as

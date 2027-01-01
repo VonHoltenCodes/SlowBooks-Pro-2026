@@ -526,6 +526,13 @@ FIELDS = {
     "settings-check-micr-amount": "settings-check-micr-amount-help",
     "settings-check-bank-details": "settings-check-bank-details-help",
     "settings-deposit-slip-stock": "settings-deposit-slip-stock-help",
+    # an item's custom fields (#2015): a name, and where it and the Code print
+    "item_custom1_name": "item-custom-name-help",
+    "item_custom5_name": "item-custom-name-help",
+    "item_custom1_print_po": "item-custom-print-po-help",
+    "item_custom5_print_bill": "item-custom-print-bill-help",
+    "item_code_print_po": "item-custom-print-po-help",
+    "item_code_print_bill": "item-custom-print-bill-help",
 }
 
 
@@ -587,8 +594,9 @@ def test_one_tortoise_per_section_and_none_per_row():
     )
     for group, count in p.list_buttons.items():
         assert count <= sections.count(group), group
-    # the densest tab: five sections (Pay Stub Emails, #1950), five tortoises
-    assert p.list_buttons["payroll"] == 5
+    # the densest tab: six sections (Pay Stub Emails, #1950; Pay Runs,
+    # #1966), six tortoises
+    assert p.list_buttons["payroll"] == 6
     # Company Information, Features (#1320), Company Logo, App icon, Closing
     # Date, Reports (#1630)
     assert p.list_buttons["company"] == 6

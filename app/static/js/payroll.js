@@ -173,12 +173,29 @@ const PayrollPage = {
         } catch (err) { toast(err.message, 'error'); }
     },
 
+    // What an hourly employee's Hours box starts at on a new pay run
+    // (#1966): the company's "Hours on a new pay run" (Settings, Pay Runs).
+    // Never set, 80 as it always was; saved empty, the box starts empty and
+    // the hours are typed. A value that is not hours from 0 to 744 is 80.
+    _startingHours(settings) {
+        const raw = (settings || {}).pay_run_default_hours;
+        if (raw === undefined || raw === null) return '80';
+        const text = String(raw).trim();
+        if (text === '') return '';
+        const n = Number(text);
+        return Number.isFinite(n) && n >= 0 && n <= 744 ? String(n) : '80';
+    },
+
     async showRunForm() {
         const emps = await API.get('/employees?active_only=true');
         if (emps.length === 0) {
             toast('Add employees first', 'error');
             return;
         }
+        // read fresh, so a change saved in Settings a moment ago counts; the
+        // window's own copy if the read fails
+        const known = (typeof App !== 'undefined' && App.settings) || {};
+        const startHours = PayrollPage._startingHours(await API.get('/settings').catch(() => known));
 
         // the company's own pay items, when it has set any up (#1690)
         const otherPay = typeof EarningsTypesPage !== 'undefined';
@@ -190,7 +207,7 @@ const PayrollPage = {
                 <td>${escapeHtml(e.first_name)} ${escapeHtml(e.last_name)}</td>
                 <td>${e.pay_type}</td>
                 <td class="amount">${formatCurrency(e.pay_rate)}${e.pay_type==='hourly'?'/hr':'/yr'}</td>
-                <td><input type="number" step="any" class="pr-hours" data-emp="${e.id}" value="${e.pay_type==='hourly'?'80':'0'}" style="width:60px;"></td>
+                <td><input type="number" step="any" class="pr-hours" data-emp="${e.id}" value="${e.pay_type==='hourly'?escapeHtml(startHours):'0'}" style="width:60px;"></td>
                 <td class="pr-te-summary" data-emp="${e.id}" style="font-size:12px;color:var(--text-muted);">—</td>
             </tr>`).join('');
 

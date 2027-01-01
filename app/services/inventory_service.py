@@ -531,9 +531,10 @@ def record_adjustment(
     """Manual inventory adjustment (count correction, shrinkage, etc.).
 
     quantity_delta can be positive (increase stock) or negative (decrease).
-    If post_journal=True, books a one-sided JE to an "Inventory Adjustment"
-    expense account if #5900 exists, otherwise to the item's own cost of
-    goods account (the first COGS account when it names none), and what the pool
+    If post_journal=True, books the other side to the adjustment account
+    (adjustment_offset_account_id: the one chosen in Settings, else #5900
+    if it exists, otherwise the item's own cost of
+    goods account, the first COGS account when it names none), and what the pool
     cannot carry of a unit_cost of its own (a count up into a count below
     zero fills the hole first, W-60; a count down at a cost of its own that
     empties the shelf, #647) goes to the item's cost of goods account under
@@ -556,10 +557,10 @@ def record_adjustment(
 
     if post_journal and amount > 0:
         asset_id = get_inventory_asset_account_id(db, item)
-        adj_acc = db.query(Account).filter(Account.account_number == "5900").first()
-        # 5900 when the chart has it, else the item's own cost of goods
-        # account (the first COGS account when the item names none).
-        offset_id = adj_acc.id if adj_acc else get_cogs_account_id(db, item)
+        # the account chosen in Settings (#1918), else 5900 when the chart
+        # has it, else the item's own cost of goods account (the first COGS
+        # account when the item names none)
+        offset_id = adjustment_offset_account_id(db, item)
         if asset_id and offset_id:
             from datetime import date as _date
 
@@ -638,12 +639,54 @@ def record_adjustment(
 MULTI_ADJUSTMENT_SOURCE = "inventory_adjustment"
 
 
+# "Inventory adjustments post to" (#1918, Settings → Inventory): the id of
+# the account an adjustment's other side posts to, "" for the rule that was
+# always there (5900, else the item's cost of goods). A remembered account
+# id in settings, as the payroll posting accounts are.
+ADJUSTMENT_ACCOUNT_KEY = "inventory_adjustment_account_id"
+ADJUSTMENT_ACCOUNT_LABEL = "Inventory adjustments post to"
+ADJUSTMENT_ACCOUNT_TYPES = (AccountType.EXPENSE, AccountType.COGS)
+
+
+def adjustment_account_problem(acct: Optional[Account]) -> str:
+    """Why `acct` cannot be the account inventory adjustments post to, or ""
+    when it can: it is in the chart, active, and an expense or cost of goods
+    sold account. That leaves out Accounts Receivable, Accounts Payable,
+    Undeposited Funds and the inventory asset accounts themselves, whose
+    balances are kept by their own documents."""
+    if acct is None:
+        return "the account is no longer in the chart"
+    if acct.is_active is False:
+        return f"{acct.name} is inactive"
+    if acct.account_type not in ADJUSTMENT_ACCOUNT_TYPES:
+        return f"{acct.name} is not an expense or cost of goods sold account"
+    return ""
+
+
+def chosen_adjustment_account(db: Session) -> Optional[Account]:
+    """The account chosen under "Inventory adjustments post to", while the
+    choice stands. None when none is chosen, and None when the one chosen
+    has since been deleted, made inactive or retyped: an adjustment then
+    posts as if none were chosen, and never fails because of it."""
+    from app.services.settings_service import get_setting_raw
+
+    text = str(get_setting_raw(db, ADJUSTMENT_ACCOUNT_KEY) or "").strip()
+    if not text.isdigit():
+        return None
+    acct = db.get(Account, int(text))
+    return None if adjustment_account_problem(acct) else acct
+
+
 def adjustment_offset_account_id(
     db: Session, item: Optional[Item] = None
 ) -> Optional[int]:
-    """Where an adjustment's other side posts: #5900 Inventory Adjustments,
-    else the item's own cost of goods account, else the chart's first COGS
-    account (record_adjustment's rule)."""
+    """Where an adjustment's other side posts, the one place that says so:
+    the account chosen in Settings (#1918) while that choice stands, else
+    #5900 Inventory Adjustments, else the item's own cost of goods account,
+    else the chart's first COGS account."""
+    chosen = chosen_adjustment_account(db)
+    if chosen is not None:
+        return chosen.id
     adj_acc = db.query(Account).filter(Account.account_number == "5900").first()
     return adj_acc.id if adj_acc else get_cogs_account_id(db, item)
 
@@ -661,7 +704,7 @@ def record_inventory_adjustment(
     by the caller: every item tracked, on one line only, every delta
     non-zero. Each line is record_adjustment's posting: quantity x cost
     (the average when no cost is given) on the item's inventory account
-    against the adjustment account (#5900, else the item's COGS), and what the pool
+    against the adjustment account (adjustment_offset_account_id), and what the pool
     cannot carry of a cost of its own (_pool_after's residue: a count up
     into a count below zero, a count down that empties the shelf) on the
     item's cost of goods account. All of it is lines of the one entry, so

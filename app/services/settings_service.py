@@ -15,6 +15,7 @@ from app.models.settings import Settings, DEFAULT_SETTINGS
 from cryptography.fernet import InvalidToken
 
 from app.services.crypto import decrypt_value, encrypt_value, is_encrypted, is_readable
+from app.services import item_custom_fields as _item_custom_fields
 from app.services import statements_pack as _statements_pack
 from app.services.terminology import said
 
@@ -303,6 +304,11 @@ _WHOLE_NUMBER_SETTINGS = {
 # Document counters keep the zeros typed in front: "0001" numbers invoices
 # 0001, 0002 ... ("INV-0001" style), where "1" numbers them 1, 2 ...
 _KEEP_TYPED_DIGITS = {"invoice_next_number", "estimate_next_number"}
+# Hours on a new pay run (#1966): a number of hours to two places, or
+# empty, which is kept empty (the Hours box then starts empty). 744 is the
+# hours in the longest month.
+PAY_RUN_HOURS_KEY = "pay_run_default_hours"
+PAY_RUN_HOURS_MAX = Decimal("744")
 # A closing date that does not parse used to be stored as typed, and then
 # read as "no closing date" — the lock silently off.
 _DATE_SETTINGS = {"closing_date": "Closing date"}
@@ -1115,6 +1121,12 @@ def clean_setting_value(key: str, value) -> str:
                 "restricted key (sk_ or rk_) goes in the Secret Key box."
             )
         return text
+    if key in _item_custom_fields.NAME_SETTINGS:
+        # an item custom field's name (#2015): trimmed, 40 characters at most
+        try:
+            return _item_custom_fields.clean_name(key, value)
+        except ValueError as exc:
+            raise SettingValueError(str(exc)) from None
     if key == "deposit_account_ids":
         return _clean_deposit_account_ids(value, text)
     if key == "customer_deposit_account_ids":
@@ -1163,6 +1175,28 @@ def clean_setting_value(key: str, value) -> str:
                 f"{label} can have up to four decimal places: 8.875 means 8.875%."
             )
         return "0" if number == 0 else format(number, "f")
+    if key == PAY_RUN_HOURS_KEY:
+        if text == "":
+            return ""
+        try:
+            number = Decimal(text)
+        except InvalidOperation:
+            number = None
+        if (
+            number is None
+            or not number.is_finite()
+            or not 0 <= number <= PAY_RUN_HOURS_MAX
+        ):
+            raise SettingValueError(
+                "Hours on a new pay run must be a number of hours from 0 to "
+                "744, or empty to start each Hours box empty."
+            )
+        if number != number.quantize(Decimal("0.01")):
+            raise SettingValueError(
+                "Hours on a new pay run can have up to two decimal places: "
+                "86.67 is 86.67 hours."
+            )
+        return "0" if number == 0 else format(number.normalize(), "f")
     if key in _WHOLE_NUMBER_SETTINGS:
         label, low, high = _WHOLE_NUMBER_SETTINGS[key]
         number = int(text) if _DIGITS.fullmatch(text) else None

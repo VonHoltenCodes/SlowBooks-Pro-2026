@@ -355,6 +355,31 @@ URL only on that first claim.
 
 ---
 
+## Hours on a new pay run (#1966)
+
+An hourly employee's Hours box on the New Pay Run form starts at the
+company's **Hours on a new pay run** (Settings → Payroll and checks → Pay
+Runs; `pay_run_default_hours` on `GET` / `PUT /api/settings`):
+
+| The setting | The Hours box starts at |
+|---|---|
+| never set | 80, as it always did |
+| a number of hours, 0 to 744, up to two decimal places | that number |
+| saved empty | empty: each employee's hours are typed |
+
+A salaried employee's box starts at 0 either way. An empty box is sent as 0
+hours, and a run that would pay an employee $0.00 is refused naming the
+employee ("Enter hours or an amount, or leave them out of this run"), so an
+employee whose hours were missed is not paid 80 and is not paid nothing
+without anyone seeing it. With **Use approved time entries** ticked, the
+approved time of the period is paid and the boxes are not read, as before.
+The setting is what the form starts at and nothing more: the API's `hours`
+on `POST /api/payroll` is whatever is sent. A value out of range is a 422
+sentence and nothing is saved; an administrator changes it; a company
+started from another keeps it.
+
+---
+
 ## Direct deposit
 
 SlowBooks makes the ACH file (NACHA format); the bank moves the money.
