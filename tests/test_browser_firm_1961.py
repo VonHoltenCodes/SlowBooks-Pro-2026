@@ -947,3 +947,169 @@ def test_a_firms_sign_in_says_where_a_companys_own_users_sign_in(browser):
         assert page.locator("#auth-own-here").count() == 0
     finally:
         page.close()
+
+
+# ---- "Several people": Serve this office from this computer (stage 4) -------
+
+OFFICE = {
+    "platform": "win32",
+    "served": False,
+    "refusal": "",
+    "warning": "",
+    "needs_sign_in": False,
+    "sign_in_first": "Open a company and sign in as an administrator first.",
+    "what_will_happen": ["Windows asks for permission once.", "The books are copied."],
+    "what_stopping_does": [],
+    "addresses": ["http://office-pc:3001"],
+    "local_address": "http://localhost:3001",
+    "guide": "https://www.slowbookspro.com/docs/server-edition/",
+    "served_since": None,
+}
+
+PICKER_BRIDGE = """(given) => {
+    window.calls = [];
+    const kept = (name, value) => (...args) => {
+        window.calls.push([name, ...args]); return Promise.resolve(value); };
+    window.pywebview = { api: {
+        list_companies: () => Promise.resolve({ companies: [], last_opened: null, auto_open: false }),
+        startup_status: () => Promise.resolve({}),
+        text_size: () => Promise.resolve({ size: 100 }),
+        closing: () => Promise.resolve({}),
+        office_serving_state: kept('state', given.state),
+        serve_office: kept('serve', given.result),
+        open_served_office: kept('open', { success: true }),
+        open_external: kept('external', { success: true }),
+    } };
+    window.dispatchEvent(new Event('pywebviewready'));
+}"""
+
+
+def _picker(browser, state, result=None):
+    import desktop_launcher as dl
+    from tests.test_browser_ui import new_page
+
+    page = new_page(browser, viewport={"width": 900, "height": 900})
+    page.set_content(dl.PICKER_HTML)
+    page.evaluate(PICKER_BRIDGE, {"state": state, "result": result})
+    page.wait_for_selector("#office:not([hidden])")
+    return page
+
+
+def test_the_picker_with_no_company_offers_to_serve_the_office(browser):
+    result = {
+        "state": "serving",
+        "message": "This computer now serves the office.",
+        "notes": ["The firewall was opened for the office network."],
+        "addresses": ["http://office-pc:3001"],
+        "local_address": "http://localhost:3001",
+        "window_closed_company": True,
+    }
+    page = _picker(browser, OFFICE, result)
+    try:
+        assert page.is_visible("#office-btn")
+        assert not page.is_visible("#office-refusal")
+        page.click("#office-btn")
+        # what happens is said before the one button that does it
+        assert (
+            page.locator("#office-what li").all_inner_texts()
+            == OFFICE["what_will_happen"]
+        )
+        assert page.evaluate("() => window.calls.filter(c => c[0] === 'serve')") == []
+        page.click("#office-no")
+        assert page.is_visible("#office-btn")
+        page.click("#office-btn")
+        page.click("#office-yes")
+        page.wait_for_selector("#office-done:not([hidden])")
+        # no ticket: before any company exists Windows' prompt is the permission
+        assert page.evaluate("() => window.calls.filter(c => c[0] === 'serve')") == [
+            ["serve", ""]
+        ]
+        assert page.inner_text("#office-said") == result["message"]
+        assert page.locator("#office-addresses code").all_inner_texts() == [
+            "http://office-pc:3001"
+        ]
+        assert page.inner_text("#office-local") == "http://localhost:3001"
+        page.click("#office-open")
+        page.wait_for_function("() => window.calls.some(c => c[0] === 'open')")
+    finally:
+        page.close()
+
+
+def test_the_picker_says_why_when_this_computer_cannot_serve(browser):
+    """A Mac, Linux, a copy installed for one user: the launcher's own
+    sentence and the guide, never a button that does nothing."""
+    refusal = "On a Mac, an office is served with the steps in the guide."
+    page = _picker(browser, dict(OFFICE, platform="darwin", refusal=refusal))
+    try:
+        assert page.inner_text("#office-refusal-text") == refusal
+        assert not page.is_visible("#office-btn")
+        assert not page.is_visible("#office-yes")
+        page.click("#office-guide")
+        page.wait_for_function("() => window.calls.some(c => c[0] === 'external')")
+        assert page.evaluate("() => window.calls.filter(c => c[0] === 'external')") == [
+            ["external", OFFICE["guide"]]
+        ]
+    finally:
+        page.close()
+    # declined at Windows' prompt: said, and the offer is as it was
+    declined = {
+        "state": "declined",
+        "message": "Windows was not given permission, so nothing was changed.",
+    }
+    page = _picker(browser, OFFICE, declined)
+    try:
+        page.click("#office-btn")
+        page.click("#office-yes")
+        page.wait_for_function(
+            "() => document.getElementById('office-said').textContent.includes('not given permission')"
+        )
+        assert page.is_visible("#office-btn")
+        assert not page.is_visible("#office-done")
+    finally:
+        page.close()
+
+
+def test_several_people_is_answered_by_serve_this_office_after_setup(browser):
+    page = _overlay(browser, FRESH, offer={"offered": True, "supported": True})
+    try:
+        page.check("#auth-people-several")
+        note = page.inner_text("#auth-serving-note")
+        assert (
+            "When setup is done, SlowBooks Pro shows how this office is served" in note
+        )
+        page.click("#auth-submit")
+        page.wait_for_selector("#auth-overlay #operator_name")
+        assert (
+            page.evaluate("() => sessionStorage.getItem('slowbooks-serve-after-setup')")
+            == "1"
+        )
+    finally:
+        page.close()
+    # this computer cannot: the launcher's sentence now, nothing after setup
+    refusal = "This copy is installed for you only."
+    page = _open_raw(browser, 1280, 800)
+    page.add_init_script(
+        "window.pywebview = { api: { office_serving_state: () => Promise.resolve({ refusal: %s }) } };"
+        % json.dumps(refusal)
+    )
+    page.route("**/api/auth/status", _json(FRESH))
+    page.route("**/api/auth/firm/offer", _json({"offered": True, "supported": True}))
+    page.goto(f"{ORIGIN}/")
+    page.wait_for_selector("#auth-overlay #auth-form")
+    try:
+        page.check("#auth-people-several")
+        page.wait_for_function(
+            "(said) => document.getElementById('auth-serving-how').textContent === said",
+            arg=refusal,
+        )
+        assert page.locator("#auth-serving-note a").get_attribute("href") == (
+            "https://www.slowbookspro.com/docs/server-edition/"
+        )
+        page.click("#auth-submit")
+        page.wait_for_selector("#auth-overlay #operator_name")
+        assert (
+            page.evaluate("() => sessionStorage.getItem('slowbooks-serve-after-setup')")
+            is None
+        )
+    finally:
+        page.close()

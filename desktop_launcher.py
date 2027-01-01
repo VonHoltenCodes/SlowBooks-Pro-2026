@@ -1092,6 +1092,19 @@ PICKER_HTML = """<!DOCTYPE html>
   #status { margin-top: 16px; font-size: 13px; color: #556; min-height: 18px; }
   #status.error { color: #c0392b; }
   .empty { color: #778; font-size: 13px; margin-bottom: 8px; }
+  .office { margin-top: 20px; background: #fff; border: 1px solid #d8dee4; border-radius: 8px;
+            padding: 14px 16px; font-size: 13px; line-height: 1.5; color: #1a2b3c; }
+  .office h2 { font-size: 15px; margin: 0 0 6px; }
+  .office ul { margin: 6px 0 10px 18px; padding: 0; }
+  .office li { margin-bottom: 4px; }
+  .office code { user-select: all; }
+  .office button { padding: 9px 14px; border: 0; border-radius: 6px; background: #2f6fed; color: #fff;
+                   font-size: 14px; font-weight: 600; cursor: pointer; }
+  .office button.alt { background: #e8ecf1; color: #1a2b3c; border: 1px solid #c6ccd4; }
+  .office button:disabled { opacity: .6; cursor: default; }
+  .office button:focus-visible { outline: 2px solid #a37a29; outline-offset: 2px; }
+  .office button.link { background: none; border: 0; padding: 0; color: #2f6fed; text-decoration: underline; cursor: pointer; font: inherit; border-radius: 0; }
+  .office [hidden] { display: none !important; }
   #unlock { margin-top: 16px; background: #fff; border: 1px solid #d8dee4; border-radius: 8px; padding: 16px; }
   #unlock h2 { font-size: 15px; margin: 0 0 4px; color: #1a2b3c; }
   #unlock p { font-size: 12px; color: #556; margin: 0 0 10px; line-height: 1.5; }
@@ -1114,6 +1127,34 @@ PICKER_HTML = """<!DOCTYPE html>
   <h1>@PRODUCT_NAME@</h1>
   <div class="sub">Choose a company to open, create a new one, or open a backup.</div>
   <div id="list"></div>
+  <!-- A first run with no company yet (#1961): "several people" is
+       answered here by Serve this office from this computer, through the
+       launcher's own office_serving_state / serve_office /
+       open_served_office. Every sentence shown is theirs. -->
+  <section class="office" id="office" hidden aria-labelledby="office-h">
+    <h2 id="office-h">Will several people work in these books?</h2>
+    <div>One computer can serve the books to the whole office: everyone else opens @PRODUCT_NAME@ in a browser, with a sign-in and a role of their own. Just you on this computer? Create your company below.</div>
+    <div id="office-refusal" hidden style="margin-top:8px;"><span id="office-refusal-text"></span>
+      <button type="button" class="link" id="office-guide">The Server Edition guide</button> has the steps.</div>
+    <div id="office-ask" hidden style="margin-top:10px;">
+      <button type="button" id="office-btn">Serve this office from this computer&hellip;</button>
+    </div>
+    <div id="office-sure" hidden style="margin-top:10px;">
+      <div>Here is what happens:</div>
+      <ul id="office-what"></ul>
+      <div id="office-warning" hidden style="margin-bottom:8px;"><strong id="office-warning-text"></strong></div>
+      <button type="button" class="alt" id="office-no">Cancel</button>
+      <button type="button" id="office-yes">Serve this office</button>
+    </div>
+    <div id="office-said" role="status" aria-live="polite" style="margin-top:8px;"></div>
+    <div id="office-done" hidden>
+      <div>Give the office this address; they open it in a browser:</div>
+      <ul id="office-addresses"></ul>
+      <div>On this computer, @PRODUCT_NAME@ is now in your browser at <code id="office-local"></code>. This window closes.</div>
+      <ul id="office-notes"></ul>
+      <button type="button" id="office-open" style="margin-top:8px;">Open @PRODUCT_NAME@ in my browser</button>
+    </div>
+  </section>
   <div class="newco">
     <input id="newname" placeholder="New company name (e.g. Acme Consulting)">
     <label for="newtype">Company Type</label>
@@ -1260,8 +1301,10 @@ async function refresh() {
   const list = document.getElementById('list');
   if (!info.companies.length) {
     list.innerHTML = '<div class="empty">No companies yet — create your first one below.</div>';
+    showOffice();
     return;
   }
+  document.getElementById('office').hidden = true;
   list.innerHTML = info.companies.map(function (c) {
     const last = c.file === info.last_opened ? ' <span class="open">last opened</span>' : '';
     const sample = c.sample ? ' <span class="open">sample</span>'
@@ -1308,6 +1351,91 @@ async function refresh() {
   autoOpenTried = true;
 }
 var autoOpenTried = false;
+// ----- a first run with no company: Serve this office from this computer -----
+var officeState = null;
+function officeLines(id, lines) {
+  var ul = document.getElementById(id);
+  ul.textContent = '';
+  (lines || []).forEach(function (line) {
+    var li = document.createElement('li');
+    var code = id === 'office-addresses' ? document.createElement('code') : null;
+    (code || li).textContent = line;
+    if (code) li.appendChild(code);
+    ul.appendChild(li);
+  });
+}
+function officeShow(which) {
+  ['office-refusal', 'office-ask', 'office-sure', 'office-done'].forEach(function (id) {
+    document.getElementById(id).hidden = id !== which;
+  });
+}
+async function showOffice() {
+  var box = document.getElementById('office');
+  var api = window.pywebview && window.pywebview.api;
+  if (!api || typeof api.office_serving_state !== 'function') { box.hidden = true; return; }
+  var st;
+  try { st = await api.office_serving_state(); } catch (e) { box.hidden = true; return; }
+  if (!st || st.served) { box.hidden = true; return; }
+  officeState = st;
+  document.getElementById('office-said').textContent = '';
+  // why not here (a Mac, Linux, a copy installed for one user), or that an
+  // administrator signs in first when this computer has company files
+  var refusal = st.refusal || (st.needs_sign_in ? st.sign_in_first : '');
+  if (refusal) {
+    document.getElementById('office-refusal-text').textContent = refusal;
+    officeShow('office-refusal');
+  } else {
+    officeShow('office-ask');
+  }
+  box.hidden = false;
+}
+document.getElementById('office-guide').onclick = function () {
+  var url = (officeState && officeState.guide) || '';
+  if (url) window.pywebview.api.open_external(url);
+};
+document.getElementById('office-btn').onclick = function () {
+  officeLines('office-what', officeState.what_will_happen);
+  document.getElementById('office-warning-text').textContent = officeState.warning || '';
+  document.getElementById('office-warning').hidden = !officeState.warning;
+  officeShow('office-sure');
+  document.getElementById('office-no').focus();
+};
+document.getElementById('office-no').onclick = function () {
+  officeShow('office-ask');
+  document.getElementById('office-btn').focus();
+};
+document.getElementById('office-yes').onclick = async function () {
+  var yes = document.getElementById('office-yes'), no = document.getElementById('office-no');
+  var said = document.getElementById('office-said');
+  yes.disabled = no.disabled = true;
+  setBusy(true);
+  said.textContent = 'Waiting for Windows…';
+  var result;
+  try { result = await window.pywebview.api.serve_office(''); } catch (e) { result = null; }
+  yes.disabled = no.disabled = false;
+  setBusy(false);
+  if (!result) {
+    said.textContent = '@PRODUCT_NAME@ did not get an answer. Nothing more was done.';
+    officeShow('office-ask');
+    return;
+  }
+  said.textContent = result.message || '';
+  if (result.state === 'serving') {
+    officeLines('office-addresses', result.addresses);
+    officeLines('office-notes', result.notes);
+    document.getElementById('office-local').textContent = result.local_address || '';
+    officeShow('office-done');
+    document.getElementById('office-open').focus();
+    return;
+  }
+  // declined, refused or failed: said above, and the way in is as it was
+  await showOffice();
+  said.textContent = result.message || '';
+};
+document.getElementById('office-open').onclick = async function () {
+  var out = await window.pywebview.api.open_served_office();
+  if (out && out.success === false) document.getElementById('office-said').textContent = out.error || '';
+};
 // a logo as the launcher reads it: a data: image of a logo's own types
 var LOGO_URI = new RegExp('^data:image/(png|jpeg|gif|webp|svg[+]xml);base64,[A-Za-z0-9+/=]+$');
 async function removeFromList(file, name) {

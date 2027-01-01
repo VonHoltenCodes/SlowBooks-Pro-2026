@@ -1286,11 +1286,56 @@
             ]) +
             '<p id="auth-serving-note" hidden style="' + noticeStyle() + 'margin:12px 0 0;">' +
             "Several people work in the same books when this computer serves them to the office network, " +
-            "and each of them signs in from a browser. That is turned on after setup, on the computer that holds the books: " +
-            '<a href="' + SERVING_GUIDE_URL + '" target="_blank" rel="noopener">the Server Edition guide</a> has the steps. ' +
-            "Nothing is served until you turn it on there.</p>",
+            "and each of them signs in from a browser. " +
+            '<span id="auth-serving-how">' + SERVING_AFTER_SETUP + "</span> " +
+            '<a href="' + SERVING_GUIDE_URL + '" target="_blank" rel="noopener">The Server Edition guide</a> has the steps. ' +
+            "Nothing is served until you say so there.</p>",
             "Continue"
         );
+    }
+
+    // "Several people" (#1961): when setup is done, Serve this office from
+    // this computer is offered by its own screen (serve_office.js), which
+    // explains, asks, and where this install cannot do it says why with the
+    // guide. Here, before anyone has signed in, only the launcher can say
+    // what this computer can do; its refusal is shown as it is.
+    const SERVING_AFTER_SETUP =
+        "When setup is done, SlowBooks Pro shows how this office is served from this computer and asks before it does anything.";
+    const SERVE_AFTER_KEY = "slowbooks-serve-after-setup";
+
+    function wantServingAfterSetup(wanted) {
+        try {
+            if (wanted) sessionStorage.setItem(SERVE_AFTER_KEY, "1");
+            else sessionStorage.removeItem(SERVE_AFTER_KEY);
+        } catch (e) { /* the section under Settings is there either way */ }
+    }
+
+    // Once someone is signed in after a setup that answered "Several
+    // people": the screen of Serve this office from this computer, once.
+    function serveAfterSetup() {
+        let wanted = false;
+        try {
+            wanted = sessionStorage.getItem(SERVE_AFTER_KEY) === "1";
+            sessionStorage.removeItem(SERVE_AFTER_KEY);
+        } catch (e) { return; }
+        if (!wanted) return;
+        // after the app has drawn its first page, which closes any dialog
+        setTimeout(function () {
+            if (window.ServeOffice && typeof window.ServeOffice.start === "function") window.ServeOffice.start();
+        }, 1500);
+    }
+
+    // What the launcher says of this computer, for the note: its refusal
+    // (a Mac, Linux, a copy installed for one user), or nothing to add.
+    async function servingRefusalHere() {
+        const api = await bridgeFor("office_serving_state");
+        if (!api) return "";
+        try {
+            const here = await api.office_serving_state();
+            return (here && typeof here.refusal === "string" && here.refusal) || "";
+        } catch (e) {
+            return "";
+        }
     }
 
     function firmProfileHTML() {
@@ -1360,15 +1405,26 @@
         const several = overlay.querySelector("#auth-people-several");
         const me = overlay.querySelector("#auth-people-me");
         const many = overlay.querySelector("#auth-clients-many");
+        const how = overlay.querySelector("#auth-serving-how");
+        let refusal = "";
         const sync = function () { note.hidden = !several.checked; };
         several.addEventListener("change", sync);
         me.addEventListener("change", sync);
+        servingRefusalHere().then(function (said) {
+            // this computer cannot serve the office: said now, in the
+            // launcher's own words, and nothing is offered after setup
+            refusal = said;
+            if (said && how.isConnected) how.textContent = said;
+        });
         overlay.querySelector("#auth-clients-one").focus();
         overlay.querySelector("#auth-form").addEventListener("submit", function (e) {
             e.preventDefault();
-            if (many.checked) renderFirmProfile(onSuccess);
+            wantServingAfterSetup(several.checked && !refusal);
+            // where setup ends without loading the page again
+            const done = onSuccess ? function () { onSuccess(); serveAfterSetup(); } : onSuccess;
+            if (many.checked) renderFirmProfile(done);
             // one business: the setup it always was
-            else renderView("setup", onSuccess);
+            else renderView("setup", done);
         });
     }
 
@@ -1693,7 +1749,11 @@
                     hasData: status.has_data === true,
                 };
                 const ssoSentence = takeSsoSentence();
-                if (status.authenticated) return false;
+                if (status.authenticated) {
+                    // a setup that answered "Several people" just ended
+                    serveAfterSetup();
+                    return false;
+                }
                 firm = status.firm && typeof status.firm === "object" && status.firm.sign_in === true ? status.firm : null;
                 if (firm) {
                     // an install with a firm profile (#1961): who you are
