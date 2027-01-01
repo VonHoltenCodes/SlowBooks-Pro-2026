@@ -141,6 +141,14 @@ _FIRM_ROUTES = {
         "PUT",
         "/api/auth/firm/staff/{username}/companies/{file}",
     ): "a signed-in firm administrator",
+    # an install that already has companies (stage 2)
+    ("GET", "/api/auth/firm/convert"): "an administrator signed in to a company",
+    ("POST", "/api/auth/firm/convert"): "an administrator signed in to a company",
+    ("POST", "/api/auth/firm/companies/survey"): "a signed-in firm administrator",
+    ("POST", "/api/auth/firm/companies/prove"): "a signed-in firm administrator",
+    ("POST", "/api/auth/firm/companies/bring-in"): "a signed-in firm administrator",
+    ("GET", "/api/auth/firm/remove"): "a signed-in firm administrator",
+    ("POST", "/api/auth/firm/remove"): "a signed-in firm administrator",
 }
 _FIRM_FIRST_RUN = {("GET", "/api/auth/firm/offer"), ("POST", "/api/auth/firm/setup")}
 
@@ -170,6 +178,17 @@ def _firm_body(path: str) -> dict:
         return {"username": "lee", "role": "readonly"}
     if path.endswith("/companies"):
         return {"action": "look"}
+    if path.endswith("/firm/convert"):
+        return {
+            "firm_name": "A Firm",
+            "username": "morgan",
+            "password": word,
+            "current_password": word,
+        }
+    if path.endswith("/companies/prove"):
+        return {"username": "admin", "password": word}
+    if path.endswith("/companies/bring-in"):
+        return {"proof": "no-such-run", "companies": {}}
     return {}
 
 
@@ -184,6 +203,9 @@ def test_firm_route_contract_without_a_firm_profile(unauthed_client, method, pat
         assert (resp.status_code, resp.json()["offered"]) == (200, False)
     elif (method, path) == ("POST", "/api/auth/firm/setup"):
         assert resp.status_code == 409, resp.text
+    elif path == "/api/auth/firm/convert":
+        # where a firm profile is set up from: nobody is signed in
+        assert resp.status_code == 401, resp.text
     else:
         assert (resp.status_code, resp.json()) == (
             404,

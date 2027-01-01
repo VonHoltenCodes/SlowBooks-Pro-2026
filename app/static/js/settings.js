@@ -2051,6 +2051,20 @@ const SettingsPage = {
                     ${FirmStaff.formHtml()}
                 </div>
 
+                <!-- A firm profile on an install that already has companies (#1961):
+                     setting one up, and the firm's page once there is one. Shown by
+                     FirmPage.renderSettings. -->
+                <div class="settings-section" data-group="security" id="settings-firm-profile" data-admin hidden role="group" aria-labelledby="settings-h-firm-profile">
+                    <div class="settings-h-row"><h3 id="settings-h-firm-profile">Firm profile</h3>${hintList('Firm profile', [
+                        { id: 'settings-firm-profile-help', text: `For a bookkeeping or accounting firm that keeps books for many clients on this install.
+                        Setting a firm profile up changes the sign-in page for everyone at once: it asks for a firm username and password and names
+                        no company. No company is changed by it. Each company gets a sign-in address of its own, and stays out of the firm, with its
+                        own users and passwords, until one of its own administrators brings it in. Remove the firm profile puts every company back
+                        on its own sign-in.` },
+                    ])}</div>
+                    <div id="firm-profile-panel" aria-describedby="settings-firm-profile-help"></div>
+                </div>
+
                 <div class="settings-section" data-group="security" id="settings-api-tokens" data-admin hidden role="group" aria-labelledby="settings-h-api-tokens-agents-integrations">
                     <div class="settings-h-row"><h3 id="settings-h-api-tokens-agents-integrations">API Tokens &mdash; agents &amp; integrations</h3>${hintList('API Tokens — agents & integrations', [
                         { id: 'settings-api-tokens-help', text: `Scoped credentials for non-humans: AI agents, the receipt
@@ -2744,6 +2758,9 @@ const SettingsPage = {
             // a company of a firm profile (#1961): its firm staff, its own
             // sign-in address, and the Firm Staff section (firm_staff.js)
             if (typeof FirmStaff !== 'undefined') FirmStaff.show(status);
+            if (typeof FirmPage !== 'undefined' && await FirmPage.renderSettings($('#firm-profile-panel'), status)) {
+                SettingsPage._showSection($('#settings-firm-profile'), true);
+            }
         } catch (e) { /* non-admin or pre-upgrade server: section stays hidden */ }
     },
 

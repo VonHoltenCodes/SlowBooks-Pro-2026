@@ -1118,7 +1118,19 @@
             '<button type="button" id="auth-forgot" aria-expanded="false" aria-controls="auth-forgot-panel" style="' +
             linkButtonStyle() + '">Forgot your password?</button></div>' +
             '<div id="auth-forgot-panel" hidden style="' + noticeStyle() + 'margin-top:10px;">' +
-            "Ask a firm administrator to reset it under Firm Staff.</div>"
+            "Ask a firm administrator to reset it under Firm Staff.</div>" +
+            // a company's own users land here too: say where they sign in
+            '<div style="margin-top:8px;text-align:center;">' +
+            '<button type="button" id="auth-own-company" aria-expanded="false" aria-controls="auth-own-company-panel" style="' +
+            linkButtonStyle() + '">Not one of the firm\u2019s staff?</button></div>' +
+            '<div id="auth-own-company-panel" hidden style="' + noticeStyle() + 'margin-top:10px;">' +
+            "This sign-in is for the firm\u2019s staff. Your company has a sign-in address of its own: " +
+            "use the link you were given, or ask the firm for your company\u2019s address." +
+            (firm && firm.own_sign_in === true
+                ? ' On this computer: <button type="button" id="auth-own-here" style="' + linkButtonStyle() +
+                  '">Sign in to this company with its own sign-in</button>'
+                : "") +
+            "</div>"
         );
     }
 
@@ -1467,7 +1479,8 @@
         const signedIn = firm.signed_in === true;
         let view = "who";
         if (signedIn) view = firm.must_change_password ? "password" : "companies";
-        else if (code) view = "company";
+        // "own": the desktop window's one company, which needs no code
+        else if (code || asked === "own") view = "company";
         else if (asked === "change") view = "change";
         const html = view === "who" ? firmSignInHTML()
             : view === "company" ? companySignInHTML()
@@ -1496,6 +1509,14 @@
                 panel.hidden = !panel.hidden;
                 forgotLink.setAttribute("aria-expanded", panel.hidden ? "false" : "true");
             });
+            const ownLink = overlay.querySelector("#auth-own-company");
+            const ownPanel = overlay.querySelector("#auth-own-company-panel");
+            ownLink.addEventListener("click", function () {
+                ownPanel.hidden = !ownPanel.hidden;
+                ownLink.setAttribute("aria-expanded", ownPanel.hidden ? "false" : "true");
+            });
+            const ownHere = overlay.querySelector("#auth-own-here");
+            if (ownHere) ownHere.addEventListener("click", function () { renderFirm(onSuccess, "own"); });
         } else if (view === "change") {
             firmLinkRow(overlay, ['<button type="button" id="auth-firm-back" style="' + linkButtonStyle() + '">Back to sign in</button>']);
             overlay.querySelector("#auth-firm-back").addEventListener("click", function () {
@@ -1506,8 +1527,22 @@
         } else if (view === "company") {
             firmLinkRow(overlay, ['<a id="auth-firm-staff" href="/" style="' + linkButtonStyle() + '">Firm staff sign in here</a>']);
         } else {
-            firmLinkRow(overlay, [signOut]);
+            // a firm administrator reaches Firm Staff and the firm's
+            // companies from here, with no company open
+            const firmPage = view === "companies" && firm.admin === true && window.FirmPage;
+            firmLinkRow(overlay, (firmPage
+                ? ['<button type="button" id="auth-firm-page" style="' + linkButtonStyle() + '">Firm staff and companies</button>']
+                : []).concat([signOut]));
             wireFirmSignOut(overlay, onSuccess);
+            if (firmPage) {
+                const openFirmPage = function () {
+                    removeOverlay();
+                    window.FirmPage.open({ onClose: function () { promptAuth(onSuccess); } });
+                };
+                overlay.querySelector("#auth-firm-page").addEventListener("click", openFirmPage);
+                // straight there after a firm profile was just set up
+                if (window.FirmPage.wantedAfterReload()) { openFirmPage(); return; }
+            }
         }
         const first = overlay.querySelector("#auth-username, #auth-new-password, #auth-company, #auth-firm-sign-out");
         if (first) first.focus();
@@ -1525,7 +1560,7 @@
                 };
                 if (view === "company") {
                     url = FIRM_COMPANY_LOGIN_URL;
-                    body.link = code;
+                    if (code) body.link = code;
                 }
             } else if (view === "password" || view === "change") {
                 const pw = overlay.querySelector("#auth-new-password").value;

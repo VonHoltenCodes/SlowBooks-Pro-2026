@@ -292,10 +292,27 @@ def _sentence(exc: Exception) -> str:
     return "That change could not be made."
 
 
+def own_sign_in_here(request: Request) -> str | None:
+    """The one company open in the desktop app's own window, when its own
+    users may sign in there without an address: the window has no address
+    bar to put a company's code in. Only for a company that has a direct
+    sign-in address (taking the address away still shuts its own users
+    out), and never on a server serving several companies."""
+    from app.routes.auth import _desktop_window
+
+    if served_companies.enabled() or not _desktop_window(request):
+        return None
+    started = served_companies.started_file()
+    if not started or firm_store.link_for(started) is None:
+        return None
+    return started
+
+
 class CompanyLogin(StrictModel):
     # the company's direct sign-in code, from the address its own users
-    # were given
-    link: str = Field(..., min_length=1, max_length=100)
+    # were given. Left out only in the desktop app's own window, which has
+    # no address to type one in and has one company open.
+    link: Optional[str] = Field(None, min_length=1, max_length=100)
     username: str = Field(..., min_length=1, max_length=100)
     password: str = Field(..., min_length=1, max_length=512)
 
@@ -323,7 +340,10 @@ def company_login(request: Request, payload: CompanyLogin):
     _firm_or_404()
     _no_token(request)
     dummy = firm_store.dummy_hash()
-    target = firm_store.company_for_link(payload.link)
+    if payload.link is None:
+        target = own_sign_in_here(request)
+    else:
+        target = firm_store.company_for_link(payload.link)
     session = request.session
     signed_in = False
     checked = False
@@ -761,6 +781,9 @@ def status_before_a_company(request: Request, unavailable: str | None = None) ->
     }
     username = firm_users.identity(request.session)
     if username is None:
+        if own_sign_in_here(request):
+            # the window's one company has a sign-in of its own
+            firm["own_sign_in"] = True
         return out
     record = firm_store.person(username) or {}
     must_change = bool(request.session.get(firm_users.SESSION_MUST_CHANGE_KEY))
@@ -770,6 +793,8 @@ def status_before_a_company(request: Request, unavailable: str | None = None) ->
         display_name=record.get("display_name") or "",
         must_change_password=must_change,
         companies=[] if must_change else firm_users.granted_companies(username),
+        # Firm Staff, and the firm's companies, from the list of companies
+        admin=not must_change and firm_store.is_admin(username),
     )
     if not must_change and _first_company_waits(username):
         # a new firm profile: its first company is still to be set up

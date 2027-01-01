@@ -474,6 +474,16 @@ def progress(run_id: str, actor: str) -> dict | None:
     return out
 
 
+def leave_run(run_id: str) -> dict | None:
+    """The run that removes the firm profile, by its id alone."""
+    with _runs_lock:
+        run = _runs.get(run_id)
+        if run is None or run["kind"] != "leave":
+            return None
+        actor = run["actor"]
+    return progress(run_id, actor)
+
+
 def kept(run_id: str, actor: str) -> dict | None:
     """The run itself, with whatever its steps kept aside for a later step
     (never sent to a page)."""

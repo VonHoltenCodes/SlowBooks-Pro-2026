@@ -14,7 +14,7 @@ import app.database as db_module
 from app.database import CompanySession
 from app.main import app
 from app.services import auth as auth_service
-from app.services import company_service, firm_store, served_companies
+from app.services import company_file, company_service, firm_store, served_companies
 from tests import made_up
 
 FIRM_NAME = "Lantern Hill Bookkeeping"
@@ -88,7 +88,9 @@ def host(
 
     from app.services.audit import register_audit_hooks
 
-    engine = db_module.create_engine(url)
+    # through the library the app opens company files with: two SQLite
+    # libraries on one file in one process undo each other's file locks
+    engine = company_file.create_sqlite_engine(url)
     db_module.enable_sqlite_tuning(engine)
     factory = sessionmaker(
         class_=CompanySession, autocommit=False, autoflush=False, bind=engine
@@ -114,7 +116,7 @@ def host(
 def company(install, filename):
     """A session in one of the install's company files."""
     path = install.dir / "companies" / filename
-    engine = db_module.create_engine("sqlite:///" + path.as_posix())
+    engine = company_file.create_sqlite_engine("sqlite:///" + path.as_posix())
     try:
         with sessionmaker(bind=engine)() as db:
             yield db

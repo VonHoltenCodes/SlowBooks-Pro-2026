@@ -139,6 +139,7 @@ from app.routes import auth as auth_routes
 from app.routes import oidc as oidc_routes
 from app.routes import firm as firm_routes
 from app.routes import firm_companies as firm_companies_routes
+from app.routes import firm_conversion as firm_conversion_routes
 
 # System info + update check (desktop installs)
 from app.routes import office_serving as office_serving_routes
@@ -2165,6 +2166,7 @@ app.include_router(oidc_routes.router)
 # the session itself and answers 404 on an install with no firm profile
 app.include_router(firm_routes.router)
 app.include_router(firm_companies_routes.router)
+app.include_router(firm_conversion_routes.router)
 
 # Original API routes
 app.include_router(dashboard.router)

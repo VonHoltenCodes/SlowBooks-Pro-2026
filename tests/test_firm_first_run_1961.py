@@ -109,6 +109,8 @@ def test_many_clients_makes_the_firm_and_then_the_first_company(fresh):
         "display_name": "Morgan Reyes",
         "must_change_password": False,
         "companies": [],
+        # Firm Staff is reached from the list of companies too
+        "admin": True,
         "first_company": True,
         "first_company_name": "",
     }

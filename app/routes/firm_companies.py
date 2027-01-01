@@ -21,6 +21,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import Field
 
+from app.routes import firm as firm_routes
 from app.routes.firm import _firm_admin
 from app.schemas.common import StrictModel
 from app.services import firm_companies, firm_store
@@ -79,6 +80,14 @@ def firm_run(request: Request, run_id: str):
     """A run's progress, for the firm administrator who started it: its
     state ("running" or "finished"), how many companies are done of how
     many, the counts, and each company's answer so far."""
+    # The run that removes the firm profile is read by its id alone: as it
+    # goes, the administrator who started it loses their firm sign-in, and
+    # at its end there is no firm profile. The id is random, was given to
+    # that administrator only, and tells of that run alone.
+    firm_routes._no_token(request)
+    out = firm_companies.leave_run(run_id)
+    if out is not None:
+        return out
     me = _firm_admin(request)
     out = firm_companies.progress(run_id, me)
     if out is None:
