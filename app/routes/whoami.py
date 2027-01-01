@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.routes._roles import current_role
-from app.services import served_companies
+from app.services import donor_privacy, served_companies
 from app.services.api_packs import pack
 from app.services.settings_service import get_setting_raw
 
@@ -23,7 +23,7 @@ router = APIRouter(prefix="/api/whoami", tags=["whoami"])
 @router.get("")
 def whoami(request: Request, db: Session = Depends(get_db)):
     """{"company_file", "company_name", "role", "label", "ends_with_maker",
-    "pack", "pack_title"}:
+    "pack", "pack_title", "hide_donor_identity"}:
     the company file this request works in ("" for a database that is not a
     file, as on PostgreSQL), its name, the role the request carries, the
     token's label (null for a signed-in person), and whether the token stops
@@ -41,4 +41,7 @@ def whoami(request: Request, db: Session = Depends(get_db)):
         "ends_with_maker": bool(principal and principal.get("ends_with_maker")),
         "pack": limit.key if limit else None,
         "pack_title": limit.title if limit else None,
+        # donor and customer records are refused, and names are numbered
+        # everywhere else (#1969): on a token, or on a Read-only user
+        "hide_donor_identity": donor_privacy.hidden(),
     }

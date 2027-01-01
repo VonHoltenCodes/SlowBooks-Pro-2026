@@ -514,6 +514,15 @@ def render_pdf(html_str: str) -> bytes:
 
 
 def _write_pdf(html_str: str) -> bytes:
+    # a reader donor identity is hidden from (#1969) gets the page with each
+    # donor numbered; the page is unchanged for everyone else
+    from app.services.donor_privacy import page_for_pdf
+
+    html_str = page_for_pdf(html_str)
+    return _draw_pdf(html_str)
+
+
+def _draw_pdf(html_str: str) -> bytes:
     HTML, _ = _weasyprint()
     doc = HTML(string=html_str, url_fetcher=_get_fetcher())
     try:
