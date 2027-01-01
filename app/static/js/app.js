@@ -3980,7 +3980,7 @@ const App = {
                     const main = document.getElementById('page-content');
                     if (main && main.parentElement) main.parentElement.insertBefore(banner, main);
                 }
-                if (!a.user || a.user.role === 'admin') { App.showAtCloseNotice(); App.showUpdateNotice(); }
+                if (!a.user || a.user.role === 'admin') { App.showAtCloseNotice(); App.showUpdateNotice(); App.showAutoUpdateNotice(); }
                 if (a.multi_user && a.user && a.user.role !== 'admin') {
                     // HR and payroll are admin functions; the server refuses
                     // them for other roles, so do not offer the pages.
@@ -4132,6 +4132,43 @@ const App = {
             btn.disabled = true;
             try {
                 await API.post('/backups/at-close/dismiss');
+                banner.remove();
+            } catch (err) {
+                btn.disabled = false;
+                toast(err.message, 'error');
+            }
+        });
+    },
+
+    // What the last automatic update did (#1991): the next administrator to
+    // sign in is told, with the way forward, until one of them dismisses it.
+    // The server answers the notice to an administrator only, and writes its
+    // own words and its own link (the release's notes, or the download page).
+    async showAutoUpdateNotice() {
+        if (document.getElementById('auto-update-banner')) return;
+        let st;
+        try {
+            st = await API.get('/system/auto-update');
+        } catch (e) { return; }
+        const n = st && st.notice;
+        if (!n || !n.text) return;
+        const banner = document.createElement('div');
+        banner.id = 'auto-update-banner';
+        banner.setAttribute('role', 'status');
+        banner.style.cssText = 'background:var(--primary-light); border-bottom:1px solid var(--gray-300); padding:6px 16px; font-size:12px; display:flex; gap:12px; align-items:center;';
+        const link = n.link && n.link_text
+            ? ` <a href="${escapeHtml(n.link)}" target="_blank" rel="noopener">${escapeHtml(n.link_text)}</a>.`
+            : '';
+        banner.innerHTML = `<span>${escapeHtml(n.text)}${link}</span>
+            <button type="button" class="btn btn-sm btn-secondary" id="auto-update-dismiss">Dismiss</button>`;
+        const main = document.getElementById('page-content');
+        if (!main || !main.parentElement) return;
+        main.parentElement.insertBefore(banner, main);
+        const btn = document.getElementById('auto-update-dismiss');
+        if (btn) btn.addEventListener('click', async () => {
+            btn.disabled = true;
+            try {
+                await API.post('/system/auto-update/dismiss');
                 banner.remove();
             } catch (err) {
                 btn.disabled = false;

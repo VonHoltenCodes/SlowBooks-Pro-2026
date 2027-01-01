@@ -1315,6 +1315,7 @@ NEVER_IN_A_PACK = (
     r"^/api/employees/[^/]+/(bank-accounts|documents|everify)(/|$)",
     r"^/api/employees/[^/]+/portal-(token|access)(/|$)",  # a sign-in
     r"^/api/system/app-update(/|$)",  # downloads and opens an installer
+    r"^/api/system/auto-update(/|$)",  # lets the computer update itself
     r"^/api/(tokens|users|auth|companies|company-file)(/|$)",
     r"^/api/(backups|migration|switchboard)(/|$)",
     r"^/api/reports/combined-",  # reads other company files (#1983)

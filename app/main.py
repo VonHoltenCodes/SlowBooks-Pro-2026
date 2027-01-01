@@ -204,6 +204,7 @@ from app.services.closing_date import (
     password_from_header as _closing_password_from_header,
 )
 from app.services import api_packs as _api_packs
+from app.services import quiet_meter as _quiet_meter
 from app.services.settings_service import (
     ENCRYPTED_SETTINGS_KEYS as _ENCRYPTED_SETTINGS_KEYS,
 )
@@ -1348,6 +1349,10 @@ _ADMIN_WRITE_PREFIXES = (
     # Update now (#765): downloading and opening an installer is an
     # administrator's (the route also refuses any API token).
     "/api/system/app-update",
+    # Install updates automatically (#1991): the choice is an
+    # administrator's (the route also refuses any API token). Every role
+    # reads whether it is offered.
+    "/api/system/auto-update",
 )
 # HR and payroll are admin functions, reads included: pay stubs, W-2s and
 # 941s, NACHA files, benefit elections, garnishments and onboarding
@@ -1935,6 +1940,11 @@ async def _require_session(request: Request, call_next):
             )
         request.session["last_activity"] = now
 
+    # The quiet meter (#1991): this request passed the gate, as a person or
+    # as a token. A server that updates itself overnight waits until there
+    # has been none for a while.
+    _quiet_meter.touch(request.method, path, token_principal is not None)
+
     # A person is signed in to this server's own company: the app's own run
     # of the schedules, which waits for one when the company has a password,
     # may go (2.31.1 gate W-70). A sign-in the app remembers counts as much
@@ -1986,6 +1996,18 @@ class ActingUserContextMiddleware:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
+        # The quiet meter (#1991): every request that is someone's work is
+        # counted while it is in flight. One addition here, one subtraction
+        # when it is answered.
+        if not _quiet_meter.counts(scope.get("path") or ""):
+            return await self._serve(scope, receive, send)
+        _quiet_meter.enter()
+        try:
+            return await self._serve(scope, receive, send)
+        finally:
+            _quiet_meter.leave()
+
+    async def _serve(self, scope, receive, send):
         session = scope.get("session") or {}
         acting = None
         override = None

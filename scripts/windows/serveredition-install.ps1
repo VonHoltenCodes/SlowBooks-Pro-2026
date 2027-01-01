@@ -135,6 +135,11 @@ Write-Host ">> Restricting $DataDir to SYSTEM and Administrators"
 # file and folder inherit the two entries.
 icacls $DataDir /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" /Q | Out-Null
 if ($LASTEXITCODE -ne 0) { Write-Host "icacls could not set $DataDir (exit $LASTEXITCODE)" -ForegroundColor Red; exit 1 }
+# Owned by the Administrators group, whoever ran this script: the server only
+# updates itself (Settings > Users and security > Updates, off by default) from
+# a folder that SYSTEM and Administrators alone own and can write to.
+icacls $DataDir /setowner "*S-1-5-32-544" /Q | Out-Null
+if ($LASTEXITCODE -ne 0) { Write-Host "icacls could not set the owner of $DataDir (exit $LASTEXITCODE)" -ForegroundColor Red; exit 1 }
 if (Get-ChildItem $DataDir -Force -ErrorAction SilentlyContinue | Select-Object -First 1) {
     icacls "$DataDir\*" /reset /T /C /Q | Out-Null
     if ($LASTEXITCODE -ne 0) { Write-Host "icacls could not reset the files under $DataDir (exit $LASTEXITCODE)" -ForegroundColor Red; exit 1 }

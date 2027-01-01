@@ -73,8 +73,8 @@ _NIGHT = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 # How each install that is not offered the choice is updated, in one
 # sentence (Settings shows it in place of the choice).
 HOW_LINUX = (
-    "On Linux, SlowBooks Pro is updated by installing the new package from "
-    "the download page; it does not update itself."
+    "On Linux, SlowBooks Pro is updated the way it was installed, by pulling "
+    "the new source or the new Docker image; it does not update itself."
 )
 HOW_DOCKER = (
     "A Docker install is updated by pulling the new image and starting the "
