@@ -163,3 +163,48 @@ def test_a_late_scan_is_kept_without_filling_the_next_form(browser, company):
         page.evaluate("() => closeModal()")
     finally:
         page.close()
+
+
+def test_closed_form_receipt_opens_from_corner_and_dashboard(
+    browser, company, monkeypatch
+):
+    from tests.test_company_files import _scan
+    from tests.splash import NO_SPLASH
+
+    page, handled = _open(browser, company)
+    try:
+        _visit(page, handled, "#/expenses")
+        page.evaluate(NO_SPLASH)
+        page.evaluate("async () => { await ExpensesPage.showForm(); }")
+
+        key = _scan(company, monkeypatch)
+        page.evaluate(
+            """key => {
+            ScanHelper.upload = async () => ({state:'waiting', intake_id:key});
+            ScanHelper.scan(null, ExpensesPage._applyScan);
+            closeModal();
+        }""",
+            key,
+        )
+        notice = page.locator("#toast-container .toast").filter(
+            has_text="Your receipt from ACME OFFICE SUPPLY is ready"
+        )
+        notice.get_by_text("Open").click(timeout=8000)
+        page.wait_for_function(
+            "() => document.querySelector('#expense-form [name=amount]')?.value === '76.93'"
+        )
+        page.evaluate("() => closeModal()")
+        _visit(page, handled, "#/")
+        page.evaluate("""async () => {
+            const data = await API.get('/dashboard/data?ids=receipts_review');
+            document.querySelector('#page-content').innerHTML = DashboardPage.renderers.receipts_review(data.receipts_review);
+        }""")
+        row = page.locator("[data-receipt-id]")
+        assert "Ready" in row.inner_text()
+        row.get_by_text("Bill", exact=True).click()
+        page.wait_for_function(
+            "key => !!document.querySelector('#bill-form') && ScanHelper._intakeId === key",
+            arg=key,
+        )
+    finally:
+        page.close()
