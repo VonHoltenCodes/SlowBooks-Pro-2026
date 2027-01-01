@@ -916,6 +916,7 @@ const SettingsPage = {
             SettingsPage.loadApiTokens();
             SettingsPage.loadSignInPref();
             SettingsPage.loadAppUpdatePref();
+            SettingsPage.loadServeOffice();
             SettingsPage.loadOcrStatus();
             SettingsPage.loadSwitchboard();
             SettingsPage.loadBankFeeds();
@@ -1992,6 +1993,23 @@ const SettingsPage = {
 
                 ${SettingsPage._isAdmin() ? '<div class="settings-section" data-group="backups" id="settings-legacy-files" data-admin hidden></div>' : ''}
 
+                <!-- Serve this office from this computer (#1961): an administrator's,
+                     shown by loadServeOffice. On Windows the desktop app starts the
+                     Server Edition set-up itself; elsewhere the section says how an
+                     office is served there. -->
+                <div class="settings-section" data-group="security" id="settings-serve-office" data-admin hidden role="group" aria-labelledby="settings-h-serve-office">
+                    <div class="settings-h-row"><h3 id="settings-h-serve-office">Serve the office</h3>${hintList('Serve the office', [
+                        { id: 'serve-office-help', text: `One computer can serve the books to the whole office: everyone else opens SlowBooks Pro in a browser
+                                and signs in with a username and a role of their own. On Windows, <strong>Serve this office from this computer</strong> sets that up:
+                                Windows asks for permission once, this computer then runs SlowBooks Pro whenever it is on, the books are copied to a folder only
+                                its administrators can read, and the screen shows the address to give the office. It needs SlowBooks Pro installed for all users
+                                (a copy installed for you only: uninstall it, then run the installer and choose &ldquo;Install for all users&rdquo;; your books are not touched). Your own copies of the books are left where they are.` },
+                        { name: 'Stop serving the office', id: 'serve-office-stop-help', text: `Open SlowBooks Pro from the Start menu on the computer that serves and choose
+                                Stop serving the office. The books stay where the office worked in them; nothing is deleted.` },
+                    ])}</div>
+                    <div id="serve-office-panel" aria-describedby="serve-office-help"></div>
+                </div>
+
                 <div class="settings-section" data-group="security" id="settings-users" data-admin hidden role="group" aria-labelledby="settings-h-users-server-edition">
                     <div class="settings-h-row"><h3 id="settings-h-users-server-edition">Users &mdash; Server Edition</h3>${hintList('Users — Server Edition', [
                         { id: 'settings-users-help', text: `Add a second user and this deployment becomes
@@ -2732,6 +2750,16 @@ const SettingsPage = {
         try {
             const sys = await API.get('/system');
             if (sys && sys.in_app_update_offered) SettingsPage._showSection(section, true);
+        } catch (e) { /* stays hidden */ }
+    },
+
+    // Serve this office from this computer (#1961): what this install can
+    // do, in the section's own panel (serve_office.js); an administrator's.
+    async loadServeOffice() {
+        const section = $('#settings-serve-office');
+        if (!section || !SettingsPage._isAdmin() || typeof ServeOffice === 'undefined') return;
+        try {
+            if (await ServeOffice.renderPanel($('#serve-office-panel'))) SettingsPage._showSection(section, true);
         } catch (e) { /* stays hidden */ }
     },
 

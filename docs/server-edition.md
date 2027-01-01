@@ -63,8 +63,92 @@ Windows. (Opening the SlowBooks Pro window while it serves is refused with
 
 This needs SlowBooks installed **for all users** (the installer's first
 page, **Install for all users**, or `/ALLUSERS`), in Program Files: the
-startup task runs as SYSTEM and is an administrator's. From an **elevated**
-PowerShell (right-click → Run as Administrator):
+startup task runs as SYSTEM and is an administrator's. A copy installed for
+one user sits in that user's own folder, which that user can write to, and
+a program there must never be run as SYSTEM. There are two ways to do it,
+and they do the same thing.
+
+### From the app: Serve this office from this computer
+
+Open the company in the desktop app on the PC that will host, signed in as
+an administrator, and go to **Settings → Users and security → Serve the
+office → Serve this office from this computer**. The dialog says what will
+happen; press **Serve this office**, and say yes when Windows asks for
+permission. Nobody opens PowerShell.
+
+SlowBooks Pro runs the install script below itself, with no window, and
+waits for it. When it is done the dialog shows **the address to give the
+office** (this PC's name and its network address, on port 3001) and one
+button, **Open SlowBooks Pro in my browser**: the desktop window closes and
+this PC uses the served copy at `http://localhost:3001` from then on, with
+the same usernames and passwords. Your own copies of the books stay where
+they were, in `%LOCALAPPDATA%\SlowBooksPro`, and are no longer the ones in
+use.
+
+What it checks before Windows is asked for anything, and says in a sentence
+when it stops:
+
+- SlowBooks Pro is the installed copy, **for all users**, under Program
+  Files. A copy installed for you only is told how to change that:
+  uninstall it in Windows' Settings (the books stay where they are), then
+  run the installer and choose **Install for all users**. The installer
+  keeps an existing copy the way it was installed, so running it over a
+  copy installed for one user does not change it. A portable copy is
+  refused.
+- The person asking is an **administrator signed in to SlowBooks Pro**, at
+  the desktop app's own window. No API token can ask, so no AI assistant
+  can, and neither can a browser, a Docker install or a PC that already
+  serves.
+- Your **Windows account is an administrator** of this PC when there are
+  books to bring along. (With a standard account Windows would ask for
+  another account's password, and the script would look for the books in
+  that account's folder and find none.)
+- No company here is encrypted under a **recovery key**: a server cannot
+  open such a file. Turn encryption off first, serve, and turn it on again
+  on the server ([company-file-encryption.md](company-file-encryption.md)).
+
+What Windows is asked to run is fixed: Windows PowerShell from the system
+folder, the script from this install's own folder, and two switches of the
+app's own (`-FromApp`, and `-KeepProcessId` with the window's process
+number, so the window stays open to say how it ended). Nothing typed,
+stored or sent to the app is part of it; the port is 3001.
+
+If Windows is not given permission, nothing is changed and the company is
+still open. If the script stops at a step, the dialog says which, the
+company that was open has been closed (open it again from the company
+list), and what the script wrote is in
+`C:\ProgramData\SlowBooksPro\serveredition-install.log`, which an
+administrator can read. The audit log has a line for the request
+(`office_serving`, SERVE), written before the books are copied, so the
+served copy carries it.
+
+**When this PC had served before** and `C:\ProgramData\SlowBooksPro\data`
+still holds books, those are the books served again, as the script has
+always done, and the dialog says so: the companies open on the desktop were
+not copied over them.
+
+**Once a PC serves**, the desktop shortcut opens a page that says so, with
+the address, **Open SlowBooks Pro in my browser** and **Stop serving the
+office**, in place of the company list (whose copies are no longer the ones
+in use).
+
+**Stop serving the office** is the undo: on the PC that serves, open
+SlowBooks Pro from the Start menu and choose it. Windows asks for
+permission once and the uninstall script below runs. Other computers can no
+longer connect and nothing starts with Windows; the books stay in
+`C:\ProgramData\SlowBooksPro\data`, and nothing is deleted. The desktop
+app then opens your own copies again, which are as they were on the day
+serving started: to carry on at this PC alone with the office's books, make
+a backup of each company in the served copy first (Settings → Backups) and
+open it from the desktop app's first screen (**Open a backup…**). In the
+served copy, Settings → Users and security → Serve the office has **Stop
+serving the office…** too: it writes the audit line (`office_serving`,
+STOP) and lists these steps, because stopping is finished where Windows can
+ask an administrator.
+
+### By hand: the script
+
+From an **elevated** PowerShell (right-click → Run as Administrator):
 
 ```powershell
 cd "C:\Program Files\SlowBooks Pro 2026"
@@ -121,6 +205,17 @@ powershell -ExecutionPolicy Bypass -File _internal\scripts\windows\serveredition
 ```
 
 Your books and keys survive uninstall — the script never deletes data.
+
+### macOS and Linux
+
+There is no script to run and nothing to serve from the Mac or Linux
+desktop app, which is for one person at one computer. An office on those
+systems is served by the Docker install
+([INSTALL.md](../INSTALL.md), Option 1; a cloud host:
+[cloud-hosting.md](cloud-hosting.md)): one computer runs it and everyone,
+that computer included, opens SlowBooks Pro in a browser. Users, roles and
+the rest of this guide apply as written. Settings → Users and security →
+Serve the office says the same there.
 
 ## Updating, stopping and starting
 
