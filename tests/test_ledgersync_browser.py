@@ -18,6 +18,8 @@ from tests.test_ledgersync import bank as bank, fake as fake  # noqa: F401
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
+THIRD = "acc_TEST_3"
+
 
 def _sync_and_redraw(page, said):
     """Sync, and wait for what follows it: the toast, and then the Banking
@@ -46,6 +48,7 @@ def test_connect_map_sync_and_disconnect_in_browser(
     fake.answers["GET", ACCOUNTS] = listed(
         account(),
         account(id=SECOND, name="Travel Card", type="credit_card", mask="0002"),
+        account(id=THIRD, name="Truck Loan", type="loan", mask="0003"),
     )
     with sync_api.sync_playwright() as p:
         try:
@@ -100,11 +103,19 @@ def test_connect_map_sync_and_disconnect_in_browser(
             choice = mapping.locator("option", has_text="(Prairie)")
             mapping.select_option(label=choice.inner_text().strip())
             page.get_by_text("Mapping saved", exact=True).wait_for()
-            # the card the bank also shared is listed, and cannot be chosen
+            # the card the bank also shared is offered the chart's credit
+            # card account and no bank account (#1989); nothing is chosen
             card = page.locator(f'tr[data-ledgersync-account="{SECOND}"]')
             assert "Travel Card" in card.inner_text()
-            assert "Not imported in this version" in card.inner_text()
-            assert card.get_by_role("combobox").count() == 0
+            box = card.get_by_role("combobox", name="Import Travel Card into")
+            assert box.input_value() == ""
+            assert box.locator("option", has_text="Credit Card").count() == 1
+            assert box.locator("option", has_text="Prairie").count() == 0
+            # the loan is listed, and cannot be chosen
+            loan = page.locator(f'tr[data-ledgersync-account="{THIRD}"]')
+            assert "Truck Loan" in loan.inner_text()
+            assert "Not imported in this version" in loan.inner_text()
+            assert loan.get_by_role("combobox").count() == 0
             assert "Example Company" in page.locator("#bank-feed-setup").inner_text()
             page.screenshot(
                 path=str(tmp_path / f"ledgersync-connected-{theme}.png"),
@@ -126,8 +137,15 @@ def test_connect_map_sync_and_disconnect_in_browser(
             # every sync after is Banking's
             _sync_and_redraw(page, "LedgerSync: 0 new, 1 already imported, 0 matched")
             assert db_session.query(BankTransaction).count() == 1
-            # only what imports is on Banking's card
-            assert page.locator("#ledgersync-balances tbody tr").count() == 1
+            # only what imports is on Banking's card: the checking account
+            # and the card, which reads "Not imported" until it is chosen
+            assert page.locator("#ledgersync-balances tbody tr").count() == 2
+            assert (
+                page.locator(
+                    f'#ledgersync-balances tr[data-ledgersync-account="{THIRD}"]'
+                ).count()
+                == 0
+            )
             page.screenshot(
                 path=str(tmp_path / f"ledgersync-banking-{theme}.png"), full_page=True
             )

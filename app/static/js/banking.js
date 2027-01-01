@@ -125,7 +125,7 @@ const BankingPage = {
     // whether it takes credit cards, and how its mapping is saved.
     _FEEDS: {
         ledgersync: {
-            cls: 'ledgersync-map', attr: 'data-ledgersync-id', key: 'ledgersyncId', cards: false,
+            cls: 'ledgersync-map', attr: 'data-ledgersync-id', key: 'ledgersyncId', cards: true,
             save: ({ mapping, ledger_mapping }) => API.post('/ledgersync/map', { mapping, ledger_mapping }),
         },
         // which bank account a LedgerSync statements-and-images account
@@ -524,6 +524,19 @@ const BankingPage = {
             + (after ? `<div class="form-hint">Imports what is dated after ${escapeHtml(formatDate(after))}: its bank account already holds
                 LedgerSync transactions up to then, from an account LedgerSync has since replaced.</div>` : '');
     },
+    // The kind of account in the books a LedgerSync account imports into:
+    // LedgerSync says what each one is, so a credit card is offered the
+    // credit-card accounts and a checking or savings account the bank
+    // accounts, and the server refuses the other.
+    _ledgersyncKinds(a) { return a.type === 'credit_card' ? ['credit_card'] : ['bank']; },
+    // A card's balance as LedgerSync sends it (negative is money owed, as a
+    // SimpleFIN card's is shown), with a word that says which it is.
+    _ledgersyncBalance(a) {
+        if (!a.balance || a.gone) return '—';
+        const owed = a.type !== 'credit_card' || !Number(a.balance) ? ''
+            : `<div style="font-size:10px; color:var(--gray-400);">${Number(a.balance) < 0 ? 'owed on the card' : 'overpaid, in your favor'}</div>`;
+        return `${escapeHtml(a.balance)} USD${owed}`;
+    },
     _ledgersyncType(a) {
         return (BankingPage._LEDGERSYNC_TYPES[a.type] || 'Other') + (a.currency === 'USD' ? '' : ` (${escapeHtml(a.currency)})`);
     },
@@ -632,11 +645,11 @@ const BankingPage = {
         const linked = feed.document_map || {};
         const tableRows = feed.accounts.filter(a => a.importable || feed.account_map[a.id] || linked[a.id]).map(a => `<tr data-ledgersync-account="${escapeHtml(a.id)}">
             <td>${BankingPage._ledgersyncName(a, feed)}</td>
-            <td class="amount">${a.balance && !a.gone ? escapeHtml(a.balance) + ' USD' : '—'}</td>
+            <td class="amount">${BankingPage._ledgersyncBalance(a)}</td>
             <td>${a.documents ? BankingPage._documentsCell(a, feed, rows, feeds, a.name, true)
-                : BankingPage._importCell('ledgersync', a.id, a.name, rows, feeds, feed.account_map[a.id], ['bank'], true)}</td></tr>`).join('');
+                : BankingPage._importCell('ledgersync', a.id, a.name, rows, feeds, feed.account_map[a.id], BankingPage._ledgersyncKinds(a), true)}</td></tr>`).join('');
         return `<div class="card" id="bank-feed-ledgersync" style="margin-top:16px;"><div class="card-header">Bank Feed (LedgerSync) ${hintList('Bank Feed (LedgerSync)', [
-            { text: `A sync brings posted deposits and withdrawals into <em>To review</em>.
+            { text: `A sync brings posted deposits and withdrawals, and a credit card's posted charges, payments and refunds, into <em>To review</em>.
             Match them to payments already recorded, or review and add them to your books.
             Syncing does not mark invoices paid.` },
             { name: 'Statements and check images', text: `After the transactions, a sync brings the bank's statements and its images of checks and deposits
@@ -715,14 +728,14 @@ const BankingPage = {
             const cell = (a) => a.documents && (!a.gone || (feed.document_map || {})[a.id])
                 ? BankingPage._documentsCell(a, feed, rows, feeds, BankingPage._rowSaid(a, withDocuments))
                 : a.importable || feed.account_map[a.id]
-                    ? BankingPage._importCell('ledgersync', a.id, a.name, rows, feeds, feed.account_map[a.id], ['bank'], false, BankingPage._rowSaid(a, offered))
+                    ? BankingPage._importCell('ledgersync', a.id, a.name, rows, feeds, feed.account_map[a.id], BankingPage._ledgersyncKinds(a), false, BankingPage._rowSaid(a, offered))
                     : '<span class="feed-imports-into">Not imported in this version</span>';
             const tableRows = feed.accounts.map(a => `<tr data-ledgersync-account="${escapeHtml(a.id)}">
                 ${td(a)}${BankingPage._ledgersyncName(a, feed)}</td>
                 ${td(a)}${BankingPage._ledgersyncType(a)}${a.documents ? '<div style="font-size:10px;">Statements and check images</div>' : ''}</td>
                 ${a.documents ? '<td>' : td(a)}${cell(a)}</td></tr>`).join('');
             body = `<p class="form-hint hidden" data-admin-note>${BankingPage._onlyAdminMaps(feed.account_map)}</p>
-                <p style="font-size:12px; margin-bottom:8px;">Connected${feed.client_name ? ` as <strong>${escapeHtml(feed.client_name)}</strong>` : ''}. Choose which bank account each LedgerSync account imports into;
+                <p style="font-size:12px; margin-bottom:8px;">Connected${feed.client_name ? ` as <strong>${escapeHtml(feed.client_name)}</strong>` : ''}. Choose which bank account each LedgerSync account imports into, and which credit-card account each credit card;
                     a choice is saved as you make it. Nothing comes in until you sync: below, or any time from <a href="#/banking">Bank Accounts</a>.</p>
                 ${BankingPage._ledgersyncNotices(feed)}
                 <div class="table-container"><table id="ledgersync-accounts">
@@ -737,13 +750,15 @@ const BankingPage = {
         }
         // one logo for both themes: its dark letters need a light ground
         return `<div class="card" style="margin-top:16px;"><div class="card-header">Bank Feed (LedgerSync) ${hintList('Bank Feed (LedgerSync)', feed.connected ? [
-            { text: `US dollar checking and savings accounts import, each into the bank account chosen for it. Use one feed source per bank account
-            to avoid duplicates from other imports. Disconnecting keeps the transactions already imported.` },
+            { text: `US dollar checking, savings and credit card accounts import: a checking or savings account into the bank account chosen for it,
+            a credit card into the credit-card account chosen for it. Loans and investment accounts are listed and not imported.
+            Use one feed source per account to avoid duplicates from other imports. Disconnecting keeps the transactions already imported.` },
             { name: 'Statements and check images', text: `A bank can be shared a second time at LedgerSync for its statements and its images of checks and deposits.
             Such an account brings no transactions: choose the bank account its files are for. They are kept in your company file, encrypted, and opened from
             the bank account's register by people signed in to SlowBooks Pro. An API token and the AI assistant cannot read them.
+            A credit card needs no second sharing: the statements LedgerSync has for it come with its transactions and are opened from the card's register.
             Disconnecting keeps the files already brought in.` },
-            { name: 'Import transactions posted since', id: 'ledgersync-since-help', text: `A sync brings posted deposits and withdrawals into each bank account's
+            { name: 'Import transactions posted since', id: 'ledgersync-since-help', text: `A sync brings posted deposits and withdrawals, and a credit card's posted charges, payments and refunds, into each account's
             <em>To review</em> list on Bank Accounts; nothing is added to your books until you review a line. The first sync keeps what is dated on or after this date:
             choose an earlier one to bring in more history. A later sync brings what is new and skips what is already imported.` },
         ] : [
@@ -920,13 +935,13 @@ const BankingPage = {
             return `<span class="feed-imports-into">${shown}</span>`;
         }
         const opts = BankingPage._importOptions(rows, feeds, mapped, kinds);
-        const data = `data-source="${source}" data-row="${escapeHtml(rowId)}" data-row-name="${escapeHtml(rowName)}"`;
+        const data = `data-source="${source}" data-row="${escapeHtml(rowId)}" data-row-name="${escapeHtml(rowName)}" data-kinds="${kinds.join(',')}"`;
         const useOwn = `<button type="button" class="btn btn-secondary btn-sm" data-admin ${data}
             onclick="BankingPage.showUseOwnAccount(this)">Use an account I already have…</button>`;
         const { cls, attr } = BankingPage._FEEDS[source];
         const attrs = `class="${cls}" ${attr}="${escapeHtml(rowId)}"`;
         if (!/<option value="(acct|feed):/.test(opts)) {
-            const what = kinds.includes('credit_card') ? 'a bank or credit-card account' : 'a bank account';
+            const what = !kinds.includes('credit_card') ? 'a bank account' : kinds.includes('bank') ? 'a bank or credit-card account' : 'a credit-card account';
             return `<p class="feed-no-bank" style="margin:0 0 6px;">No account in your chart is marked as ${what} yet.</p>
                 <div class="btn-group">
                     <button type="button" class="btn btn-primary btn-sm" data-admin ${data}
@@ -970,8 +985,16 @@ const BankingPage = {
     // + New bank account from a feed row: the usual dialog, and the account
     // it makes is where that row imports when the dialog is done.
     newAccountForFeed(btn) {
-        const { source, row, rowName } = btn.dataset;
-        BankingPage.showAccountForm(null, { source, row, rowName });
+        const { source, row, rowName, kinds } = btn.dataset;
+        BankingPage.showAccountForm(null, { source, row, rowName, kinds });
+    },
+
+    // The kinds of account a feed row imports into: the row's own when it
+    // says (a LedgerSync row is a bank account or a credit card, never
+    // either), or else what its feed takes.
+    _rowKinds(source, kinds) {
+        if (kinds) return kinds.split(',');
+        return BankingPage._FEEDS[source].cards ? ['bank', 'credit_card'] : ['bank'];
     },
 
     // "Use an account I already have…" (#718): the chart's asset accounts
@@ -981,18 +1004,19 @@ const BankingPage = {
     // the row is mapped to it through the feed's map route.
     async showUseOwnAccount(btn) {
         const { source, row, rowName } = btn.dataset;
-        const { cards } = BankingPage._FEEDS[source];
+        const kinds = BankingPage._rowKinds(source, btn.dataset.kinds);
+        const cards = kinds.includes('credit_card'), banks = kinds.includes('bank');
         let accounts;
         try { accounts = await API.get('/accounts?active_only=true'); }
         catch (err) { toast(err.message, 'error'); return; }
         const fits = (a) => !a.bank_kind && !a.is_control && a.is_active !== false && (
-            (a.account_type === 'asset' && a.detail_type !== 'accounts_receivable') ||
+            (banks && a.account_type === 'asset' && a.detail_type !== 'accounts_receivable') ||
             (cards && a.account_type === 'liability' && a.detail_type !== 'accounts_payable'));
         const choices = accounts.filter(fits);
         BankingPage._ownChoices = choices;
         if (!choices.length) {
             openModal('Use an account I already have', `
-                <p>Your chart has no ${cards ? 'asset or liability' : 'asset'} account that could become ${cards ? 'a bank or credit-card' : 'a bank'} account.
+                <p>Your chart has no ${!cards ? 'asset' : banks ? 'asset or liability' : 'liability'} account that could become ${!cards ? 'a bank' : banks ? 'a bank or credit-card' : 'a credit-card'} account.
                     Use <strong>+ New bank account</strong> instead.</p>
                 <div class="form-actions"><button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`);
             return;
@@ -1004,11 +1028,11 @@ const BankingPage = {
         };
         openModal('Use an account I already have', `
             <form onsubmit="BankingPage.useOwnAccount(event)" data-source="${escapeHtml(source)}" data-row="${escapeHtml(row)}" data-row-name="${escapeHtml(rowName)}">
-                <div class="form-group"><label for="own-account">Account ${hint(`Choose the account in your chart that ${escapeHtml(rowName)} is. It becomes ${cards ? 'a bank account (or a credit-card account, for a liability)' : 'a bank account'}
+                <div class="form-group"><label for="own-account">Account ${hint(`Choose the account in your chart that ${escapeHtml(rowName)} is. It becomes ${!cards ? 'a bank account' : banks ? 'a bank account (or a credit-card account, for a liability)' : 'a credit-card account'}
                     with a register, and this feed imports into it.`, 'Account')}</label>
                     <select id="own-account" name="account_id" required>
-                        ${group(cards ? 'Asset accounts: become bank accounts' : 'Asset accounts', 'asset')}
-                        ${cards ? group('Liability accounts: become credit-card accounts', 'liability') : ''}
+                        ${banks ? group(cards ? 'Asset accounts: become bank accounts' : 'Asset accounts', 'asset') : ''}
+                        ${cards ? group(banks ? 'Liability accounts: become credit-card accounts' : 'Liability accounts', 'liability') : ''}
                     </select></div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
@@ -1404,9 +1428,10 @@ const BankingPage = {
             API.get('/banking/accounts'),
         ]);
         const taken = new Set(feeds.map(f => f.account_id));
-        // LedgerSync and Mercury feed bank accounts only
-        const bankOnly = !!feedRow && !BankingPage._FEEDS[feedRow.source].cards;
-        const free = bankAccts.filter(a => !taken.has(a.id) && (!bankOnly || a.bank_kind === 'bank'));
+        // Mercury feeds bank accounts only; a LedgerSync row says which of
+        // the two it is
+        const rowKinds = feedRow ? BankingPage._rowKinds(feedRow.source, feedRow.kinds) : ['bank', 'credit_card'];
+        const free = bankAccts.filter(a => !taken.has(a.id) && rowKinds.includes(a.bank_kind));
         BankingPage._accountFormChoices = free;
         const opts = free.map(a => `<option value="${a.id}">${accountLabel(a)} (${BankingPage._kindLabel(a.bank_kind)})</option>`).join('');
         openModal('New Bank Account', `
@@ -1422,7 +1447,7 @@ const BankingPage = {
                             <div class="form-group"><label>Account name</label><input name="new_name"></div>
                             <div class="form-group"><label>Account number</label><input name="new_number" placeholder="e.g. 1020"></div>
                             <div class="form-group"><label>Kind</label>
-                                <select name="new_kind"><option value="bank">Bank (asset)</option>${bankOnly ? '' : '<option value="credit_card">Credit card (liability)</option>'}</select></div>
+                                <select name="new_kind">${rowKinds.includes('bank') ? '<option value="bank">Bank (asset)</option>' : ''}${rowKinds.includes('credit_card') ? '<option value="credit_card">Credit card (liability)</option>' : ''}</select></div>
                         </div>
                     </div>
                     <div class="form-group"><label>Feed / statement name *</label>

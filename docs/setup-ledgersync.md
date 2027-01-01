@@ -3,7 +3,8 @@
 LedgerSync ([ledgersync.com](https://ledgersync.com)) is a bank-data service:
 you connect your banks there, and it reads their accounts and transactions.
 With this feed, SlowBooks Pro brings the posted deposits and withdrawals of
-your checking and savings accounts into each bank account's **To review**
+your checking and savings accounts, and the posted charges, payments and
+refunds of your credit cards, into each account's **To review**
 list, and, where you share them at LedgerSync, the bank's statements and its
 images of checks and deposits. The connection only reads; it cannot move money.
 LedgerSync is a paid service billed by LedgerSync.
@@ -18,7 +19,9 @@ LedgerSync is a paid service billed by LedgerSync.
    paste the setup token and click **Connect LedgerSync**. SlowBooks Pro trades
    it for a read-only token of its own and forgets the setup token.
 3. Choose the bank account each LedgerSync account corresponds to under
-   **Imports into**. Each account is listed with its last four digits and, under
+   **Imports into**. A credit card is offered the chart's credit-card accounts,
+   and a checking or savings account its bank accounts: LedgerSync says which
+   each one is, so a card cannot be pointed at a bank account or the reverse. Each account is listed with its last four digits and, under
    its name, the bank it is at. Every account starts as not imported, and
    nothing comes in until you choose. A choice is saved as you make it. When the chart has no
    account marked as a bank account, the row says so and offers
@@ -46,14 +49,30 @@ the first may already have been used.
 
 ## What imports
 
-**Checking and savings accounts in US dollars.** A bank sign-in often shares more
-than that. Credit cards, loans, investment accounts and accounts in another
+**Checking, savings and credit card accounts in US dollars.** A bank sign-in
+often shares more than that. Loans, investment accounts and accounts in another
 currency are listed, grayed, as "Not imported in this version". An account
 LedgerSync holds only statements and check images for has no transactions to
 give; its files are brought instead (see
 [Statements and check images](#statements-and-check-images)).
 
-**Posted transactions.** A pending one waits until the bank posts it.
+**Credit cards.** A credit card imports into a credit-card account (a liability
+in the chart), never into a bank account. A charge or a fee comes in as a
+charge, which raises what is owed once you add it to the books; a payment to
+the card or a refund comes in as a payment, which lowers it. On **Bank
+Accounts**, the feed's card shows a credit card's balance as LedgerSync sends
+it, a negative number for money owed, with "owed on the card" under it (or
+"overpaid, in your favor" under a positive one). When the card is paid from a
+checking account that also imports, the payment arrives twice, once on each
+account: **Add** one of them with the other account as its category (a
+transfer), and the other line then offers that entry under **Match** (or
+**Find matches** takes it), so nothing posts twice. A company that
+connected before credit cards were imported needs no new connection: the card
+can be chosen as soon as the update is installed.
+
+**Posted transactions.** A pending one waits until the bank posts it. Card
+charges often stay pending for days, so a sync can bring fewer lines than the
+card's page at the bank shows; the counts a sync reports are of posted lines only.
 
 Sync runs when you click **Sync LedgerSync**. Each sync skips the transactions
 already imported. A paid check brings its check number, so it finds the check
@@ -106,7 +125,10 @@ and where nothing is suggested you choose from the list. Choosing is an administ
 
 - each statement LedgerSync lists for the account, as a PDF. LedgerSync lists
   the 50 most recent. An account that imports transactions brings its own
-  statements too, when its bank's feed has them.
+  statements too, when its bank's feed has them; that is how a credit card's
+  statements come, and they are listed under **Statements…** on the card's
+  register and offered when you reconcile it. A statements-and-images account
+  is chosen for a bank account only.
 - each image the bank keeps of a check you wrote or a deposit you made.
 
 How far back the statements and the images go is set on your LedgerSync
