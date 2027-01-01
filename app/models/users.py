@@ -61,3 +61,9 @@ class User(Base):
     # end the user's existing sessions at once instead of waiting for the
     # idle timeout — the signed cookie is no longer trusted on its own.
     session_version = Column(Integer, nullable=False, default=0, server_default="0")
+    # Hide donor identity (#1969), for a Read-only user: as the same box on
+    # an API token (app/services/donor_privacy.py). On any other role the
+    # column gives nothing.
+    hide_donor_identity = Column(
+        Boolean, nullable=False, default=False, server_default=sa_false()
+    )

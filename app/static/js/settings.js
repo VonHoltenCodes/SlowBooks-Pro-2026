@@ -1999,6 +1999,7 @@ const SettingsPage = {
                         <strong>Server Edition</strong>: everyone signs in with a
                         username, every change is attributed in the audit log, and
                         roles limit what each person can do.` },
+                        { name: 'Hide donor identity', id: 'user-new-hide-donors-help', text: `For a Read-only user: donor and customer records and the reports about one donor are refused, and everywhere else a name is shown as a donor number.` },
                     ])}</div>
                     <div id="users-list" style="margin-bottom:12px;"></div>
                     <div class="form-grid" style="align-items:end;">
@@ -2009,12 +2010,15 @@ const SettingsPage = {
                         <div class="form-group"><label>Password</label>
                             <input id="user-new-password" type="password" autocomplete="new-password"></div>
                         <div class="form-group"><label>Role</label>
-                            <select id="user-new-role">
+                            <select id="user-new-role" onchange="SettingsPage.userBoxFollowsRole()">
                                 <option value="bookkeeper">Bookkeeper — daily books, no admin</option>
                                 <option value="accountant">Accountant — reads everything, posts journal entries</option>
                                 <option value="readonly">Read-only — reports and lookups</option>
                                 <option value="admin">Admin — everything</option>
                             </select></div>
+                        <div class="form-group" id="user-new-hide-donors-group" hidden><label style="font-weight:normal;">
+                            <input type="checkbox" id="user-new-hide-donors" aria-describedby="user-new-hide-donors-help" style="width:auto; vertical-align:middle; margin-right:6px;">
+                            Hide donor identity</label></div>
                     </div>
                     <button type="button" class="btn btn-primary" onclick="SettingsPage.createUser()">Add User</button>
                     <button type="button" class="btn btn-secondary" onclick="SettingsPage.showInvite()">Invite your accountant…</button>
@@ -2060,6 +2064,7 @@ const SettingsPage = {
                         assistants); make a read-only one for an agent that only reports.
                         A token whose name starts with "AI assistant" stops working
                         when the administrator who made it is no longer one here.` },
+                        { name: 'Hide donor identity', id: 'token-new-hide-donors-help', text: `Donor and customer records and the reports about one donor are refused, and everywhere else a name is shown as a donor number. Not together with Can make backups.` },
                     ])}</div>
                     <p id="api-token-company" style="font-size:11px; color:var(--text-muted); margin:0 0 10px;">A token works in this company only.</p>
                     <div id="api-token-reveal" style="display:none; margin-bottom:12px; padding:10px; border:1px solid var(--qb-gold); border-radius:4px; background:rgba(224,158,36,0.08); font-size:12px;">
@@ -2084,7 +2089,7 @@ const SettingsPage = {
                                 <option value="bookkeeper">Bookkeeper — daily books, no admin</option>
                             </select></div>
                         <div class="form-group"><label style="font-weight:normal;">
-                            <input type="checkbox" id="token-new-backups" style="width:auto; vertical-align:middle; margin-right:6px;">
+                            <input type="checkbox" id="token-new-backups" onchange="SettingsPage.tokenHidesOrBacksUp(this)" style="width:auto; vertical-align:middle; margin-right:6px;">
                             Can make backups (make, list and download; never restore)</label></div>
                         <div class="form-group"><label style="font-weight:normal;">
                             <input type="checkbox" id="token-new-payroll" disabled style="width:auto; vertical-align:middle; margin-right:6px;">
@@ -2095,6 +2100,9 @@ const SettingsPage = {
                         <div class="form-group"><label style="font-weight:normal;">
                             <input type="checkbox" id="token-new-tax-forms" style="width:auto; vertical-align:middle; margin-right:6px;">
                             Can read tax forms (any role; shows each employee's name, address, pay for the year and last four of the Social Security number)</label></div>
+                        <div class="form-group"><label style="font-weight:normal;">
+                            <input type="checkbox" id="token-new-hide-donors" aria-describedby="token-new-hide-donors-help" onchange="SettingsPage.tokenHidesOrBacksUp(this)" style="width:auto; vertical-align:middle; margin-right:6px;">
+                            Hide donor identity</label></div>
                     </div>
                     <div id="token-new-pack-about" role="region" aria-label="What the pack holds" hidden style="font-size:11px; color:var(--text-muted); margin:10px 0;"></div>
                     <button type="button" class="btn btn-primary" onclick="SettingsPage.createApiToken()">Create Token</button>
@@ -2693,6 +2701,7 @@ const SettingsPage = {
                         ${['admin', 'bookkeeper', 'accountant', 'readonly'].map(r =>
                             `<option value="${r}" ${u.role === r ? 'selected' : ''}>${r}</option>`).join('')}
                     </select>${u.auth_source === "oidc" ? " SSO managed" : ""}
+                    ${u.role === 'readonly' ? `<div><label style="font-weight:normal; font-size:11px;"><input type="checkbox" aria-label="Hide donor identity from ${escapeHtml(u.username)}" style="width:auto; vertical-align:middle; margin-right:4px;" ${u.hide_donor_identity ? 'checked' : ''} onchange="SettingsPage.updateUser(${u.id}, {hide_donor_identity: this.checked})">Hide donor identity</label></div>` : ''}
                 </td>
                 <td>${u.last_login_at ? formatDate(u.last_login_at) : '—'}${u.must_change_password ? '<div style="font-size:10px; color:var(--gray-500);">one-time password, not yet replaced</div>' : ''}</td>
                 <td>${u.expires_on
@@ -2767,12 +2776,15 @@ const SettingsPage = {
                 <td>${t.is_active && !t.pack
                     ? `<input type="checkbox" aria-label="${escapeHtml(t.label)} can read tax forms" style="width:auto;" ${t.allow_tax_forms ? 'checked' : ''} onchange="SettingsPage.updateApiToken(${t.id}, {allow_tax_forms: this.checked})">`
                     : (t.allow_tax_forms ? 'Yes' : 'No')}</td>
+                <td>${t.is_active
+                    ? `<input type="checkbox" aria-label="Hide donor identity from ${escapeHtml(t.label)}" style="width:auto;" ${t.hide_donor_identity ? 'checked' : ''} onchange="SettingsPage.updateApiToken(${t.id}, {hide_donor_identity: this.checked})">`
+                    : (t.hide_donor_identity ? 'Yes' : 'No')}</td>
                 <td>${t.last_used_at ? formatDate(t.last_used_at) : '—'}</td>
                 <td class="actions">${rowAction('Revoke', `SettingsPage.revokeApiToken(${t.id})`, { attrs: `type="button" aria-label="Revoke ${escapeHtml(t.label)}"`, off: t.is_active ? '' : 'This token is already revoked: a revoked token stays revoked' })}
                 </td>
             </tr>`).join('');
             $('#api-token-list').innerHTML = `<div class="table-container"><table>
-                <thead><tr><th scope="col">Label</th><th scope="col">Token</th><th scope="col">Role</th><th scope="col">Backups</th><th scope="col">Payroll</th><th scope="col">Imports</th><th scope="col">Tax forms</th><th scope="col">Last used</th><th scope="col" class="actions">Actions</th></tr></thead>
+                <thead><tr><th scope="col">Label</th><th scope="col">Token</th><th scope="col">Role</th><th scope="col">Backups</th><th scope="col">Payroll</th><th scope="col">Imports</th><th scope="col">Tax forms</th><th scope="col">Donors hidden</th><th scope="col">Last used</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${rows}</tbody></table></div>`;
             SettingsPage._showSection(section, true);
         } catch (e) { /* non-admin or pre-upgrade server: section stays hidden */ }
@@ -2796,6 +2808,14 @@ const SettingsPage = {
         el.innerHTML = file
             ? `A token works in this company only. When this server keeps more than one company, a program names this company on every request with the header <code>X-SlowBooks-Company: ${escapeHtml(file)}</code>; a token sent without it, or with another company's file, is refused.`
             : 'A token works in this company only.';
+    },
+
+    // A backup is the whole company file, so a token that hides donor
+    // identity makes none (#1969): ticking one box clears the other.
+    tokenHidesOrBacksUp(ticked) {
+        if (!ticked.checked) return;
+        const other = $(ticked.id === 'token-new-backups' ? '#token-new-hide-donors' : '#token-new-backups');
+        if (other && !other.disabled) other.checked = false;
     },
 
     // Payroll and imports are a bookkeeper token's only (#755): the boxes
@@ -2889,6 +2909,7 @@ const SettingsPage = {
                 allow_payroll: $('#token-new-payroll').checked,
                 allow_imports: $('#token-new-imports').checked,
                 allow_tax_forms: $('#token-new-tax-forms').checked,
+                hide_donor_identity: $('#token-new-hide-donors').checked,
             });
             $('#api-token-secret').textContent = created.token;
             $('#api-token-reveal').style.display = '';
@@ -2901,6 +2922,7 @@ const SettingsPage = {
             $('#token-new-payroll').checked = false;
             $('#token-new-imports').checked = false;
             $('#token-new-tax-forms').checked = false;
+            $('#token-new-hide-donors').checked = false;
             toast('Token created — press Copy below, it will not be shown again');
             SettingsPage.loadApiTokens();
         } catch (err) { toast(err.message, 'error'); }
@@ -2921,21 +2943,39 @@ const SettingsPage = {
             await API.put(`/tokens/${id}`, patch);
             toast('Token updated');
             SettingsPage.loadApiTokens();
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) {
+            toast(err.message, 'error');
+            // a refused change (Hide donor identity with Can make backups)
+            // leaves the box as it was
+            SettingsPage.loadApiTokens();
+        }
+    },
+
+    // Hide donor identity (#1969) is a Read-only user's: the box is shown
+    // for that role only, and cleared when another is chosen.
+    userBoxFollowsRole() {
+        const group = $('#user-new-hide-donors-group');
+        if (!group) return;
+        const readonly = $('#user-new-role').value === 'readonly';
+        group.hidden = !readonly;
+        if (!readonly) $('#user-new-hide-donors').checked = false;
     },
 
     async createUser() {
         try {
+            const role = $('#user-new-role').value;
             await API.post('/users', {
                 username: $('#user-new-username').value.trim(),
                 display_name: $('#user-new-display').value.trim(),
                 password: $('#user-new-password').value,
-                role: $('#user-new-role').value,
+                role,
+                ...(role === 'readonly' && $('#user-new-hide-donors').checked ? { hide_donor_identity: true } : {}),
             });
             toast('User added — this deployment is now Server Edition');
             $('#user-new-username').value = '';
             $('#user-new-display').value = '';
             $('#user-new-password').value = '';
+            $('#user-new-hide-donors').checked = false;
             SettingsPage.loadUsers();
         } catch (err) { toast(err.message, 'error'); }
     },

@@ -27,6 +27,7 @@ from app.services.api_packs import (
     pack,
     pack_missing,
 )
+from app.services.donor_privacy import BACKUPS_REFUSAL
 from app.services.api_token_service import (
     generate_token,
     hash_token,
@@ -95,6 +96,9 @@ def _out(t: ApiToken, db: Session) -> dict:
         "allow_payroll": t.role == ROLE_BOOKKEEPER and bool(t.allow_payroll),
         "allow_imports": t.role == ROLE_BOOKKEEPER and bool(t.allow_imports),
         "allow_tax_forms": bool(t.allow_tax_forms),
+        # Hide donor identity (#1969): donor and customer records refused,
+        # names numbered everywhere else.
+        "hide_donor_identity": bool(t.hide_donor_identity),
         # The API pack the token is limited to (#1792), null for none. A pack
         # this version doesn't have leaves the token refused everything, and
         # the list says so.
@@ -127,6 +131,8 @@ class TokenCreate(StrictModel):
     allow_imports: bool = False
     # Read the tax forms on top of any role (#1755). Never a write.
     allow_tax_forms: bool = False
+    # Hide donor identity (#1969), on any role. Never with allow_backups.
+    hide_donor_identity: bool = False
     # Limit the token to one API pack, by its key (#1792). The role and the
     # permissions are then the pack's own and can be left out.
     pack: Optional[str] = None
@@ -139,6 +145,7 @@ class TokenUpdate(StrictModel):
     allow_payroll: Optional[bool] = None
     allow_imports: Optional[bool] = None
     allow_tax_forms: Optional[bool] = None
+    hide_donor_identity: Optional[bool] = None
     # Never changed after the token is made: here to be refused in words.
     pack: Optional[str] = None
 
@@ -154,6 +161,13 @@ def _check_grants(role: str, allow_payroll: bool, allow_imports: bool) -> None:
                 "bookkeeper token for the program that needs them."
             ),
         )
+
+
+def _check_privacy(hide_donor_identity: bool, allow_backups: bool) -> None:
+    """A backup is the whole company file: a token that hides donor identity
+    does not make one (#1969)."""
+    if hide_donor_identity and allow_backups:
+        raise HTTPException(status_code=400, detail=BACKUPS_REFUSAL)
 
 
 def _words(p: Pack) -> str:
@@ -212,6 +226,7 @@ def issue_token(
     allow_payroll: bool = False,
     allow_imports: bool = False,
     allow_tax_forms: bool = False,
+    hide_donor_identity: bool = False,
     limited_to: Optional[str] = None,
 ) -> tuple:
     """Make and keep one token: (the row, the secret). The one way a token
@@ -228,6 +243,7 @@ def issue_token(
         allow_payroll=allow_payroll,
         allow_imports=allow_imports,
         allow_tax_forms=allow_tax_forms,
+        hide_donor_identity=hide_donor_identity,
         pack=limited_to,
         created_by=created_by,
     )
@@ -283,6 +299,7 @@ def create_token(payload: TokenCreate, request: Request, db: Session = Depends(g
             ),
         )
     _check_grants(payload.role, payload.allow_payroll, payload.allow_imports)
+    _check_privacy(payload.hide_donor_identity, payload.allow_backups)
     if db.query(ApiToken).filter(ApiToken.label == label).first():
         raise HTTPException(status_code=409, detail="Label already exists")
     row, secret = issue_token(
@@ -294,6 +311,7 @@ def create_token(payload: TokenCreate, request: Request, db: Session = Depends(g
         allow_payroll=payload.allow_payroll,
         allow_imports=payload.allow_imports,
         allow_tax_forms=payload.allow_tax_forms,
+        hide_donor_identity=payload.hide_donor_identity,
         limited_to=limit.key if limit else None,
     )
     out = _out(row, db)
@@ -353,6 +371,17 @@ def update_token(
         row.label = label
     if payload.is_active is False:
         row.is_active = False
+    # as the token would stand after this change
+    _check_privacy(
+        (
+            row.hide_donor_identity
+            if payload.hide_donor_identity is None
+            else payload.hide_donor_identity
+        ),
+        row.allow_backups if payload.allow_backups is None else payload.allow_backups,
+    )
+    if payload.hide_donor_identity is not None:
+        row.hide_donor_identity = payload.hide_donor_identity
     if payload.allow_backups is not None:
         row.allow_backups = payload.allow_backups
     _check_grants(row.role, bool(payload.allow_payroll), bool(payload.allow_imports))

@@ -195,6 +195,7 @@ from app.services.request_context import acting_username as _acting_username
 from app.services.request_context import acting_source as _acting_source
 from app.services.request_context import import_source as _import_source
 from app.services.request_context import pay_link_hidden as _pay_link_hidden
+from app.services import donor_privacy as _donor_privacy
 from app.services.request_context import (
     closing_date_password as _closing_date_password,
 )
@@ -1670,6 +1671,10 @@ async def _require_session(request: Request, call_next):
         return await call_next(request)
     token_principal = None
     token_grant = False
+    # Hide donor identity (#1969): off until the token or the Read-only
+    # user's row says otherwise below.
+    hide_donors = False
+    _donor_privacy.begin(False)
     if request.session.get("authenticated") is True:
         if _signed_in_before_this_start(request.session):
             # Settings -> "Ask for the password each time SlowBooks Pro
@@ -1729,6 +1734,10 @@ async def _require_session(request: Request, call_next):
             if request.session.get("role") != db_role:
                 request.session["role"] = db_role
             request.session[_SESSION_VERSION_KEY] = db_version
+            if role == "readonly":
+                hide_donors = await run_in_threadpool(
+                    _donor_privacy.user_hides, request.session
+                )
         else:  # "skip": a legacy / desktop session that names no user row
             role = request.session.get("role") or "admin"
     else:
@@ -1790,7 +1799,10 @@ async def _require_session(request: Request, call_next):
                 content={"detail": TOKEN_RESTORE_REFUSAL},
             )
         role = token_principal["role"]
-        allow_backups = bool(token_principal.get("allow_backups"))
+        hide_donors = bool(token_principal.get("hide_donor_identity"))
+        # ... and a token that hides donor identity makes no backups, even
+        # if its row says both (#1969): a backup is the whole company file.
+        allow_backups = bool(token_principal.get("allow_backups")) and not hide_donors
         # "Can run payroll" and "Can import" (#755) ride on a bookkeeper's
         # role only; Settings refuses them on any other, and a row that
         # carries one anyway gets nothing from it.
@@ -1812,6 +1824,7 @@ async def _require_session(request: Request, call_next):
             "allow_payroll": allow_payroll,
             "allow_imports": allow_imports,
             "allow_tax_forms": allow_tax_forms,
+            "hide_donor_identity": hide_donors,
             "pack": limit,
         }
         # Permissions an administrator set on the token, on top of its role:
@@ -1831,6 +1844,11 @@ async def _require_session(request: Request, call_next):
     # the person's own (app.routes.preferences). Not a token's: a token has
     # no screen and no row of its own.
     own_preference = token_principal is None and path.startswith("/api/preferences/")
+    # Hide donor identity (#1969): donor and customer records and the
+    # donor-level reports are refused whatever the role or a grant allows;
+    # every other answer is numbered on its way out, below.
+    if hide_donors and _donor_privacy.refused(request.scope["path"]):
+        return _donor_privacy.refusal_response()
     # ...and a token may not write one: its row would be user_id NULL,
     # which on a password-only book is the operator's own preferences.
     if (
@@ -1844,7 +1862,9 @@ async def _require_session(request: Request, call_next):
         )
     # an invoice answer carries its payment link's token only for a reader
     # the link itself is open to (#822)
-    _pay_link_hidden.set(not _role_allows(role, "GET", _PAY_LINK_PROBE))
+    # ... nor for a reader donor identity is hidden from (#1969): the page
+    # behind the link is addressed to the donor by name
+    _pay_link_hidden.set(hide_donors or not _role_allows(role, "GET", _PAY_LINK_PROBE))
     if (
         not token_grant
         and not own_preference
@@ -1919,6 +1939,15 @@ async def _require_session(request: Request, call_next):
             request.session.get("role"),
         )
 
+    if hide_donors:
+        # The reader is not shown who gave (#1969): no search by a name on
+        # the way in, and every name numbered on the way out. Off the event
+        # loop for the names themselves, which are read from the books.
+        _donor_privacy.begin(True)
+        await run_in_threadpool(_donor_privacy.prepare, request.scope)
+        await _donor_privacy.body_without_unseen(request)
+        response = await call_next(request)
+        return await _donor_privacy.numbered(response, request.scope["path"])
     return await call_next(request)
 
 
