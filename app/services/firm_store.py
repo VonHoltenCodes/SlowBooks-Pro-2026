@@ -34,6 +34,7 @@ import re
 import secrets
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -240,12 +241,60 @@ def _save(data: dict, keep_previous: bool) -> None:
     _cache.update(stamp=None, data=None)
 
 
+LOCK_FILE_NAME = ".firm.lock"
+
+
+@contextmanager
+def _between_processes():
+    """One change at a time across processes too: the desktop app runs a
+    server per open company, each with this directory. An advisory lock on
+    a small file beside it, held for the read, the change and the write.
+    Where the lock cannot be taken (a file system without locks), the
+    change goes on as it would in one process: reading again first and
+    writing whole."""
+    fd = None
+    held = False
+    try:
+        try:
+            fd = os.open(
+                path().with_name(LOCK_FILE_NAME), os.O_RDWR | os.O_CREAT, 0o600
+            )
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)  # waits up to ten seconds
+            else:
+                import fcntl
+
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            held = True
+        except OSError:
+            logger.warning("the firm directory's lock could not be taken")
+        yield
+    finally:
+        if fd is not None:
+            try:
+                if held:
+                    if os.name == "nt":
+                        import msvcrt
+
+                        os.lseek(fd, 0, os.SEEK_SET)
+                        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                    else:
+                        import fcntl
+
+                        fcntl.flock(fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
+            os.close(fd)
+
+
 def _change(work, keep_previous: bool = True):
     """Read the directory from disk, let ``work(data)`` change it, write it.
-    One change at a time in this process; the file is read again first, so
-    a change another process made is not written over. Returns what
-    ``work`` returned."""
-    with _lock:
+    One change at a time, in this process and across processes; the file is
+    read again first, so a change another process made is not written
+    over. Returns what ``work`` returned."""
+    with _lock, _between_processes():
         data = _read_file()
         if data is None:
             raise FirmError(NO_FIRM_MESSAGE)

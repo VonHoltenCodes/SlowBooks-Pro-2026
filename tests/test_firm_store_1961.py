@@ -12,6 +12,7 @@ injected clock.
 import json
 import os
 import stat
+from pathlib import Path
 
 import pytest
 
@@ -154,10 +155,12 @@ def test_a_write_leaves_no_temporary_file_and_is_whole(firm_dir):
     for n in range(3):
         firm_store.add_person("morgan", f"staff{n}", "", "bookkeeper")
     assert sorted(p.name for p in firm_dir.iterdir()) == [
+        ".firm.lock",  # empty: what one change at a time is held on
         "firm-audit.log",
         "firm.json",
         "firm.json.bak",
     ]
+    assert (firm_dir / ".firm.lock").read_bytes() == b""
     assert len(json.loads((firm_dir / "firm.json").read_text("utf-8"))["people"]) == 4
 
 
@@ -470,3 +473,38 @@ def test_only_the_newest_copies_are_kept(firm_dir):
 def test_no_firm_profile_copies_nothing(firm_dir):
     assert firm_store.copy_to_backups(firm_dir / "backups") is None
     assert not (firm_dir / "backups").exists()
+
+
+def test_two_processes_changing_the_directory_lose_nothing(firm_dir):
+    """The desktop app runs a server per open company, each with the same
+    directory: a wrong password counted by one and a person added by
+    another both land."""
+    import subprocess
+    import sys
+    import textwrap
+
+    firm_store.create(
+        "Lantern Hill Bookkeeping", "morgan", "Morgan", made_up.password()
+    )
+    script = textwrap.dedent("""
+        import sys
+        from app.services import firm_store
+        firm_store.DATABASE_URL = sys.argv[1]
+        for i in range(15):
+            firm_store.add_person("morgan", f"p{sys.argv[2]}x{i}", "", "readonly")
+        """)
+    env = dict(os.environ, SLOWBOOKS_DATA_DIR=str(firm_dir))
+    root = Path(__file__).resolve().parents[1]
+    procs = [
+        subprocess.Popen(
+            [sys.executable, "-c", script, firm_store.DATABASE_URL, str(n)],
+            cwd=root,
+            env=env,
+        )
+        for n in range(3)
+    ]
+    assert [p.wait(timeout=120) for p in procs] == [0, 0, 0]
+    firm_store.forget_cache()
+    assert len(firm_store.people()) == 1 + 45
+    lines = firm_store.audit_lines(0)
+    assert sum(1 for line in lines if line["action"] == "person added") == 45
