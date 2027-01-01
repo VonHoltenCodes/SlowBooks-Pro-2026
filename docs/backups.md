@@ -24,6 +24,12 @@ company's.
   in Settings, encrypted as they are in the company itself. The install that
   made the backup can open them; keep a backup where you would keep the
   company file.
+- On an install with a firm profile
+  ([server-edition.md](server-edition.md), "A firm profile"), a company
+  backup does not hold the firm's passwords. A dated copy of the firm profile
+  (`firm-directory-<date>.json`) is put in the same folder whenever a backup
+  is made and the profile has changed; the newest ten are kept. Keep them
+  together.
 - `scripts/backup.sh` backs up a PostgreSQL database from the command line and
   can run from cron ([operations.md](operations.md)).
 

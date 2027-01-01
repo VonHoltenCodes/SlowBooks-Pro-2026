@@ -47,7 +47,13 @@ const CompaniesPage = {
         const companies = await API.get('/companies');
         // a Server Edition host serving several company files (#358)
         let served = [];
-        try { served = (await API.get('/auth/status')).companies || []; } catch (e) { /* an older server */ }
+        // an install with a firm profile (#1961): the list is this person's
+        let firm = null;
+        try {
+            const st = await API.get('/auth/status');
+            served = st.companies || [];
+            firm = st.firm || null;
+        } catch (e) { /* an older server */ }
         const serves = served.length > 1;
         let ac = { is_copy: false, copy: null, sent: [], can_make: false };
         try { ac = { ...ac, ...((await API.get('/accountants-copy/status')) || {}) }; } catch (e) { /* an older server */ }
@@ -59,6 +65,10 @@ const CompaniesPage = {
                 <div style="display:flex; gap:4px; align-items:center;"><h2>Company Files</h2>${hint(`Each company is stored in its own separate database.
                 ${CompaniesPage._isDesktop()
                     ? 'Switch company takes you back to the company picker; this company is signed out.'
+                    : firm && firm.staff
+                    ? 'These are the companies your firm sign-in opens. A firm administrator adds a company here; it starts with the firm\'s staff and their roles, and each company can change a person\'s role or take them out under Settings, Users and security.'
+                    : firm
+                    ? 'This sign-in belongs to this company alone.'
                     : serves
                     ? 'This server serves every company in this list. Open one here or choose it on the sign-in screen: each has its own users and roles, and a company this sign-in is not a user of asks for its own password. A new company is set up by the administrator who opens it first.'
                     : 'A server serves one database, the one its DATABASE_URL names. A new company is created as its own database, ready to serve: run a second server pointed at it (on Docker, a second service in docker-compose.yml on another port), or point this one at it and restart. The sign-in page names the company a server serves; it never lists them. See docs/operations.md, "Several companies on a server".'}`, 'Company Files')}</div>

@@ -281,6 +281,46 @@ ciphertext under the same key.
   Microsoft, and the token it yields can only send mail (SMTP.Send) as that
   mailbox.
 
+### Firm profile sign-in (#1961)
+
+An install with a firm profile (desktop app and Windows Server Edition;
+[server-edition.md](server-edition.md), "A firm profile") keeps the firm's
+staff in one file in the data folder, `firm.json`, and checks a person once
+for every company.
+
+- **Nothing before sign-in.** `GET /api/auth/status` without a session
+  answers with no company name, username, logo or count; the company logo
+  and `POST /api/auth/company` refuse a caller who has not signed in, and
+  the app icon is the turtle until then. A request with no session and no token ignores a company named
+  in a header or a cookie, so the answer cannot be used to test a name.
+- **One check, one answer.** `POST /api/auth/firm/login` runs one Argon2id
+  check for every attempt (against a fixed hash when the username is unknown,
+  turned off or locked) and answers 401 "Incorrect username or password" in
+  each case. Ten failures in a row lock the username for 15 minutes; the
+  per-address limit (5 a minute) still applies. `POST /api/auth/login` and
+  `POST /api/auth/setup` give one fixed refusal on such an install.
+- **The grant is the company's own row.** A firm person opens a company only
+  through an active `users` row there with `auth_source = 'firm'`, in a
+  company whose `firm_id` setting matches the firm profile. Such a row holds
+  no password (`!`, which no hash check accepts), cannot be given one, and
+  is skipped by the local sign-in, the at-computer reset and the company-file
+  password check. On an install with no firm profile, or another firm's, the
+  rows are inert.
+- **Revocation.** Each request of a firm person's session is checked against
+  the firm profile: turned off, reset, or removed there, it is refused in
+  every company at the next request. An AI assistant token a firm person
+  made stops with them.
+- **The file.** Mode 600 on macOS and Linux (the data folder's permissions
+  on Windows), written whole through a temporary file and `os.replace`, one
+  change at a time across processes, the previous version kept as
+  `firm.json.bak`, and a dated copy beside the company backups. It holds
+  hashes, never passwords; `firm_id` is not returned by the settings API and
+  is taken out of an accountant's copy.
+- **Not for programs.** Every operation under `/api/auth/firm/` refuses a
+  request that carries an `Authorization` header, and the Firm Staff
+  operations ask for a signed-in firm administrator. Changes are lines in
+  `firm-audit.log` (who, when, what; no password, hash or session value).
+
 ## OWASP Top 10 coverage
 
 | Risk | Mitigation |
