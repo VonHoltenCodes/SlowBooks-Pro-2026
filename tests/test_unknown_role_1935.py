@@ -150,7 +150,9 @@ def test_every_role_helper_refuses_an_unknown_role(helper):
         _roles.sends_documents,
     ],
 )
-@pytest.mark.parametrize("role", [MADE_UP, "", None])
+# the made-up role has a fixed id: its own text differs in each worker of
+# a parallel run, and the workers must collect the same tests
+@pytest.mark.parametrize("role", [pytest.param(MADE_UP, id="made-up"), "", None])
 def test_every_role_helper_refuses_a_token_with_an_unknown_role(helper, role):
     # every permission a token can carry, on a role that is not one; the
     # session behind it is an administrator's, which the token never borrows
