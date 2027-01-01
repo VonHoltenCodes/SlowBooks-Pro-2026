@@ -339,7 +339,7 @@ What a token can do:
   preparation**, **Read-only tax preparation** (the same reads, and nothing
   posted), **Payroll servicer**, **Receipt capture**, **Job cost reporting**,
   **Certified payroll filing**, **Estimating hand-off**, **Progress billing
-  and change orders**, **Field time** and **Subcontractor compliance** ([API packs](api-packs.md) lists each one's operations). The token's role and permissions are the pack's
+  and change orders**, **Field time**, **Subcontractor compliance** and **Route sales** ([API packs](api-packs.md) lists each one's operations). The token's role and permissions are the pack's
   own, and the pack can't be changed after the token is made. A call outside
   the pack is answered 403 with the pack's name.
 
