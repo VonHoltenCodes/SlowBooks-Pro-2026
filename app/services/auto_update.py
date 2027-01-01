@@ -600,6 +600,10 @@ def stage_installer(
         "plat": plan.plat,
         "size": size,
         "at": _iso(now),
+        # when the published list last named this version (the plan was
+        # read from it for this download); the desktop app's background
+        # check says so again each time it finds it still named
+        "confirmed_at": _iso(now),
     }
     return final
 
@@ -681,6 +685,32 @@ def reverify_staged(
         discard_staged(stage, state)
         raise
     return path
+
+
+def confirm_staged(state: dict, now: datetime) -> None:
+    """The published list names the staged version, now."""
+    if (state.get("staged") or {}).get("version"):
+        state["staged"]["confirmed_at"] = _iso(now)
+
+
+def staged_confirmed_within(state: dict, now: datetime, age: timedelta) -> bool:
+    """Whether the published list named the staged version within ``age``
+    before ``now``. A time that lies in the future (the clock was set back)
+    is no answer."""
+    kept = _when((state.get("staged") or {}).get("confirmed_at"))
+    return kept is not None and -_CLOCK_SLACK <= now - kept < age
+
+
+def still_published(state: dict, plan: app_update.Plan | None) -> bool:
+    """Whether ``plan``, read from the published list now (None: the list
+    names nothing this copy would take), is the one the staged file was
+    verified against: the same version and the same file."""
+    kept = state.get("staged") or {}
+    return (
+        plan is not None
+        and kept.get("version") == plan.version
+        and kept.get("sha256") == plan.sha256
+    )
 
 
 def night_of(moment: datetime) -> str:

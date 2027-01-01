@@ -3088,6 +3088,9 @@ def _automatic_update(when: str) -> bool:
             start_installer=app_update.start_installer,
             hold=win.hold_open if win is not None else None,
             ask=_ask_yes_no,
+            # the published list, asked only when the app's own check has
+            # not seen the staged version named within the last day
+            fetch=lambda: app_update.fetch_manifest(auto_update_desktop.LIST_TIMEOUT),
             open_image=lambda path: app_update.launch(path, "macos"),
             tell=lambda text: _show_error_box(text, error=False),
         )

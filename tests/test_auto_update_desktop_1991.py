@@ -66,6 +66,16 @@ class _Desk:
         self.opened = []
         self.backup_results = [{"company": "harbor.db", "made": "harbor_x.db"}]
         self.audited = []
+        # the published list, as the launcher is answered when it asks
+        self.manifest = _manifest(NEW)
+        self.list_error = None
+        self.list_asked = 0
+
+    def fetch(self):
+        self.list_asked += 1
+        if self.list_error:
+            raise self.list_error
+        return self.manifest
 
     def clock(self):
         return self.now
@@ -140,6 +150,7 @@ class _Desk:
             open_image=self.open_image,
             tell=self.told.append,
             check=self.check,
+            fetch=self.fetch,
             running=running,
         ).run(when)
 

@@ -204,21 +204,30 @@ server host.
 
 While the app is open, its server checks two minutes after it starts and
 every four hours, and stages the installer once the version's three days
-have passed.
+have passed. Each check that finds the staged version still named by the
+release list records when; a check that finds the list naming another
+version, another file for it, or nothing newer than the running copy
+removes the staged installer (Audit Log: `withdrawn`).
 
 The launcher installs, with no server running: after the window has closed
 (the company's server has stopped and its backup at close has run), or,
 if that was missed, before the window opens at the next start. It:
 
-1. opens the staged file so that others can only read it, and keeps it
+1. makes sure the release list still names the staged version: the app's
+   own check said so within the last 24 hours, or the launcher asks the
+   list itself (waiting at most 5 seconds to connect and 10 for the
+   answer). A list that names something else removes the staged installer
+   and installs nothing. A list that cannot be reached leaves the update
+   for another close: nothing is counted as failed and nobody is told;
+2. opens the staged file so that others can only read it, and keeps it
    open until the installer has finished or has ended the launcher;
-2. checks it again, every check;
-3. for an all-users install, asks (once a day if the answer is no);
-4. copies every company file in the list into the backups folder as
+3. checks it again, every check;
+4. for an all-users install, asks (once a day if the answer is no);
+5. copies every company file in the list into the backups folder as
    `<company>_<date>_<time>-before-update.db` (a file closed cleanly is
    copied as it lies; one with changes still in its journal goes through
    SQLite);
-5. records the install as under way and runs the installer with
+6. records the install as under way and runs the installer with
    `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`, `/CURRENTUSER` or
    `/ALLUSERS`, `/LOG=<updates>\install.log`, and at a start `/RELAUNCH`,
    which makes the installer open the app again as the person.
@@ -230,8 +239,8 @@ is left alone.
 
 ## macOS
 
-The disk image is staged the same way. At close the launcher checks it
-again, copies every company file, opens the image with `/usr/bin/open` and
+The disk image is staged the same way. At close the launcher makes sure
+the release list still names it (as on Windows), checks it again, copies every company file, opens the image with `/usr/bin/open` and
 shows a message asking the person to drag SlowBooks Pro to Applications.
 It does this once a day until the new version is the one running. Not
 dragging it over is not a failure.
@@ -394,6 +403,13 @@ look for.
 
 ### Windows desktop
 
+16a. **A release taken back.** Stage a version, then publish a list that
+    names the running version (or a later one). Expect: with the app open
+    at its next four-hourly check the staged installer is removed; with
+    the app closed for more than a day, the next start asks the list and
+    removes it without installing. Then the same with the network
+    unplugged: nothing is installed, the window opens after a wait of a
+    few seconds at most, nothing is marked failed.
 16. **Installed for one person, at close.** Expect: no window, the app
     gone, the new version at the next open with its notice, a
     `-before-update` copy of every company file in the backups folder.

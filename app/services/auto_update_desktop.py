@@ -36,6 +36,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
+import httpx
+
 from app import __version__
 from app.services import app_update, auto_update, auto_update_host
 
@@ -60,6 +62,13 @@ SETTLE = timedelta(minutes=5)
 # The background check: shortly after the app opens, then every few hours.
 FIRST_CHECK_SECONDS = 120
 CHECK_EVERY_SECONDS = 4 * 60 * 60
+# The launcher installs what is staged only while the published list still
+# names it: the background check said so within this long, or the launcher
+# asks the list itself, with a short wait (a person is closing or opening
+# the app), and leaves the update for another close when it gets no answer.
+LIST_FRESH = timedelta(hours=24)
+LIST_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
+WITHDRAWN = "The published list no longer names this version; it was not installed."
 
 
 # ---------------------------------------------------------------------------
@@ -189,9 +198,11 @@ class Closed:
         open_image: Callable | None = None,
         tell: Callable[[str], None] | None = None,
         check: Callable | None = None,
+        fetch: Callable[[], dict] | None = None,
         running: str = __version__,
         wait_seconds: float = INSTALL_WAIT_SECONDS,
     ):
+        self.fetch = fetch
         self.install = install
         self.places = install.places
         self.clock = clock
@@ -239,6 +250,9 @@ class Closed:
             return "at-close"  # never while the app is about to open
         if mode != "at-close" and state.get("declined") == f"{version} {today}":
             return "asked-today"  # asked once a day, not at every close
+        word = self._still_published(state, staged, now)
+        if word:
+            return word
 
         held = None
         try:
@@ -286,6 +300,32 @@ class Closed:
         finally:
             if held is not None:
                 held.close()
+
+    def _still_published(self, state: dict, staged, now: datetime) -> str:
+        """Empty when the published list still names the staged version:
+        the background check said so within LIST_FRESH, or the list says so
+        now. "list-unreachable": it could not be asked, and the update is
+        left for another close (not a failed try: nothing is counted and
+        nobody is told). "withdrawn": it names something else, or nothing
+        newer than this copy; the staged file is removed."""
+        if auto_update.staged_confirmed_within(state, now, LIST_FRESH):
+            return ""
+        if self.fetch is None:
+            return "list-unreachable"
+        try:
+            manifest = self.fetch()
+        except Exception:
+            return "list-unreachable"
+        try:
+            plan = auto_update.stable_plan(manifest, staged.plat, self.running)
+        except app_update.UpdateRefused:
+            plan = None
+        if not auto_update.still_published(state, plan):
+            auto_update.discard_staged(self.places.stage, state)
+            _note(state, now, staged.version, "verify", "withdrawn", WITHDRAWN)
+            return "withdrawn"
+        auto_update.confirm_staged(state, now)
+        return ""
 
     def _not_today(self, state: dict, version: str, today: str) -> None:
         if auto_update.note_download_failure(state, version, today):
@@ -477,9 +517,24 @@ class Stager:
             try:
                 plan = auto_update.stable_plan(manifest, self.plat, self.running)
             except app_update.UpdateRefused:
-                return "current"
+                plan = None
             now = self.clock()
+            entries = []
             try:
+                # a staged file is kept only while the list names its
+                # version and its file; the launcher installs nothing else
+                kept = (state.get("staged") or {}).get("version")
+                if kept and not auto_update.still_published(state, plan):
+                    auto_update.discard_staged(self.places.stage, state)
+                    entries.append(
+                        auto_update.record_attempt(
+                            state, now, kept, "download", "withdrawn", WITHDRAWN
+                        )
+                    )
+                elif kept:
+                    auto_update.confirm_staged(state, now)
+                if plan is None:
+                    return "current"
                 step = auto_update.next_step(state, plan.version, now)
                 if step != "download":
                     return step
@@ -512,6 +567,7 @@ class Stager:
                             "again makes it try once more.",
                             now,
                         )
+                    entries.append(entry)
                     word = "download-failed"
                 else:
                     auto_update.clear_download_failures(state)
@@ -519,13 +575,15 @@ class Stager:
                     entry = auto_update.record_attempt(
                         state, now, plan.version, "download", "staged", plan.sha256
                     )
+                    entries.append(entry)
                     word = "staged"
             finally:
                 auto_update.save_state(self.places.state, state)
-        try:
-            audit(entry, self.running)
-        except Exception:
-            logger.exception("Could not write the update's audit line")
+                for entry in entries:
+                    try:
+                        audit(entry, self.running)
+                    except Exception:
+                        logger.exception("Could not write the update's audit line")
         return word
 
 

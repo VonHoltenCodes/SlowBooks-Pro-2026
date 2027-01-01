@@ -569,6 +569,7 @@ def test_a_verified_installer_is_kept_under_its_fixed_name(tmp_path):
         "plat": "windows",
         "size": len(BYTES),
         "at": "2027-01-04T08:00:00+00:00",
+        "confirmed_at": "2027-01-04T08:00:00+00:00",
     }
 
 

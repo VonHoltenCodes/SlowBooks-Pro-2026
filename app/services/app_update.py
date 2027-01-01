@@ -318,21 +318,23 @@ def safe_link(value, fallback: str = "") -> str:
 # ---------------------------------------------------------------------------
 
 
-def _client() -> httpx.Client:
+def _client(timeout: httpx.Timeout | None = None) -> httpx.Client:
     # trust_env=False: no environment variable (a proxy, a certificate file)
     # changes where the update comes from or which certificates are trusted.
     return httpx.Client(
-        timeout=_HTTP_TIMEOUT,
+        timeout=timeout or _HTTP_TIMEOUT,
         follow_redirects=False,
         trust_env=False,
         headers={"User-Agent": f"SlowBooksPro/{__version__}"},
     )
 
 
-def fetch_manifest() -> dict:
-    """The published manifest, read from MANIFEST_URL and nowhere else."""
+def fetch_manifest(timeout: httpx.Timeout | None = None) -> dict:
+    """The published manifest, read from MANIFEST_URL and nowhere else.
+    ``timeout``: a shorter wait than the usual, for a caller a person is
+    waiting on (the launcher at close, #1991)."""
     try:
-        with _client() as client:
+        with _client(timeout) if timeout is not None else _client() as client:
             with client.stream("GET", MANIFEST_URL) as resp:
                 if resp.status_code != 200:
                     raise UpdateRefused(
