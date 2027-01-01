@@ -213,6 +213,24 @@ def forget_cache() -> None:
         _cache.update(stamp=None, data=None)
 
 
+# Windows refuses to move a file over one another process has open, and the
+# desktop app runs a server per open company, each reading this directory.
+# The move is asked for again for about a second before it is given up.
+WINDOWS_REPLACE_PAUSES = (0.05, 0.1, 0.15, 0.2, 0.25, 0.25)
+_REPLACE_PAUSES = WINDOWS_REPLACE_PAUSES if os.name == "nt" else ()
+_pause = time.sleep
+
+
+def _move_into_place(tmp: Path, target: Path) -> None:
+    for wait in _REPLACE_PAUSES:
+        try:
+            os.replace(tmp, target)
+            return
+        except PermissionError:
+            _pause(wait)
+    os.replace(tmp, target)
+
+
 def _write_private(target: Path, text: str) -> None:
     """Write a file only this account can read, whole: made with mode 600
     from the start in the same folder, flushed to disk, then moved over the
@@ -225,7 +243,7 @@ def _write_private(target: Path, text: str) -> None:
             fh.write(text)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp, target)
+        _move_into_place(tmp, target)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -845,6 +863,7 @@ def check_sign_in(
         )
         stored = record.get("password_hash") if usable else None
         matched = verify_password(password, stored or dummy) and usable
+        outcome["checked"] = True
         if not usable:
             return
         if matched:
@@ -862,6 +881,15 @@ def check_sign_in(
         # same refusal
         verify_password(password, dummy)
         return None
+    except OSError:
+        # The directory could not be read or written just now (on Windows,
+        # another process has it open and the move stayed refused). Never an
+        # error to the person signing in: a right password signs in with
+        # its count unwritten, anything else is the ordinary refusal.
+        logger.warning("the firm directory could not be written at a sign-in")
+        if not outcome.get("checked"):
+            verify_password(password, dummy)
+        outcome.pop("locked", None)
     if outcome.get("locked"):
         audit(
             "system",
