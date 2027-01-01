@@ -12,7 +12,7 @@ and job-cost tables are described in their own sections below the table.
 | `accounts` | Chart of Accounts — asset, liability, equity, income, expense, COGS; `parent_id` for sub-accounts, `detail_type` (one of 15, drives the statements' grouping) |
 | `customers` | Customer contacts with billing/shipping addresses; `parent_customer_id` and `bill_with_parent` for sub-customers (2.31.1) |
 | `vendors` | Vendor contacts |
-| `items` | Product/service/material/labor items with rates |
+| `items` | Product/service/material/labor items with rates; `custom1` to `custom5` are the company's own text fields (#2015, migration `c2015a7e4b90`), named in the settings `item_custom1_name` to `item_custom5_name` |
 | `invoices` | Invoice headers with status tracking |
 | `invoice_lines` | Invoice line items |
 | `estimates` | Estimate headers |

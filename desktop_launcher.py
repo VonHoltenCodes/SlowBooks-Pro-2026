@@ -808,6 +808,26 @@ def wait_for_health(
         time.sleep(max(0.0, HEALTH_POLL_SECONDS - (now - started)))
 
 
+def close_backup_lines(results, seconds: float, who: str = "") -> list[str]:
+    """launcher.log's line for each backup at close that was made or could
+    not be, whichever process finished it: the launcher that asked for it,
+    or the server by itself (``who`` then says so, #1735)."""
+    lines = []
+    for entry in results if isinstance(results, list) else []:
+        if isinstance(entry, dict) and (entry.get("made") or entry.get("failed")):
+            lines.append(
+                "Backup at close: "
+                + (
+                    f"made {entry['made']}"
+                    if entry.get("made")
+                    else f"not made ({entry['failed']})"
+                )
+                + f" in {seconds:.1f} s"
+                + (f" ({who})" if who else "")
+            )
+    return lines
+
+
 def ask_for_close_backup(proc: subprocess.Popen | None) -> None:
     """Ask the company's server for the backup at close (#1538) and wait for
     it, up to CLOSE_BACKUP_WAIT. Never raises and never refuses the close:
@@ -845,20 +865,18 @@ def ask_for_close_backup(proc: subprocess.Popen | None) -> None:
                 proc.wait(timeout=CLOSE_SHUTDOWN_WAIT)
             except subprocess.TimeoutExpired:
                 pass
+            # the server's own words for it are above this line (#1735)
+            print(
+                "Backup at close: the server was stopping already and makes "
+                "it as it stops, "
+                f"waited {time.monotonic() - started:.1f} s for it"
+            )
         else:
             print(f"Backup at close: no answer ({exc!r}); closing anyway")
         return
-    for entry in (out.get("companies") or []) if isinstance(out, dict) else []:
-        if isinstance(entry, dict) and (entry.get("made") or entry.get("failed")):
-            print(
-                "Backup at close: "
-                + (
-                    f"made {entry['made']}"
-                    if entry.get("made")
-                    else f"not made ({entry['failed']})"
-                )
-                + f" in {time.monotonic() - started:.1f} s"
-            )
+    results = out.get("companies") if isinstance(out, dict) else None
+    for line in close_backup_lines(results, time.monotonic() - started):
+        print(line)
 
 
 def stop_server(proc: subprocess.Popen | None) -> None:
@@ -4962,12 +4980,31 @@ def _close_backup_before_exit() -> None:
     """The launcher is gone without asking (Command-Q, End task, a crash):
     the backup at close is made here before the server exits (#1538), once,
     and never stops the exit."""
+    started = time.monotonic()
+    results = None
     try:
         from app.services import close_backup
 
-        close_backup.run_at_close()
+        results = close_backup.run_at_close()
     except Exception:
         pass
+    # Its line in launcher.log, which the launcher is not there to write,
+    # and everything this server has said so far: os._exit comes next and
+    # writes out nothing by itself, so these lines were lost (#1735).
+    try:
+        for line in close_backup_lines(
+            results,
+            time.monotonic() - started,
+            "by the server, after the window's process had gone",
+        ):
+            print(line)
+    except Exception:
+        pass
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except Exception:
+            pass
 
 
 def _watch_parent(parent_pid: int, poll_seconds: float = 2.0) -> None:

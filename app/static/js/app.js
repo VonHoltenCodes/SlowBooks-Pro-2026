@@ -1962,6 +1962,7 @@ const App = {
                         <span id="account-parent-status" class="hint" role="status"></span></div>
                     ${App._accountTaxField(acct)}
                     ${typeof CostCategories === 'undefined' ? '' : CostCategories.fieldHtml('account-cost-category', acct.cost_category_id, Terms.text("A billable job cost entered to this account starts in this category when it is picked onto an invoice. It can be changed there."), App._COST_TYPES.includes(acct.account_type))}
+                    ${App._accountNextCheckField(acct)}
                     <div class="form-group full-width"><label>Description</label>
                         <textarea name="description">${escapeHtml(acct.description || '')}</textarea></div>
                 </div>
@@ -1984,6 +1985,25 @@ const App = {
             const mine = acct.id ? sheet.accounts.find(a => a.id === acct.id) : null;
             return { slug: overview.draws, sheet, mine };
         } catch (e) { return null; }
+    },
+
+    // A bank account's next check number (#1911): shown for the Bank type
+    // only, as the Type picker says. GET /accounts/<id> gives a bank
+    // account its number, started from the checks already entered.
+    _accountNextCheckField(acct) {
+        const was = acct.next_check_number == null ? '' : String(acct.next_check_number);
+        return `<div class="form-group" id="account-next-check-group"${acct.detail_type === 'bank' ? '' : ' hidden'}><label for="account-next-check">Next check number ${hint('The number the next check written on this account takes. Set it when you start a new box of checks. Saving a check with this number or a higher one moves it to one past that check. A transfer, an electronic payment, a card charge, a deposit or a line from the bank never moves it.', 'Next check number', 'account-next-check-hint')}</label>
+                        <input name="next_check_number" id="account-next-check" inputmode="numeric" pattern="\\d{1,9}" maxlength="9" data-was="${escapeHtml(was)}" value="${escapeHtml(was)}" placeholder="e.g. 1001" aria-describedby="account-next-check-hint"
+                            title="Digits only, up to 9."></div>`;
+    },
+
+    // What the form sends for the next check number: the number typed when
+    // the account is a bank account and the number moved; nothing (undefined)
+    // when it is as it was, left empty, or the account is not a bank account.
+    _nextCheckToSend(typed, was, isBank) {
+        const value = String(typed || '').trim();
+        if (!isBank || !value || value === String(was || '')) return undefined;
+        return value;
     },
 
     _TAX_TYPES: ['income', 'cogs', 'expense'],
@@ -2016,6 +2036,8 @@ const App = {
         if (costGroup && picker && picker.selectedOptions[0]) {
             costGroup.hidden = !App._COST_TYPES.includes(picker.selectedOptions[0].dataset.accountType);
         }
+        const checkGroup = $('#account-next-check-group');
+        if (checkGroup && picker) checkGroup.hidden = picker.value !== 'bank';
         if (!group || !picker || !picker.selectedOptions[0]) return;
         group.hidden = !App._TAX_TYPES.includes(picker.selectedOptions[0].dataset.accountType);
     },
@@ -2341,6 +2363,15 @@ const App = {
             if (chosen === (categorySel.dataset.was || '')) delete data.cost_category_id;
             else data.cost_category_id = chosen ? Number(chosen) : null;
         }
+        // the next check number goes only when it moves, and only for a
+        // bank account (#1911)
+        const nextCheck = e.target.next_check_number;
+        delete data.next_check_number;
+        if (nextCheck) {
+            const send = App._nextCheckToSend(nextCheck.value, nextCheck.dataset.was,
+                (data.detail_type || (e.target.detail_type && e.target.detail_type.value)) === 'bank');
+            if (send !== undefined) data.next_check_number = send;
+        }
         const box = $('#account-form-error');
         if (box) box.textContent = '';
         try {
@@ -2633,9 +2664,14 @@ const App = {
         },
         items: {
             template: 'items-template.csv',
-            columns: 'Name (or Item, Item Name), Code, Type (service, product, material or labor), Description, '
+            // the custom fields the company uses (#2015) follow, each by its
+            // stable heading and the company's own name for it; a company
+            // that names none reads the line it always read
+            columns: () => 'Name (or Item, Item Name), Code, Type (service, product, material or labor), Description, '
                 + 'Rate (or Price, Sales Price), Cost (or Unit Cost), Income Account (number or name; blank is 4000), ' // literal face: the file's column heading
-                + 'Negative Price (yes for a discount item)',
+                + 'Negative Price (yes for a discount item)'
+                + (typeof ItemsPage === 'undefined' ? [] : ItemsPage.customFields())
+                    .map(f => `, Custom ${f.key.slice(-1)} (or ${f.name})`).join(''),
         },
         accounts: {
             template: 'chart-of-accounts-template.csv',

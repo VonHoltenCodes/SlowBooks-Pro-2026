@@ -477,7 +477,17 @@ def _po_html(db: Session, po_id: int) -> tuple[PurchaseOrder, str]:
     po = db.query(PurchaseOrder).filter(PurchaseOrder.id == po_id).first()
     if not po:
         raise HTTPException(status_code=404, detail="Purchase order not found")
-    return po, _render("purchase_order_pdf.html", get_all_settings(db), po=po)
+    from app.services import item_custom_fields
+
+    settings = get_all_settings(db)
+    return po, _render(
+        "purchase_order_pdf.html",
+        settings,
+        po=po,
+        # the item's Code and custom fields that print under a line (#2015):
+        # empty unless a box is ticked in Settings
+        line_item_fields=item_custom_fields.line_item_fields(settings, "po", po.lines),
+    )
 
 
 @router.get("/{po_id}/pdf")

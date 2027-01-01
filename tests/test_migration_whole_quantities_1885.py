@@ -63,10 +63,12 @@ def _walk(url):
             conn.execute(
                 sa.text(f"UPDATE items SET {COLUMN} = {lit['f']} WHERE id = 2")
             )
-        assert set(_columns(engine)) == set(Item.__table__.columns.keys())
         command.downgrade(cfg, PREV)
         assert COLUMN not in _columns(engine)
         command.upgrade(cfg, "head")
+        # at the head the table is the model's, columns later steps added
+        # (an item's custom fields, #2015) included
+        assert set(_columns(engine)) == set(Item.__table__.columns.keys())
         with engine.begin() as conn:
             rows = conn.execute(
                 sa.text(

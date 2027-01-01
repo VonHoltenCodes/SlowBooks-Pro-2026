@@ -310,12 +310,19 @@ def apply_rules(
     `total_unmatched` the lines waiting in To Review where the rules ran,
     and `accounts` the changes by account ({bank_account_id, name,
     changed}, most first), each account with a change, `name` being the
-    account's name in the chart, as Banking shows it."""
-    from app.services.bank_rules_engine import apply_bank_rules_by_account
+    account's name in the chart, as Banking shows it.
+
+    The rest say what the rules found, so a run that changed nothing can
+    say why: `active_rules` is how many rules ran and `rules_matched` the
+    To Review lines some rule matches; of those, `already_set` had the
+    rule's category before the run, `kept_by_hand` were left alone because
+    their category was picked by hand, and `without_category` follow a rule
+    that names no category."""
+    from app.services.bank_rules_engine import apply_bank_rules_report
 
     if bank_account_id is not None and db.get(BankAccount, bank_account_id) is None:
         raise HTTPException(status_code=404, detail="Bank account not found")
-    by_account = apply_bank_rules_by_account(db, bank_account_id)
+    by_account, found = apply_bank_rules_report(db, bank_account_id)
     q = db.query(BankTransaction).filter(BankTransaction.match_status == "unmatched")
     if bank_account_id is not None:
         q = q.filter(BankTransaction.bank_account_id == bank_account_id)
@@ -342,4 +349,5 @@ def apply_rules(
         "matched": sum(by_account.values()),
         "total_unmatched": q.count(),
         "accounts": accounts,
+        **found,
     }

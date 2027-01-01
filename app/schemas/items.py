@@ -43,6 +43,13 @@ ItemCode = Annotated[
     BeforeValidator(_blank_to_none),
 ]
 
+# One of an item's custom fields (#2015): plain text the company names in
+# Settings, trimmed, at most 200 characters, and a blank one is no value.
+CustomValue = Annotated[
+    Optional[Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]],
+    BeforeValidator(_blank_to_none),
+]
+
 
 class ItemCreate(StrictModel):
     # Trimmed and never blank, as a customer's or vendor's name is: the
@@ -67,6 +74,13 @@ class ItemCreate(StrictModel):
     # the company's "New items allow fractional quantities" setting decides
     # (on by default).
     allows_fractional_quantity: Optional[bool] = None
+    # The company's own fields (#2015), under keys that never change with
+    # the names the company gives them (an item's custom_field_names).
+    custom1: CustomValue = None
+    custom2: CustomValue = None
+    custom3: CustomValue = None
+    custom4: CustomValue = None
+    custom5: CustomValue = None
     # Phase 11: inventory fields
     track_inventory: bool = False
     quantity_on_hand: Decimal = Decimal("0")
@@ -95,6 +109,12 @@ class ItemUpdate(StrictModel):
     is_active: Optional[bool] = None
     allows_negative_price: Optional[bool] = None
     allows_fractional_quantity: Optional[bool] = None
+    # The company's own fields (#2015); a blank or null clears one.
+    custom1: CustomValue = None
+    custom2: CustomValue = None
+    custom3: CustomValue = None
+    custom4: CustomValue = None
+    custom5: CustomValue = None
     track_inventory: Optional[bool] = None
     reorder_point: Optional[Decimal] = None
     asset_account_id: Optional[int] = None
@@ -136,6 +156,16 @@ class ItemResponse(BaseModel):
     # For invoices sent through Stripe Invoicing (#1692)
     stripe_tax_code: Optional[str] = None
     stripe_product_id: Optional[str] = None
+    # The company's own fields (#2015): custom1 to custom5, plain text. The
+    # keys never change; custom_field_names says what the company calls
+    # each field it uses ({"custom1": "Bin"}), and a field not named there
+    # is not in use.
+    custom1: Optional[str] = None
+    custom2: Optional[str] = None
+    custom3: Optional[str] = None
+    custom4: Optional[str] = None
+    custom5: Optional[str] = None
+    custom_field_names: dict[str, str] = {}
 
     # What an edit sends back in If-Match so a save against a record someone
     # else changed is refused (#1949).

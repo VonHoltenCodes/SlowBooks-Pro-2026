@@ -200,8 +200,8 @@ built-in templates do not print them.
 | `pay_application_pdf.html` | `app`, `pa` (the application and its line detail), `job`, `header` (`owner`, `job_name`, `net_change`, `contract_sum_original`, `contract_sum_to_date`), `totals` |
 | `lien_waiver_pdf.html` | `waiver`, `payment`, `job`, `title`, `conditional`, `final`, `owner`, `project` |
 | `credit_memo_pdf.html` | `cm` |
-| `bill_pdf.html` | `bill`, `discount_line`, `discount_taken` |
-| `purchase_order_pdf.html` | `po` |
+| `bill_pdf.html` | `bill`, `discount_line`, `discount_taken`, `line_item_fields` |
+| `purchase_order_pdf.html` | `po`, `line_item_fields` |
 | `deposit_pdf.html` | `deposit` (the deposit as `GET /api/deposits/{id}` answers it; `deposit.fee`, when there is one, comes off the total) |
 | `collection_letter.html` | `customer`, `invoices`, `letter_type`, `total_due`, `today` |
 | `acknowledgment_letter.html` | `customer`, `gift`, `irs`, `body_html`, `today` |
@@ -209,6 +209,20 @@ built-in templates do not print them.
 | `report_pdf.html` | `sections` (each `title`, `period`, `columns`, `rows`), `landscape`, `generated_on` |
 | `check_pdf.html` (not the shared renderer) | `checks` (each check's payee, amount, `amount_words`, memo and stub lines), `company`, `position`, `field_css`, `field_wrap`, `no_dollar_sign`, `asterisk_fill` (Fill the amount with asterisks), `stock`, `nudge_x`, `nudge_y`, and on blank stock `blank` and `logo`; the amount in figures prints through `check_amount(no_dollar_sign, asterisk_fill)`, so a check template that leaves `asterisk_fill` out prints no asterisks |
 | `labels_5160_pdf.html` (not the shared renderer) | `pages` (lists of 30 labels, each `line1`, `line2`, `address1`, `address2`, `city_line`) |
+
+`line_item_fields` (#2015) is what Settings → Lists → Item Custom Fields says
+to print under the lines of a purchase order or bill: the item's Code and the
+item's custom fields. It is a dict keyed by a line's `id`, holding only the
+lines that have an item with something to print; each entry is a list, the
+Code first and then the fields in order, of `key` (`code`, or `custom1` to
+`custom5`), `label` (`Code`, or the name the company gave the field) and
+`value`. It is empty until a box is ticked there. The built-in templates
+print it under the description:
+`{% for f in line_item_fields.get(line.id, ()) %}<div class="item-field">{{ f.label }}: {{ f.value }}</div>{% endfor %}`.
+A local template that does not use the name prints exactly as it did, whatever
+is ticked. An item's own values are also on the line (`line.item.code`,
+`line.item.custom1` to `line.item.custom5`; `line.item` is none on a line
+with no item), whatever the boxes say.
 
 The pay stub, tax and payroll forms receive the figures their own render calls
 pass. The render calls are in `app/services/pdf_service.py` (and `paystub_pdf.py`,

@@ -350,13 +350,70 @@ field; **Print Check** there saves what is in it, then opens the check
 (`PUT /api/bill-payments/{id}/memo`, `{"notes": "..."}`; blank clears it; a
 void payment is refused).
 
+### The next check number
+
+Each bank account keeps its own **Next check number**: **Chart of Accounts →
+Edit** on the bank account (the field shows for the Bank type only). Set it
+when you start a new box of checks. It is digits only, up to nine; zeros in
+front are not kept. Anyone who can edit the account can set it.
+
+Only a check moves it, and only forward. Saving a check whose number is the
+next check number or higher sets the next number to one past that check; a
+lower number (an old check entered late) leaves it where it is, and voiding
+a check or taking its number off never moves it back. What counts as a
+check:
+
+| Entry | Moves the next check number |
+|---|---|
+| Register entry (+ Entry or the quick-entry row): money out of a bank account to a category, with a number in **Check / ref #** | Yes |
+| Enter Expense paid from a bank account, with a number in **Reference** | Yes |
+| Pay Bills with **Method: Check** (or a payment that names no method) and a **Check #** | Yes |
+| Print Checks: each check numbered as it prints | Yes |
+| A bill payment by check given its number afterwards (Bill Payment → check number) | Yes |
+| A customer's refund paid from a bank account, with a number in its reference | Yes |
+| A register check or an expense changed to a new number | Yes, as a new check |
+| A transfer, with any number | No |
+| Pay Bills by ACH, cash or credit card, with any number | No |
+| A deposit, a customer payment, a card charge or a card payment | No |
+| A journal entry, a sales tax payment, a paycheck | No |
+| A line from a bank feed or an imported file: added to the books, paid against bills, or matched to a check already entered | No |
+| Anything an import brings in (QuickBooks, IIF, CSV) | No |
+| A number that is not digits alone ("EFT", "rcpt 1187"), or has nine digits or more | No |
+| A check replaced or edited that keeps the number it had | No |
+
+The register and Enter Expense have no payment method, so there a number made
+of digits on money paid out of a bank account is what says "check", as it is
+for the duplicate check number warning and Print Check. Type an electronic
+payment's reference with a letter in it ("ACH 4471") and it is never taken
+for a check.
+
+**Books from an earlier version.** Before the number was kept on the account,
+it was worked out each time as one past the highest number on any money out
+of the account, a transfer's or an electronic payment's included. The first time an account's
+next check number is needed after the update (the Edit Account form, Print
+Checks, or the first check saved), that same number is worked out once and
+kept; from then on the rules above apply. If it starts too high because of an
+old transfer's number, set it once on the account. An account with no numbers
+starts at 1001.
+
+A company started from another company (**Start from**) does not take that
+company's next check numbers: each of its bank accounts starts its own.
+
+`GET /api/accounts/{id}` answers a bank account's `next_check_number` as
+digits (`"1051"`); `GET /api/accounts` lists it once it has been set or
+needed and null until then, and it is null for every account that is not a
+bank account. `PUT /api/accounts/{id}` with `{"next_check_number": "2001"}`
+sets it (`POST /api/accounts` takes it too); a value that is not 1 to 9
+digits is a 422, and one sent for an account that is not a bank account is a
+400. Null or left out, it stays as it is.
+
 ### Printing several checks at once
 
 Pay Bills by check with **Check #** left blank writes the check without a
 number; it waits to be printed. **Bills → Print Checks** (also offered right
 after such a Pay Bills) lists the waiting checks for a bank account, oldest
 first: payee, date, amount and memo, each with a tick box. **Starting check #**
-is filled from one past the highest number on the account and numbers the
+is filled from the account's next check number (above) and numbers the
 ticked rows in order; any row's number can be changed before printing (a gap
 is yours to choose; a number the account already has is refused). **Print
 Checks** opens one PDF with a check to a page of the same voucher stock as a
@@ -778,7 +835,13 @@ uncategorised and is categorised in the review queue.
    Over the API, `POST /api/bank-rules/apply?bank_account_id=` runs on one
    bank or card account (left out, on all of them) and answers with
    `matched`, `total_unmatched` and `accounts` (`[{bank_account_id, name,
-   changed}]`).
+   changed}]`). When a run changes nothing, the message says why: no rule
+   is active, no line matches a rule, or the lines the rules match were
+   left as they are because they already have the rule's category, their
+   category was picked by hand (a rule never replaces one), or the rule
+   they follow sets no category. The answer carries the counts:
+   `active_rules`, `rules_matched`, `already_set`, `kept_by_hand` and
+   `without_category`.
 3. **Auto-match**: the line looks for the one ledger line on the account with
    its amount on its side within ±5 days; a check number narrows to entries
    carrying it as reference. Exactly one nearest candidate → linked and the
