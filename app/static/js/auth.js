@@ -11,6 +11,9 @@
  *
  * The initial view is decided by /api/auth/status. Race-safe: a flurry of
  * 401s from parallel API calls can only ever paint one overlay.
+ *
+ * On an install with a firm profile (#1961) the status says so, and the
+ * overlay asks who you are first (renderFirm below).
  */
 (function () {
     "use strict";
@@ -1050,6 +1053,301 @@
         form.querySelector("#auth-kept-key").focus();
     }
 
+    // ----- a firm's sign-in (#1961) ----------------------------------------
+    //
+    // On an install with a firm profile the sign-in asks who you are first:
+    // /api/auth/status names no company until someone has signed in, then
+    // only the companies that person can open. One of a company's own users
+    // (a client, say) signs in at that company's own address, which carries
+    // its sign-in code (?company=...), never from a list.
+
+    const FIRM_LOGIN_URL = "/api/auth/firm/login";
+    const FIRM_PASSWORD_URL = "/api/auth/firm/password";
+    const FIRM_COMPANY_LOGIN_URL = "/api/auth/firm/company-login";
+    const AUTH_LOGOUT_URL = "/api/auth/logout";
+
+    // What /api/auth/status said of the firm's sign-in, or null on an
+    // install with no firm profile (where none of this is ever drawn).
+    let firm = null;
+
+    function companyCode() {
+        const here = window.location;
+        const found = /[?&]company=([A-Za-z0-9_-]{8,100})(?:&|$)/.exec((here && here.search) || "");
+        return found ? found[1] : "";
+    }
+
+    function firmFormHTML(title, lead, inner) {
+        return (
+            '<form id="auth-form" ' +
+            'style="background:#fff;color:#111;padding:calc(32px / var(--ui-scale, 1)) 28px;border-radius:8px;' +
+            'min-width:340px;max-width:400px;width:100%;' +
+            'box-shadow:0 20px 60px rgba(0,0,0,0.4);">' +
+            '<h2 id="auth-title" style="margin:0 0 6px;font-size:20px;">' + title + "</h2>" +
+            '<p id="auth-lead" style="margin:0 0 20px;color:#555;font-size:13px;line-height:1.5;">' + lead + "</p>" +
+            inner +
+            '<div id="auth-error" role="alert" style="' + errorBoxStyle() + '"></div>' +
+            '<div id="auth-link-row" style="margin-top:16px;text-align:center;"></div>' +
+            "</form>"
+        );
+    }
+
+    function firmWhoHTML(button) {
+        return (
+            field("auth-username", "Username", { required: true, autocomplete: "username" }) +
+            '<div style="height:10px"></div>' +
+            field("auth-password", "Password", {
+                type: "password",
+                required: true,
+                autocomplete: "current-password",
+            }) +
+            '<div style="height:14px"></div>' +
+            '<button type="submit" id="auth-submit" style="' + primaryButtonStyle() + '">' + button + "</button>"
+        );
+    }
+
+    function firmSignInHTML() {
+        return firmFormHTML(
+            "Sign in to SlowBooks Pro",
+            "Enter your username and password to continue.",
+            firmWhoHTML("Sign in") +
+            '<div style="margin-top:12px;text-align:center;">' +
+            '<button type="button" id="auth-forgot" aria-expanded="false" aria-controls="auth-forgot-panel" style="' +
+            linkButtonStyle() + '">Forgot your password?</button></div>' +
+            '<div id="auth-forgot-panel" hidden style="' + noticeStyle() + 'margin-top:10px;">' +
+            "Ask a firm administrator to reset it under Firm Staff.</div>"
+        );
+    }
+
+    function companySignInHTML() {
+        return firmFormHTML(
+            "Sign in to your books",
+            "Enter the username and password you were given for this company.",
+            firmWhoHTML("Sign in")
+        );
+    }
+
+    function firmPasswordHTML() {
+        return firmFormHTML(
+            "Set your password",
+            "The password you signed in with was for one use. Choose one of your own to continue.",
+            field("auth-new-password", "New password", {
+                type: "password",
+                required: true,
+                minlength: MIN_PASSWORD_LEN,
+                autocomplete: "new-password",
+                placeholder: MIN_PASSWORD_LEN + "+ characters",
+            }) +
+            field("auth-new-password-confirm", "Confirm the new password", {
+                type: "password",
+                required: true,
+                minlength: MIN_PASSWORD_LEN,
+                autocomplete: "new-password",
+            }) +
+            '<div style="height:14px"></div>' +
+            '<button type="submit" id="auth-submit" style="' + primaryButtonStyle() + '">Set the password</button>'
+        );
+    }
+
+    // Changing a password of your own, from the sign-in screen: who you
+    // are and the password in use, then the new one.
+    function firmChangeHTML() {
+        return firmFormHTML(
+            "Change your password",
+            "Enter your username and the password you use now, then the new one. You are signed out everywhere else.",
+            field("auth-username", "Username", { required: true, autocomplete: "username" }) +
+            field("auth-password", "Current password", {
+                type: "password",
+                required: true,
+                autocomplete: "current-password",
+            }) +
+            field("auth-new-password", "New password", {
+                type: "password",
+                required: true,
+                minlength: MIN_PASSWORD_LEN,
+                autocomplete: "new-password",
+                placeholder: MIN_PASSWORD_LEN + "+ characters",
+            }) +
+            field("auth-new-password-confirm", "Confirm the new password", {
+                type: "password",
+                required: true,
+                minlength: MIN_PASSWORD_LEN,
+                autocomplete: "new-password",
+            }) +
+            '<div style="height:14px"></div>' +
+            '<button type="submit" id="auth-submit" style="' + primaryButtonStyle() + '">Change the password and sign in</button>'
+        );
+    }
+
+    function firmCompaniesHTML() {
+        const list = Array.isArray(firm.companies) ? firm.companies : [];
+        const who = firm.display_name || firm.username || "";
+        if (!list.length) {
+            return firmFormHTML(
+                "No company yet",
+                (who ? "Signed in as " + escapeText(who) + ". " : "") +
+                "No company is open to you yet. Ask a firm administrator to add you to one.",
+                ""
+            );
+        }
+        const opts = list.map(function (c) {
+            const e = document.createElement("option");
+            e.value = c.file; e.textContent = c.name;
+            return e.outerHTML;
+        }).join("");
+        return firmFormHTML(
+            "Choose a company",
+            who ? "Signed in as " + escapeText(who) + "." : "Choose the company to open.",
+            '<label for="auth-company" style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Company</label>' +
+            '<select id="auth-company" required style="' + inputStyle() + '">' + opts + "</select>" +
+            '<div style="height:14px"></div>' +
+            '<button type="submit" id="auth-submit" style="' + primaryButtonStyle() + '">Open</button>'
+        );
+    }
+
+    function firmDone(onSuccess) {
+        removeOverlay();
+        // a company's books, from their Home page
+        if (onSuccess) onSuccess();
+        else window.location.reload();
+    }
+
+    function firmLinkRow(overlay, links) {
+        const linkRow = overlay.querySelector("#auth-link-row");
+        if (!linkRow) return;
+        linkRow.innerHTML = links.join("<br>");
+    }
+
+    function wireFirmSignOut(overlay, onSuccess) {
+        const out = overlay.querySelector("#auth-firm-sign-out");
+        if (!out) return;
+        out.addEventListener("click", async function () {
+            try { await postJSON(AUTH_LOGOUT_URL, {}); } catch (err) { /* signed out either way below */ }
+            removeOverlay();
+            promptAuth(onSuccess);
+        });
+    }
+
+    // The three screens of a firm's sign-in, and the one a company's own
+    // users get at that company's address.
+    function renderFirm(onSuccess, asked) {
+        removeOverlay();
+        const code = companyCode();
+        const signedIn = firm.signed_in === true;
+        let view = "who";
+        if (signedIn) view = firm.must_change_password ? "password" : "companies";
+        else if (code) view = "company";
+        else if (asked === "change") view = "change";
+        const html = view === "who" ? firmSignInHTML()
+            : view === "company" ? companySignInHTML()
+            : view === "password" ? firmPasswordHTML()
+            : view === "change" ? firmChangeHTML()
+            : firmCompaniesHTML();
+        const overlay = buildShell(html);
+        document.body.appendChild(overlay);
+        paintStatusBar("login");
+        const form = overlay.querySelector("#auth-form");
+        const errBox = overlay.querySelector("#auth-error");
+        const btn = overlay.querySelector("#auth-submit");
+        const label = btn ? btn.textContent : "";
+        const signOut = '<button type="button" id="auth-firm-sign-out" style="' + linkButtonStyle() + '">Sign out</button>';
+        if (view === "who") {
+            firmLinkRow(overlay, [
+                '<button type="button" id="auth-firm-change" style="' + linkButtonStyle() + '">Change your password</button>',
+            ].concat(offersPicker() ? [switchCompanyHTML().replace(/^<br>/, "")] : []));
+            wireSwitchCompany(overlay);
+            overlay.querySelector("#auth-firm-change").addEventListener("click", function () {
+                renderFirm(onSuccess, "change");
+            });
+            const forgotLink = overlay.querySelector("#auth-forgot");
+            const panel = overlay.querySelector("#auth-forgot-panel");
+            forgotLink.addEventListener("click", function () {
+                panel.hidden = !panel.hidden;
+                forgotLink.setAttribute("aria-expanded", panel.hidden ? "false" : "true");
+            });
+        } else if (view === "change") {
+            firmLinkRow(overlay, ['<button type="button" id="auth-firm-back" style="' + linkButtonStyle() + '">Back to sign in</button>']);
+            overlay.querySelector("#auth-firm-back").addEventListener("click", function () {
+                // from the start: a change that got as far as the sign-in
+                // has signed this browser in
+                window.location.reload();
+            });
+        } else if (view === "company") {
+            firmLinkRow(overlay, ['<a id="auth-firm-staff" href="/" style="' + linkButtonStyle() + '">Firm staff sign in here</a>']);
+        } else {
+            firmLinkRow(overlay, [signOut]);
+            wireFirmSignOut(overlay, onSuccess);
+        }
+        const first = overlay.querySelector("#auth-username, #auth-new-password, #auth-company, #auth-firm-sign-out");
+        if (first) first.focus();
+
+        form.addEventListener("submit", async function (e) {
+            e.preventDefault();
+            if (!btn) return;
+            errBox.textContent = "";
+            let url = FIRM_LOGIN_URL;
+            let body;
+            if (view === "who" || view === "company") {
+                body = {
+                    username: overlay.querySelector("#auth-username").value.trim(),
+                    password: overlay.querySelector("#auth-password").value,
+                };
+                if (view === "company") {
+                    url = FIRM_COMPANY_LOGIN_URL;
+                    body.link = code;
+                }
+            } else if (view === "password" || view === "change") {
+                const pw = overlay.querySelector("#auth-new-password").value;
+                if (pw.length < MIN_PASSWORD_LEN) {
+                    errBox.textContent = "Password must be at least " + MIN_PASSWORD_LEN + " characters.";
+                    return;
+                }
+                if (pw !== overlay.querySelector("#auth-new-password-confirm").value) {
+                    errBox.textContent = "Passwords do not match.";
+                    return;
+                }
+                url = FIRM_PASSWORD_URL;
+                body = { new_password: pw };
+                if (view === "change") body.current_password = overlay.querySelector("#auth-password").value;
+            } else {
+                url = AUTH_COMPANY_URL;
+                body = { file: overlay.querySelector("#auth-company").value };
+            }
+            btn.disabled = true;
+            btn.textContent = "...";
+            try {
+                if (view === "change") {
+                    // who you are first, with the password in use; the
+                    // change itself is then that signed-in person's
+                    await postJSON(FIRM_LOGIN_URL, {
+                        username: overlay.querySelector("#auth-username").value.trim(),
+                        password: body.current_password,
+                    });
+                }
+                const done = await postJSON(url, body);
+                if (done && done.authenticated) {
+                    if (view === "companies") window.location.hash = "#/";
+                    firmDone(onSuccess);
+                    return;
+                }
+                // signed in, and not in a company yet: the next screen is
+                // whatever the status says now
+                removeOverlay();
+                promptAuth(onSuccess);
+            } catch (err) {
+                if (err.status === 401 && (view === "password" || view === "companies")) {
+                    // the sign-in ended while this screen was up
+                    removeOverlay();
+                    promptAuth(onSuccess);
+                    return;
+                }
+                errBox.textContent = err.message;
+                btn.disabled = false;
+                btn.textContent = label;
+            }
+        });
+        if (window.SlowBooksBoot) window.SlowBooksBoot.drawn();
+    }
+
     // ----- view orchestration ---------------------------------------------
 
     function removeOverlay() {
@@ -1129,6 +1427,17 @@
                 };
                 const ssoSentence = takeSsoSentence();
                 if (status.authenticated) return false;
+                firm = status.firm && typeof status.firm === "object" && status.firm.sign_in === true ? status.firm : null;
+                if (firm) {
+                    // an install with a firm profile (#1961): who you are
+                    // first, then the companies that person can open
+                    renderFirm(onSuccess);
+                    if (status.company_unavailable) {
+                        const box = document.querySelector("#" + OVERLAY_ID + " #auth-error");
+                        if (box) box.textContent = status.company_unavailable;
+                    }
+                    return true;
+                }
                 renderView(status.setup_needed ? "setup" : "login", onSuccess);
                 if (status.company_unavailable) {
                     // the session's company cannot be opened now (#358):
