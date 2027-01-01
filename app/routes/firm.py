@@ -309,9 +309,15 @@ def own_sign_in_here(request: Request) -> str | None:
     if served_companies.enabled() or not _desktop_window(request):
         return None
     started = served_companies.started_file()
-    if not started or firm_store.link_for(started) is None:
+    if not started:
         return None
-    return started
+    try:
+        linked = firm_store.link_for(started) is not None
+    except firm_store.FirmError:
+        # a firm profile that cannot be read offers no such sign-in: the
+        # sign-in page still gets its answer
+        return None
+    return started if linked else None
 
 
 class CompanyLogin(StrictModel):
@@ -421,7 +427,16 @@ def firm_reset_at_computer_options(request: Request):
     _firm_or_404()
     if not _from_the_window(request):
         raise HTTPException(status_code=403, detail=WINDOW_ONLY_MESSAGE)
-    return {"admins": firm_store.admin_usernames()}
+    return {"admins": _admins_or_409()}
+
+
+def _admins_or_409() -> list[str]:
+    """The firm's active administrators; a firm profile that cannot be
+    read is said in its own sentence."""
+    try:
+        return firm_store.admin_usernames()
+    except firm_store.FirmError as exc:
+        raise HTTPException(status_code=409, detail=_sentence(exc)) from None
 
 
 class FirmResetAtComputer(StrictModel):
@@ -465,7 +480,7 @@ def firm_reset_at_computer(request: Request, payload: FirmResetAtComputer):
             detail=f"Password must be at least {MIN_PASSWORD_LEN} characters",
         )
     how, _key = _proof_at_the_computer(path, payload.recovery_key)
-    admins = firm_store.admin_usernames()
+    admins = _admins_or_409()
     wanted = firm_store.clean_username(payload.username or "")
     if wanted:
         if wanted not in admins:
