@@ -102,14 +102,18 @@ def backup_every_company(version: str) -> list[dict]:
     backup, under the file's own key when it is encrypted; pg_dump on
     PostgreSQL), recorded in that company's books as "before-update". These
     are never removed by the app: only "at-close" backups are pruned.
-    [{"company", "made" | "failed" | "skipped"}], never raises."""
+    [{"company", "made" | "failed" | "skipped"}], never raises. It fails
+    closed: a company list that cannot be read is a failed row and nothing
+    is backed up, and the caller installs nothing."""
     from app import database
     from app.services import backup_service
     from app.services.served_companies import CompanyUnavailable
 
     notes = f"Made automatically before the update to version {version}"
-    results = []
-    for filename in auto_update_admin.served_files():
+    # the rows that failed before any backup: a list that cannot be read
+    # (then there are no files), an entry that names no file
+    files, results = auto_update_admin.files_to_back_up()
+    for filename in files:
         shown = filename or ""
         try:
             with database.use_company(filename):

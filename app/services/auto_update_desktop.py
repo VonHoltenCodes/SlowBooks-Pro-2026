@@ -126,15 +126,44 @@ def copy_company_file(path: Path, folder: Path, now: datetime | None = None) -> 
     return {"company": shown, "made": name}
 
 
+LIST_UNREADABLE = "it could not be read, so no company was copied"
+LIST_MISSING = "it is missing, and there are company files"
+NOT_A_FILE_NAME = "its file name is not one a company file can have"
+
+
 def backup_listed_companies() -> list[dict]:
-    """copy_company_file for every company in this install's list."""
+    """copy_company_file for every company in this install's list. It fails
+    closed: a list that cannot be read, a list that is missing while there
+    are company files, and an entry whose file name is not one, are each a
+    failed row, and the caller installs nothing. No list and no company
+    file is "no companies yet": nothing to copy."""
     from app.services import company_service, storage
 
+    try:
+        manifest = company_service.read_manifest_strict()
+    except company_service.ManifestUnreadable:
+        logger.exception("The company list could not be read before the update")
+        return [{"company": "the company list", "failed": LIST_UNREADABLE}]
+    if manifest is None:
+        try:
+            files = any(company_service.companies_dir().glob("*.db"))
+        except OSError:
+            files = True
+        if files:
+            return [{"company": "the company list", "failed": LIST_MISSING}]
+        return []
     folder = storage.backups_root()
     results = []
-    for entry in company_service.manifest_list_companies():
-        path = company_service.company_db_path(entry.get("file", ""))
+    for entry in manifest["companies"]:
+        filename = entry.get("file")
+        path = (
+            company_service.company_db_path(filename)
+            if isinstance(filename, str)
+            else None
+        )
         if path is None:
+            shown = str(entry.get("name") or filename or "a company")[:80]
+            results.append({"company": shown, "failed": NOT_A_FILE_NAME})
             continue
         results.append(copy_company_file(path, folder))
     return results

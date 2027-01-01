@@ -71,6 +71,54 @@ def served_files() -> list:
     return files
 
 
+def files_to_back_up() -> tuple[list, list[dict]]:
+    """served_files for the backups before an update, which must not take a
+    list they cannot read for a short one: (the files, the rows that
+    already failed). An unreadable list backs up nothing and fails; an entry
+    whose file name is not one fails by itself. A server that keeps no list
+    (or is not a Server Edition host on SQLite files) has the one company
+    it was started for."""
+    import os
+
+    from app.services import company_service, served_companies
+
+    files: list = [None]
+    if os.environ.get(
+        "SLOWBOOKS_SERVER_MODE"
+    ) != "1" or not served_companies.DATABASE_URL.startswith("sqlite:///"):
+        return files, []
+    try:
+        manifest = company_service.read_manifest_strict()
+    except company_service.ManifestUnreadable:
+        logger.exception("The company list could not be read before the update")
+        failed = "it could not be read, so no company was backed up"
+        return [], [{"company": "the company list", "failed": failed}]
+    if manifest is None:
+        return files, []
+    rows, failed = [], []
+    for entry in manifest["companies"]:
+        filename = entry.get("file")
+        safe = (
+            company_service.safe_company_filename(filename)
+            if isinstance(filename, str)
+            else None
+        )
+        if safe is None:
+            shown = str(entry.get("name") or filename or "a company")[:80]
+            failed.append(
+                {
+                    "company": shown,
+                    "failed": "its file name is not one a company file can have",
+                }
+            )
+        elif safe not in rows:
+            rows.append(safe)
+    if len(rows) > 1:  # served_companies.enabled(): more than one company
+        started = served_companies.started_file()
+        files += [name for name in rows if name != started]
+    return files, failed
+
+
 def audit_everywhere(
     action: str, new_values: dict, username: str, old_values: dict | None = None
 ) -> int:

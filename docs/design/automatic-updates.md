@@ -125,7 +125,11 @@ hours after the chosen hour, 2 AM by the server's clock unless changed):
    recorded in that company's books as `before-update`. These are never
    pruned. A company the server lists but does not open has its file
    copied as it lies. If any company cannot be backed up, nothing is
-   installed that night.
+   installed that night. That includes the list itself: a company list
+   (`companies.json`) that is there and cannot be read, or an entry in it
+   whose file name is not one, is a failed backup, never a shorter list.
+   A listed company whose file is no longer in the company folder has
+   nothing to copy and does not stop the install.
 7. Checks once more that the server is still quiet.
 8. Records that an install is under way, writes `plan.json` and a fresh
    copy of the build's own `apply.ps1`, registers the one-shot task
@@ -231,7 +235,11 @@ if that was missed, before the window opens at the next start. It:
 5. copies every company file in the list into the backups folder as
    `<company>_<date>_<time>-before-update.db` (a file closed cleanly is
    copied as it lies; one with changes still in its journal goes through
-   SQLite);
+   SQLite). A list that cannot be read, a list that is missing while
+   there are company files, an entry whose file name is not one, or a
+   file that cannot be copied, stops the install and counts as a failed
+   try. No list and no company file is "no companies yet" and stops
+   nothing;
 6. records the install as under way and runs the installer with
    `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`, `/CURRENTUSER` or
    `/ALLUSERS`, `/LOG=<updates>\install.log`, and at a start `/RELAUNCH`,

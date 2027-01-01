@@ -22,7 +22,9 @@ import json
 import logging
 import os
 import re
+import secrets
 import sys
+import time
 from pathlib import Path
 
 from sqlalchemy import create_engine
@@ -182,9 +184,65 @@ def _read_manifest() -> dict:
     return data
 
 
+class ManifestUnreadable(Exception):
+    """There is a company list, and it cannot be read as one."""
+
+
+def read_manifest_strict() -> dict | None:
+    """The company list for a caller that must not take a list it cannot
+    read for an empty one (the backups before an automatic update, #1991):
+    None when there is no list file; ManifestUnreadable when there is one
+    and it cannot be opened, is not JSON, or is not a list of companies.
+    _read_manifest answers everyone else, as before."""
+    path = manifest_path()
+    try:
+        if not os.path.lexists(path):
+            return None
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        raise ManifestUnreadable(type(exc).__name__) from None
+    companies = data.get("companies") if isinstance(data, dict) else None
+    if not isinstance(companies, list) or not all(
+        isinstance(c, dict) for c in companies
+    ):
+        raise ManifestUnreadable("not a list of companies")
+    data.setdefault("last_opened", None)
+    return data
+
+
+_REPLACE_TRIES = 10
+_REPLACE_WAIT_SECONDS = 0.1
+
+
 def _write_manifest(data: dict) -> None:
+    """Written to a file beside the list and moved into place, so a reader
+    never sees half of it and a stop part-way leaves the old list. Windows
+    refuses the move while another program has the list open: it is tried
+    again for about a second, and after that the list is written in place,
+    as it always was, so a save never fails for it."""
     data_dir().mkdir(parents=True, exist_ok=True)
-    manifest_path().write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    path = manifest_path()
+    text = json.dumps(data, indent=2) + "\n"
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
+    try:
+        with open(tmp, "x", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        for attempt in range(_REPLACE_TRIES):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if attempt == _REPLACE_TRIES - 1:
+                    break
+                time.sleep(_REPLACE_WAIT_SECONDS)
+        path.write_text(text, encoding="utf-8")
+    finally:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
 
 
 def _current_company_file() -> str | None:
