@@ -24,9 +24,11 @@ import ipaddress
 import json
 import logging
 import socket
+import ssl
+import time as _time
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urljoin, urlsplit, urlunsplit
 
 import httpx
 from sqlalchemy.orm import Session
@@ -90,6 +92,78 @@ class SimpleFINError(Exception):
     """Raised with a user-safe message — never wraps raw exception text."""
 
 
+# Redirects (#1975). SimpleFIN's developer guide tells clients to follow
+# redirects, and its bridge answers HTTP 307 with a Location of the same URL
+# while it is not ready. httpx never follows one here (see send()): each is
+# followed by hand, through the same checks as the first request, and only
+# to the origin the request was made to, so the credentials go nowhere else.
+MAX_REDIRECTS = 3
+# the wait before asking the same URL again, per try, when the answer carries
+# no usable Retry-After; a Retry-After is honored up to the cap
+REDIRECT_BACKOFF = (1.0, 2.0, 4.0)
+RETRY_AFTER_CAP = 10.0
+# statuses that keep the method and body; the others are followed for a GET only
+_REDIRECT_SAME_METHOD = (307, 308)
+_REDIRECT_GET_ONLY = (301, 302, 303)
+
+# module names so a test can stand in a clock that does not really wait
+_sleep = _time.sleep
+_monotonic = _time.monotonic
+
+DNS_SENTENCE = (
+    "Could not find the SimpleFIN bridge by its name (the DNS lookup failed). "
+    "Check the internet connection on this computer, then try again."
+)
+CERTIFICATE_SENTENCE = (
+    "The SimpleFIN bridge's security certificate could not be verified, so "
+    "nothing was sent. Check this computer's date and time, and whether a "
+    "network filter or antivirus is inspecting secure connections."
+)
+TLS_SENTENCE = (
+    "A secure connection to the SimpleFIN bridge could not be set up, so "
+    "nothing was sent. Try again; if it keeps happening, check for a network "
+    "filter between this computer and the bridge."
+)
+UNREACHABLE_SENTENCE = "Could not reach the SimpleFIN bridge right now"
+PAYMENT_SENTENCE = (
+    'SimpleFIN answered "payment required" (HTTP 402). This does not always '
+    "mean money is owed: check your SimpleFIN account, or ask SimpleFIN, then "
+    "try again."
+)
+OTHER_ORIGIN_SENTENCE = (
+    "SimpleFIN redirected the request to a different address. SlowBooks Pro "
+    "did not follow it, and your SimpleFIN credentials were not sent there."
+)
+INSECURE_REDIRECT_SENTENCE = (
+    "SimpleFIN redirected the request to an address that is not https. "
+    "SlowBooks Pro did not follow it."
+)
+
+
+def not_ready_sentence(tries: int, elapsed: float) -> str:
+    return (
+        "SimpleFIN was not ready: it asked SlowBooks Pro to try again "
+        f"{tries} times over {elapsed:.0f} seconds. Wait a few minutes, then "
+        "try again."
+    )
+
+
+def status_sentence(status: int) -> str:
+    """What an HTTP answer that is neither the data nor a refusal says: the
+    number, so one failure can be told from another (#1975)."""
+    if status == 402:
+        return PAYMENT_SENTENCE
+    if status >= 500:
+        return (
+            "The SimpleFIN bridge is unavailable right now (it answered HTTP "
+            f"{status}). Try again later."
+        )
+    return (
+        f"SimpleFIN gave an answer SlowBooks Pro did not expect (HTTP {status}). "
+        "Try again later; if it keeps happening, ask your SimpleFIN provider."
+    )
+
+
 def _assert_public_https(url: str) -> str:
     """SSRF guard: bridge URLs are user-supplied by design (self-hosted
     bridges are a feature), so before any request we require https and
@@ -107,10 +181,13 @@ def _assert_public_https(url: str) -> str:
         raise SimpleFINError("Bridge URL has no hostname")
     try:
         infos = socket.getaddrinfo(host, parts.port or 443, proto=socket.IPPROTO_TCP)
-    except socket.gaierror:
-        raise SimpleFINError("Could not resolve the bridge hostname")
+    except socket.gaierror as exc:
+        # the class only: the hostname stays out of the log
+        logger.warning("SimpleFIN bridge name lookup failed: %s", type(exc).__name__)
+        raise SimpleFINError(DNS_SENTENCE)
     if not infos:
-        raise SimpleFINError("Could not resolve the bridge hostname")
+        logger.warning("SimpleFIN bridge name lookup returned no address")
+        raise SimpleFINError(DNS_SENTENCE)
     for info in infos:
         ip = ipaddress.ip_address(info[4][0])
         if not ip.is_global:
@@ -275,30 +352,109 @@ def send(request: dict, timeout: float | None = None) -> httpx.Response:
     Every outbound URL passes the SSRF guard first — this is the single
     network chokepoint for the SimpleFIN feature — and the connection is
     made to the address the guard approved (host header and SNI keep the
-    hostname), then the peer address is checked once more after connect."""
+    hostname), then the peer address is checked once more after connect.
+
+    A redirect is followed by hand (#1975), at most MAX_REDIRECTS times and
+    only to the origin the request was made to; each hop goes through the
+    same guard, pin and peer check. `timeout` is also the deadline for the
+    whole exchange, waits included, so a bridge that keeps answering "not
+    ready" cannot hold a sync open."""
     if timeout is None:
         timeout = request_timeout()
-    address = _assert_public_https(request["url"])
-    pinned_url, names = _pin(request["url"], address)
-    import time as _time
+    method = request["method"]
+    origin = _origin(request["url"])
+    # the first request is sent as built; a followed one carries its whole
+    # URL (the Location's own query) and no separate params
+    url, params = request["url"], request.get("params")
+    current = str(httpx.Request(method, url, params=params).url)
+    started = _monotonic()
+    follows = 0
+    same_url_tries = 0
+    while True:
+        remaining = timeout - (_monotonic() - started)
+        if follows and remaining <= 0:
+            raise _gave_up(follows, same_url_tries, started)
+        response = _send_once(
+            method,
+            url,
+            params,
+            request.get("auth"),
+            request.get("content"),
+            min(timeout, remaining) if follows else timeout,
+            timeout,
+            follows,
+            started,
+        )
+        target = _redirect_target(method, current, response)
+        if target is None:
+            if follows:
+                logger.info(
+                    "SimpleFIN answered HTTP %s after %d redirect(s), %.1fs",
+                    response.status_code,
+                    follows,
+                    _monotonic() - started,
+                )
+            return response
+        if urlsplit(target).scheme != "https":
+            logger.warning(
+                "SimpleFIN redirect refused (not https): HTTP %s, hop %d, %.1fs",
+                response.status_code,
+                follows,
+                _monotonic() - started,
+            )
+            raise SimpleFINError(INSECURE_REDIRECT_SENTENCE)
+        if _origin(target) != origin:
+            logger.warning(
+                "SimpleFIN redirect refused (another origin): HTTP %s, hop %d, %.1fs",
+                response.status_code,
+                follows,
+                _monotonic() - started,
+            )
+            raise SimpleFINError(OTHER_ORIGIN_SENTENCE)
+        same_url = _same_url(target, current)
+        if same_url:
+            same_url_tries += 1
+        if follows >= MAX_REDIRECTS:
+            raise _gave_up(follows, same_url_tries, started, response.status_code)
+        wait = _redirect_wait(response, same_url, same_url_tries)
+        if wait:
+            if _monotonic() - started + wait >= timeout:
+                raise _gave_up(follows, same_url_tries, started, response.status_code)
+            _sleep(wait)
+        follows += 1
+        logger.info(
+            "SimpleFIN redirect followed: HTTP %s, hop %d, %.1fs",
+            response.status_code,
+            follows,
+            _monotonic() - started,
+        )
+        url, params, current = target, None, target
 
-    started = _time.monotonic()
+
+def _send_once(
+    method, url, params, auth, content, hop_timeout, timeout, hop, started
+) -> httpx.Response:
+    """One request, guarded and pinned; never follows a redirect itself."""
+    address = _assert_public_https(url)
+    pinned_url, names = _pin(url, address)
+    hop_started = _monotonic()
     try:
         # follow_redirects=False is load-bearing: a redirect would resolve a
-        # new hostname and step straight around the pin. Keep it off.
+        # new hostname and step straight around the pin. Keep it off; send()
+        # follows each one itself, through the guard above.
         with httpx.Client(
             verify=True,
             follow_redirects=False,
-            timeout=timeout,
+            timeout=hop_timeout,
             headers={"User-Agent": "slowbooks-bankfeed", "Host": names["host"]},
             trust_env=False,
         ) as client:
             response = client.request(
-                request["method"],
+                method,
                 pinned_url,
-                params=request.get("params"),
-                auth=request.get("auth"),
-                content=request.get("content"),
+                params=params,
+                auth=auth,
+                content=content,
                 extensions={"sni_hostname": names["sni"]},
             )
             # Peer check while the socket is still open (after the client
@@ -307,18 +463,122 @@ def send(request: dict, timeout: float | None = None) -> httpx.Response:
             # cannot report its peer is not evidence either way.
             peer = _peer_address(response)
     except httpx.TimeoutException as exc:
-        logger.warning("SimpleFIN bridge request timed out", exc_info=True)
-        raise SimpleFINError(
-            timeout_sentence(exc, _time.monotonic() - started, timeout)
+        # class, hop and time only: an exception's text or traceback is not
+        # logged, so no address or credential can ride along (#1975)
+        logger.warning(
+            "SimpleFIN bridge request timed out: %s, hop %d, %.1fs",
+            type(exc).__name__,
+            hop,
+            _monotonic() - started,
         )
-    except httpx.RequestError:
-        logger.warning("SimpleFIN bridge request failed", exc_info=True)
-        raise SimpleFINError("Could not reach the SimpleFIN bridge right now")
+        raise SimpleFINError(timeout_sentence(exc, _monotonic() - hop_started, timeout))
+    except httpx.RequestError as exc:
+        cause = _tls_cause(exc)
+        logger.warning(
+            "SimpleFIN bridge request failed: %s%s, hop %d, %.1fs",
+            type(exc).__name__,
+            f" ({type(cause).__name__})" if cause is not None else "",
+            hop,
+            _monotonic() - started,
+        )
+        if isinstance(cause, ssl.SSLCertVerificationError):
+            raise SimpleFINError(CERTIFICATE_SENTENCE)
+        if cause is not None:
+            raise SimpleFINError(TLS_SENTENCE)
+        raise SimpleFINError(UNREACHABLE_SENTENCE)
     if peer and not ipaddress.ip_address(peer).is_global:
         raise SimpleFINError(
             "Bridge host resolves to a private or local address — refusing"
         )
     return response
+
+
+def _tls_cause(exc: BaseException) -> ssl.SSLError | None:
+    """The TLS error under a failed request, if there is one: httpx wraps
+    it, so it is found by walking what the exception was raised from."""
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        if isinstance(exc, ssl.SSLError):
+            return exc
+        seen.add(id(exc))
+        exc = exc.__cause__ or exc.__context__
+    return None
+
+
+def _origin(url: str) -> tuple[str, str, int]:
+    parts = urlsplit(url)
+    return (parts.scheme, (parts.hostname or "").lower(), parts.port or 443)
+
+
+def _same_url(a: str, b: str) -> bool:
+    """The same origin, path and query (in any order): "ask me again"."""
+    pa, pb = urlsplit(a), urlsplit(b)
+    return (
+        _origin(a) == _origin(b)
+        and (pa.path or "/") == (pb.path or "/")
+        and sorted(parse_qsl(pa.query, keep_blank_values=True))
+        == sorted(parse_qsl(pb.query, keep_blank_values=True))
+    )
+
+
+def _redirect_target(method: str, current: str, response: httpx.Response) -> str | None:
+    """Where a redirect answer points, as a whole URL, or None when the
+    answer is not a redirect this request follows. A relative Location is
+    read against the hostname URL the request was made to, never the pinned
+    address. Any user:password@ in it is dropped, and so is a fragment."""
+    status = response.status_code
+    if status in _REDIRECT_GET_ONLY:
+        if method.upper() not in ("GET", "HEAD"):
+            return None
+    elif status not in _REDIRECT_SAME_METHOD:
+        return None
+    location = (response.headers.get("location") or "").strip()
+    if not location:
+        return None
+    try:
+        parts = urlsplit(urljoin(current, location))
+        host = parts.hostname or ""
+        port = parts.port
+    except ValueError:
+        raise SimpleFINError(OTHER_ORIGIN_SENTENCE)
+    if ":" in host:
+        host = f"[{host}]"
+    if port:
+        host = f"{host}:{port}"
+    return urlunsplit((parts.scheme, host, parts.path, parts.query, ""))
+
+
+def _redirect_wait(response: httpx.Response, same_url: bool, tries: int) -> float:
+    """Seconds to wait before following: the answer's Retry-After when it is
+    a plain number of seconds (capped), else the backoff for a same-URL
+    "not ready" answer, else nothing."""
+    raw = (response.headers.get("retry-after") or "").strip()
+    if raw.isdigit():
+        return min(float(raw), RETRY_AFTER_CAP)
+    if same_url:
+        return REDIRECT_BACKOFF[min(tries, len(REDIRECT_BACKOFF)) - 1]
+    return 0.0
+
+
+def _gave_up(
+    follows: int, same_url_tries: int, started: float, status: int | None = None
+) -> SimpleFINError:
+    """The limit or the deadline was reached while still being redirected."""
+    elapsed = _monotonic() - started
+    logger.warning(
+        "SimpleFIN kept redirecting: last HTTP %s, %d redirect(s) followed, "
+        "%d to the same URL, %.1fs",
+        status if status is not None else "-",
+        follows,
+        same_url_tries,
+        elapsed,
+    )
+    if same_url_tries:
+        return SimpleFINError(not_ready_sentence(same_url_tries, elapsed))
+    return SimpleFINError(
+        "SimpleFIN redirected the request too many times, so SlowBooks Pro "
+        "stopped following. Try again later."
+    )
 
 
 def _peer_address(response: httpx.Response) -> str | None:
@@ -361,6 +621,10 @@ def claim_access_url(setup_token: str) -> str:
     """Exchange a setup token for the permanent access URL (one-time)."""
     claim_url = decode_setup_token(setup_token)
     resp = send(build_claim_request(claim_url))
+    if resp.status_code == 402 or resp.status_code >= 500:
+        # not a verdict on the token: the bridge did not take the request
+        logger.warning("SimpleFIN claim failed: HTTP %s", resp.status_code)
+        raise SimpleFINError(status_sentence(resp.status_code))
     if resp.status_code != 200:
         logger.warning("SimpleFIN claim failed: HTTP %s", resp.status_code)
         raise SimpleFINError(
@@ -452,7 +716,7 @@ def fetch_accounts(
         )
     if resp.status_code != 200:
         logger.warning("SimpleFIN accounts fetch failed: HTTP %s", resp.status_code)
-        raise SimpleFINError("The SimpleFIN bridge is unavailable right now")
+        raise SimpleFINError(status_sentence(resp.status_code))
     try:
         data = resp.json()
     except ValueError:
