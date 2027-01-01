@@ -62,6 +62,14 @@ class ApiToken(Base):
     # others, still under its role and permissions. NULL is a token its role
     # alone decides for. Set when the token is made and never changed.
     pack = Column(String(50), nullable=True)
+    # Hide donor identity (#1969): donor and customer records and the
+    # donor-level reports are refused, and everywhere else a donor's name
+    # would appear the answer says "Donor" and the donor's number
+    # (app/services/donor_privacy.py). Never together with allow_backups: a
+    # backup is the whole company file.
+    hide_donor_identity = Column(
+        Boolean, nullable=False, default=False, server_default=sa_false()
+    )
     created_by = Column(String(100), nullable=False, default="")
     created_at = Column(UtcNaive, default=_utcnow, nullable=False)
     last_used_at = Column(UtcNaive, nullable=True)

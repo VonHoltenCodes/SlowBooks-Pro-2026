@@ -302,3 +302,93 @@ def copies_for(db: Session, customer, document: str, data, recipient: str):
         return data.cc
     _to, copies = send_addresses(db, customer, document)
     return [a for a in copies if a.lower() != (recipient or "").lower()] or None
+
+
+# The names a template a person edits may use for a customer's contacts
+# (#1959), beside `customer_name`.
+CONTACT_VARIABLES = (
+    "contact_name",
+    "contact1_name",
+    "contact2_name",
+    "contact3_name",
+)
+
+
+def _session_of(record):
+    """The database session a record was read in; None for a sample or a
+    record that is not a row."""
+    from sqlalchemy.orm import object_session
+    from sqlalchemy.orm.exc import UnmappedInstanceError
+
+    try:
+        return object_session(record)
+    except UnmappedInstanceError:
+        return None
+
+
+def contact_variables(
+    customer,
+    document: str | None = None,
+    *,
+    customer_name: str | None = None,
+    addressed_to: str | None = None,
+    db: Session | None = None,
+) -> dict[str, str]:
+    """The contact names a customized email or printed document may use
+    (#1959), the same answer wherever one is rendered.
+
+    ``contact_name`` is the person this document is addressed to, never
+    blank: the contact picked on the document itself (its "Attn:",
+    ``addressed_to``, the name as it was when picked), else the customer's
+    first contact that receives this kind of document (``document`` is a
+    DOCUMENT_FLAGS key), else the customer's first contact, else the
+    customer's name (``customer_name`` when the caller names the customer
+    another way).
+
+    ``contact1_name`` to ``contact3_name`` are the customer's contacts in
+    the order its page lists them, each "" when there is none.
+
+    Only active contacts count: an inactive one is kept for the record and
+    never written to. These are a customer's contacts; a vendor's
+    documents do not get the names."""
+    if customer_name is None:
+        customer_name = getattr(customer, "name", None) or ""
+    contacts: list[Contact] = []
+    customer_id = getattr(customer, "id", None)
+    if customer_id is not None:
+        db = db if db is not None else _session_of(customer)
+        if db is not None:
+            contacts = [
+                c
+                for c in _listed(
+                    db.query(Contact).filter(
+                        Contact.customer_id == customer_id,
+                        Contact.is_active.is_(True),
+                    )
+                )
+                if c.display_name
+            ]
+    names = [c.display_name for c in contacts]
+    flag = DOCUMENT_FLAGS.get(document or "")
+    receives = [c.display_name for c in contacts if flag and getattr(c, flag)]
+    out = {
+        "contact_name": (
+            (addressed_to or "").strip()
+            or (receives[0] if receives else "")
+            or (names[0] if names else "")
+            or customer_name
+        )
+    }
+    for n, key in enumerate(CONTACT_VARIABLES[1:]):
+        out[key] = names[n] if n < len(names) else ""
+    return out
+
+
+# The names for a sample render (a test email, a reminder's wording check):
+# a customer with two contacts, the first of them addressed.
+SAMPLE_CONTACT_VARIABLES = {
+    "contact_name": "Pat Sample",
+    "contact1_name": "Pat Sample",
+    "contact2_name": "Lee Sample",
+    "contact3_name": "",
+}

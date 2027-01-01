@@ -64,8 +64,8 @@ and job-cost tables are described in their own sections below the table.
 | `portal_accesses` | Audit log for self-service portal hits (success + failure) |
 | `login_attempts` | Authentication-attempt audit log |
 | `reseller_permits` | Per-entity sales-tax reseller permits with expiration + verification trail |
-| `users`, `user_preferences` | Named sign-ins with a role (administrator, bookkeeper, accountant, read-only), end date, one-time-password flag; per-user preferences |
-| `api_tokens` | Scoped API tokens: label, role (never administrator), `allow_backups`, `allow_payroll`, `allow_imports`, `allow_tax_forms`, `pack` (the key of the API pack it is limited to, null for none; #1792, migration `e1792a7c3b50`), hash and hint, revoked flag |
+| `users`, `user_preferences` | Named sign-ins with a role (administrator, bookkeeper, accountant, read-only), end date, one-time-password flag, `hide_donor_identity` (a Read-only user's, #1969); per-user preferences |
+| `api_tokens` | Scoped API tokens: label, role (never administrator), `allow_backups`, `allow_payroll`, `allow_imports`, `allow_tax_forms`, `hide_donor_identity` (#1969, migration `f1969d0e7a3b`; never with `allow_backups`), `pack` (the key of the API pack it is limited to, null for none; #1792, migration `e1792a7c3b50`), hash and hint, revoked flag |
 | `request_keys` | Idempotency keys seen on write requests |
 | `classes` | Classes (funds in a nonprofit) with the Uncategorized default |
 | `invoice_messages` | Saved messages for emailed invoices |

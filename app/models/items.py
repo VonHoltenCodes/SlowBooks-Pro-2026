@@ -27,6 +27,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import relationship
 
 from app.database import Base
+from app.models.versioned import Versioned
 
 
 class ItemType(str, enum.Enum):
@@ -53,7 +54,7 @@ class MovementType(str, enum.Enum):
     VOID = "void"  # reversal of a sale/purchase (opposite sign)
 
 
-class Item(Base):
+class Item(Versioned, Base):
     __tablename__ = "items"
 
     id = Column(Integer, primary_key=True, index=True)

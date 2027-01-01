@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from app.services.record_version import SaveGuard
 from pydantic import Field
 from sqlalchemy.exc import IntegrityError
 from fastapi.responses import JSONResponse, Response
@@ -653,12 +654,16 @@ def create_estimate(data: EstimateCreate, db: Session = Depends(get_db)):
 
 @router.put("/{estimate_id}", response_model=EstimateResponse)
 def update_estimate(
-    estimate_id: int, data: EstimateUpdate, db: Session = Depends(get_db)
+    estimate_id: int,
+    data: EstimateUpdate,
+    db: Session = Depends(get_db),
+    guard: SaveGuard = Depends(),
 ):
     estimate = db.query(Estimate).filter(Estimate.id == estimate_id).first()
     if not estimate:
         raise HTTPException(status_code=404, detail="Estimate not found")
     _refuse_void(estimate, "edited")
+    guard.check(db, estimate)
     if data.status == EstimateStatus.VOID:
         raise HTTPException(
             status_code=409,
@@ -1000,10 +1005,10 @@ def estimate_print_preview(estimate_id: int, db: Session = Depends(get_db)):
     company = get_settings(db)
     from fastapi.responses import HTMLResponse
 
-    from app.services.pdf_service import _render
+    from app.services.pdf_service import render_estimate_html
 
     # The PDF's own renderer: one set of filters and helpers for both.
-    html_str = _render("estimate_pdf.html", company, est=est)
+    html_str = render_estimate_html(est, company)
     html_str = print_html(html_str)
     return HTMLResponse(content=html_str)
 

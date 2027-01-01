@@ -330,6 +330,10 @@ class BillResponse(BaseModel):
             "tied to none."
         ),
     )
+    # What an edit sends back in If-Match so a save against a record someone
+    # else changed is refused (#1949).
+    version: Optional[str] = None
+
     model_config = {"from_attributes": True}
 
 

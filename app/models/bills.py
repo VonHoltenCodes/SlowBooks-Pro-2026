@@ -25,6 +25,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import relationship
 
 from app.database import Base
+from app.models.versioned import Versioned
 from app.models.payments import SettlesLine
 from app.models.column_types import DocumentTaxRate
 
@@ -37,7 +38,7 @@ class BillStatus(str, enum.Enum):
     VOID = "void"
 
 
-class Bill(Base):
+class Bill(Versioned, Base):
     __tablename__ = "bills"
     # One bill per vendor invoice number (#501): the route's check is a
     # read, which two sign-ins on PostgreSQL can both pass; the index is

@@ -28,7 +28,11 @@ download, free either way.
   a job's transactions, the cost detail, the journal, search and the audit
   log as "Labor: 8.00 cost hrs", and read a field ticket's labor at its bill
   rate, without the cost rate. On the Time Off page they read a bank's hours
-  and not its dollar value, and Revalue is an administrator's. A change
+  and not its dollar value, and Revalue is an administrator's. A paycheck
+  brought in by the QuickBooks Desktop ledger import follows the same rule
+  (#1934): the other three roles read the entry and its amounts with
+  "Paycheck" where the employee's name and the memos are, and Find does not
+  list it for a search by the name. A change
   order made from a field ticket prices labor at its cost: its unit cost
   is the employee's cost rate for every role that opens it. **An
   estimate's cost
@@ -205,6 +209,7 @@ A program (an AI agent, the receipt service, an import tool, a script) signs
 in with an API token instead of a password. An administrator makes one under
 **Settings → Users and security → API Tokens**: a label, a role and, if the program needs it,
 **Can make backups**, **Can read tax forms**, **Can run payroll** or **Can import**.
+**Hide donor identity** takes away instead of adding (its own section is below).
 **Limit to** holds the token to one API pack instead (below). The secret (`sbp_…`) is shown once and kept only as a
 SHA-256 hash, with its first ten characters as a hint in the list. The
 program sends it on every request as `Authorization: Bearer sbp_…`; no
@@ -339,7 +344,7 @@ What a token can do:
   preparation**, **Read-only tax preparation** (the same reads, and nothing
   posted), **Payroll servicer**, **Receipt capture**, **Job cost reporting**,
   **Certified payroll filing**, **Estimating hand-off**, **Progress billing
-  and change orders**, **Field time** and **Subcontractor compliance** ([API packs](api-packs.md) lists each one's operations). The token's role and permissions are the pack's
+  and change orders**, **Field time**, **Subcontractor compliance** and **Route sales** ([API packs](api-packs.md) lists each one's operations). The token's role and permissions are the pack's
   own, and the pack can't be changed after the token is made. A call outside
   the pack is answered 403 with the pack's name.
 
@@ -365,6 +370,65 @@ An administrator token made before 2.29.0 is refused on every request with a
 sentence that says to revoke it and make a bookkeeper, accountant or
 read-only token for the program; Settings, API Tokens flags it in the list
 until it is revoked. No new administrator token can be made.
+
+### Hide donor identity
+
+A church or charity may want a program, or a trustee or auditor, to work the
+books without learning who gave (#1969). Tick **Hide donor identity** on an
+API token of any role, or on a user whose role is **Read-only** (Settings →
+Users and security). It is off unless an administrator ticks it, and it
+covers every customer in the file, whatever the company type calls them.
+
+With it ticked, amounts, funds, accounts, dates and document numbers stay as
+they are, so posting, reconciling and reporting work as before, and:
+
+- **Refused** (`403`, one sentence): donor and customer records and their
+  contacts (`/api/customers`, every method); past donors and mailing labels;
+  giving statements and acknowledgment letters (`/api/donors`); contributions
+  by donor (`/api/reports/income-by-customer`), a customer's statement and the
+  pledges report; statement and reminder lists, the email log and resale
+  permits; attachments and scanned receipts (a file's name and contents can
+  be anything); the audit log and a record's Activity (they hold the before
+  and after values of donor records); bank rules; the customer list exports
+  (`/api/csv/export/customers`, `/api/iif/export/customers`, `/api/iif/export/all`),
+  imports, backups, the accountant's copy and package; an invoice's payment
+  link and Stripe invoice; the built-in AI questions.
+- **Numbered**: everywhere else a donor would be named, the answer says
+  `Donor` and the donor's number, as in `Donor 1042`. The number is the
+  customer's id: it never changes, and it is the `customer_id` a program
+  sends to record a gift. This holds in the general ledger, the journal,
+  registers, deposits, invoices, sales receipts and payments, report
+  drill-downs, fund transactions, reconciliation and Find, in JSON, CSV,
+  print pages and PDFs. It covers the text the ledger saved when an entry was
+  made ("Payment from ..."), including a name the donor had before a rename.
+  A donor's email, phone and street address are numbered the same way, and
+  the address fields on an invoice are blank. A fund's **Donor / grantor**
+  box reads `Donor (name hidden)`.
+- **Searches**: a search whose text could match a donor's name, or part of
+  one, finds nothing. A search by a document number, an amount or a memo word
+  works as before. A list cannot be put in order by name.
+- **Files**: a file that is not text, a print page or a PDF made by SlowBooks
+  Pro is refused, because it cannot be read for names.
+- **Backups**: a token cannot have both **Hide donor identity** and **Can
+  make backups**; saving one with both is refused. A backup is the whole
+  company file.
+
+The limits, plainly:
+
+- A name someone typed into a memo, a description or a job's name is hidden
+  only where it is written as the donor's record has it (or had it). A
+  nickname, a misspelling or "the Smith family" cannot be recognized.
+- A line imported from the bank says what the bank wrote. It is numbered
+  where it holds the donor's name as the books have it, and not otherwise.
+- Because searches that touch a name find nothing, a short word that happens
+  to be inside some donor's name ("art" in "Martin") finds nothing either.
+- A word in the books that is also a donor's whole name is numbered wherever
+  it stands.
+- A list the app keeps in name order stays in that order.
+- A one-letter name is numbered in its own fields, not inside other text.
+
+The AI assistant connection uses API tokens, so the box on its token (in the
+token list) applies to it like any other.
 
 ## Email through Google or Microsoft
 
@@ -456,6 +520,13 @@ and two people can work in two companies at the same time.
   token whose name starts with "AI assistant" (the AI assistant connection's
   own, or one made for SlowBooks Switchboard): it stops working when the
   administrator who made it is no longer an administrator of that company.
+- **Combined reports.** Reports → Combined Profit & Loss and Combined Balance
+  Sheet put the companies side by side, a column for each and a Total column,
+  for the same dates and basis. A person sees only the companies their sign-in
+  opens (the ones the company switch opens with a click), each with the role
+  that company gives them. The other company files are only read. Amounts
+  between the companies are not eliminated, and the report says so. An API
+  token or an AI assistant cannot run them.
 - **Starting the server** brings every company in the list up to this version
   before it serves any of them. A company that cannot be brought up (a failed
   migration, or a file encrypted under its own recovery key, which only opens

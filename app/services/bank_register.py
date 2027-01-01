@@ -19,7 +19,7 @@ from app.models.contacts import Customer, Vendor
 from app.models.payments import Payment
 from app.models.transactions import Transaction, TransactionLine
 from app.services.edit_targets import edit_target
-from app.services import labor_text
+from app.services import imported_pay
 from app.services.entry_text import BANK_ENTRY_HEADER
 
 DEBIT_NORMAL = {AccountType.ASSET, AccountType.EXPENSE, AccountType.COGS}
@@ -422,7 +422,8 @@ def payees_for(db: Session, txns) -> dict[int, str]:
         # an entry with no counterparty is named by its own heading: a
         # time-off entry's names the employee, which a reader without
         # payroll access is not given (2.34.1)
-        out[t.id] = labor_text.for_reader(db, name)
+        # ... nor is the employee an imported paycheck names (#1934)
+        out[t.id] = imported_pay.for_reader(db, t, name)
     return out
 
 
@@ -655,8 +656,9 @@ def account_register(
                 # the entry: the Memo column shows the memo when there is
                 # one, else the payee (2.23.5 round 2, W-14). A QuickBooks
                 # Desktop ledger import is kept the same way (#663).
-                "description": labor_text.for_reader(
+                "description": imported_pay.for_reader(
                     db,
+                    txn,
                     (
                         tl.description
                         if txn.source_type in ("bank_entry", "qb_ledger_import")
@@ -672,8 +674,9 @@ def account_register(
                 # without case or surrounding spaces)
                 # ... and a labor line's without the employee or the rate
                 # for a reader without payroll access (2.34.1)
-                "memo": labor_text.for_reader(
+                "memo": imported_pay.for_reader(
                     db,
+                    txn,
                     _own_memo(tl.description, payees.get(txn.id, ""), txn.description),
                 ),
                 "payee": payees.get(txn.id, ""),

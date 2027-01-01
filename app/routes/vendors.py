@@ -2,6 +2,7 @@ from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from app.services.record_version import SaveGuard
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
@@ -279,8 +280,10 @@ def update_vendor(
     data: VendorUpdate,
     request: Request,
     db: Session = Depends(get_db),
+    guard: SaveGuard = Depends(),
 ):
     vendor = get_or_404(db, Vendor, vendor_id)
+    guard.check(db, vendor)
     was_sub = vendor.vendor_type == "sub"
     update_data = reject_null_updates(Vendor, data.model_dump(exclude_unset=True))
     if "vendor_1099_misc_box" in update_data:

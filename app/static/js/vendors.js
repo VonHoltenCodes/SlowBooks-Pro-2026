@@ -404,6 +404,8 @@ const VendorsPage = {
             vendor_type:'', license_number:'', coi_carrier:'', coi_policy_number:'', coi_expires:'',
             notes:'' };
         if (id) v = await API.get(`/vendors/${id}`);
+        // the version the form was opened with: a save after someone else changed it is refused (#1949)
+        VendorsPage._openedVersion = (v && v.version) || null;
         // the terms list (#664); the vendor's own terms stay offered
         await PaymentTerms.load();
 
@@ -589,7 +591,7 @@ const VendorsPage = {
         if ('coi_expires' in data) data.coi_expires = data.coi_expires || null;
         try {
             if (id) {
-                await API.put(`/vendors/${id}`, data);
+                await API.put(`/vendors/${id}`, data, { version: VendorsPage._openedVersion });
                 toast('Vendor updated');
             } else {
                 await API.post('/vendors', data, force ? { query: { force: true } } : undefined);
@@ -606,6 +608,7 @@ const VendorsPage = {
                 VendorsPage._pendingNew = andNew;
                 return;
             }
+            if (err.alreadySaid) return;
             toast(err.message, 'error');
         }
     },

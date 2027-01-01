@@ -514,6 +514,15 @@ def render_pdf(html_str: str) -> bytes:
 
 
 def _write_pdf(html_str: str) -> bytes:
+    # a reader donor identity is hidden from (#1969) gets the page with each
+    # donor numbered; the page is unchanged for everyone else
+    from app.services.donor_privacy import page_for_pdf
+
+    html_str = page_for_pdf(html_str)
+    return _draw_pdf(html_str)
+
+
+def _draw_pdf(html_str: str) -> bytes:
     HTML, _ = _weasyprint()
     doc = HTML(string=html_str, url_fetcher=_get_fetcher())
     try:
@@ -1312,6 +1321,19 @@ def _render(template_name: str, company_settings: dict, **context) -> str:
     )
 
 
+def customer_contact_names(customer, document: str, doc=None) -> dict:
+    """The customer's contacts by name for a printed document (#1959):
+    ``contact_name`` and ``contact1_name`` to ``contact3_name``, as an email
+    template gets them (contacts.contact_variables). No built-in template
+    prints them; a local template may. ``doc`` is the document when it
+    carries an Attn contact of its own."""
+    from app.services.contacts import contact_variables
+
+    return contact_variables(
+        customer, document, addressed_to=getattr(doc, "contact_name", None)
+    )
+
+
 def invoice_totals_discounts(invoice, taken=None, db=None) -> dict:
     """The discounts the printed invoice's totals show on rows of their own
     (#1009), so Subtotal - Discount + Tax = Total and Total - Early-payment
@@ -1394,6 +1416,9 @@ def render_invoice_html(invoice, company_settings: dict) -> str:
             _company_logo_data_uri(company_settings)
             if company_settings.get("invoice_show_logo", "true") != "false"
             else ""
+        ),
+        **customer_contact_names(
+            getattr(invoice, "customer", None), "invoice", invoice
         ),
         **invoice_pdf_context(invoice, company_settings),
     )
@@ -1684,6 +1709,10 @@ def render_credit_memo_html(credit_memo, company_settings: dict) -> str:
         "credit_memo_pdf.html",
         company_settings,
         cm=credit_memo,
+        # a credit memo goes where invoices go
+        **customer_contact_names(
+            getattr(credit_memo, "customer", None), "invoice", credit_memo
+        ),
         refunded=(
             refunded_amount(db, CREDIT_MEMO_REFUND, credit_memo.id) if db else None
         ),
@@ -1699,9 +1728,20 @@ def generate_credit_memo_pdf(credit_memo, company_settings: dict) -> bytes:
     return render_pdf(render_credit_memo_html(credit_memo, company_settings))
 
 
+def render_estimate_html(estimate, company_settings: dict) -> str:
+    """The estimate's page, for the PDF and the print preview."""
+    return _render(
+        "estimate_pdf.html",
+        company_settings,
+        est=estimate,
+        **customer_contact_names(
+            getattr(estimate, "customer", None), "estimate", estimate
+        ),
+    )
+
+
 def generate_estimate_pdf(estimate, company_settings: dict) -> bytes:
-    html_str = _render("estimate_pdf.html", company_settings, est=estimate)
-    return render_pdf(html_str)
+    return render_pdf(render_estimate_html(estimate, company_settings))
 
 
 def render_change_order_html(co, totals: dict, company_settings: dict) -> str:
@@ -1798,6 +1838,7 @@ def generate_statement_pdf(
         "statement_pdf.html",
         company_settings,
         customer=customer,
+        **customer_contact_names(customer, "statement"),
         activity=activity,
         as_of_date=as_of_date,
     )
@@ -1898,6 +1939,7 @@ def generate_collection_letter_pdf(
         "collection_letter.html",
         company_settings,
         customer=customer,
+        **customer_contact_names(customer, "collection"),
         invoices=invoices,
         letter_type=letter_type,
         total_due=total_due,
@@ -1918,6 +1960,7 @@ def generate_acknowledgment_letter_pdf(
         "acknowledgment_letter.html",
         company_settings,
         customer=customer,
+        **customer_contact_names(customer, "acknowledgment"),
         gift=gift,
         irs=irs,
         body_html=body_html,

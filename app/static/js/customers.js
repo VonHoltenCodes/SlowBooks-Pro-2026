@@ -484,6 +484,8 @@ const CustomersPage = {
             terms: 'Net 30', credit_limit: '', tax_id: '', is_taxable: true, is_active: true, notes: '' };
         if (id) {
             c = await API.get(`/customers/${id}`);
+            // the version the form was opened with: a save after someone else changed it is refused (#1949)
+            CustomersPage._openedVersion = (c && c.version) || null;
         } else {
             // A new customer starts on the company's default terms
             // (Settings), not a hard-coded Net 30.
@@ -650,7 +652,7 @@ const CustomersPage = {
 
         try {
             if (id) {
-                await API.put(`/customers/${id}${withSubs ? '?with_subs=true' : ''}`, data);
+                await API.put(`/customers/${id}${withSubs ? '?with_subs=true' : ''}`, data, { version: CustomersPage._openedVersion });
                 toast(`${T('Customer')} updated`);
             } else {
                 await API.post('/customers', data, force ? { query: { force: true } } : undefined);
@@ -672,6 +674,7 @@ const CustomersPage = {
                 if (await askConfirm(err.detail.message)) await CustomersPage.save(e, id, force, true);
                 return;
             }
+            if (err.alreadySaid) return;
             AmountProblem.show(e.target, err);
             toast(err.message, 'error');
         }

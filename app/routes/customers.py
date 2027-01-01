@@ -3,6 +3,7 @@ from datetime import date
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from app.services.record_version import SaveGuard
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, aliased
 
@@ -476,8 +477,10 @@ def update_customer(
         "sub-customers inactive too, instead of asking (409).",
     ),
     db: Session = Depends(get_db),
+    guard: SaveGuard = Depends(),
 ):
     customer = get_or_404(db, Customer, customer_id)
+    guard.check(db, customer)
     update_data = reject_null_updates(Customer, data.model_dump(exclude_unset=True))
     if "parent_customer_id" in update_data:
         check_parent(db, customer, update_data["parent_customer_id"])
