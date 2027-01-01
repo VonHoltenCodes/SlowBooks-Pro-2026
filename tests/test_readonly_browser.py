@@ -1018,7 +1018,13 @@ def test_a_read_only_sign_in_opens_a_fields_note_in_a_locked_form(
             note = page.locator(f"#{button.get_attribute('aria-controls')}")
             assert note.is_visible() and note.inner_text().strip(), opener
             settle(page, handled)
-            asked = [p for p in handled[before:] if not p.startswith("/static/")]
+            # the page's own word that someone is at the screen (#1991) goes
+            # with the first click, whatever was clicked: not the hint's
+            asked = [
+                p
+                for p in handled[before:]
+                if not p.startswith("/static/") and p != "/api/system/activity"
+            ]
             assert asked == [], (opener, asked)
             page.keyboard.press("Escape")
             assert button.get_attribute("aria-expanded") == "false", opener

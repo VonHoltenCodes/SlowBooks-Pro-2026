@@ -235,7 +235,9 @@ icacls $DataDir /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI
 if ($LASTEXITCODE -ne 0) { Write-Host "icacls could not set $DataDir (exit $LASTEXITCODE)" -ForegroundColor Red; Stop-Install 12 }
 # Owned by the Administrators group, whoever made the folder or anything in
 # it: an owner can always give themselves access again, so a folder an
-# ordinary account made beforehand would stay that account's to open.
+# ordinary account made beforehand would stay that account's to open. The
+# server also only updates itself (Settings > Users and security > Updates,
+# off by default) from a folder that SYSTEM and Administrators alone own.
 icacls $DataDir /setowner "*S-1-5-32-544" /T /C /Q | Out-Null
 if ($LASTEXITCODE -ne 0) { Write-Host "icacls could not set the owner of $DataDir (exit $LASTEXITCODE)" -ForegroundColor Red; Stop-Install 12 }
 if (Get-ChildItem $DataDir -Force -ErrorAction SilentlyContinue | Select-Object -First 1) {

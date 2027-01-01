@@ -124,7 +124,7 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription
 [Run]
 Filename: "{tmp}\MicrosoftEdgeWebView2Setup.exe"; Parameters: "/silent /install"; \
   StatusMsg: "Installing or updating the Microsoft WebView2 runtime (app window component)..."; \
-  Check: not IsWebView2Current; AfterInstall: ReportWebView2; Flags: waituntilterminated
+  Check: not IsWebView2Current and not IsServerHost; AfterInstall: ReportWebView2; Flags: waituntilterminated
 ; A Server Edition host (the SlowBooksProServer task exists) gets its server
 ; started again instead of a desktop window: PrepareToInstall killed the
 ; server, nothing restarted the task before the next boot, and the window
@@ -136,6 +136,12 @@ Filename: "{sys}\schtasks.exe"; Parameters: "/Run /TN SlowBooksProServer"; \
   Check: IsAdminInstallMode and ServerTaskExists; Flags: runhidden waituntilterminated
 Filename: "{app}\SlowBooksPro.exe"; Description: "Launch {#ProductName}"; Flags: nowait postinstall skipifsilent; \
   Check: not ServerTaskExists
+; An update the desktop app installed by itself as it was being opened
+; (Settings > Users and security > Updates, off by default; #1991) passes
+; /RELAUNCH: the silent install then opens the app the person asked for, as
+; that person and never as the administrator who approved the install.
+Filename: "{app}\SlowBooksPro.exe"; Flags: nowait runasoriginaluser; \
+  Check: WantsRelaunch and not ServerTaskExists
 
 [Code]
 // The WebView2 runtime the app's window needs: MIN_WEBVIEW2 in
@@ -169,6 +175,28 @@ begin
       '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
   end;
   Result := ServerTaskFound;
+end;
+
+// Whether this run was started with /RELAUNCH (see [Run]).
+function WantsRelaunch(): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/RELAUNCH') = 0 then
+      Result := True;
+end;
+
+// A Server Edition host being installed for all users. The WebView2 runtime
+// is what the app's own window needs, and a server host opens no window
+// (its launch entry below is skipped too), so Microsoft's bootstrapper is
+// not run there: an update the server installs by itself overnight runs as
+// SYSTEM with nobody at the screen, and must not wait on a download from
+// Microsoft or on the message ReportWebView2 shows (#1991).
+function IsServerHost(): Boolean;
+begin
+  Result := IsAdminInstallMode and ServerTaskExists();
 end;
 
 // The number before the next dot of S, taken off the front of S; -1 when

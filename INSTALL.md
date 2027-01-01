@@ -504,6 +504,34 @@ python run.py
 
 ---
 
+## Updating SlowBooks Pro
+
+The app tells you when a new version is out, in a notice at the top of the
+menu. How you install it depends on how SlowBooks Pro was installed:
+
+- **Windows and macOS desktop app.** Download the new installer or disk
+  image from the notice's link and run it over the copy you have; your
+  books stay where they are. An administrator can turn on **Install updates
+  from inside the app** (the notice then offers **Update now**), or
+  **Install updates automatically**, both under Settings → Users and
+  security → Updates and both off unless turned on.
+- **Install updates automatically** takes stable releases only and waits 3
+  days after a version first appears. On Windows, a copy installed for you
+  only is updated with no windows when you close SlowBooks Pro (or the next
+  time you open it, if that was missed); a copy installed for everyone asks
+  first, because Windows needs an administrator's permission. On a Mac it
+  downloads and checks the disk image, and when you close SlowBooks Pro it
+  opens the image and asks you to drag SlowBooks Pro to Applications. A copy
+  of every company file is made first, in the backups folder, with
+  `before-update` in its name.
+- **Server Edition on Windows.** Run the new installer on the host, or turn
+  on **Update this server overnight**: see
+  [Server Edition](docs/server-edition.md#updating-stopping-and-starting).
+- **Linux, from the source.** Pull the new source and start it again; it
+  does not update itself.
+- **Docker.** Pull the new image and start the container again; it does not
+  update itself.
+
 ## Upgrading a company file from before 2.29.0
 
 SlowBooks Pro upgrades a company file the first time a new version opens

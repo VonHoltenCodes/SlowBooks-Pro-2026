@@ -1169,9 +1169,12 @@ const SettingsPage = {
                     </div>
                 </div>
 
-                <!-- The installed desktop app on Windows and macOS only, for an
-                     administrator (shown by loadAppUpdatePref, #765). The update
-                     check itself is always on and has no setting. -->
+                <!-- For an administrator (shown by loadAppUpdatePref). Install updates
+                     from inside the app (#765) is the installed desktop app's on Windows
+                     and macOS only. Install updates automatically (#1991) is shown on
+                     every install: as a choice where it is offered, as one sentence
+                     where it is not. The update check itself is always on and has no
+                     setting. -->
                 <div class="settings-section" data-group="security" id="settings-app-updates" data-admin hidden role="group" aria-labelledby="settings-h-app-updates">
                     <div class="settings-h-row"><h3 id="settings-h-app-updates">Updates</h3>${hintList('Updates', [
                         { name: 'Install updates from inside the app', id: 'install-updates-in-app-help', text: `With Yes, when a new version is out the notice at the top of the menu offers Update now
@@ -1179,7 +1182,14 @@ const SettingsPage = {
                                 by the SlowBooks Pro publisher, and opens it; you click through the installer, then open SlowBooks Pro again.
                                 Nothing is installed without you. With No, the notice links to the download page. Either way SlowBooks Pro
                                 tells you when a new version is out. Make a backup first under Settings, Backups if you want one.` },
+                        { name: 'Install updates automatically', id: 'auto-update-about-help', text: `Off unless an administrator turns it on. Only finished releases are
+                                installed this way, never a release candidate, and never a version that failed to install once. The choice is
+                                this computer's: on a server that serves several companies it is one choice for all of them. What it does
+                                here, and when, is written under the choice.` },
                     ])}</div>
+                    <!-- A plain div carries hidden: .form-grid sets display, which
+                         would show it anyway. -->
+                    <div id="in-app-update-choice" hidden>
                     <div class="form-grid">
                         <div class="form-group full-width">
                             <label for="install-updates-in-app">Install updates from inside the app</label>
@@ -1188,6 +1198,28 @@ const SettingsPage = {
                                 <option value="true" ${s.install_updates_in_app === 'true' ? 'selected' : ''}>Yes: the notice offers Update now</option>
                             </select>
                         </div>
+                    </div>
+                    </div>
+                    <!-- Saved by its own button (PUT /api/system/auto-update), not by Save
+                         Settings: its fields carry no name, so the form leaves them out. -->
+                    <div id="auto-update" role="group" aria-labelledby="auto-update-h" hidden style="margin-top:12px;">
+                        <h4 id="auto-update-h" style="margin:0 0 6px;">Install updates automatically</h4>
+                        <div id="auto-update-choice">
+                            <div class="form-group">
+                                <label for="auto-update-on" style="display:inline-flex; align-items:center; gap:6px;">
+                                    <input type="checkbox" id="auto-update-on" data-admin aria-describedby="auto-update-about-help auto-update-help" style="width:auto; margin:0;">
+                                    <span id="auto-update-on-label">Install updates automatically</span></label>
+                            </div>
+                            <div class="form-group" id="auto-update-hour-group" style="max-width:260px;" hidden>
+                                <label for="auto-update-hour">Hour to update at (this server's clock)</label>
+                                <select id="auto-update-hour" data-admin aria-describedby="auto-update-about-help auto-update-help">
+                                    ${Array.from({ length: 24 }, (_, h) => `<option value="${h}">${SettingsPage._clockHour(h)}</option>`).join('')}
+                                </select>
+                            </div>
+                        </div>
+                        <div id="auto-update-help" style="font-size:11px; color:var(--text-muted); margin-bottom:6px;"></div>
+                        <div id="auto-update-status" role="status" style="font-size:11px; margin-bottom:6px;"></div>
+                        <button type="button" class="btn btn-sm btn-secondary" id="auto-update-save" data-admin onclick="SettingsPage.saveAutoUpdate()">Save automatic updates</button>
                     </div>
                 </div>
 
@@ -2811,16 +2843,88 @@ const SettingsPage = {
         } catch (e) { /* stays hidden */ }
     },
 
-    // Install updates from inside the app (#765): the installed desktop app
-    // on Windows and macOS says it is offered (/api/system), and only an
-    // administrator sets it.
+    // The Updates section, an administrator's. Install updates from inside
+    // the app (#765) is shown where the installed desktop app on Windows and
+    // macOS says it is offered (/api/system). Install updates automatically
+    // (#1991) is shown on every install: the choice where it is offered, one
+    // sentence where it is not.
     async loadAppUpdatePref() {
         const section = $('#settings-app-updates');
         if (!section || !SettingsPage._isAdmin()) return;
+        let inApp = false;
         try {
             const sys = await API.get('/system');
-            if (sys && sys.in_app_update_offered) SettingsPage._showSection(section, true);
+            inApp = !!(sys && sys.in_app_update_offered);
         } catch (e) { /* stays hidden */ }
+        const choice = $('#in-app-update-choice');
+        if (choice) choice.hidden = !inApp;
+        // its entry in the section's note comes and goes with it
+        Hints.showEntry('install-updates-in-app-help', inApp);
+        const auto = await SettingsPage.loadAutoUpdate();
+        if (inApp || auto) SettingsPage._showSection(section, true);
+    },
+
+    // 2 -> "2:00 AM", 0 -> "12:00 AM", 14 -> "2:00 PM"
+    _clockHour(h) {
+        return `${h % 12 || 12}:00 ${h < 12 ? 'AM' : 'PM'}`;
+    },
+
+    // Install updates automatically (#1991). Off by default. The server says
+    // whether this install is offered it, and in which way (st.mode); where
+    // it is not, the one sentence that says how this install is updated is
+    // shown in place of the choice. True when there is something to show.
+    async loadAutoUpdate() {
+        const box = document.getElementById('auto-update');
+        if (!box) return false;
+        let st;
+        try {
+            st = await API.get('/system/auto-update');
+        } catch (e) {
+            box.hidden = true;  // an older server: nothing to show
+            return false;
+        }
+        const server = st.mode === 'overnight';
+        const on = document.getElementById('auto-update-on');
+        const hour = document.getElementById('auto-update-hour');
+        const label = document.getElementById('auto-update-on-label');
+        const heading = document.getElementById('auto-update-h');
+        const words = server ? 'Update this server overnight' : 'Install updates automatically';
+        if (label) label.textContent = words;
+        if (heading) heading.textContent = words;
+        document.getElementById('auto-update-choice').hidden = !st.offered;
+        document.getElementById('auto-update-save').hidden = !st.offered;
+        document.getElementById('auto-update-hour-group').hidden = !server;
+        if (on) on.checked = !!st.enabled;
+        if (hour) hour.value = String(st.hour);
+        const help = document.getElementById('auto-update-help');
+        if (help) {
+            help.textContent = st.offered
+                ? `${st.how} It is off unless you turn it on here.`
+                : `Not available here. ${st.reason}`;
+        }
+        const status = document.getElementById('auto-update-status');
+        if (status) status.textContent = st.status || '';
+        box.hidden = false;
+        return true;
+    },
+
+    async saveAutoUpdate() {
+        const on = document.getElementById('auto-update-on');
+        const hour = document.getElementById('auto-update-hour');
+        const btn = document.getElementById('auto-update-save');
+        if (btn) btn.disabled = true;
+        try {
+            await API.put('/system/auto-update', {
+                enabled: !!(on && on.checked),
+                hour: hour ? parseInt(hour.value, 10) : 2,
+            });
+            toast(on && on.checked ? 'Updates will be installed automatically' : 'Updates are not installed automatically');
+            await SettingsPage.loadAutoUpdate();
+        } catch (err) {
+            toast(err.message, 'error');
+        } finally {
+            if (btn) btn.disabled = false;
+        }
     },
 
     // Serve this office from this computer (#1961): what this install can

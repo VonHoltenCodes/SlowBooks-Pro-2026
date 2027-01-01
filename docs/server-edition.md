@@ -250,6 +250,47 @@ starts it again at the end instead of offering to open the desktop window
 and the window it opened then held port 3001). Running the install script
 again does the same and re-registers the task against the installed exe.
 
+**Updating by itself, overnight.** An administrator of any company the
+server serves can turn on **Update this server overnight** under Settings →
+Users and security → Updates. It is off unless turned on, and it is one
+setting for the whole server; the change is written to every company's
+Audit Log. With it on:
+
+- The server takes stable releases and their patches only, never a release
+  candidate, and waits 3 days from when it first saw a version.
+- In the 4 hours after the hour you choose (2 AM by the server's clock
+  unless you change it), it downloads the installer and checks it the way
+  **Update now** does, then waits until no request is in flight and nobody
+  signed in has done anything for 15 minutes. Typing in a form counts, and
+  so does someone in the employee portal or on a customer pay page; the
+  server's own background work (the day's memorized transactions, say) is
+  waited for too. If the server is never quiet in those hours, it tries
+  the next night.
+- It makes a backup of every company (kept, marked `before-update`), copies
+  the program folder, and hands over to a one-time Windows task that checks
+  the installer once more, installs it, and waits for the server to answer
+  on the new version. The server is away for a few minutes.
+- If the new version does not start and no company file was brought up to
+  it, the old program folder is put back and the server runs the old
+  version. If a company file was already brought up to the new version, the
+  new version is left in place, because the old one could not open that
+  file; the result says so and the server needs attention at the computer.
+- The result is written to `C:\ProgramData\SlowBooksPro\update-state.json`
+  and to each company's Audit Log, and the next administrator to sign in
+  sees it. A version whose install failed is not tried again by itself. A
+  download that fails is tried on 3 nights, then an administrator is told.
+
+It is offered only when SlowBooks Pro is installed for all users, the
+server was started by its `SlowBooksProServer` task, and
+`C:\ProgramData\SlowBooksPro` can be written to by SYSTEM and Administrators
+only; otherwise Settings says "Not available here" and why. Run
+`serveredition-install.ps1` again after updating to this version if it says
+the folder is open to others: the script now makes Administrators the
+folder's owner. Its working files are in
+`C:\ProgramData\SlowBooksPro\updates` (`apply.log` and `install.log` say what
+the last update did). How it works, and what it defends against:
+[design/automatic-updates.md](design/automatic-updates.md).
+
 **A company file from before 2.29.0.** From 2.32.0 on, the server
 upgrades a company file only from 2.29.0 or later. A file nobody has opened
 since an earlier release is not served, and is left as it is; the console
