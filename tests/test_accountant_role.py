@@ -69,8 +69,8 @@ def test_the_role_exists_and_is_offered(client, db_session):
     assert r.json()["role"] == "accountant"
     settings_js = (ROOT / "app/static/js/settings.js").read_text(encoding="utf-8")
     assert (
-        settings_js.count('<option value="accountant">') == 3
-    )  # users, tokens, the invitation
+        settings_js.count('<option value="accountant">') == 4
+    )  # users, a firm's own people (#1961), tokens, the invitation
     assert "['admin', 'bookkeeper', 'accountant', 'readonly']" in settings_js
 
 

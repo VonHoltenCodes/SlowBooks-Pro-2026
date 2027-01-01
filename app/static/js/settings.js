@@ -2007,7 +2007,7 @@ const SettingsPage = {
                         { name: 'Stop serving the office', id: 'serve-office-stop-help', text: `Open SlowBooks Pro from the Start menu on the computer that serves and choose
                                 Stop serving the office. The books stay where the office worked in them; nothing is deleted.` },
                     ])}</div>
-                    <div id="serve-office-panel" aria-describedby="serve-office-help"></div>
+                    <div id="serve-office-panel" aria-describedby="serve-office-help serve-office-stop-help"></div>
                 </div>
 
                 <div class="settings-section" data-group="security" id="settings-users" data-admin hidden role="group" aria-labelledby="settings-h-users-server-edition">

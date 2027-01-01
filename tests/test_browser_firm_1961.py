@@ -13,6 +13,7 @@ Skipped, as one module, where playwright or its Chromium is not installed.
 """
 
 import json
+import secrets
 
 import pytest
 
@@ -147,7 +148,7 @@ def test_many_clients_asks_for_the_firm_and_its_first_person(browser):
         page.fill("#firm_name", "Lantern Hill Bookkeeping")
         page.fill("#firm_display_name", "Morgan Reyes")
         page.fill("#firm_username", "m")
-        secret = page.evaluate("() => crypto.randomUUID()")
+        secret = secrets.token_urlsafe(16)
         page.fill("#auth-password", secret)
         page.fill("#auth-password-confirm", secret + "x")
         page.click("#auth-submit")
@@ -187,7 +188,7 @@ def test_a_firms_sign_in_asks_who_you_are_and_names_no_company(browser):
         assert "Alpha" not in text and "Bravo" not in text
         assert page.evaluate("() => document.activeElement.id") == "auth-username"
         page.fill("#auth-username", "lee")
-        page.fill("#auth-password", page.evaluate("() => crypto.randomUUID()"))
+        page.fill("#auth-password", secrets.token_urlsafe(16))
         page.click("#auth-submit")
         page.wait_for_function(
             "() => document.getElementById('auth-error').textContent !== ''"
@@ -271,7 +272,7 @@ def test_a_companys_own_address_asks_for_that_companys_sign_in(browser):
         assert page.inner_text("#auth-title") == "Sign in to your books"
         assert page.locator("#auth-form select").count() == 0
         page.fill("#auth-username", "client")
-        secret = page.evaluate("() => crypto.randomUUID()")
+        secret = secrets.token_urlsafe(16)
         page.fill("#auth-password", secret)
         page.click("#auth-submit")
         page.wait_for_function(

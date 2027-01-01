@@ -207,12 +207,12 @@ def test_start_from_sets_the_type_and_names_the_template(page, seed_accounts):
 
 def test_the_standard_starter_sends_the_type_as_before(page, seed_accounts):
     _open_dialog(page)
-    page.locator('#modal-body input[name="name"]').fill("Alder Street Toys")
+    page.locator('#modal-body input[name="name"]').fill("Cedar Gate Toys")
     page.locator("#new-company-type").select_option("nonprofit")
     page.get_by_role("button", name="Create Company").click()
     page.wait_for_selector("text=Company created")
     assert page.posted == [
-        {"name": "Alder Street Toys", "company_type": "nonprofit", "description": ""}
+        {"name": "Cedar Gate Toys", "company_type": "nonprofit", "description": ""}
     ]
 
 

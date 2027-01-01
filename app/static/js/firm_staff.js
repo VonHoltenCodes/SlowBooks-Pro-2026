@@ -162,7 +162,7 @@ const FirmStaff = {
         </tr>`).join('');
         openModal('Firm activity', `
             <p style="font-size:12px; color:var(--text-muted); margin-bottom:8px;">Changes to the firm's people, newest first. They belong to no one company, so they are kept in the firm's own log (firm-audit.log, beside the firm profile in the data folder). A change to a person's role inside a company is in that company's audit log.</p>
-            <div class="table-container" style="max-height:50vh; overflow:auto;"><table>
+            <div class="table-container" style="max-height:calc(50vh / var(--ui-scale, 1)); overflow:auto;"><table>
             <thead><tr><th scope="col">When</th><th scope="col">By</th><th scope="col">What</th><th scope="col">Who</th><th scope="col">Details</th></tr></thead>
             <tbody>${rows || '<tr><td colspan="5">Nothing yet.</td></tr>'}</tbody></table></div>
             <div class="form-actions">

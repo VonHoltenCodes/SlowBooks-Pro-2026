@@ -31,12 +31,12 @@ function pages({ desktop = false, companies = [], served = [] } = {}) {
 const options = html => [...html.matchAll(/<option value="(\w+)" ?(selected)?>([^<]+)</g)]
     .map(m => [m[1], m[3], !!m[2]]);
 
-test('+ New Company asks for the company type, Business to start with', () => {
+test('+ New Company asks for the company type, Business to start with', async () => {
     const c = pages();
-    c.CompaniesPage.showCreate();
+    await c.CompaniesPage.showCreate();
     const { html } = c.shown;
     assert.match(html, /<label for="new-company-type">Company Type<\/label>/);
-    const select = html.match(/<select id="new-company-type" name="company_type">([\s\S]*?)<\/select>/)[1];
+    const select = html.match(/<select id="new-company-type" name="company_type"[^>]*>([\s\S]*?)<\/select>/)[1];
     assert.deepEqual(options(select), [
         ['business', 'Business', true], ['nonprofit', 'Nonprofit', false], ['construction', 'Construction', false],
         ['real_estate', 'Real Estate', false],
@@ -57,7 +57,7 @@ test('the file name box says what it is for, wherever the company is kept', asyn
     for (const [where, words] of cases) {
         const c = pages(where);
         await c.CompaniesPage.render();
-        c.CompaniesPage.showCreate();
+        await c.CompaniesPage.showCreate();
         assert.match(c.shown.html, /<label for="new-company-file">File name<\/label>/);
         // the key the server reads stays; a capital is taken and saved in
         // lowercase, and the system is asked not to add one (NEW-328)
@@ -132,11 +132,11 @@ test('a refusal is said on the form as well as in the toast, and the button come
     assert.equal(form.parts['#company-create-error'].textContent, words);
     assert.equal(form.parts['#company-create-status'].textContent, '');
     assert.equal(form.parts['button[type="submit"]'].disabled, false);
-    assert.match(pagesHtml(), /<div id="company-create-error" role="alert"/);
+    assert.match(await pagesHtml(), /<div id="company-create-error" role="alert"/);
 });
 
-function pagesHtml() {
+async function pagesHtml() {
     const c = pages();
-    c.CompaniesPage.showCreate();
+    await c.CompaniesPage.showCreate();
     return c.shown.html;
 }

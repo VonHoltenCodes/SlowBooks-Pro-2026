@@ -867,9 +867,13 @@ def _unmake_company_file(filename: str, path: Path | None = None) -> None:
     safe = safe_company_filename(filename)
     if safe is None:
         return
-    folder = companies_dir()
+    # normpath + startswith is the containment guard CodeQL recognizes for
+    # py/path-injection (as app.services.backup_service.restore_backup does)
+    root = os.path.normpath(str(companies_dir()))
     for suffix in ("", "-wal", "-shm"):
-        (folder / os.path.basename(safe + suffix)).unlink(missing_ok=True)
+        candidate = os.path.normpath(os.path.join(root, safe + suffix))
+        if candidate.startswith(root + os.sep):
+            Path(candidate).unlink(missing_ok=True)
 
 
 def create_sample_company(db: Session) -> dict:
