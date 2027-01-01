@@ -40,6 +40,10 @@ download, free either way.
   reads estimates without each line's unit cost and markup, the packages'
   cost, the cost of work, the budget cost and the estimate's cost, profit
   and margin; a bookkeeper reads them.
+- **A bookkeeper who runs payroll** (#2010): an administrator can tick
+  **Can run payroll** on a Bookkeeper's sign-in, so running payroll no longer
+  means being made an administrator. See
+  [Can run payroll on a Bookkeeper's sign-in](#can-run-payroll-on-a-bookkeepers-sign-in).
 - Every change in the audit log says **who** made it.
 - The company stays **one file** — backup is copy, undo is restore.
 
@@ -202,6 +206,73 @@ one more reason Server Edition is for trusted networks.
    sign-in is refused with the date, and you can extend it from the Users
    list, which also shows each person's last sign-in. An administrator's
    password reset works the same way: the new password is for one use.
+
+### Roles at a glance
+
+| | Administrator | Bookkeeper | Bookkeeper with **Can run payroll** | Accountant | Read-only |
+|---|---|---|---|---|---|
+| Daily books (invoices, bills, payments, banking, jobs) | reads and writes | reads and writes | reads and writes | reads | reads |
+| Journal entries, Reclassify Transactions | yes | yes | yes | posts, voids its own | no |
+| Pay runs, pay stubs, payroll tax forms, benefits, garnishments, union payroll | yes | no | yes | no | no |
+| Employee records | everything | a directory, pay blanked | the record and its pay; adds and edits | none | a directory, pay blanked |
+| An employee's bank accounts, documents, E-Verify, portal sign-in, full Social Security number; the direct deposit file; onboarding; weekly timesheet review | yes | no | no | no | no |
+| Pay in job costing, field tickets, time off and the ledger's labor lines | shown | hidden | shown | hidden | hidden |
+| Audit log | all of it | without the payroll and HR tables | without the payroll and HR tables | without the payroll and HR tables | no |
+| Users, API tokens, settings, backups, companies, bank connections, Migrate Data | yes | no | no | no | no |
+
+The full list, operation by operation, is kept in the source as
+`tests/role_route_matrix.txt` and checked against the running rules by the
+test suite.
+
+### Can run payroll on a Bookkeeper's sign-in
+
+Payroll and HR are an administrator's. A bookkeeper who runs payroll used to
+need the Administrator role, which also hands over users, settings and
+backups. Since #2010 an administrator can tick **Can run payroll** beside a
+Bookkeeper under **Settings → Users and security → Users** instead. It is the
+same permission an API token has had since #755, and it reaches the same
+things:
+
+- Payroll & HR opens: pay runs, pay stubs, the payroll tax forms and their
+  history, benefits, deductions and garnishments, earnings types, local tax
+  and union payroll; employees listed and read with their pay, added and
+  edited, and their year-to-date pay and opening balance.
+- Pay is shown wherever the books show it: the rate and the name on job
+  labor, a field ticket's cost side, a time-off bank's dollars, the ledger's
+  labor lines, and those lines in the audit log.
+- It does **not** open what stays with an administrator for a token too: an
+  employee's bank accounts, documents, E-Verify and portal sign-in, entering,
+  clearing, showing or printing a full Social Security number, the direct
+  deposit (NACHA) file, onboarding, the review of employees' weekly
+  timesheets, deleting an employee's opening balance, and the payroll and HR
+  tables' own rows in the audit log. Nor anything else that is an
+  administrator's: users, tokens, settings, backups, companies, Migrate Data.
+  A Bookkeeper who runs payroll enters a new hire's last four digits; an
+  administrator adds the full number and the bank account.
+
+The box is off for every sign-in that exists when you update. It is offered
+for the Bookkeeper role only: an Administrator already runs payroll, and an
+Accountant's or a Read-only sign-in cannot be given it. Changing the person's
+role clears it, and it does not come back if the role is changed back.
+Ticking or clearing it takes effect on the person's next request, with no one
+signing in again; their menu shows or drops the pages the next time the app is
+opened or reloaded. Only an administrator sets it, never on their own sign-in,
+and never an API token or the AI assistant. Each change is in the audit log
+(table `users`, field `allow_payroll`) with who made it.
+
+### A role this version does not know
+
+Roles are checked when a user or an API token is saved, so a sign-in can only
+carry some other role if the company file was edited by hand, or was last
+used by a newer version that has a role this one has not heard of. Such a
+sign-in is not treated as any role (#1935). The person can sign in, and sees
+one sentence: "This sign-in has a role this version of SlowBooks Pro does not
+know, so nothing opens for it. An administrator can set its role under
+Settings → Users." with **Sign out**. Every other request is refused with
+the same sentence. An API token with such a role is refused the same way,
+whatever permissions it carries; revoke it and make a new one. To fix a
+sign-in, an administrator picks one of the four roles for it under Settings →
+Users and security → Users, or the newer version is installed.
 
 ## API tokens (programs, not people)
 

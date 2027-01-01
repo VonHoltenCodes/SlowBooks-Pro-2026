@@ -171,6 +171,7 @@ from app.services.auth import (
     signed_in_to_another_company as _signed_in_to_another_company,
     check_session_user as _check_session_user,
     SESSION_VERSION_KEY as _SESSION_VERSION_KEY,
+    SESSION_PAYROLL_KEY as _SESSION_PAYROLL_KEY,
     ANOTHER_COMPANY_MESSAGE as _ANOTHER_COMPANY_MESSAGE,
     IDLE_EXPIRED_MESSAGE as _IDLE_EXPIRED_MESSAGE,
     RESTARTED_MESSAGE as _RESTARTED_MESSAGE,
@@ -1300,9 +1301,20 @@ _AUTH_EXEMPT_RE = _re.compile(
 # Server Edition RBAC — coarse route-group policy, enforced centrally.
 #
 #   admin       everything
-#   bookkeeper  everything except administrative writes (users, settings,
-#               backups, companies, migration imports)
-#   readonly    GET/HEAD/OPTIONS only
+#   bookkeeper  every read but payroll and HR; every write of the daily
+#               books; no administrative write (users, tokens, settings,
+#               backups, companies, migration imports, employees, the bank
+#               connections: _ADMIN_WRITE_PREFIXES)
+#               ... with "Can run payroll" ticked on the user (#2010), also
+#               what a Bookkeeper token with that box reaches
+#               (_is_token_payroll_route): pay runs, tax forms, benefits,
+#               deductions, union payroll, and an employee's record and pay
+#   accountant  every read but payroll, HR and the employee directory;
+#               writes journal entries and the reclassify tool only (#340)
+#   readonly    GET/HEAD/OPTIONS only; not the audit log
+#   any other   nothing (#1935)
+#
+# tests/role_route_matrix.txt lists every operation against each of these.
 #
 # Legacy sessions (issued before the principal model) carry no role and
 # are treated as admin — they belong to the operator by definition.
@@ -1688,6 +1700,9 @@ async def _require_session(request: Request, call_next):
         return await call_next(request)
     token_principal = None
     token_grant = False
+    # Can run payroll on a Bookkeeper's sign-in (#2010): off until the user's
+    # row, re-read below, says otherwise.
+    session_payroll = False
     # Hide donor identity (#1969): off until the token or the Read-only
     # user's row says otherwise below.
     hide_donors = False
@@ -1751,6 +1766,13 @@ async def _require_session(request: Request, call_next):
             if request.session.get("role") != db_role:
                 request.session["role"] = db_role
             request.session[_SESSION_VERSION_KEY] = db_version
+            # The box, from the row the lookup above has just read: ticked,
+            # cleared, the role changed or the user turned off, it is this
+            # request's answer. A session that names no row never has it.
+            session_payroll = (
+                role == "bookkeeper"
+                and request.session.get(_SESSION_PAYROLL_KEY) is True
+            )
             if role == "readonly":
                 hide_donors = await run_in_threadpool(
                     _donor_privacy.user_hides, request.session
@@ -1881,6 +1903,14 @@ async def _require_session(request: Request, call_next):
             headers={UNKNOWN_ROLE_HEADER: "1"},
         )
 
+    # A Bookkeeper's sign-in with "Can run payroll" (#2010) reaches what a
+    # Bookkeeper token with the same box reaches, by the same rule, and no
+    # more: the credential and bank-account parts of an employee, the NACHA
+    # file, onboarding and a delete stay a signed-in administrator's.
+    # may_run_payroll (app.routes._roles) reads the stamp, so pay is shown
+    # to this sign-in wherever it is hidden from one that cannot run payroll.
+    request.state.session_payroll = session_payroll
+    person_grant = session_payroll and _is_token_payroll_route(request.method, path)
     # A signed-in person's own preferences (#480: Enter moves between
     # fields, the decimal point; the dashboard's order) are theirs to set
     # whatever the role: they change nothing in the books, and the row is
@@ -1910,6 +1940,7 @@ async def _require_session(request: Request, call_next):
     _pay_link_hidden.set(hide_donors or not _role_allows(role, "GET", _PAY_LINK_PROBE))
     if (
         not token_grant
+        and not person_grant
         and not own_preference
         and not _role_allows(role, request.method, path)
     ):

@@ -2,7 +2,8 @@
 
 `tests/role_route_matrix.txt` is the table: one line per operation (method
 and path, from the app's own route table), with a mark for each role whose
-sign-in the request gate lets through to it. This test builds the table
+sign-in the request gate lets through to it, and one for a Bookkeeper whose
+sign-in has Can run payroll (#2010). This test builds the table
 again and compares. A new or renamed operation, or a change to the gate's
 rules, fails it until the table is made again and the changed lines are read
 in the diff:
@@ -15,9 +16,9 @@ session of each role, and once with no sign-in at all. The gate either hands
 the request on (allowed) or answers it itself (refused). No handler runs and
 no HTTP request is made, so 1,200-odd operations take about a second. Two
 lookups of the books are stood in for, neither a rule: the session's user
-row, answered as the real lookup answers a session that names no row ("use
-the role the session carries"), and whether the books are an accountant's
-copy (they are not). `test_the_table_agrees_with_real_requests` then
+row, answered as the real lookup answers for a row with the role and the
+Can run payroll box the session carries, and whether the books are an
+accountant's copy (they are not). `test_the_table_agrees_with_real_requests` then
 sends a dozen operations, spread across kinds, through the whole app as
 real requests from real user rows and checks each against its line.
 
@@ -58,6 +59,7 @@ from app.main import _role_refusal, app
 from app.models.users import VALID_ROLES, User
 from app.routes import _roles
 from app.services import auth as auth_service
+from app.services.auth import SESSION_PAYROLL_KEY
 from tests import made_up
 from tests.test_sensitive_route_auth_contract import _fill_params, _iter_app_routes
 
@@ -65,8 +67,16 @@ TABLE = Path(__file__).with_name("role_route_matrix.txt")
 UPDATE = "UPDATE_ROLE_MATRIX"
 COMMAND = f"{UPDATE}=1 python3 -m pytest tests/test_role_route_matrix.py -q"
 
-# one letter a role, in the table's column order
-MARKS = {"admin": "A", "bookkeeper": "B", "accountant": "C", "readonly": "R"}
+# The table's columns, in order: the mark, the role, and whether the
+# sign-in has Can run payroll (#2010; a Bookkeeper's only).
+COLUMNS = (
+    ("A", "admin", False),
+    ("B", "bookkeeper", False),
+    ("P", "bookkeeper", True),
+    ("C", "accountant", False),
+    ("R", "readonly", False),
+)
+assert {role for _mark, role, _box in COLUMNS} == set(VALID_ROLES)
 REFUSED = "-"
 # answered with no sign-in: the gate asks nobody, so no role is marked
 OPEN = "open"
@@ -81,7 +91,8 @@ HEADER = f"""\
 #
 #     {COMMAND}
 #
-# A administrator   B bookkeeper   C accountant   R read-only   - refused
+# A administrator   B bookkeeper   P bookkeeper who can run payroll
+# C accountant      R read-only    - refused
 # open             answered with no sign-in (the gate asks nobody)
 # [handler: ...]   the handler also looks at the role, through these helpers;
 #                  what it then decides is not in this table
@@ -155,11 +166,15 @@ async def _gate_lets_through(method: str, path: str, session: dict) -> bool:
 
 def _ask_the_gate(operations, monkeypatch):
     """{(method, path): "ABCR" marks or OPEN}, from the gate's own answers."""
-    # A session that names no user row: the real lookup answers "skip", use
-    # the role the session carries. Answered here without the database, which
-    # is what makes six thousand questions take a second.
+    # The lookup of the session's user row, answered without the database
+    # (which is what makes seven thousand questions take a second): the row
+    # is good, its role is the one the session carries, and the real lookup
+    # has left the row's Can run payroll box in the session, as the session
+    # asked about already has it.
     monkeypatch.setattr(
-        main_module, "_check_session_user", lambda _session: ("skip", None, None)
+        main_module,
+        "_check_session_user",
+        lambda session: ("ok", session.get("role"), 0),
     )
     # ... and these books are not an accountant's copy, whatever a test
     # before this one left in that answer's few seconds of memory
@@ -179,10 +194,15 @@ def _ask_the_gate(operations, monkeypatch):
                 out[(method, path)] = OPEN
                 continue
             marks = ""
-            for role in VALID_ROLES:
-                session = {"authenticated": True, "role": role, "username": role}
+            for mark, role, box in COLUMNS:
+                session = {
+                    "authenticated": True,
+                    "role": role,
+                    "username": role,
+                    SESSION_PAYROLL_KEY: box,
+                }
                 allowed = await _gate_lets_through(method, filled, session)
-                marks += MARKS[role] if allowed else REFUSED
+                marks += mark if allowed else REFUSED
             out[(method, path)] = marks
         return out
 
@@ -342,7 +362,11 @@ def test_the_table_is_the_whole_route_table():
     served = {(method, path) for method, path, _e, _c in _operations()}
     assert served == set(rows)
     for marks, _note in rows.values():
-        assert marks == OPEN or re.fullmatch(r"[A-][B-][C-][R-]", marks), marks
+        assert marks == OPEN or re.fullmatch(r"[A-][B-][P-][C-][R-]", marks), marks
+        # the box only adds to a Bookkeeper's sign-in, and never reaches
+        # what an administrator's does not
+        assert marks == OPEN or "B" not in marks or "P" in marks, marks
+        assert marks == OPEN or "P" not in marks or "A" in marks, marks
 
 
 # ---- the table against real requests ---------------------------------------
@@ -351,14 +375,18 @@ def test_the_table_is_the_whole_route_table():
 # books, the accountant's own write, the audit log, payroll, a setting, the
 # employee directory and a sealed part of it, a read that is a step in
 # sending, the print address every role may make, a person's own preference,
-# a delete, and one that asks for no sign-in. What each should answer comes
-# from its line in the table, not from here.
+# a delete, and one that asks for no sign-in; and for a Bookkeeper who can
+# run payroll, a payroll read, a payroll write and the direct deposit file,
+# which stays an administrator's. What each should answer comes from its
+# line in the table, not from here.
 SPOT_CHECKS = (
     ("GET", "/api/invoices"),
     ("POST", "/api/invoices"),
     ("POST", "/api/journal"),
     ("GET", "/api/audit"),
     ("GET", "/api/payroll"),
+    ("POST", "/api/payroll"),
+    ("GET", "/api/payroll/{run_id}/nacha"),
     ("PUT", "/api/settings"),
     ("GET", "/api/employees"),
     ("GET", "/api/employees/{emp_id}/bank-accounts"),
@@ -371,8 +399,9 @@ SPOT_CHECKS = (
 
 
 def _people(db_session) -> dict:
+    """A user row for each column: {mark: (role, username, password)}."""
     people = {}
-    for role in VALID_ROLES:
+    for mark, role, box in COLUMNS:
         name, word = f"{role}-{secrets.token_hex(3)}", made_up.password()
         db_session.add(
             User(
@@ -381,9 +410,10 @@ def _people(db_session) -> dict:
                 password_hash=auth_service.hash_password(word),
                 role=role,
                 is_active=True,
+                allow_payroll=box,
             )
         )
-        people[role] = (name, word)
+        people[mark] = (role, name, word)
     db_session.commit()
     return people
 
@@ -394,14 +424,14 @@ def test_the_table_agrees_with_real_requests(client, db_session):
     assert not missing, f"choose other operations to send: {missing} are gone"
     # the choice still covers each kind of line the table has
     kinds = {rows[op][0] for op in SPOT_CHECKS}
-    assert {OPEN, "ABCR", "AB--", "A---"} <= kinds, kinds
-    assert len(kinds) >= 6, kinds
+    assert {OPEN, "ABPCR", "ABP--", "A-P--", "A----"} <= kinds, kinds
+    assert len(kinds) >= 7, kinds
 
     def send(method, path):
         body = None if method in ("GET", "DELETE") else {}
         return client.request(method, _fill_params(path), json=body)
 
-    for role, (name, word) in _people(db_session).items():
+    for mark, (role, name, word) in _people(db_session).items():
         client.post("/api/auth/logout")
         r = client.post("/api/auth/login", json={"username": name, "password": word})
         assert r.status_code == 200, r.text
@@ -413,12 +443,12 @@ def test_the_table_agrees_with_real_requests(client, db_session):
             refused = (
                 answer.status_code == 403 and answer.json().get("detail") == sentence
             )
-            expected = marks == OPEN or MARKS[role] in marks
+            expected = marks == OPEN or mark in marks
             assert refused is (not expected), (
-                f"{method} {path} as {role}: the table says {marks}, the app "
+                f"{method} {path} as {mark} ({role}): the table says {marks}, the app "
                 f"answered {answer.status_code} {answer.text[:200]}"
             )
-            assert answer.status_code != 401, (method, path, role)
+            assert answer.status_code != 401, (method, path, mark)
 
     # no sign-in: only the open line answers
     client.post("/api/auth/logout")

@@ -950,8 +950,7 @@ const App = {
         // earlier value of every record); typed in, it said only "Couldn't
         // load this page" (skytech, 2.18.0 round 6).
         const notForReadOnly = () => App.NOT_FOR_READONLY_PAGES.includes(route.page) && App.isReadOnly();
-        const adminOnly = () => (App.ADMIN_ONLY_PAGES.includes(route.page) && App.role !== 'admin')
-            || notForReadOnly();
+        const adminOnly = () => App.pageClosed(route.page) || notForReadOnly();
         const showAdminOnly = () => {
             if (notForReadOnly()) {
                 $('#page-content').innerHTML = App._notForReadOnlyHtml(route.label);
@@ -1096,10 +1095,13 @@ const App = {
     _adminOnlyHtml(label, page) {
         const why = App._ADMIN_ONLY_WHY[page]
             || "Payroll and staff records open to an administrator's sign-in only.";
+        // a Bookkeeper can be given the payroll pages without the role (#2010)
+        const box = App.role === 'bookkeeper' && App.PAYROLL_PAGES.includes(page)
+            ? ', or tick Can run payroll on your sign-in there' : '';
         return `<div class="empty-state">
             <h3>${escapeHtml(label)} is for administrators</h3>
             <p>${escapeHtml(why)}
-               An administrator can change your role under Settings → Users.</p>
+               An administrator can change your role under Settings → Users${box}.</p>
             <p style="margin-top:12px;">
                 <a href="#/" class="btn btn-secondary">Return to Dashboard</a>
             </p>
@@ -1178,6 +1180,35 @@ const App = {
 
     isAdmin() { return App.role === 'admin'; },
 
+    // Can run payroll (#2010): an administrator, or a Bookkeeper whose
+    // sign-in an administrator ticked the box on. The server decides
+    // (/api/auth/status, can_run_payroll) and the page follows: every
+    // place that opens or hides a payroll page asks pageClosed below, and
+    // none keeps a rule of its own.
+    canRunPayroll: false,
+    mayRunPayroll() { return App.isAdmin() || App.canRunPayroll === true; },
+
+    // Is this page one the server refuses this sign-in? The
+    // administrator's pages, less the payroll ones for a sign-in that may
+    // run payroll.
+    pageClosed(page) {
+        if (!App.ADMIN_ONLY_PAGES.includes(page) || App.isAdmin()) return false;
+        return !(App.mayRunPayroll() && App.PAYROLL_PAGES.includes(page));
+    },
+
+    // The sidebar follows pageClosed: called when the role or the box is
+    // learned or changes.
+    syncRolePages() {
+        App.ADMIN_ONLY_PAGES.forEach(page => {
+            const link = document.querySelector(`#sidebar .nav-link[data-page="${page}"]`);
+            if (!link || !link.parentElement) return;
+            if (App.multiUser && App.pageClosed(page)) link.parentElement.dataset.hiddenRole = '1';
+            else delete link.parentElement.dataset.hiddenRole;
+        });
+        if (typeof App.syncSidebarHidden === 'function') App.syncSidebarHidden();
+    },
+    multiUser: false,
+
     setRole(role, username) {
         App.role = role || 'admin';
         if (username !== undefined) App.username = username || '';
@@ -1185,7 +1216,7 @@ const App = {
         document.body.classList.toggle('role-accountant', App.isAccountant());
         // the first page can open before the role is known
         const open = document.querySelector('#sidebar .nav-link.active');
-        if (App.role !== 'admin' && open && App.ADMIN_ONLY_PAGES.includes(open.dataset.page)) {
+        if (open && App.pageClosed(open.dataset.page)) {
             App.navigate(location.hash);
         }
         const page = document.getElementById('page-content');
@@ -3452,6 +3483,11 @@ const App = {
     // Migrate Data too: its dry run and its import are refused to every
     // other role, so a bookkeeper had a page on which nothing worked.
     ADMIN_ONLY_PAGES: ['employees', 'payroll', 'hr-onboarding', 'hr-benefits', 'hr-earnings', 'hr-union', 'hr-local-tax', 'hr-deductions', 'hr-tax-forms', 'brokerage-deals', 'brokerage-agents', 'brokerage-plans', 'brokerage-trust', 'users', 'migrate'],
+    // ... and those of them a Bookkeeper who can run payroll opens (#2010):
+    // the pages whose requests the server's payroll rule lets through
+    // (app.main, _is_token_payroll_route). Onboarding is not one, nor the
+    // brokerage pages: they stay an administrator's.
+    PAYROLL_PAGES: ['employees', 'payroll', 'hr-benefits', 'hr-earnings', 'hr-union', 'hr-local-tax', 'hr-deductions', 'hr-tax-forms'],
     // Pages the server refuses a read-only sign-in, reads included.
     NOT_FOR_READONLY_PAGES: ['audit'],
 
@@ -3945,6 +3981,9 @@ const App = {
             const auth = await fetch('/api/auth/status', { credentials: 'same-origin' });
             if (auth.ok) {
                 const a = await auth.json();
+                // before the role: setRole asks which pages are closed
+                App.canRunPayroll = !!(a.user && a.user.can_run_payroll);
+                App.multiUser = !!a.multi_user;
                 if (a.user) App.setRole(a.user.role, a.user.username);
                 // the installed app's icon: the company logo's, or the turtle's (pwa.js)
                 if (window.SlowBooksAppIcon) window.SlowBooksAppIcon(a.app_manifest_url, a.app_touch_icon_url);
@@ -3981,14 +4020,11 @@ const App = {
                     if (main && main.parentElement) main.parentElement.insertBefore(banner, main);
                 }
                 if (!a.user || a.user.role === 'admin') { App.showAtCloseNotice(); App.showUpdateNotice(); }
-                if (a.multi_user && a.user && a.user.role !== 'admin') {
-                    // HR and payroll are admin functions; the server refuses
-                    // them for other roles, so do not offer the pages.
-                    App.ADMIN_ONLY_PAGES.forEach(page => {
-                        const link = document.querySelector(`#sidebar .nav-link[data-page="${page}"]`);
-                        if (link && link.parentElement) link.parentElement.dataset.hiddenRole = '1';
-                    });
-                    App.syncSidebarHidden();
+                if (a.multi_user && a.user) {
+                    // HR and payroll are an administrator's, or a
+                    // Bookkeeper's who can run payroll; the server refuses
+                    // them to everyone else, so the pages are not offered.
+                    App.syncRolePages();
                 }
                 if (a.multi_user && a.user) {
                     const right = document.querySelector('.topbar-right');

@@ -36,6 +36,7 @@ from app.services.auth import (
     RESTORED_MESSAGE,
     RESTORING_MESSAGE,
     SESSION_NOTICE_KEY,
+    SESSION_PAYROLL_KEY,
     SESSION_USER_ID_KEY,
     SIGN_IN_SCREEN_HEADER,
     SESSION_ENDED_MESSAGE,
@@ -650,6 +651,11 @@ def _auth_status(request: Request, db: Session) -> dict:
             "username": request.session.get("username"),
             "display_name": request.session.get("display_name") or "",
             "role": role,
+            # Can run payroll (#2010): the box on a Bookkeeper's row, as
+            # sign_in_refusal above has just re-read it. The page opens
+            # Payroll & HR by this (App.mayRunPayroll), never by the role.
+            "can_run_payroll": role == "bookkeeper"
+            and request.session.get(SESSION_PAYROLL_KEY) is True,
             "must_change_password": bool(request.session.get("must_change_password")),
         }
     if authenticated:
@@ -1386,6 +1392,8 @@ def _stash_user(request: Request, user) -> None:
     request.session["username"] = user.username
     request.session["display_name"] = user.display_name
     request.session["role"] = user.role
+    # Can run payroll (#2010): as the row says now; re-read on every request
+    request.session[SESSION_PAYROLL_KEY] = bool(getattr(user, "runs_payroll", False))
     # a one-time password must be replaced before anything else (#345)
     request.session["must_change_password"] = bool(
         getattr(user, "must_change_password", False)

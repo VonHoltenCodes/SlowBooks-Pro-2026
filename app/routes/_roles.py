@@ -82,13 +82,19 @@ def require_admin(request: Request) -> None:
 
 
 def may_run_payroll(request: Request) -> bool:
-    """An administrator, or an API token an administrator let run payroll
-    (#755): it sees an employee's pay fields, which other roles see
-    redacted."""
+    """An administrator, an API token an administrator let run payroll
+    (#755), or a Bookkeeper's sign-in with the same box (#2010): it sees an
+    employee's pay fields, which other roles see redacted. The gate stamps
+    a sign-in's box on the request from the user's row each time
+    (``request.state.session_payroll``), and honors a token's only on a
+    Bookkeeper token."""
     if is_admin(request):
         return True
-    tp = getattr(getattr(request, "state", None), "token_principal", None)
-    return bool(tp and tp.get("allow_payroll"))
+    state = getattr(request, "state", None)
+    tp = getattr(state, "token_principal", None)
+    if tp:
+        return bool(tp.get("allow_payroll"))
+    return getattr(state, "session_payroll", False) is True
 
 
 def may_download_backups(request: Request) -> bool:
