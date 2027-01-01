@@ -557,6 +557,57 @@ def test_each_company_reviews_only_its_own_scanned_receipts(
     assert client.get(path).status_code == 404
 
 
+def test_intake_list_returns_own_scans_with_merchant_and_respects_24h_ttl(
+    client, companies, monkeypatch
+):
+    """GET /api/ocr/intake lists only the caller's unexpired scans with state,
+    merchant, and the 24-hour TTL."""
+    from datetime import datetime, timedelta, timezone
+
+    from app.models.stored_files import StoredFile
+
+    companies.open(companies.a)
+    key = _scan(client, monkeypatch, "acme-scan.png")
+    res = client.get("/api/ocr/intake")
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["ttl_hours"] == 24
+    assert body["count"] == 1
+    item = body["items"][0]
+    assert item["intake_id"] == key
+    assert item["filename"] == "acme-scan.png"
+    assert item["state"] == "read"
+    assert item["merchant"] == "ACME OFFICE SUPPLY"
+
+    # A scan older than 24 hours drops off the list.
+    with companies.a.Session() as db:
+        row = db.query(StoredFile).filter(StoredFile.token == key).one()
+        row.created_at = datetime.now(timezone.utc) - timedelta(hours=25)
+        db.commit()
+    assert client.get("/api/ocr/intake").json()["items"] == []
+
+    # Per-user isolation: a fresh scan belongs only to the user who uploaded it.
+    key2 = _scan(client, monkeypatch, "mine.png")
+    assert [i["intake_id"] for i in client.get("/api/ocr/intake").json()["items"]] == [
+        key2
+    ]
+    import secrets
+
+    from app.services.auth import set_password
+
+    with companies.a.Session() as db:
+        set_password(db, secrets.token_urlsafe(18))
+    password = secrets.token_urlsafe(18)
+    login = {"username": "other_bookkeeper", "password": password}
+    assert client.post(
+        "/api/users", json={**login, "display_name": "Other", "role": "bookkeeper"}
+    ).is_success
+    client.post("/api/auth/logout")
+    assert client.post("/api/auth/login", json=login).is_success
+    other = client.get("/api/ocr/intake").json()
+    assert other["count"] == 0 and other["items"] == []
+
+
 def test_a_scan_waits_in_the_company_database_and_discard_deletes_it(
     client, db_session, monkeypatch
 ):

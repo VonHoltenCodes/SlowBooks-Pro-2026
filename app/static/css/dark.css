@@ -475,6 +475,9 @@
 /* IIF sections */
 [data-theme="dark"] .iif-section { background: var(--panel-bg); border-color: var(--panel-border); }
 [data-theme="dark"] .iif-dropzone { background: #14161c; border-color: var(--input-border); color: var(--text-secondary); }
+[data-theme="dark"] .receipt-dropzone { background: #14161c; border-color: var(--input-border); color: var(--text-secondary); }
+[data-theme="dark"] .receipt-dropzone:hover,
+[data-theme="dark"] .receipt-dropzone.dragover { background: #1a2130; border-color: var(--qb-blue-light); }
 /* The page's message boxes kept their light backgrounds under the dark
    text colours — the warning read at 2.75:1, the file name at 1.96:1
    (2.23.0 gate, W-5 / NEW-88). Same amber as .hint--locked; the red of

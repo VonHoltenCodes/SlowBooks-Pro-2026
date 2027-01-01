@@ -763,6 +763,7 @@ def receipts_review(db: Session) -> dict:
                 "intake_id": e["intake_id"],
                 "filename": e["original_filename"],
                 "state": e["state"],
+                "merchant": e.get("merchant"),
                 "created_at": e["created_at"],
                 "expires_in_hours": round(
                     ocr_service.INTAKE_TTL_HOURS - e["age_hours"], 1
