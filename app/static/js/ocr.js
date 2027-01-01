@@ -9,7 +9,7 @@
  *   3. Attach — after the document is saved, POST
  *      /api/ocr/intake/{id}/attach moves the stored scan into the
  *      attachments store (spec §6.5).
- *   4. Leaving the form stops polling. The upload stays for 24 hours.
+ *   4. Leaving the form hands the scan to the corner message. The upload stays for 24 hours.
  *
  * The scan row markup comes from scanRowHtml(); pages call wire() right
  * after openModal(). Only one modal is open at a time, so the intake id
@@ -108,7 +108,91 @@ const ScanHelper = {
         return resp.json();
     },
 
-    async scan(file, applyCallback, retryId) {
+    states: { waiting: 'Waiting', scanning: 'Scanning', read: 'Ready', failed: 'Could not be read' },
+    _following: new Map(),
+
+    // Sign-in and company changes reload the page. Stop even during the
+    // interval between ending the session and leaving this document.
+    signedIn() {
+        return !API.sessionEnded && !$('#auth-overlay');
+    },
+
+    async follow(job, bill = false, active = () => false, statusEl = null) {
+        const id = job.intake_id;
+        if (this._following.has(id)) return;
+        this._following.set(id, job.state);
+        let deadline = null;
+        try {
+            while (job.state === 'waiting' || job.state === 'scanning') {
+                const onForm = active();
+                if (!onForm && deadline === null) deadline = Date.now() + 300000;
+                if (!this.signedIn()) return;
+                if (onForm) statusEl.textContent = this.states[job.state];
+                await new Promise(resolve => setTimeout(resolve, onForm ? 1000 : 2000));
+                if (!this.signedIn() || (deadline && Date.now() >= deadline)) return;
+                try {
+                    job = await API.get(`/ocr/intake/${id}`);
+                } catch (err) {
+                    if (err.status && err.status < 500) {
+                        if (active()) throw err;
+                        return;
+                    }
+                    if (active()) statusEl.textContent = err.message;
+                    continue;
+                }
+                if (!this.signedIn()) return;
+                this._following.set(id, job.state);
+                this.updateState(id, job.state);
+            }
+            if (active()) return job;
+            const vendor = job.result?.merchant?.value;
+            const failed = job.state === 'failed';
+            const message = failed ? 'Your receipt could not be read. Try again or enter it by hand.'
+                : vendor ? `Your receipt from ${vendor} is ready` : 'Your receipt is ready';
+            // toastAction writes textContent. Merchant text never becomes markup.
+            toastAction(message, 'Open', () => this.open(id, bill), 8000, null,
+                { type: failed ? 'error' : 'success' });
+        } finally {
+            this._following.delete(id);
+        }
+    },
+
+    updateState(id, state) {
+        const item = window.DashboardPage?._data?.receipts_review?.items?.find(r => r.intake_id === id);
+        if (item) item.state = state;
+        for (const row of document.querySelectorAll('[data-receipt-id]')) {
+            if (row.dataset.receiptId !== id) continue;
+            row.querySelector('[role="status"]').textContent = this.states[state];
+            row.querySelector('[data-actions]').hidden = state !== 'read' && state !== 'failed';
+        }
+    },
+
+    actions(id, state) {
+        const safe = /^[a-f0-9]{32}$/.test(id);
+        if (!safe || !state) return '';
+        return `<span role="status">${this.states[state]}</span>
+            <span data-actions data-write ${state === 'read' || state === 'failed' ? '' : 'hidden'}>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="ScanHelper.open('${id}', false)">Expense</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="ScanHelper.open('${id}', true)">Bill</button></span>`;
+    },
+
+    async open(id, bill) {
+        if (!this.signedIn()) return;
+        try {
+            const job = await API.get(`/ocr/intake/${id}`);
+            if (!this.signedIn()) return;
+            if (App.editingDialog()) {
+                if (!(await askConfirm('Close this form and open the receipt?'))) return;
+                closeModal();
+            }
+            const page = bill ? BillsPage : ExpensesPage;
+            await page.showForm();
+            await this.scan(null, page._applyScan, null, job);
+        } catch (err) { toast(err.message, 'error'); }
+    },
+
+    async scan(file, applyCallback, retryId, saved) {
+        const bill = !!$('#bill-form');
         const gen = ++this._scanGen;
         const btn = $('#scan-btn');
         const statusEl = $('#scan-status');
@@ -124,21 +208,12 @@ const ScanHelper = {
         if (review) review.style.display = 'none';
         if (statusEl) { statusEl.textContent = 'Waiting'; statusEl.style.color = 'var(--gray-600)'; }
         try {
-            let job = retryId ? await API.post(`/ocr/intake/${retryId}/retry`) : await this.upload(file);
+            let job = saved || (retryId ? await API.post(`/ocr/intake/${retryId}/retry`) : await this.upload(file));
             retry.hidden = manual.hidden = true;
-            while (active() && (job.state === 'waiting' || job.state === 'scanning')) {
-                statusEl.textContent = job.state === 'waiting' ? 'Waiting' : 'Scanning';
-                await new Promise(resolve => setTimeout(resolve, 1000));
-                if (!active()) return;
-                try {
-                    job = await API.get(`/ocr/intake/${job.intake_id}`);
-                } catch (err) {
-                    // A server restart should not send the person back to the file picker.
-                    if (err.status && err.status < 500) throw err;
-                    statusEl.textContent = err.message;
-                }
+            if (!saved || job.state === 'waiting' || job.state === 'scanning') {
+                job = await this.follow(job, bill, active, statusEl);
             }
-            if (!active()) return;
+            if (!job || !active()) return;
             if (job.state === 'failed') {
                 statusEl.textContent = 'Could not be read';
                 retry.hidden = manual.hidden = false;
