@@ -41,8 +41,8 @@ class ConnectRequest(StrictModel):
 
 class MappingRequest(StrictModel):
     mapping: dict[str, int] = {}
-    # LedgerSync account -> a bank account in the chart: its bank feed record
-    # is used, or made when it has none (bank_posting.feed_for_ledger_account).
+    # LedgerSync account -> a bank (for a credit card, a credit card)
+    # account in the chart: its bank feed record is used, or made when it has none (bank_posting.feed_for_ledger_account).
     ledger_mapping: Optional[dict[str, int]] = None
 
 
@@ -126,8 +126,9 @@ def _document_suggestions(accounts, mapping, linked) -> dict:
         same = {
             mapping[other["id"]]
             for other in accounts
-            if other["id"] in mapping
-            and not _has_documents(other)
+            if other["id"] in mapping and not _has_documents(other)
+            # a card's own statements come with it; these are a bank account's
+            and ledgersync.register_kind(other) == "bank"
             and other.get("last_four") == account["last_four"]
             and _same_bank(other.get("bank", ""), account["bank"])
         }
@@ -193,6 +194,8 @@ def _accounts(db, mapping):
     kept = set(mapping) | set(_document_map(db))
     for account in cached:  # a list kept by a version before this one
         account.setdefault("documents", _has_documents(account))
+        # ...which may not have imported a type this one does (credit cards)
+        account["importable"] = ledgersync.importable(account)
     return [a for a in cached if not a.get("gone") or a["id"] in kept]
 
 
@@ -266,18 +269,42 @@ def _keep_banks(db, accounts):
     return accounts
 
 
-def _bank_register(db, bank_id):
-    """The bank feed record, when it is an active one of a bank account."""
+def _bank_register(db, bank_id, kinds=("bank",)):
+    """The bank feed record, when it is an active one of a bank account (or
+    of an account of one of `kinds`)."""
     bank = db.get(BankAccount, bank_id)
     if (
         not bank
         or not bank.is_active
         or not bank.account
         or not bank.account.is_active
-        or bank.account.bank_kind != "bank"
+        or bank.account.bank_kind not in kinds
     ):
         raise HTTPException(
             400, "Choose an active bank feed linked to a bank ledger account"
+        )
+    return bank
+
+
+def _register_for(db, account, bank_id):
+    """The bank feed record a LedgerSync account imports into. LedgerSync
+    says what the account is, so a credit card goes to a credit card account
+    in the books and a checking or savings account to a bank account."""
+    bank = _bank_register(db, bank_id, kinds=("bank", "credit_card"))
+    wanted = ledgersync.register_kind(account)
+    if bank.account.bank_kind != wanted:
+        if wanted == "credit_card":
+            raise HTTPException(
+                400,
+                f"{account['name']} is a credit card at LedgerSync, and "
+                f"{bank.account.name} is a bank account. Choose a credit-card "
+                "account for it.",
+            )
+        raise HTTPException(
+            400,
+            f"{account['name']} is a checking or savings account at LedgerSync, "
+            f"and {bank.account.name} is a credit-card account. Choose a bank "
+            "account for it.",
         )
     return bank
 
@@ -297,9 +324,9 @@ def _validate_mapping(db, mapping, accounts):
         if not account["importable"]:
             raise HTTPException(
                 400,
-                f"{account['name']} is not imported in this version. Only US dollar checking and savings accounts are.",
+                f"{account['name']} is not imported in this version. Only US dollar checking, savings and credit card accounts are.",
             )
-        bank = _bank_register(db, bank_id)
+        bank = _register_for(db, account, bank_id)
         # two feed records on one chart account are one register (#819)
         if bank.account_id in registers:
             raise HTTPException(
@@ -411,7 +438,8 @@ def save_mapping(payload: MappingRequest, db: Session = Depends(get_db)):
         if not ledger_account_id:
             mapping.pop(k, None)
             continue
-        feed = feed_for_ledger_account(db, ledger_account_id, kinds=("bank",))
+        # which kind each one takes is _validate_mapping's to say
+        feed = feed_for_ledger_account(db, ledger_account_id)
         mapping[k] = feed.id
     _validate_mapping(db, mapping, accounts)
     set_setting(db, "ledgersync_account_map", json.dumps(mapping))

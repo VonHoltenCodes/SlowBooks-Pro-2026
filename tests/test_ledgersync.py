@@ -347,7 +347,7 @@ def test_the_api_address_is_a_setting_of_the_install(monkeypatch):
 # ---- accounts and the mapping ----------------------------------------------
 
 
-def test_every_shared_account_is_listed_and_two_types_import(client, fake):
+def test_every_shared_account_is_listed_and_three_types_import(client, fake):
     kinds = ["checking", "savings", "credit_card", "loan", "investment", "other"]
     first = [account(id=f"acc_{k}", type=k) for k in kinds]
     foreign = account(id="acc_cad", iso_currency_code="CAD", current_balance=None)
@@ -365,6 +365,7 @@ def test_every_shared_account_is_listed_and_two_types_import(client, fake):
     assert [k for k, a in listed.items() if a["importable"]] == [
         "acc_checking",
         "acc_savings",
+        "acc_credit_card",
     ]
     assert listed["acc_checking"]["balance"] == "1000.00"
     assert listed["acc_checking"]["last_four"] == "0001"
@@ -402,6 +403,288 @@ def test_mapping_refuses_what_it_cannot_import_into(client, db_session, bank, fa
         r = client.post("/api/ledgersync/map", json={"mapping": mapping})
         assert r.status_code == 400, mapping
     assert client.get("/api/ledgersync/status").json()["account_map"] == {}
+
+
+# ---- credit cards (#1989) ---------------------------------------------------
+
+CARD = "acc_TEST_card"
+CARD_TRANSACTIONS = f"/v3/accounts/{CARD}/transactions"
+
+
+def card_account(**changes):
+    """A credit card as LedgerSync lists one: the fields of a checking row,
+    a balance that is negative while money is owed, and its liabilities."""
+    return account(
+        **{
+            "id": CARD,
+            "name": "Prairie Rewards Card",
+            "type": "credit_card",
+            "subtype": "credit_card",
+            "source": "MX",
+            "mask": "0009",
+            "current_balance": -812.40,
+            "available_balance": 4187.60,
+            "liabilities": {
+                "credit_limit": 5000.00,
+                "available_credit": 4187.60,
+                "statement_balance": None,
+                "statement_date": None,
+                "remaining_statement_balance": None,
+                "minimum_payment": None,
+                "payment_due_date": None,
+            },
+            **changes,
+        }
+    )
+
+
+def card_transaction(n, amount, **changes):
+    return transaction(
+        **{
+            "id": f"txn_CARD_{n}",
+            "account_id": CARD,
+            "external_id": f"ext-{n}",
+            "amount": amount,
+            "date": "08/12/2026",  # as the MX source writes it
+            "description": "EXAMPLE HARDWARE 0042",
+            "merchant_name": "Example Hardware",
+            "counterparties": [],
+            "payment_meta": {},
+            "category": None,
+            **changes,
+        }
+    )
+
+
+@pytest.fixture
+def card(db_session, seed_accounts, bank):
+    """The chart's own credit card account (a liability), with a feed record."""
+    ledger = seed_accounts["2100"]
+    assert ledger.bank_kind == "credit_card"
+    assert ledger.account_type == AccountType.LIABILITY
+    feed = BankAccount(name="Rewards Card", account_id=ledger.id)
+    db_session.add(feed)
+    db_session.commit()
+    return feed
+
+
+def _owed(db_session, feed):
+    from app.services.bank_register import balance_as_of
+
+    db_session.expire_all()
+    return balance_as_of(db_session, feed.account, date(2026, 12, 31))[0]
+
+
+def _sync(client):
+    r = client.post("/api/ledgersync/sync", json=SINCE)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _add(client, line, category):
+    r = client.post(
+        f"/api/banking/transactions/{line.id}/add",
+        json={"category_account_id": category.id},
+    )
+    assert r.status_code == 200, r.text
+
+
+def test_a_card_imports_into_a_card_account_and_nothing_else(
+    client, db_session, bank, card, fake
+):
+    fake.answers["GET", ACCOUNTS] = page(account(), card_account())
+    listed = {a["id"]: a for a in connect(client)["accounts"]}
+    assert listed[CARD]["importable"] and listed[CARD]["type"] == "credit_card"
+    # as LedgerSync sends it: negative while money is owed
+    assert listed[CARD]["balance"] == "-812.40"
+    savings = another_bank(db_session)
+    for sent, said in (
+        # a card into a bank account, by its feed record and by the chart
+        (
+            {"mapping": {CARD: bank.id}},
+            "Prairie Rewards Card is a credit card at LedgerSync, and "
+            f"{bank.account.name} is a bank account. Choose a credit-card "
+            "account for it.",
+        ),
+        (
+            {"ledger_mapping": {CARD: savings.account_id}},
+            "Prairie Rewards Card is a credit card at LedgerSync, and Savings "
+            "is a bank account. Choose a credit-card account for it.",
+        ),
+        # a checking account into a card account, both ways
+        (
+            {"mapping": {ACCOUNT: card.id}},
+            "Prairie Checking is a checking or savings account at LedgerSync, "
+            f"and {card.account.name} is a credit-card account. Choose a bank "
+            "account for it.",
+        ),
+        (
+            {"ledger_mapping": {ACCOUNT: card.account_id}},
+            "Prairie Checking is a checking or savings account at LedgerSync, "
+            f"and {card.account.name} is a credit-card account. Choose a bank "
+            "account for it.",
+        ),
+    ):
+        r = client.post("/api/ledgersync/map", json=sent)
+        assert (r.status_code, r.json()["detail"]) == (400, said), sent
+    assert client.get("/api/ledgersync/status").json()["account_map"] == {}
+    # each to its own kind, the card by the chart's account
+    r = client.post(
+        "/api/ledgersync/map",
+        json={"mapping": {ACCOUNT: bank.id}, "ledger_mapping": {CARD: card.account_id}},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["account_map"] == {ACCOUNT: bank.id, CARD: card.id}
+
+
+@pytest.mark.parametrize("kind", ["loan", "investment", "other"])
+def test_a_loan_or_an_investment_account_is_still_not_imported(
+    client, card, fake, kind
+):
+    fake.answers["GET", ACCOUNTS] = page(card_account(type=kind, subtype=kind))
+    assert not connect(client)["accounts"][0]["importable"]
+    r = client.post("/api/ledgersync/map", json={"mapping": {CARD: card.id}})
+    assert r.status_code == 400
+    assert "checking, savings and credit card accounts" in r.json()["detail"]
+
+
+def test_a_card_in_a_list_kept_before_cards_imported_can_be_chosen_at_once(
+    client, db_session, bank, card, fake
+):
+    """A company connected on a version that did not import cards has the
+    card in its stored list as not importable. It is read by what it is, so
+    the card is chosen with no disconnecting and no refresh."""
+    fake.answers["GET", ACCOUNTS] = page(account(), card_account())
+    connect_and_map(client, bank)
+    kept = json.loads(get_setting_raw(db_session, "ledgersync_accounts_cache"))
+    for row in kept:
+        if row["id"] == CARD:
+            row["importable"] = False
+    set_setting(db_session, "ledgersync_accounts_cache", json.dumps(kept))
+    db_session.commit()
+    asked = len(fake.requests)
+    status = client.get("/api/ledgersync/status").json()
+    assert {a["id"]: a["importable"] for a in status["accounts"]} == {
+        ACCOUNT: True,
+        CARD: True,
+    }
+    r = client.post(
+        "/api/ledgersync/map", json={"mapping": {ACCOUNT: bank.id, CARD: card.id}}
+    )
+    assert r.status_code == 200, r.text
+    assert len(fake.requests) == asked  # LedgerSync was not asked again
+
+
+def test_a_charge_raises_what_is_owed_and_a_payment_lowers_it(
+    client, db_session, seed_accounts, card, fake
+):
+    """No sign is turned: a charge comes negative and credits the card's
+    liability account, a payment or a refund comes positive and debits it."""
+    fake.answers["GET", ACCOUNTS] = page(card_account())
+    fake.answers["GET", CARD_TRANSACTIONS] = page(
+        card_transaction(1, -74.53),
+        card_transaction(2, 60.08, description="PAYMENT THANK YOU", merchant_name=None),
+        card_transaction(3, -3.00, description="FOREIGN TRANSACTION FEE"),
+        card_transaction(4, 12.25, description="EXAMPLE HARDWARE REFUND"),
+    )
+    connect_and_map(client, card, {CARD: card.id})
+    result = _sync(client)
+    assert (result["imported"], result["skipped"], result["warnings"]) == (4, 0, [])
+    lines = {
+        t.import_id.rsplit(":", 1)[1]: t
+        for t in db_session.query(BankTransaction).filter_by(bank_account_id=card.id)
+    }
+    assert {k: t.amount for k, t in lines.items()} == {
+        "txn_CARD_1": Decimal("-74.53"),
+        "txn_CARD_2": Decimal("60.08"),
+        "txn_CARD_3": Decimal("-3.00"),
+        "txn_CARD_4": Decimal("12.25"),
+    }
+    assert {t.date for t in lines.values()} == {date(2026, 8, 12)}
+    assert {t.check_number for t in lines.values()} == {None}
+    assert _owed(db_session, card) == 0  # nothing is in the books yet
+    expense = seed_accounts["6000"]
+    _add(client, lines["txn_CARD_1"], expense)
+    assert _owed(db_session, card) == Decimal("74.53")
+    entry = db_session.get(BankTransaction, lines["txn_CARD_1"].id).transaction
+    by_account = {line.account_id: line for line in entry.lines}
+    assert by_account[expense.id].debit == Decimal("74.53")
+    assert by_account[card.account_id].credit == Decimal("74.53")
+    _add(client, lines["txn_CARD_3"], expense)
+    assert _owed(db_session, card) == Decimal("77.53")
+    # the payment, from the checking account
+    _add(client, lines["txn_CARD_2"], seed_accounts["1000"])
+    assert _owed(db_session, card) == Decimal("17.45")
+    # a refund comes off the expense and off what is owed
+    _add(client, lines["txn_CARD_4"], expense)
+    assert _owed(db_session, card) == Decimal("5.20")
+    # the same lines again add nothing
+    again = _sync(client)
+    assert (again["imported"], again["skipped"]) == (0, 4)
+
+
+def test_a_card_whose_lines_are_nearly_all_pending_syncs_what_has_posted(
+    client, db_session, card, fake
+):
+    fake.answers["GET", ACCOUNTS] = page(card_account())
+    rows = [
+        card_transaction(n, -1.00 - n, pending=n > 8, date="2026-08-12")
+        for n in range(1, 195)
+    ]
+    rows.reverse()  # the ones recorded last, all pending, come first
+    fake.answers["GET", CARD_TRANSACTIONS] = page(*rows)
+    connect_and_map(client, card, {CARD: card.id})
+    for imported, skipped in [(8, 0), (0, 8)]:
+        result = _sync(client)
+        # a pending line is neither new nor "already imported"
+        assert (result["imported"], result["skipped"]) == (imported, skipped)
+        assert result["warnings"] == []
+    assert db_session.query(BankTransaction).count() == 8
+    # one that has since posted, under the id it has now, comes in
+    rows[0] = card_transaction(900, -195.00, date="2026-08-14")
+    fake.answers["GET", CARD_TRANSACTIONS] = page(*rows)
+    assert _sync(client)["imported"] == 1
+    # and a card with nothing posted at all is a sync of nothing, not an error
+    fake.answers["GET", CARD_TRANSACTIONS] = page(
+        card_transaction(1000, -5.00, pending=True)
+    )
+    assert _sync(client)["imported"] == 0
+
+
+def test_a_card_payment_that_arrives_on_both_accounts_is_one_entry(
+    client, db_session, bank, card, fake
+):
+    """Checking and the card both import: the payment is a withdrawal on one
+    and a payment on the other. Adding one as a transfer to the other account
+    puts one entry in the books, and the other line is offered it to match
+    (the review queue's own matching; nothing here is LedgerSync's alone)."""
+    fake.answers["GET", ACCOUNTS] = page(account(), card_account())
+    fake.answers["GET", TRANSACTIONS] = page(
+        transaction(amount=-60.08, description="CARD PAYMENT", merchant_name=None)
+    )
+    fake.answers["GET", CARD_TRANSACTIONS] = page(
+        card_transaction(2, 60.08, description="PAYMENT THANK YOU", date="2026-08-11")
+    )
+    connect_and_map(client, bank, {ACCOUNT: bank.id, CARD: card.id})
+    assert _sync(client)["imported"] == 2
+    paid = db_session.query(BankTransaction).filter_by(bank_account_id=bank.id).one()
+    _add(client, paid, card.account)
+    assert _owed(db_session, card) == Decimal("-60.08")
+    received = (
+        db_session.query(BankTransaction).filter_by(bank_account_id=card.id).one()
+    )
+    # the card's line is offered that entry to match, and Find matches takes it
+    offered = client.get(f"/api/banking/transactions/{received.id}/candidates")
+    assert offered.status_code == 200, offered.text
+    assert paid.transaction_id in [c["transaction_id"] for c in offered.json()]
+    r = client.post(f"/api/banking/accounts/{card.id}/feed/auto-match")
+    assert r.json() == {"matched": 1, "already_in_books": 0}
+    db_session.expire_all()
+    received = db_session.get(BankTransaction, received.id)
+    assert received.match_status == "auto"
+    assert received.transaction_line.transaction_id == paid.transaction_id
+    assert db_session.query(Transaction).count() == 1
+    assert _owed(db_session, card) == Decimal("-60.08")
 
 
 def test_a_chart_account_can_be_chosen_and_an_imported_one_stays_put(

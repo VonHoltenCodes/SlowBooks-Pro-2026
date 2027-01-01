@@ -30,6 +30,8 @@ from tests.test_ledgersync import (
     ACCOUNT,
     ACCOUNTS,
     BANK,
+    CARD,
+    CARD_TRANSACTIONS,
     CHECKS,
     DOCUMENTS,
     DOCUMENTS_BANK,
@@ -42,6 +44,8 @@ from tests.test_ledgersync import (
     TRANSACTIONS,
     account,
     another_bank,
+    card_account,
+    card_transaction,
     check,
     check_file,
     connect,
@@ -57,6 +61,7 @@ from tests.test_ledgersync import (
 
 fake = test_ledgersync.fake
 bank = test_ledgersync.bank
+card = test_ledgersync.card
 
 PRAIRIE = {"institution": {"name": "Prairie Bank"}, "status": "active"}
 
@@ -474,6 +479,62 @@ def test_an_account_that_imports_brings_its_own_statements(client, bank, fake):
     # and is not asked for images: only the statements-and-images source has them
     assert not fake.made("GET", f"/v3/accounts/{ACCOUNT}/checks")
     assert [s["statement_date"] for s in statements(client, bank)] == ["2026-08-31"]
+
+
+def test_a_credit_card_brings_its_statements_to_its_own_register(
+    client, db_session, bank, card, fake
+):
+    """A card's statements come on the card's own account, as a bank
+    account's do, and are kept with the card account in the books: its
+    register lists them and its reconciliation is offered the one of its
+    period. A card has no check images, and none are asked for. No token
+    reads them, as with a bank account's."""
+    own = f"/v3/accounts/{CARD}/statements"
+    fake.answers["GET", ACCOUNTS] = page(account(), card_account())
+    fake.answers["GET", CARD_TRANSACTIONS] = page(card_transaction(1, -74.53))
+    fake.answers["GET", own] = page(
+        statement(8, account_id=CARD, id="stmt_CARD_8", source="MX")
+    )
+    fake.answers["GET", "/v3/statements/stmt_CARD_8/download"] = the_file(
+        PDF_BYTES, "application/pdf"
+    )
+    test_ledgersync.connect_and_map(client, bank, {ACCOUNT: bank.id, CARD: card.id})
+    assert sync(client)["documents"]["statements_kept"] == 1
+    assert not fake.made("GET", f"/v3/accounts/{CARD}/checks")
+    (shown,) = statements(client, card)
+    assert shown["statement_date"] == "2026-08-31"
+    assert statements(client, bank) == []  # the card's, and not the bank account's
+    assert [s["id"] for s in statements(client, card, "2026-09-02")] == [shown["id"]]
+    address = f"/api/ledgersync/documents/statements/{shown['id']}/file"
+    assert client.get(address).content == PDF_BYTES
+    token = _bearer(client)
+    for path in (
+        f"/api/ledgersync/documents/register?account_id={card.account_id}",
+        address,
+    ):
+        r = token.get(path)
+        assert r.status_code == 403, path
+        assert r.json() == {"detail": BANK_DOCUMENTS_TOKEN_REFUSAL}
+
+
+def test_a_card_is_never_suggested_for_a_banks_statements_and_images(
+    client, bank, card, fake
+):
+    """A statements-and-images account is chosen for a bank account only, so
+    a card at the same bank ending in the same digits is not offered, and is
+    refused when sent."""
+    fake.answers["GET", ACCOUNTS] = page(
+        card_account(mask="0001", connection_id="con_TEST_1"), documents_account()
+    )
+    fake.answers["GET", BANK] = {"id": "con_TEST_1", **PRAIRIE}
+    fake.answers["GET", DOCUMENTS_BANK] = {"id": "con_FDE_1", **PRAIRIE}
+    connect(client)
+    r = client.post("/api/ledgersync/map", json={"mapping": {CARD: card.id}})
+    assert r.status_code == 200, r.text
+    status = client.get("/api/ledgersync/status").json()
+    assert status["document_suggestions"] == {}
+    link(client, {DOCUMENTS: card.id}, 400)
+    link(client, {CARD: card.id}, 400)
 
 
 def test_only_statements_and_images_can_be_all_that_is_brought(client, bank, fake):

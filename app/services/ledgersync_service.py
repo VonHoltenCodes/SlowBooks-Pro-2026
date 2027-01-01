@@ -55,9 +55,13 @@ _MAGIC = (
     (b"MM\x00*", "image/tiff"),
 )
 
-# What this version imports. Every other account the bank shared is listed
-# and cannot be mapped.
-IMPORTED_TYPES = ("checking", "savings")
+# What this version imports. Every other account the bank shared (a loan,
+# an investment account) is listed and cannot be mapped. LedgerSync says
+# what each account is, so a credit card imports into a credit card account
+# in the books and a checking or savings account into a bank account.
+BANK_TYPES = ("checking", "savings")
+CARD_TYPES = ("credit_card",)
+IMPORTED_TYPES = BANK_TYPES + CARD_TYPES
 IMPORTED_CURRENCY = "USD"
 
 UNREADABLE = "LedgerSync returned an unreadable response."
@@ -347,6 +351,24 @@ def _money(value) -> Decimal:
         raise UnreadableTransaction("LedgerSync sent an amount that cannot be read.")
 
 
+def importable(account: dict) -> bool:
+    """Whether an account's transactions are imported, from what LedgerSync
+    said it is. Worked out each time the list is read: a list kept by a
+    version that imported fewer types says otherwise of an account this
+    one takes."""
+    return (
+        account.get("type") in IMPORTED_TYPES
+        and account.get("currency") == IMPORTED_CURRENCY
+        and str(account.get("source", "")).upper() != NO_TRANSACTIONS_SOURCE
+    )
+
+
+def register_kind(account: dict) -> str:
+    """The kind of account in the books (Account.bank_kind) an account
+    imports into: "credit_card" for a credit card, "bank" for the rest."""
+    return "credit_card" if account.get("type") in CARD_TYPES else "bank"
+
+
 def fetch_accounts(token: str) -> list[dict]:
     """Every account the client's banks shared, display fields only."""
     accounts = []
@@ -359,6 +381,7 @@ def fetch_accounts(token: str) -> list[dict]:
             balance = ""  # none reported yet; shown as a dash
         connection = row.get("connection_id")
         source = _text(row.get("source"))[:50]
+        listed = {"type": kind[:50], "currency": currency[:3], "source": source}
         accounts.append(
             {
                 "id": _id(row["id"]),
@@ -371,9 +394,7 @@ def fetch_accounts(token: str) -> list[dict]:
                 "source": source,
                 # its statements and check images come, and no transactions
                 "documents": source.upper() == NO_TRANSACTIONS_SOURCE,
-                "importable": kind in IMPORTED_TYPES
-                and currency == IMPORTED_CURRENCY
-                and source.upper() != NO_TRANSACTIONS_SOURCE,
+                "importable": importable(listed),
             }
         )
     return accounts
@@ -493,7 +514,10 @@ def _posted(value) -> date:
 def to_import_rows(transactions: list[dict], account_id: str) -> list[dict]:
     """Posted transactions as statement lines for import_transactions. An
     amount is already signed from the account holder's side, money in
-    positive, which is a bank account's own rule here."""
+    positive, which is a bank account's own rule here. A credit card's are
+    signed the same way, a charge negative and a payment to the card or a
+    refund positive, which is a card register's rule too (bank_matching: a
+    negative line credits the account, so a charge raises what is owed)."""
     rows = []
     for txn in transactions:
         if txn.get("account_id") != account_id:
