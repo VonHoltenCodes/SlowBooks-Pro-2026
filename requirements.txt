@@ -29,13 +29,11 @@ pydyf==0.12.1
 # Locks an emailed pay stub with a password, AES-256 (#1950,
 # app/services/pdf_lock.py). Pure Python, BSD-3-Clause; its AES comes from
 # the cryptography package below. The app opens only PDFs it has just made
-# itself, never one that was uploaded: pypdf's advisories (2025-2026) are all
-# about reading a crafted file, and they are the reason for the floor.
-# Capped below 7.2 only because requirements-dev.txt is (a test's page
-# reader, tests/test_check_field_layout.py). 7.2.0 is also where
-# CVE-2026-150312 (memory use on crafted CMap entries, a reading advisory
-# again) is fixed, so pip-audit names it until both caps move together.
-pypdf>=7.1.1,<7.2
+# itself, never one that was uploaded. pypdf's advisories (2025-2026) are all
+# about reading a crafted file; the floor is the release that fixes the
+# newest of them, CVE-2026-150312 (memory use on crafted CMap entries).
+# requirements-dev.txt names the same range for the tests that read pages.
+pypdf>=7.2.0,<8
 
 # Form upload parsing
 python-multipart==0.0.32  # CVE-2026-53538/-53539 (fixed 0.0.30), CVE-2026-53540 (fixed 0.0.31) — multipart parsing DoS hardening
