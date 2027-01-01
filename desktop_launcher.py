@@ -3054,6 +3054,61 @@ def _ask_yes_no(message: str, title: str = PRODUCT_NAME) -> bool:
         return False
 
 
+def _update_install():
+    """This install as automatic updates see it (#1991), and the Windows
+    helpers when this is Windows. (None, None) where there is no such
+    thing: a copy run from source, or another system."""
+    if not FROZEN or sys.platform not in ("win32", "darwin"):
+        return None, None
+    from app.services import auto_update_host
+
+    win = None
+    if sys.platform == "win32":
+        from app.services import auto_update_windows as win
+    install = auto_update_host.detect(
+        platform=sys.platform,
+        frozen=True,
+        desktop=True,
+        server_mode=False,
+        exe_dir=Path(sys.executable).resolve().parent,
+        win=win,
+    )
+    return install, win
+
+
+# This copy among the copies of the app this person has running (#1991):
+# auto_update_lock.Copies once _this_copy_is_here has run, else None.
+_update_copies = None
+
+
+def _this_copy_is_here() -> None:
+    """Hold this copy's share of the update's lock for as long as the
+    process runs. The app's own lock is one per data folder, so a second
+    window on another data folder is allowed, and the update's record is
+    one per person: the install step runs only in a copy that is alone.
+    Held whether or not automatic updates are on, so that a copy started
+    before they were turned on is known to the others. Never raises: a
+    copy with no share opens as usual, and installs nothing itself."""
+    global _update_copies
+    try:
+        install, _win = _update_install()
+        if install is None or not install.offered or install.places is None:
+            return
+        from app.services import auto_update_lock
+
+        copies = auto_update_lock.Copies(install.places.home)
+        if not copies.here():
+            print("INFO: this copy has no share of the update's lock.")
+        _update_copies = copies
+    except Exception as exc:
+        print(f"WARNING: could not note this copy for automatic updates: {exc!r}")
+
+
+def _alone() -> bool:
+    """Whether this is the only copy of the app running for this person."""
+    return _update_copies is not None and _update_copies.alone()
+
+
 def _automatic_update(when: str) -> bool:
     """Install updates automatically (#1991), the desktop app's part, run
     with no server running: ``when`` is "start" or "close". Everything it
@@ -3066,20 +3121,10 @@ def _automatic_update(when: str) -> bool:
     try:
         from datetime import timezone
 
-        from app.services import app_update, auto_update_desktop, auto_update_host
+        from app.services import app_update, auto_update_desktop
 
-        win = None
-        if sys.platform == "win32":
-            from app.services import auto_update_windows as win
-        install = auto_update_host.detect(
-            platform=sys.platform,
-            frozen=True,
-            desktop=True,
-            server_mode=False,
-            exe_dir=Path(sys.executable).resolve().parent,
-            win=win,
-        )
-        if not install.offered:
+        install, win = _update_install()
+        if install is None or not install.offered:
             return False
         closed = auto_update_desktop.Closed(
             install,
@@ -3093,8 +3138,17 @@ def _automatic_update(when: str) -> bool:
             fetch=lambda: app_update.fetch_manifest(auto_update_desktop.LIST_TIMEOUT),
             open_image=lambda path: app_update.launch(path, "macos"),
             tell=lambda text: _show_error_box(text, error=False),
+            # only in the one copy running: another copy's server is up
+            alone=_alone,
         )
-        word = closed.run(when)
+        word = ""
+        try:
+            word = closed.run(when)
+        finally:
+            # whatever was held to be alone is let go of, and the share is
+            # held again, unless the installer is now replacing this copy
+            if _update_copies is not None and word != "installing":
+                _update_copies.share_again()
         if word not in ("off", "nothing"):
             print(f"INFO: automatic update at {when}: {word}")
         return word == "installing"
@@ -5304,6 +5358,9 @@ def main() -> int:
 
         if args.serve_lan:
             return run_headless(port, bind_host=args.bind or "0.0.0.0")
+        # This copy is running, for the other copies' automatic update
+        # step (#1991): held from here to the end of the process.
+        _this_copy_is_here()
         if args.no_window:
             return run_headless(port)
         # Install updates automatically (#1991; off unless an administrator

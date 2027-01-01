@@ -40,7 +40,7 @@ from typing import Callable
 import httpx
 
 from app import __version__
-from app.services import app_update, auto_update, auto_update_host
+from app.services import app_update, auto_update, auto_update_host, auto_update_lock
 
 logger = logging.getLogger(__name__)
 
@@ -239,10 +239,14 @@ class Closed:
         tell: Callable[[str], None] | None = None,
         check: Callable | None = None,
         fetch: Callable[[], dict] | None = None,
+        alone: Callable[[], bool] | None = None,
         running: str = __version__,
         wait_seconds: float = INSTALL_WAIT_SECONDS,
     ):
         self.fetch = fetch
+        # whether this is the only copy of the app running for this person
+        # (auto_update_lock.Copies.alone); None in tests that have one copy
+        self.alone = alone
         self.install = install
         self.places = install.places
         self.clock = clock
@@ -262,6 +266,18 @@ class Closed:
         settings = auto_update.load_settings(self.places.settings)
         if not settings["enabled"]:
             return "off"
+        # Another copy of the app is running (on another data folder): its
+        # server is up, and the record and the staged file are as much its
+        # own. Nothing is installed, read or written here; the last copy
+        # to close installs. A question with no answer is the same.
+        if self.alone is not None:
+            try:
+                alone = self.alone()
+            except Exception:
+                logger.exception("Could not tell whether another copy is running")
+                alone = False
+            if not alone:
+                return "another-copy"
         try:
             state = auto_update.load_state(self.places.state)
         except auto_update.StateBusy:
@@ -587,12 +603,9 @@ class Stager:
         self.audit = audit
         self.running = running
 
-    def tick(self) -> str:
+    def _tick(self) -> str:
         from app.services import auto_update_admin
 
-        settings = auto_update.load_settings(self.places.settings)
-        if not settings["enabled"]:
-            return "off"
         # The lock is held to read the record and to write it, never while
         # the list is asked for or the installer is downloaded and
         # checked: the Settings page reads the same record.
@@ -607,6 +620,21 @@ class Stager:
         entries: list = []
         word = self._work(state, entries)
         return self._record(base, state, entries, word)
+
+    def tick(self) -> str:
+        settings = auto_update.load_settings(self.places.settings)
+        if not settings["enabled"]:
+            return "off"
+        # One copy of the app at a time works on the download, and none
+        # while a copy is at its install step (auto_update_lock).
+        work = auto_update_lock.FileLock(self.places.home / auto_update_lock.WORK)
+        if not work.take(exclusive=True):
+            work.release()
+            return "another-copy"
+        try:
+            return self._tick()
+        finally:
+            work.release()
 
     def _record(self, base: dict, state: dict, entries: list, word: str) -> str:
         """Put what the work changed onto the record as it is on disk now,

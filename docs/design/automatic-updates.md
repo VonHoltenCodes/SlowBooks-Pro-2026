@@ -83,7 +83,9 @@ In it: `auto-update.json` (the choice and the hour), `update-state.json`
 result, the notice, the last attempts) and `updates\` (the staged installer
 under its fixed name, and on a server `plan.json`, `apply.ps1`, `task.xml`,
 `apply-progress.json`, `apply-done.json`, `migrated.log`, `apply.log`,
-`install.log`, `app-backup\`).
+`install.log`, `app-backup\`). For the desktop app also
+`update-running.lock` and `update-work.lock`, two empty files that are
+only ever locked (below, "More than one copy").
 
 `update-state.json` is written whole to a file beside it and moved into
 place (the move is tried again for half a second when Windows refuses it
@@ -286,7 +288,9 @@ removes the staged installer (Audit Log: `withdrawn`).
 
 The launcher installs, with no server running: after the window has closed
 (the company's server has stopped and its backup at close has run), or,
-if that was missed, before the window opens at the next start. It:
+if that was missed, before the window opens at the next start. "No server
+running" is checked, not assumed (below, "More than one copy"): a copy
+that is not the only one running installs nothing. It:
 
 1. makes sure the release list still names the staged version: the app's
    own check said so within the last 24 hours, or the launcher asks the
@@ -319,9 +323,40 @@ five minutes are counted from when the installer was started (after the
 question and the copies), and start again if the clock was set back
 since.
 
+### More than one copy
+
+The app's own lock is one per data folder, so a second window opened on
+another data folder (`--data-dir`) runs beside the first, with its own
+server. The update's record and the staged installer are one per person.
+Two lock files beside the record keep the copies out of each other's way.
+They are the system's own locks on an open file (`flock`; `LockFileEx` on
+Windows), gone when the process ends however it ends.
+
+- **`update-running.lock`:** every copy holds a share of it from before
+  its window opens until its process ends, whether or not automatic
+  updates are on (a copy started before they were turned on must be known
+  to the others). The install step, at a close or at a start, gives up
+  its share and asks for the whole file; while any other copy holds a
+  share it is refused, takes its share again, and does nothing at all
+  (the record is not even read): the last copy to close installs. A copy
+  started while another is at its install step gets no share; it opens as
+  usual and installs nothing itself.
+- **`update-work.lock`:** held whole, for as long as the work takes, by the
+  one copy whose server is looking at the list and downloading, and by a
+  copy at its install step. A server that finds it taken skips that look
+  (four hours later it looks again). It is a second file because the
+  download is the work of the app's server, a process of its own, which
+  could never have the first file whole: its own window holds a share.
+
+A lock that cannot be made or taken, or a question that fails, is read as
+"not this time". Limits: the locks are per person, like the record, so on
+an all-users install two people signed in to the same computer at once do
+not see each other's copies; and a copy run with `--serve-lan` from the
+same program folder holds no share.
+
 ## macOS
 
-The disk image is staged the same way. At close the launcher makes sure
+The disk image is staged the same way. The same two lock files apply. At close the launcher makes sure
 the release list still names it (as on Windows), checks it again, copies every company file, opens the image with `/usr/bin/open` and
 shows a message asking the person to drag SlowBooks Pro to Applications.
 It does this once a day until the new version is the one running. Not
@@ -505,6 +540,12 @@ look for.
     close. Cancel Windows' prompt: the version is marked failed and a
     notice says so (decide whether that is the wanted outcome).
 19. **Open the app again while the installer runs.**
+19a. **Two windows.** Open the app, then a second copy with `--data-dir`
+    on another folder, with a version staged. Close one: expect nothing
+    installed and `automatic update at close: another-copy` in that
+    copy's `launcher.log`. Close the other: it installs. Then the same
+    with the first copy ended from Task Manager (its lock must be gone
+    with it). On the Mac too.
 20. **An encrypted company file**, and one with the app ended mid-write.
 21. **The installer's taskkill step** against the launcher that started it.
 
