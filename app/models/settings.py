@@ -520,6 +520,11 @@ DEFAULT_SETTINGS = {
     "auto_email_pause_reminders": "false",
     "auto_email_pause_statements": "false",
     "auto_email_pause_letters": "false",
+    # Emailed pay stubs (#1950): the same kind of pause, for the pay stub
+    # emails (Settings, Pay Stub Emails), and how many days before the pay
+    # date a scheduled send goes (0 is the pay date itself).
+    "auto_email_pause_pay_stubs": "false",
+    "pay_stub_email_days_before": "1",
     # Outbound email safe mode: when "true", every outgoing email (invoices,
     # statements, collection reminders, portal invites, test emails) is
     # redirected to email_safe_mode_redirect_to with CC/BCC stripped so

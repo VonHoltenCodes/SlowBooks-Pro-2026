@@ -102,6 +102,10 @@ from app.models.document_audit import DocumentAudit
 from app.models.portal_access import PortalAccess
 from app.models.reseller_permit import ResellerPermit
 from app.models.payroll import Employee, PayRun, PayStub
+from app.models.stub_emails import (  # noqa: F401 — registers the tables
+    PayStubEmail,
+    PayStubEmailSchedule,
+)
 
 # Tier 1: Full payroll / HR system
 from app.models.time_entries import TimeEntry

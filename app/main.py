@@ -705,6 +705,13 @@ async def lifespan(app: FastAPI):
     from app.services import stripe_invoicing_schedule as _stripe_schedule
 
     _stripe_checks = _stripe_schedule.start()
+    # Scheduled pay stub emails (#1950): looked at a minute after the start
+    # and every fifteen minutes, so a run scheduled for today goes out
+    # while the app is open, and one whose day passed while it was closed
+    # goes out when it is opened again
+    from app.services import stub_emails as _stub_emails
+
+    _stub_email_task = _stub_emails.start()
     # Sign in with Google or Microsoft: a weekly refresh keeps the saved
     # sign-in from expiring while email goes unsent
     from app.services import email_oauth_keepalive as _email_keepalive
@@ -723,6 +730,7 @@ async def lifespan(app: FastAPI):
         _claude_line.stop_owed_retry(timeout=1.0)
         await _scheduler.stop(_auto_enter)
         await _scheduler.stop(_stripe_checks)
+        await _scheduler.stop(_stub_email_task)
         await _email_keepalive.stop(_email_keepalive_task)
         # #1538: the backup at close, when an administrator turned it on.
         # A server the desktop launcher started has usually been asked for
@@ -1491,7 +1499,11 @@ _TOKEN_PAYROLL_EMPLOYEE_RE = _re.compile(
 # The NACHA file decrypts every employee's full routing and account number
 # and takes the company's originating account from the request: a bank
 # credential, so it stays with a signed-in administrator, grant or not.
-_TOKEN_PAYROLL_NEVER_RE = _re.compile(r"^/api/payroll/[^/]+/nacha(/|$)")
+# Emailing pay stubs (#1950) sends payroll papers out of the company and
+# locks them with each employee's password: the same, for every method.
+_TOKEN_PAYROLL_NEVER_RE = _re.compile(
+    r"^/api/payroll/(?:[^/]+/nacha|(?:[^/]+/)?stub-emails)(/|$)"
+)
 
 
 # What a token's "Can read tax forms" permission reaches (#1755): the tax
