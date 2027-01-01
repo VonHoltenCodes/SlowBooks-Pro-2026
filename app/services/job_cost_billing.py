@@ -48,7 +48,7 @@ from app.models.invoices import Invoice, InvoiceLine, InvoiceLineCost, InvoiceSt
 from app.models.items import Item
 from app.models.jobs import Job
 from app.models.transactions import Transaction, TransactionLine
-from app.services import labor_text
+from app.services import imported_pay
 from app.services.accounting import _q
 from app.services.purchase_posting import spread
 from app.services.terminology import AsWritten, Sentence, said, terms_from_db
@@ -371,7 +371,7 @@ def cost_rows(
                 "account_id": ln.account_id,
                 "account_name": account_name(ln.account_id),
                 "cost_category_id": category_of(ln.account_id),
-                "description": labor_text.for_reader(db, ln.description or ""),
+                "description": imported_pay.for_reader(db, txn, ln.description or ""),
                 "job_id": job.id,
                 "job_name": job.name,
                 "customer_id": job.customer_id,

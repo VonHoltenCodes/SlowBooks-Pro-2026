@@ -41,7 +41,7 @@ from app.services.bank_posting import (
 )
 from app.services.bank_register import date_text
 from app.services.closing_date import check_closing_date
-from app.services import labor_text, pending_attachments
+from app.services import imported_pay, pending_attachments
 from app.services.job_costing import line_cost_type
 from app.services.safe_errors import safe_message
 from app.services.entry_text import header_text
@@ -200,8 +200,8 @@ def _line_dict(
         "account_number": (acct.account_number or "") if acct else "",
         "debit": float(line.debit),
         "credit": float(line.credit),
-        "description": labor_text.for_reader(
-            object_session(line), line.description or ""
+        "description": imported_pay.for_reader(
+            object_session(line), line.transaction, line.description or ""
         ),
         "job_id": line.job_id,
         "job_name": (jobs or {}).get(line.job_id, "") if line.job_id else "",
