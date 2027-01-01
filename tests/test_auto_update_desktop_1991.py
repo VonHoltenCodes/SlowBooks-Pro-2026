@@ -546,3 +546,114 @@ def test_the_server_inside_the_app_starts_the_background_check():
     auto_update_host.forget()
     assert auto_update_desktop.start() is False  # not the desktop app here
     auto_update_host.forget()
+
+
+# ---------------------------------------------------------------------------
+# macOS: prepared and opened; the person drags it over
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def mac(tmp_path):
+    d = _Desk(tmp_path, mode="mac-prepare", plat="macos")
+    d.on()
+    return d
+
+
+def test_the_disk_image_is_staged_for_this_account_only(mac):
+    import stat
+
+    mac.now -= timedelta(days=4)
+    stager = mac.stager()
+    assert stager.tick() == "wait"
+    mac.now += timedelta(days=4)
+    assert stager.tick() == "staged"
+    staged = auto_update.staged_path(mac.places.stage, "macos")
+    assert staged.name == app_update.INSTALLER_NAMES["macos"]
+    assert stat.S_IMODE(mac.places.stage.stat().st_mode) == 0o700
+    assert stat.S_IMODE(staged.stat().st_mode) == 0o600
+
+
+def test_at_close_the_disk_image_is_checked_again_and_opened(mac):
+    staged = mac.stage()
+    assert mac.closed("close") == "offered"
+    assert mac.log == ["check", "backup", "open"]
+    assert mac.opened == [staged]
+    assert mac.started == [] and mac.asked == []  # nothing is installed for them
+    assert mac.told == [
+        f"SlowBooks Pro {NEW} is downloaded and checked. Its disk image is open: "
+        "drag SlowBooks Pro onto the Applications folder and choose Replace. "
+        "A copy of every company file was made first."
+    ]
+    state = mac.state()
+    assert state["pending"] == {}  # not an install this app started
+    assert state["offered"]["version"] == NEW
+    assert staged.exists()
+
+
+def test_the_disk_image_is_never_opened_as_the_app_is_opening(mac):
+    mac.stage()
+    assert mac.closed("start") == "at-close"
+    assert mac.log == []
+
+
+def test_it_is_offered_once_a_day_until_the_new_version_runs(mac):
+    mac.stage()
+    assert mac.closed() == "offered"
+    assert mac.closed() == "asked-today"
+    assert len(mac.opened) == 1
+    mac.now += timedelta(days=1)
+    assert mac.closed() == "offered"
+    assert len(mac.opened) == 2
+
+
+def test_a_swapped_disk_image_is_never_opened(mac):
+    staged = mac.stage()
+    staged.chmod(0o600)
+    staged.write_bytes(b"x" * len(BYTES))
+    assert mac.closed() == "staged-refused"
+    assert mac.opened == [] and not staged.exists()
+
+
+def test_a_disk_image_that_does_not_open_is_tried_another_day(mac):
+    mac.stage()
+
+    def refuse(path):
+        raise app_update.UpdateRefused("launch", "The installer could not be opened.")
+
+    mac.open_image = refuse
+    assert mac.closed() == "open-failed"
+    assert mac.told == [] and mac.state()["offered"] == {}
+
+
+def test_not_dragging_it_over_is_not_a_failed_install(mac):
+    mac.stage()
+    assert mac.closed() == "offered"
+    out = auto_update_desktop.resolve(
+        mac.install, NOW + timedelta(days=2), running=RUNNING, audit=mac.audit
+    )
+    assert out == "nothing"
+    state = mac.state()
+    assert not auto_update.has_failed(state, NEW) and auto_update.notice(state) is None
+
+
+def test_once_the_new_version_runs_the_disk_image_is_cleared_away(mac):
+    staged = mac.stage()
+    assert mac.closed() == "offered"
+    out = auto_update_desktop.resolve(
+        mac.install, NOW + timedelta(hours=1), running=NEW, audit=mac.audit
+    )
+    assert out == "installed"
+    assert mac.audited == [("install", "installed")]
+    state = mac.state()
+    assert state["offered"] == {} and state["staged"] == {}
+    assert not staged.exists()
+    assert mac.closed(running=NEW) == "nothing"
+
+
+def test_the_launcher_opens_the_disk_image_the_way_update_now_does():
+    text = (ROOT / "desktop_launcher.py").read_text()
+    body = text[text.index("def _automatic_update(") :]
+    body = body[: body.index("\ndef ")]
+    assert 'app_update.launch(path, "macos")' in body
+    assert 'sys.platform not in ("win32", "darwin")' in body
