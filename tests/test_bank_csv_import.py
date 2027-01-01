@@ -117,6 +117,58 @@ def test_parse_paypal_new_format():
     assert txns[0]["payee"] == "Grace Hopper"
 
 
+def test_parse_thousands_separators_in_chase_and_paypal():
+    chase_checking = (
+        "Details,Posting Date,Description,Amount,Type,Balance,Check or Slip #\n"
+        'CREDIT,07/02/2026,WIRE DEPOSIT,"2,500.00",ACH_CREDIT,"5,000.00",\n'
+        'DEBIT,07/03/2026,RENT,"-1,850.50",ACH_DEBIT,"3,149.50",\n'
+    )
+    res = parse_csv(chase_checking)
+    assert res["format"] == "chase_checking"
+    assert [t["amount"] for t in res["transactions"]] == [
+        Decimal("2500.00"),
+        Decimal("-1850.50"),
+    ]
+
+    chase_credit = (
+        "Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n"
+        '07/05/2026,07/06/2026,EQUIPMENT,Office,Sale,"($1,299.99)",\n'
+        '07/07/2026,07/08/2026,PAYMENT THANK YOU,,Payment,"$1,500.00",\n'
+    )
+    res = parse_csv(chase_credit)
+    assert res["format"] == "chase_credit"
+    assert [t["amount"] for t in res["transactions"]] == [
+        Decimal("-1299.99"),
+        Decimal("1500.00"),
+    ]
+
+    paypal_old = (
+        '"Date","Time","Time Zone","Name","Type","Status","Currency","Gross","Fee",'
+        '"Net","From Email Address","To Email Address","Transaction ID","Item Title"\n'
+        '"07/10/2026","10:00:00","PDT","Ada Lovelace","Express Checkout Payment",'
+        '"Completed","USD","1,250.00","-1,000.00","250.00","ada@example.com",'
+        '"me@example.com","TX123","Contract"\n'
+    )
+    res = parse_csv(paypal_old)
+    assert res["format"] == "paypal"
+    assert len(res["transactions"]) == 1
+    assert res["transactions"][0]["amount"] == Decimal("1250.00")
+    assert res["transactions"][0]["fee"] == Decimal("-1000.00")
+
+    paypal_new = (
+        "Date,Time,Time Zone,Description,Currency,Gross,Fee,Net,Balance,"
+        "Transaction ID,From Email Address,Name,Bank Name,Bank Account,"
+        "Shipping and Handling Amount,Sales Tax,Invoice ID,Reference Txn ID\n"
+        '07/12/2026,09:00:00,PDT,General Payment,USD,"2,400.00","-70.00","2,330.00",'
+        '"2,330.00",TX200,grace@example.com,Grace Hopper,,,0.00,0.00,INV-9,\n'
+    )
+    res = parse_csv(paypal_new)
+    assert res["format"] == "paypal_new"
+    assert len(res["transactions"]) == 1
+    assert res["transactions"][0]["amount"] == Decimal("2400.00")
+    assert res["transactions"][0]["fee"] == Decimal("-70.00")
+
+
 def test_parse_bofa_detail_after_summary_preamble():
     # The fixture preserves the line endings emitted by both real exports.
     assert b"\r\n" in BOFA_DETAIL_CSV_BYTES
