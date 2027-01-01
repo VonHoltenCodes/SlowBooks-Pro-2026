@@ -1308,7 +1308,9 @@ _AUTH_EXEMPT_RE = _re.compile(
 #               ... with "Can run payroll" ticked on the user (#2010), also
 #               what a Bookkeeper token with that box reaches
 #               (_is_token_payroll_route): pay runs, tax forms, benefits,
-#               deductions, union payroll, and an employee's record and pay
+#               deductions, union payroll, and an employee's record and pay;
+#               and, for the person only, the direct deposit file and the
+#               weekly timesheets (_is_person_payroll_route)
 #   accountant  every read but payroll, HR and the employee directory;
 #               writes journal entries and the reclassify tool only (#340)
 #   readonly    GET/HEAD/OPTIONS only; not the audit log
@@ -1537,6 +1539,26 @@ def _is_token_payroll_route(method: str, path: str) -> bool:
     if any(_under(path, p) for p in _TOKEN_PAYROLL_PREFIXES):
         return True
     return method != "DELETE" and bool(_TOKEN_PAYROLL_EMPLOYEE_RE.match(path))
+
+
+# What a Bookkeeper's SIGN-IN with the box reaches beyond a token's: the rest
+# of running payroll that a person at the screen does. The direct deposit
+# file for a processed run, from the originating account saved in Settings
+# (a read: the POST that takes another originating account in its body stays
+# an administrator's), and the employees' weekly timesheets with their
+# review and the hours report that feeds a pay run. Never a token's.
+_PERSON_PAYROLL_PREFIXES = (
+    "/api/time-entries/weekly",
+    "/api/time-entries/hours-report",
+)
+
+
+def _is_person_payroll_route(method: str, path: str) -> bool:
+    if _is_token_payroll_route(method, path):
+        return True
+    if method in ("GET", "HEAD") and _TOKEN_PAYROLL_NEVER_RE.match(path):
+        return True
+    return any(_under(path, p) for p in _PERSON_PAYROLL_PREFIXES)
 
 
 def _is_token_tax_form_route(method: str, path: str) -> bool:
@@ -1904,13 +1926,15 @@ async def _require_session(request: Request, call_next):
         )
 
     # A Bookkeeper's sign-in with "Can run payroll" (#2010) reaches what a
-    # Bookkeeper token with the same box reaches, by the same rule, and no
-    # more: the credential and bank-account parts of an employee, the NACHA
-    # file, onboarding and a delete stay a signed-in administrator's.
+    # Bookkeeper token with the same box reaches, by the same rule, plus the
+    # direct deposit file and the weekly timesheets a person running payroll
+    # works with (_is_person_payroll_route). The credential and bank-account
+    # parts of an employee, onboarding and a delete stay a signed-in
+    # administrator's.
     # may_run_payroll (app.routes._roles) reads the stamp, so pay is shown
     # to this sign-in wherever it is hidden from one that cannot run payroll.
     request.state.session_payroll = session_payroll
-    person_grant = session_payroll and _is_token_payroll_route(request.method, path)
+    person_grant = session_payroll and _is_person_payroll_route(request.method, path)
     # A signed-in person's own preferences (#480: Enter moves between
     # fields, the decimal point; the dashboard's order) are theirs to set
     # whatever the role: they change nothing in the books, and the row is

@@ -2000,7 +2000,7 @@ const SettingsPage = {
                         username, every change is attributed in the audit log, and
                         roles limit what each person can do.` },
                         { name: 'Hide donor identity', id: 'user-new-hide-donors-help', text: `For a Read-only user: donor and customer records and the reports about one donor are refused, and everywhere else a name is shown as a donor number.` },
-                        { name: 'Can run payroll', id: 'user-new-payroll-help', text: `For a Bookkeeper: opens Payroll &amp; HR (pay runs, tax forms, benefits, deductions, employees and their pay) and shows pay wherever the books show it. Users, settings, direct deposit and an employee's bank accounts, documents and full Social Security number stay an administrator's. It takes effect at once, with no one signing in again; the person's menu shows the pages the next time SlowBooks Pro is opened or reloaded.` },
+                        { name: 'Can run payroll', id: 'user-new-payroll-help', text: `For a Bookkeeper: opens Payroll &amp; HR (pay runs and their direct deposit file, tax forms, benefits, deductions, weekly timesheet review, employees and their pay) and shows pay wherever the books show it. Users, settings and an employee's bank accounts, documents and full Social Security number stay an administrator's. It takes effect at once, with no one signing in again; the person's menu shows the pages the next time SlowBooks Pro is opened or reloaded.` },
                     ])}</div>
                     <div id="users-list" style="margin-bottom:12px;"></div>
                     <div class="form-grid" style="align-items:end;">

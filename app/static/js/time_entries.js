@@ -16,7 +16,8 @@ const TimeEntriesPage = {
 
         // Union Payroll (#1654): the classification each entry was worked in
         const union = typeof App !== 'undefined' && App.featureOn('union_payroll') && typeof UnionPage !== 'undefined';
-        const admin = typeof App !== 'undefined' && App.role === 'admin';
+        // an administrator, or a Bookkeeper who can run payroll (#2010)
+        const admin = typeof App !== 'undefined' && (App.role === 'admin' || (typeof App.mayRunPayroll === 'function' && App.mayRunPayroll()));
         // what the office sets on a portal row (its hours stay the employee's)
         if (admin && entries.some(en => en.portal_entered)) await CostCodes.load();
         const coding = admin && (union || (typeof CostCodes !== 'undefined' && CostCodes.any()));
