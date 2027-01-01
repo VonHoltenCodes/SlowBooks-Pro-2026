@@ -289,3 +289,153 @@ def test_the_uninstall_says_when_the_task_is_still_there():
     # by hand its closing lines are still written
     assert "Server Edition task + firewall rule removed." in code
     assert "Your books are untouched at" in code
+
+
+# --- what is carried from the desktop data folder to the server's ------------
+
+
+def _block(text, start, end):
+    begin = text.index(start)
+    return text[begin : text.index(end, begin)]
+
+
+def _carried(block):
+    """The names a block of the script carries: its one `foreach ($name in
+    ...)` list, and whether the root company files and the .env go too."""
+    listed = re.search(r"foreach \(\$name in ([^)]+)\)", block)
+    assert listed, "the block names what it carries in one list"
+    names = re.findall(r'"([^"]+)"', listed.group(1))
+    assert names and "," not in "".join(names)
+    return names
+
+
+def _desktop_copy_block():
+    return _block(
+        INSTALL.read_text(encoding="utf-8"),
+        'Write-Host ">> Copying your desktop books',
+        "} elseif (Test-HasBooks $ServerData)",
+    )
+
+
+def _old_layout_move_block():
+    return _block(
+        INSTALL.read_text(encoding="utf-8"),
+        'Write-Host ">> Moving the books from',
+        "# Bring existing desktop-mode books along",
+    )
+
+
+def test_the_firm_profile_is_carried_with_the_books():
+    from app.services import firm_store
+
+    firm_files = {
+        firm_store.FILE_NAME,
+        firm_store.PREVIOUS_FILE_NAME,
+        firm_store.AUDIT_FILE_NAME,
+    }
+    copied = _carried(_desktop_copy_block())
+    assert firm_files <= set(copied), copied
+    assert {"companies", "companies.json", "uploads", "backups"} <= set(copied)
+    # the 2.31.2 layout's move takes them too
+    assert firm_files <= set(_carried(_old_layout_move_block()))
+    # locks, the window's own files and the desktop's notes stay behind
+    from app.services import office_serving, startup_progress
+
+    for stays in (
+        firm_store.LOCK_FILE_NAME,
+        office_serving.MARKER_NAME,
+        startup_progress.FILENAME,
+        "webview",
+        "local-templates",
+    ):
+        assert stays not in copied, stays
+
+
+def test_every_data_folder_file_is_decided_in_the_script():
+    # a file the app keeps in the data folder is named in the script, under
+    # what goes to the server or under what stays
+    import desktop_launcher
+    from app.services import (
+        firm_store,
+        local_templates,
+        office_serving,
+        startup_progress,
+        switchboard_link,
+    )
+
+    text = INSTALL.read_text(encoding="utf-8")
+    for name in (
+        firm_store.FILE_NAME,
+        firm_store.PREVIOUS_FILE_NAME,
+        firm_store.AUDIT_FILE_NAME,
+        firm_store.LOCK_FILE_NAME,
+        firm_store.REMOVED_PREFIX,
+        office_serving.MARKER_NAME,
+        startup_progress.FILENAME,
+        local_templates.DATA_SUBFOLDER,
+        switchboard_link.LINK_FILE.rsplit(".", 1)[0],
+        desktop_launcher.TEXT_SIZE_FILE,
+        desktop_launcher.WINDOW_GEOMETRY_FILE,
+        desktop_launcher.APP_LOCK_FILE,
+        "launcher.log",
+        "connect-urls.txt",
+        "webview",
+        "viewer",
+        ".keyring",
+    ):
+        assert name in text, name
+
+
+def test_a_data_folder_carried_by_the_scripts_list_signs_the_firm_in(
+    tmp_path, monkeypatch
+):
+    import shutil
+
+    from fastapi.testclient import TestClient
+
+    import app.database as db_module
+    from app.main import app
+    from app.services import firm_store, firm_users, served_companies
+    from tests import firm_1961
+
+    block = _desktop_copy_block()
+    names = _carried(block)
+    assert "Get-ChildItem -Path $DesktopData -Filter *.db -File" in block
+    desk = tmp_path / "data"
+    desk.mkdir()
+    with firm_1961.host(desk, monkeypatch) as install:
+        # the firm's log and the kept previous copy are there to be carried
+        assert firm_store.audit_path().is_file()
+        carried = tmp_path / "carried"
+        carried.mkdir()
+        for name in names:
+            src = desk / name
+            if src.is_dir():
+                shutil.copytree(src, carried / name)
+            elif src.exists():
+                shutil.copy2(src, carried / name)
+        for src in desk.glob("*.db"):
+            shutil.copy2(src, carried / src.name)
+        # the server's data folder holds what was carried and nothing else
+        db_module.forget_company_engines()
+        db_module.engine.dispose()
+        for left in list(desk.iterdir()):
+            shutil.rmtree(left) if left.is_dir() else left.unlink()
+        for src in list(carried.iterdir()):
+            shutil.move(str(src), str(desk / src.name))
+        firm_store.forget_cache()
+        firm_users.forget_grants()
+        served_companies._manifest_cache.update(stamp=None, rows=[])
+
+        client = TestClient(app)
+        status = client.get("/api/auth/status").json()
+        assert not status.get("companies"), status
+        r = client.post(
+            "/api/auth/firm/login",
+            json={"username": "lee", "password": install.passwords["lee"]},
+        )
+        assert r.status_code == 200, r.text
+        r = client.post("/api/auth/company", json={"file": install.files[1]})
+        assert r.status_code == 200, r.text
+        assert client.get("/api/customers").status_code == 200
+        assert firm_store.audit_lines(), "the firm's log came along"

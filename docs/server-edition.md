@@ -165,8 +165,11 @@ The script:
   **Keep that `.env` with your backups**: without it a restored company
   cannot decrypt its payroll bank numbers or stored credentials;
 - copies your desktop books the first time, if the server has none yet:
-  the company files, manifest, backups and `.env` from
-  `%LOCALAPPDATA%\SlowBooksPro`. Your desktop copies are left untouched.
+  the company files, manifest, backups, `.env` and, when there is one, the
+  firm profile (`firm.json` and the firm's log) from
+  `%LOCALAPPDATA%\SlowBooksPro`, so the firm's people sign in to the served
+  copy with the usernames and passwords they have. Your desktop copies are
+  left untouched.
   (An install made with a version before 2.31.3 kept the books one folder
   up and the keys at `C:\ProgramData\.env`; the script moves them into
   place once, and says so);
