@@ -476,7 +476,7 @@ def _backdate(db_session, intake_id, hours):
 def test_attach_expired_intake_404(client, db_session, monkeypatch):
     intake_id = _scan(client, monkeypatch)
     # backdate the scan beyond the TTL
-    _backdate(db_session, intake_id, 25)
+    _backdate(db_session, intake_id, ocr_service.INTAKE_TTL_HOURS + 1)
     r = client.post(
         f"/api/ocr/intake/{intake_id}/attach",
         json={"entity_type": "invoice", "entity_id": 1},
@@ -497,7 +497,7 @@ def test_sweep_expires_old_intakes(db_session):
     old_id = ocr_service.save_intake(db_session, b"x", "old.png", "image/png")
     fresh_id = ocr_service.save_intake(db_session, b"y", "fresh.png", "image/png")
     # backdate only the OLD intake (after both saves, since each save sweeps)
-    _backdate(db_session, old_id, 25)
+    _backdate(db_session, old_id, ocr_service.INTAKE_TTL_HOURS + 1)
 
     assert ocr_service.sweep_intake(db_session) == 1
     db_session.commit()
