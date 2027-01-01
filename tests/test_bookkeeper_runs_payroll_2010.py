@@ -184,6 +184,10 @@ def test_what_stays_an_administrators(people, seed_accounts):
         # a direct deposit file made for an originating account sent with
         # the request, in place of the one saved in Settings
         ("POST", "/api/payroll/1/nacha"),
+        # emailing pay stubs (#1950), reads included
+        ("GET", "/api/payroll/stub-emails"),
+        ("GET", "/api/payroll/1/stub-emails"),
+        ("POST", "/api/payroll/1/stub-emails/send"),
         # onboarding, and a delete under an employee
         ("GET", f"/api/onboarding/{eid}"),
         ("DELETE", f"/api/employees/{eid}/opening-ytd"),

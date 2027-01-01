@@ -37,6 +37,15 @@ class EmployeeCreate(StrictModel):
     # whatever is sent, so a refusal is the route's sentence, not a
     # validation error that repeats the value.
     ssn: Optional[SkipJsonSchema[object] | str] = None
+    # The password that locks this employee's emailed pay stubs (#1950):
+    # "default" is the company-wide rule (last name and last four), "own" a
+    # password set here for this employee. `stub_password` is write-only:
+    # saved encrypted and never answered back (responses carry
+    # has_stub_password). Both are an administrator's, signed in; an API
+    # token sets neither. Kept as text whatever is sent, so a refusal is
+    # the route's sentence, not a validation error that repeats the value.
+    stub_password_mode: Optional[SkipJsonSchema[object] | str] = None
+    stub_password: Optional[SkipJsonSchema[object] | str] = None
     pay_type: PayType = PayType.HOURLY
     pay_rate: WholeCents("A pay rate", float) = 0
     cost_rate: Optional[WholeCents("A cost rate", float)] = None
@@ -98,6 +107,9 @@ class EmployeeUpdate(StrictModel):
     ssn_last_four: Optional[str] = None
     # see EmployeeCreate.ssn
     ssn: Optional[SkipJsonSchema[object] | str] = None
+    # see EmployeeCreate.stub_password_mode
+    stub_password_mode: Optional[SkipJsonSchema[object] | str] = None
+    stub_password: Optional[SkipJsonSchema[object] | str] = None
     pay_type: Optional[PayType] = None
     pay_rate: Optional[WholeCents("A pay rate", float)] = None
     cost_rate: Optional[WholeCents("A cost rate", float)] = None
@@ -153,6 +165,11 @@ class EmployeeResponse(BaseModel):
     # whether a full Social Security number is on file; the number itself is
     # read only through POST /api/employees/{id}/ssn (#1654)
     has_full_ssn: bool = False
+    # which rule locks this employee's emailed pay stubs (default or own),
+    # and whether a password of their own is on file; never the password
+    # (#1950)
+    stub_password_mode: str = "default"
+    has_stub_password: bool = False
     pay_type: PayType
     pay_rate: float = 0
     cost_rate: Optional[float] = None

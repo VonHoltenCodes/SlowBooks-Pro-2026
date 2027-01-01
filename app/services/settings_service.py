@@ -295,6 +295,8 @@ _WHOLE_NUMBER_SETTINGS = {
     "smtp_port": ("SMTP port", 1, 65535),
     "warn_date_past_days": ("Days in the past", 1, 3650),
     "warn_date_future_days": ("Days in the future", 1, 3650),
+    # emailed pay stubs (#1950): 0 sends a scheduled run on its pay date
+    "pay_stub_email_days_before": ("Days before the pay date", 0, 14),
 }
 # Document counters keep the zeros typed in front: "0001" numbers invoices
 # 0001, 0002 ... ("INV-0001" style), where "1" numbers them 1, 2 ...

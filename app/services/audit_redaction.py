@@ -83,6 +83,9 @@ HR_TABLES = frozenset(
         "local_tax_jurisdictions",
         "local_tax_rates",
         "pay_stub_local_taxes",
+        # emailed pay stubs (#1950): who was sent one, and when a run's go
+        "pay_stub_emails",
+        "pay_stub_email_schedules",
         # brokerage (#1696): the agents, their plans, what they owe and earn
         "commission_plans",
         "commission_plan_tiers",

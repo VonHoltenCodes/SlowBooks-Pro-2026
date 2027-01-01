@@ -391,6 +391,100 @@ rest of payroll.
 
 ---
 
+## Emailing pay stubs (#1950)
+
+A processed pay run has an **Email stubs** button. It emails each employee
+their own pay stub, the same PDF the **Stub PDF** button makes, locked with
+a password, to the email address on the employee's record, through the
+company's outgoing email (Settings → Email). The always-Cc and always-Bcc
+addresses are not copied on these emails: a pay stub goes to the employee
+only.
+
+**The password.** Unless the employee's record says otherwise, it is the
+first four letters of the employee's last name, in lower case, followed by
+the last four digits of their Social Security number.
+
+- Only the letters of the last name count: spaces, hyphens, apostrophes,
+  periods and digits are skipped. "O'Brien" gives `obri`, "St. John" gives
+  `stjo`, "de la Cruz" gives `dela`.
+- A last name with fewer than four letters uses the letters it has: "Li"
+  gives `li`, so the password is six characters.
+- A letter with an accent is typed without it: "Núñez" gives `nune`,
+  "Müller" gives `mull`. A few letters that have no accent to drop are
+  written out: ø is `o`, ł is `l`, đ and ð are `d`, ı is `i`, ß is `ss`,
+  æ is `ae`, œ is `oe`, þ is `th`.
+- A last name written in another alphabet (Cyrillic, Greek, Chinese and so
+  on), or with no letters at all, has no password under the rule. That
+  employee is left out with a sentence saying so, until a password is set
+  on their record.
+
+An employee can instead have **a password set for them**: on the employee's
+record, *Emailed pay stub password* → *A password set here*, 8 to 64
+letters, digits and symbols. It is stored encrypted, is never shown again
+(the record says only that one is on file), and is the administrator's to
+give to the employee. The dialog says, for every employee, which of the two
+applies before anything is sent.
+
+The password keeps a pay stub that was sent to the wrong address, or
+forwarded, from being opened by the wrong person. A short password built
+from a name and four digits can be guessed by someone determined who knows
+the employee, so a company that wants more sets each employee a password of
+their own. The file is locked with AES-256.
+
+**The email** says that a pay stub is attached and how the password is
+formed, in general words, never the password. Its words are the
+`pay_stub_email` template under Settings → Email → Email Templates. That template
+is given the employee's name, the pay date, the pay period, the sentence
+about the password (`{{ password_hint }}`) and the company's name; it is
+given no amount, rate, Social Security digit or password, so no edit can
+put one in an email.
+
+**Send now** sends to everyone who can be sent to. The list then says who
+was sent, who failed and why, and who was left out: no email address on the
+record, no Social Security number on file (the rule needs its last four),
+a last name the rule cannot use, or *A password set here* chosen with no
+password on file. Pressing Send now again sends only to those who have not
+been sent this run's stub; nobody gets the same stub twice unless **Send
+again** is pressed beside their name. Each send is in the audit log
+(`EMAIL_STUBS` on the pay run: who sent it, and each employee with how it
+went) and each email is in the emails log. Neither holds a password or a
+digit of a Social Security number.
+
+**Schedule.** Instead of sending now, pick a day. The day offered is the
+day before the pay date; *Settings → Payroll and checks → Pay Stub Emails* changes how many days
+before (0 to 14), and the day can be changed for each run. SlowBooks Pro
+sends on that day while it is running. The desktop app sends nothing while
+it is closed: if it is closed on the day, the stubs go when it is next
+opened and someone has signed in, up to seven days late; after that the
+run says the scheduled send did not run, and Send now still works. A
+Server Edition or Docker install that is always running sends on the day.
+
+**Pause.** *Settings → Payroll and checks → Pay Stub Emails* can pause them: Send now says so,
+and a scheduled send waits until they are resumed.
+
+An accountant's copy of the company file carries no employee's pay stub
+password and no scheduled send.
+
+Only an administrator who is signed in can send or schedule pay stubs or
+set an employee's pay stub password. In this version no API token can, with
+or without the payroll grant, and so neither can an AI assistant or any
+other program connected through one.
+
+| Method + Path | Purpose |
+|---------------|---------|
+| `GET /api/payroll/{run_id}/stub-emails` | Who would be sent, which rule applies to each, who is left out and why, what has been sent, and the run's schedule |
+| `POST /api/payroll/{run_id}/stub-emails/send` | Send now. `again` with `stub_ids` sends a stub that was already sent |
+| `PUT /api/payroll/{run_id}/stub-emails/schedule` | Schedule the run; `send_on` blank is the default day |
+| `DELETE /api/payroll/{run_id}/stub-emails/schedule` | Cancel the scheduled send |
+| `GET /api/payroll/stub-emails` | The runs with a send waiting or not run, and those that left someone unsent |
+| `POST /api/payroll/stub-emails/run-due` | Send what has come due; the app's window asks once when an administrator opens it |
+
+An employee answers with `stub_password_mode` (`default` or `own`) and
+`has_stub_password`; `stub_password` is accepted on a save and never
+answered.
+
+---
+
 ## Voiding a pay run
 
 `POST /api/payroll/{run_id}/void` (the run's **Void** button) reverses the

@@ -26,6 +26,14 @@ LABELS = {
 }
 PAUSE_SETTINGS = {kind: f"auto_email_pause_{kind}" for kind in LABELS}
 
+# Emailed pay stubs (#1950) have a pause of the same kind, kept the same
+# way, but they are not one of the customer emails above: the Automatic
+# Emails page lists what customers are sent and is open to a bookkeeper,
+# and payroll is an administrator's. The pause is under Settings, Pay Stub
+# Emails, and app/services/stub_emails.py asks is_paused() before each one.
+PAY_STUBS = "pay_stubs"
+PAUSE_SETTINGS[PAY_STUBS] = f"auto_email_pause_{PAY_STUBS}"
+
 
 class EmailPaused(Exception):
     """A run of a kind that is paused. ``message`` is the sentence for the

@@ -37,6 +37,18 @@ def paystub_pdf_response(db: Session, stub: PayStub) -> Response:
     """The pay stub's PDF, named for the person and the pay date. Shared by
     the payroll office's route above and the employee portal's own download
     (routes/portal.py), which each decide first who may have the stub."""
+    pdf, name = paystub_pdf_file(db, stub)
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": content_disposition(name)},
+    )
+
+
+def paystub_pdf_file(db: Session, stub: PayStub) -> tuple[bytes, str]:
+    """The pay stub's PDF and its file name: the one way a stub is made,
+    for the Stub PDF button, the portal and the emailed copy (#1950), so
+    all three carry the same pages."""
     from app.services.paystub_pdf import generate_paystub_pdf
 
     run = db.query(PayRun).filter(PayRun.id == stub.pay_run_id).first()
@@ -78,11 +90,7 @@ def paystub_pdf_response(db: Session, stub: PayStub) -> Response:
     # Named for the person and the pay date, not internal ids
     # ("paystub_1_1.pdf"; 2.18.0 gate, NEW-6).
     name = file_name("Pay-Stub", run.pay_date, emp.full_name if emp else None)
-    return Response(
-        content=pdf,
-        media_type="application/pdf",
-        headers={"Content-Disposition": content_disposition(name + ".pdf")},
-    )
+    return pdf, name + ".pdf"
 
 
 class NachaOriginating(StrictModel):

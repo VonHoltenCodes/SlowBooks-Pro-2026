@@ -114,6 +114,18 @@ class Employee(Base):
     # it. An audit snapshot shows this column as changed, never its value
     # (the `_enc` suffix, app.services.audit_redaction).
     ssn_enc = Column(Text, nullable=True)
+    # The password that locks this employee's emailed pay stubs (#1950).
+    # "default": the company-wide rule, formed from the last name and the
+    # last four (app.services.stub_password). "own": a password an
+    # administrator set for this employee, kept in stub_password_enc,
+    # encrypted with the payroll key the way ssn_enc is and read only by
+    # that module to lock a PDF. Never part of an API answer (the API says
+    # `has_stub_password`), never shown again once saved, and an audit
+    # snapshot says the column changed, never its value (the `_enc` suffix).
+    stub_password_mode = Column(
+        String(10), nullable=False, default="default", server_default="default"
+    )
+    stub_password_enc = Column(Text, nullable=True)
     pay_type = Column(Enum(PayType), default=PayType.HOURLY)
     pay_rate = Column(Numeric(15, 2), default=0)  # hourly rate or annual salary
     pay_frequency = Column(Enum(PayFrequency), default=PayFrequency.BIWEEKLY)
@@ -262,6 +274,12 @@ class Employee(Base):
     def has_full_ssn(self) -> bool:
         """Whether a full Social Security number is on file (never the number)."""
         return bool(self.ssn_enc)
+
+    @property
+    def has_stub_password(self) -> bool:
+        """Whether a pay stub password of the employee's own is on file
+        (never the password)."""
+        return bool(self.stub_password_enc)
 
     @property
     def portal_token(self) -> str | None:
