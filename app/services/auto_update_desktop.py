@@ -261,7 +261,10 @@ class Closed:
         settings = auto_update.load_settings(self.places.settings)
         if not settings["enabled"]:
             return "off"
-        state = auto_update.load_state(self.places.state)
+        try:
+            state = auto_update.load_state(self.places.state)
+        except auto_update.StateBusy:
+            return "state-busy"  # in use just now: another close
         try:
             return self._run(state, when)
         except Exception as exc:
@@ -469,7 +472,10 @@ def flush_audit(install: auto_update_host.Install, audit=None) -> int:
     audit = audit or auto_update_admin.audit_attempt
     written = 0
     with auto_update_admin.STATE_LOCK:
-        state = auto_update.load_state(install.places.state)
+        try:
+            state = auto_update.load_state(install.places.state)
+        except auto_update.StateBusy:
+            return 0  # owed still; written at the next start
         owed = [a for a in state.get("attempts", []) if a.get("audited") is False]
         for entry in owed:
             try:
@@ -502,7 +508,10 @@ def resolve(
     from app.services import auto_update_admin, auto_update_server
 
     with auto_update_admin.STATE_LOCK:
-        state = auto_update.load_state(install.places.state)
+        try:
+            state = auto_update.load_state(install.places.state)
+        except auto_update.StateBusy:
+            return "state-busy"
         pending = state.get("pending") or {}
         offered = state.get("offered") or {}
         if not pending and offered:
@@ -574,7 +583,10 @@ class Stager:
             return "off"
         audit = self.audit or auto_update_admin.audit_attempt
         with auto_update_admin.STATE_LOCK:
-            state = auto_update.load_state(self.places.state)
+            try:
+                state = auto_update.load_state(self.places.state)
+            except auto_update.StateBusy:
+                return "state-busy"
             if state.get("pending"):
                 return "pending"
             try:
@@ -674,16 +686,25 @@ def start() -> bool:
     plat = "macos" if sys.platform == "darwin" else "windows"
     stager = Stager(install, clock=lambda: datetime.now(timezone.utc), plat=plat)
 
-    def loop():
+    def report() -> bool:
+        """How the last install ended; False when the record was in use
+        just now, and it is to be read at the next turn."""
         try:
-            resolve(install, datetime.now(timezone.utc))
+            word = resolve(install, datetime.now(timezone.utc))
             flush_audit(install)
         except Exception:
             logger.exception("Could not read how the last update ended")
+            return True
+        return word != "state-busy"
+
+    def loop():
+        reported = report()
         wait = FIRST_CHECK_SECONDS
         last = ""
         while not _stop.wait(wait):
             wait = CHECK_EVERY_SECONDS
+            if not reported:
+                reported = report()
             try:
                 word = stager.tick()
             except Exception:

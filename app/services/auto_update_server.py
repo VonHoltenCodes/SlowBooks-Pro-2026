@@ -329,11 +329,15 @@ def resolve(
     not PENDING_LOST_AFTER since the hand-over) nothing is touched: the
     script writes its result into the same state file.
 
-    "nothing", "waiting", "installed" or "failed"."""
+    "nothing", "waiting", "installed" or "failed"; "state-busy" when the
+    record could not be opened just now (nothing was changed)."""
     audit = audit or auto_update_admin.audit_attempt
     places = install.places
     with auto_update_admin.STATE_LOCK:
-        state = auto_update.load_state(places.state)
+        try:
+            state = auto_update.load_state(places.state)
+        except auto_update.StateBusy:
+            return "state-busy"  # in use just now (the script writes it)
         pending = state.get("pending") or {}
         result = state.get("apply_result") or {}
         if not result:
@@ -544,11 +548,16 @@ class Nightly:
         )
         if outcome == "waiting":
             return "pending"
+        if outcome == "state-busy":
+            return outcome
         settings = auto_update.load_settings(self.places.settings)
         if not settings["enabled"]:
             return "off"
         with auto_update_admin.STATE_LOCK:
-            state = auto_update.load_state(self.places.state)
+            try:
+                state = auto_update.load_state(self.places.state)
+            except auto_update.StateBusy:
+                return "state-busy"  # in use just now: the next tick
             before = json.dumps(state, sort_keys=True)
             try:
                 return self._tick(state, settings)

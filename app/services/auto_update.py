@@ -37,6 +37,7 @@ import secrets
 import shutil
 import stat
 import sys
+import time
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -171,12 +172,30 @@ def _write_json(path: Path, data: dict) -> None:
             json.dump(data, fh, indent=2, sort_keys=True)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp, path)
+        _replace(tmp, path)
     finally:
         try:
             tmp.unlink()
         except OSError:
             pass
+
+
+_TRIES = 5
+_TRY_WAIT_SECONDS = 0.1
+
+
+def _replace(src: Path, dst: Path) -> None:
+    """os.replace, tried again for a moment when Windows refuses it because
+    another program has the file open just now (the page reading the
+    record, a scanner)."""
+    for attempt in range(_TRIES):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if attempt == _TRIES - 1:
+                raise
+            time.sleep(_TRY_WAIT_SECONDS)
 
 
 def _iso(moment: datetime) -> str:
@@ -261,18 +280,100 @@ def new_state() -> dict:
     }
 
 
-def load_state(path: Path) -> dict:
+class StateBusy(Exception):
+    """The state file is there and could not be opened just now. Nothing
+    was changed: the caller skips this turn."""
+
+
+UNREADABLE_MARK = ".unreadable-"
+_SET_ASIDE_KEPT = 10
+RECORD_UNREADABLE = (
+    "SlowBooks Pro could not read its record of automatic updates, set the "
+    "file aside and started a new record. What the old one held is not "
+    "carried over: a version whose install failed before may be tried once "
+    "more, and the wait for a new version starts again."
+)
+
+
+def _state_text(path: Path) -> str:
+    """utf-8-sig: the server's apply script writes the file from Windows
+    PowerShell."""
+    return path.read_text(encoding="utf-8-sig")
+
+
+def _set_aside(path: Path, now: datetime) -> None:
+    """Move a file that is not the record out of the way, under a name with
+    the time in it (an earlier one is never written over); the oldest
+    beyond _SET_ASIDE_KEPT are removed. Raises OSError when it cannot."""
+    stamp = now.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    target = path.with_name(f"{path.name}{UNREADABLE_MARK}{stamp}")
+    n = 2
+    while os.path.lexists(target):
+        target = path.with_name(f"{path.name}{UNREADABLE_MARK}{stamp}-{n}")
+        n += 1
+    _replace(path, target)
+    try:
+        older = sorted(
+            (
+                p
+                for p in path.parent.iterdir()
+                if p.name.startswith(path.name + UNREADABLE_MARK)
+            ),
+            key=lambda p: p.stat().st_mtime,
+        )
+        for extra in older[: max(0, len(older) - _SET_ASIDE_KEPT)]:
+            extra.unlink()
+    except OSError:
+        pass
+
+
+def load_state(path: Path, *, repair: bool = True, now: datetime | None = None) -> dict:
     """The state file, with every part this module reads present and of
-    its type. A file that cannot be read is set aside under a name that
-    says so (nothing is lost to a reader), and the state starts afresh."""
-    raw = _read_json(path)
+    its type.
+
+    - No file: a new record.
+    - A file that cannot be opened just now (another program has it):
+      StateBusy, after a few tries. Nothing is renamed; the caller skips
+      its turn.
+    - A file whose text is not the record (not JSON, or not an object): it
+      is set aside under a name with the time in it, and the new record
+      carries a notice saying so, and is saved at once so the next reader
+      is told too. With ``repair`` False (a request that only reads) the
+      file is left exactly as it is and the answer alone carries the
+      notice."""
     state = new_state()
-    if raw is None:
+    try:
+        if path.is_symlink() or not os.path.lexists(path):
+            return state
+    except OSError:
+        raise StateBusy() from None
+    raw = None
+    for attempt in range(_TRIES):
         try:
-            if path.exists() and not path.is_symlink():
-                os.replace(path, path.with_name(path.name + ".unreadable"))
+            text = _state_text(path)
+        except FileNotFoundError:
+            return state
+        except UnicodeDecodeError:
+            break  # not the record
         except OSError:
-            pass
+            if attempt == _TRIES - 1:
+                raise StateBusy() from None
+            time.sleep(_TRY_WAIT_SECONDS)
+            continue
+        try:
+            raw = json.loads(text)
+        except ValueError:
+            raw = None
+        break
+    if not isinstance(raw, dict):
+        now = now or datetime.now(timezone.utc)
+        set_notice(state, "record", "", RECORD_UNREADABLE, now)
+        if repair:
+            try:
+                _set_aside(path, now)
+                save_state(path, state)
+            except OSError:
+                raise StateBusy() from None
         return state
     for key, default in state.items():
         value = raw.get(key)
@@ -306,7 +407,8 @@ def record_attempt(
 
 def set_notice(state: dict, kind: str, version: str, text: str, now: datetime) -> None:
     """What the next administrator to sign in is told, until one of them
-    dismisses it. ``kind``: "installed", "failed", "download", "busy"."""
+    dismisses it. ``kind``: "installed", "failed", "download", "busy",
+    "record" (the kept record was unreadable and was started again)."""
     state["notice"] = {
         "kind": kind,
         "version": str(version or ""),

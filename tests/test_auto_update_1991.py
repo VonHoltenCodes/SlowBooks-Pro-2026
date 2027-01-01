@@ -250,8 +250,11 @@ def test_the_state_is_kept_whole(tmp_path):
 def test_a_state_file_that_cannot_be_read_is_set_aside_not_lost(tmp_path):
     path = tmp_path / "update-state.json"
     path.write_text("{ half a file", encoding="utf-8")
-    assert auto_update.load_state(path) == auto_update.new_state()
-    assert (tmp_path / "update-state.json.unreadable").read_text(
+    state = auto_update.load_state(path, now=T0)
+    assert state["notice"]["kind"] == "record"
+    state["notice"] = {}
+    assert state == auto_update.new_state()
+    assert (tmp_path / "update-state.json.unreadable-20270104T080000Z").read_text(
         encoding="utf-8"
     ) == "{ half a file"
 

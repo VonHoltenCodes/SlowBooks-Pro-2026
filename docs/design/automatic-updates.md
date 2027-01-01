@@ -81,6 +81,24 @@ under its fixed name, and on a server `plan.json`, `apply.ps1`, `task.xml`,
 `apply-progress.json`, `apply-done.json`, `migrated.log`, `apply.log`,
 `install.log`, `app-backup\`).
 
+`update-state.json` is written whole to a file beside it and moved into
+place (the move is tried again for half a second when Windows refuses it
+because something has the file open). Reading it:
+
+- **A file that cannot be opened just now** (another program has it open)
+  is "not now", after a few tries: the night's tick or the desktop step is
+  skipped, the Settings page is answered without a status line or notice,
+  and turning the choice on is refused with "try again in a moment".
+  Nothing is renamed or replaced.
+- **A file whose text is not the record** (not JSON, or not an object) is
+  moved aside as `update-state.json.unreadable-<UTC time>` (the ten newest
+  are kept) and a new record is started, carrying a notice for the next
+  administrator that says so. What the old record held (the versions that
+  failed, the first sightings, the nights counted) is not carried over: a
+  version that failed before may be tried once more.
+- **A page load never renames anything.** Only the update's own thread and
+  the launcher's step set a file aside.
+
 Permissions:
 
 - **Windows server:** the folder and `updates\` are created with, and on

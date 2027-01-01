@@ -33,6 +33,10 @@ AUTOMATIC_USER = "automatic update"
 STATE_LOCK = threading.RLock()
 
 NOT_OFFERED = "Automatic updates are not offered on this install."
+RECORD_IN_USE = (
+    "The record of automatic updates is in use right now, so nothing was "
+    "changed. Try again in a moment."
+)
 
 
 class Refused(Exception):
@@ -201,8 +205,13 @@ def describe(install: auto_update_host.Install, admin: bool) -> dict:
     out.update(settings)
     out["how"] = auto_update_host.how_it_works(install, settings["hour"])
     if admin:
-        with STATE_LOCK:
-            state = auto_update.load_state(install.places.state)
+        try:
+            with STATE_LOCK:
+                # a page load only reads: it never sets a file aside
+                state = auto_update.load_state(install.places.state, repair=False)
+        except auto_update.StateBusy:
+            # in use just now: the page is answered without it
+            return out
         out["notice"] = _with_link(auto_update.notice(state))
         out["status"] = status_line(state, settings, _now())
     return out
@@ -223,7 +232,7 @@ def _with_link(found: dict | None) -> dict | None:
     if found.get("kind") == "installed" and app_update.is_version(version):
         found["link"] = RELEASE_NOTES + version
         found["link_text"] = "See what changed"
-    elif found.get("kind") != "installed":
+    elif found.get("kind") not in ("installed", "record"):
         found["link"] = app_update.DOWNLOAD_PAGE
         found["link_text"] = "Download it from the website instead"
     return found
@@ -291,6 +300,15 @@ def save(
     now = now or _now()
     places = install.places
     before = auto_update.load_settings(places.settings)
+    state = None
+    if enabled is True and not before["enabled"]:
+        # read before anything is saved: a record in use just now refuses
+        # the change whole, rather than saving half of it
+        try:
+            with STATE_LOCK:
+                state = auto_update.load_state(places.state, repair=False)
+        except auto_update.StateBusy:
+            raise Refused(RECORD_IN_USE, 409) from None
     if install.kind == "server":
         try:
             win.make_private_dir(places.home)
@@ -307,7 +325,10 @@ def save(
         # turning it on again is the administrator's "try again" for a
         # download that was given up on; a failed install stays failed
         with STATE_LOCK:
-            state = auto_update.load_state(places.state)
+            try:
+                state = auto_update.load_state(places.state)
+            except auto_update.StateBusy:
+                state = {}
             # never while an install is under way: its own report is
             # written into the same file from outside this process
             if state.get("download") and not state.get("pending"):
@@ -322,7 +343,10 @@ def dismiss(install: auto_update_host.Install) -> dict:
     """An administrator has read the notice."""
     if install.offered and install.places is not None:
         with STATE_LOCK:
-            state = auto_update.load_state(install.places.state)
+            try:
+                state = auto_update.load_state(install.places.state)
+            except auto_update.StateBusy:
+                state = {}  # in use just now: the notice stays
             # not while an install is under way (see save): it can be
             # dismissed when that has reported
             if auto_update.notice(state) and not state.get("pending"):
