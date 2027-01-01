@@ -21,8 +21,10 @@ import io
 import json
 import logging
 import secrets
+import shutil
 import smtplib
 import ssl
+import subprocess
 from datetime import date, timedelta
 from email import message_from_string
 from email.header import decode_header, make_header
@@ -1061,6 +1063,37 @@ def test_a_schedule_another_process_claimed_is_left_to_it(
     assert stub_emails.run_due(db_session, pay_date)["runs"][0]["sent"] == 2
 
 
+def test_the_apps_own_look_sends_what_is_due_once_someone_has_signed_in(
+    client, db_session, staff, smtp, fake_pdf, monkeypatch
+):
+    from app.services import scheduler
+
+    run, pay_date = _future_run(client, staff)
+    _schedule(client, run["id"])
+    day = pay_date - timedelta(days=1)
+    # a company that asks for a sign-in, and nobody has yet: nothing
+    monkeypatch.setattr(scheduler, "_signed_in_as", None)
+    monkeypatch.setattr(scheduler, "needs_sign_in", lambda db: True)
+    assert stub_emails.run_once(today=lambda: day) is None
+    assert smtp == []
+    # signed in: it goes, in that person's name
+    monkeypatch.setattr(scheduler, "_signed_in_as", "pat.admin")
+    got = stub_emails.run_once(today=lambda: day)
+    assert got["runs"][0]["sent"] == 2 and len(smtp) == 2
+    db_session.expire_all()
+    rows = db_session.query(PayStubEmail).filter_by(pay_run_id=run["id"]).all()
+    assert {r.sent_by for r in rows} == {"pat.admin"}
+    entry = (
+        db_session.query(AuditLog)
+        .filter(AuditLog.action == stub_emails.AUDIT_ACTION)
+        .one()
+    )
+    assert entry.new_values["trigger"] == "scheduled"
+    # and a look that fails says so in the log and raises nothing
+    monkeypatch.setattr(stub_emails, "run_due", lambda *a, **k: 1 / 0)
+    assert stub_emails.run_once(today=lambda: day) is None
+
+
 def test_the_apps_own_look_waits_for_a_sign_in_and_is_off_in_tests(monkeypatch):
     import os
 
@@ -1380,3 +1413,127 @@ def test_the_lock_uses_the_cryptography_package_the_app_already_requires():
     from pypdf._crypt_providers import crypt_provider
 
     assert crypt_provider[0] == "cryptography"
+
+
+# ---------------------------------------------------------------------------
+# The window
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_dialog_and_the_employee_field_in_node():
+    out = subprocess.run(
+        ["node", "--test", str(ROOT / "tests" / "js" / "stub_emails_1950.test.cjs")],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert out.returncode == 0, out.stdout + out.stderr
+
+
+def test_the_window_has_the_button_the_settings_and_the_script():
+    js = ROOT / "app" / "static" / "js"
+    index = (ROOT / "index.html").read_text(encoding="utf-8")
+    assert '<script src="/static/js/stub_emails.js"></script>' in index
+    payroll = (js / "payroll.js").read_text(encoding="utf-8")
+    assert (
+        "StubEmails.open(${run.id})" in payroll and ">Email stubs</button>" in payroll
+    )
+    assert "run.status === 'processed' && typeof StubEmails" in payroll
+    assert "StubEmails.checkDue()" in (js / "app.js").read_text(encoding="utf-8")
+    settings = (js / "settings.js").read_text(encoding="utf-8")
+    section = settings[settings.index('id="settings-pay-stub-emails"') :]
+    section = section[: section.index('id="settings-payroll-accounts"')]
+    for name in ("pay_stub_email_days_before", "auto_email_pause_pay_stubs"):
+        assert f'name="{name}"' in section
+    # the rule and what the lock is for, in words, and no example password
+    assert "first four letters" in section and "last four digits" in section
+    assert "can be guessed by someone determined" in section
+    # no page script ever holds or shows a password it was sent
+    dialog = (js / "stub_emails.js").read_text(encoding="utf-8")
+    assert "stub_password" not in dialog and "ssn" not in dialog.lower()
+
+
+# ---------------------------------------------------------------------------
+# The accountant's copy, Activity, and a changed payroll key
+# ---------------------------------------------------------------------------
+
+
+def test_the_accountants_copy_carries_no_password_and_no_waiting_send(tmp_path):
+    import sqlite3
+
+    from app.services.accountants_copy import _strip_owner
+
+    db = tmp_path / "copy.db"
+    con = sqlite3.connect(db)
+    con.executescript(
+        "CREATE TABLE employees (id INTEGER PRIMARY KEY, stub_password_mode TEXT, "
+        "stub_password_enc TEXT);"
+        "CREATE TABLE pay_stub_email_schedules (id INTEGER PRIMARY KEY, "
+        "pay_run_id INTEGER, send_on TEXT, status TEXT);"
+        "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);"
+        "CREATE TABLE audit_log (id INTEGER PRIMARY KEY, table_name TEXT, "
+        "old_values TEXT, new_values TEXT);"
+    )
+    con.execute(
+        "INSERT INTO employees VALUES (1, 'own', ?)",
+        ("v1:" + secrets.token_urlsafe(40),),
+    )
+    con.execute(
+        "INSERT INTO pay_stub_email_schedules VALUES (1, 1, '2026-10-01', 'scheduled')"
+    )
+    con.execute(
+        "INSERT INTO audit_log VALUES (1, 'employees', NULL, ?)",
+        (json.dumps({"stub_password_enc": "v1:left-from-an-old-row"}),),
+    )
+    con.commit()
+    con.close()
+    _strip_owner(
+        db,
+        {
+            "copy_id": "c",
+            "token": secrets.token_urlsafe(8),
+            "dividing_date": "2026-12-31",
+            "made_at": "now",
+            "company_name": "Co",
+            "last_txn_id": 0,
+        },
+    )
+    con = sqlite3.connect(db)
+    assert con.execute(
+        "SELECT stub_password_mode, stub_password_enc FROM employees"
+    ).fetchone() == ("own", None)
+    assert con.execute("SELECT COUNT(*) FROM pay_stub_email_schedules").fetchone() == (
+        0,
+    )
+    assert "v1:" not in con.execute("SELECT new_values FROM audit_log").fetchone()[0]
+    con.close()
+
+
+def test_activity_says_the_password_changed_and_never_a_value():
+    from app.services.activity import _FIELD_WORDS, _PRIVATE_FIELDS
+
+    assert "stub_password_enc" in _PRIVATE_FIELDS
+    assert _FIELD_WORDS["stub_password_enc"] == "Pay stub password"
+    assert _FIELD_WORDS["stub_password_mode"] == "Pay stub password rule"
+
+
+def test_a_changed_payroll_key_rewraps_the_password(client, db_session, monkeypatch):
+    from app.services import encryption
+
+    word = made_up.password()
+    emp = _employee(client, stub_password_mode="own", stub_password=word)
+    before = _stored(db_session, emp["id"])[1]
+    old = encryption._fernets[0]
+    new = encryption._derive_fernet(secrets.token_urlsafe(24))
+    monkeypatch.setattr(encryption, "_fernets", [new, old])
+    encryption.rewrap_all(db_session)
+    db_session.commit()
+    db_session.expire_all()
+    after = _stored(db_session, emp["id"])[1]
+    assert after != before and word not in after
+    # the new key alone now opens it
+    monkeypatch.setattr(encryption, "_fernets", [new])
+    assert stub_password.password_for(db_session.get(Employee, emp["id"])) == word

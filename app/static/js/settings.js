@@ -1347,6 +1347,27 @@ const SettingsPage = {
                     </div>
                 </div>
 
+                <div class="settings-section" data-group="payroll" data-feature="payroll"${SettingsPage._featureHidden(s, 'payroll')} id="settings-pay-stub-emails" role="group" aria-labelledby="settings-h-pay-stub-emails">
+                    <div class="settings-h-row"><h3 id="settings-h-pay-stub-emails">Pay Stub Emails</h3>${hintList('Pay Stub Emails', [
+                        { id: 'settings-pay-stub-emails-help', text: `A processed pay run has an <strong>Email stubs</strong> button: each employee is emailed
+                        their own pay stub as a PDF that opens only with a password. The words of the email are the
+                        <strong>pay_stub_email</strong> template under Email Templates.` },
+                        { id: 'settings-pay-stub-lock-help', text: `The password keeps a pay stub that was sent to the wrong address, or forwarded, from being opened by the wrong person. A short password built from a name and four digits can be guessed by someone determined who knows the employee, so a company that wants more sets each employee a password of their own.` },
+                        { name: 'Send scheduled pay stubs', id: 'settings-pay-stub-days-help', text: 'The day the Email stubs dialog offers when a send is scheduled: this many days before the pay date, 0 for the pay date itself. The day can be changed for each pay run. SlowBooks Pro sends on that day while it is open; closed that day, it sends when it is next opened, up to a week late.' },
+                        { name: 'Pay stub emails', id: 'settings-pay-stub-pause-help', text: 'Paused, no pay stub is emailed: Send now says so, and a scheduled send waits until they are resumed.' },
+                    ])}</div>
+                    <p id="settings-pay-stub-rule" style="font-size:12px;margin:0 0 8px;"><strong>The password:</strong> the first four letters of the employee's last name, in lower case, followed by the last four digits of their Social Security number. Only the letters count (spaces, hyphens and apostrophes are skipped), a letter with an accent is typed without it, and a shorter last name uses the letters it has. An employee whose record has a password set (Employees → Emailed pay stub password) uses that one instead.</p>
+                    <div class="form-grid">
+                        <div class="form-group"><label for="settings-pay-stub-days">Send scheduled pay stubs (days before the pay date)</label>
+                            <input id="settings-pay-stub-days" name="pay_stub_email_days_before" type="number" min="0" max="14" step="1" aria-describedby="settings-pay-stub-days-help" value="${escapeHtml(s.pay_stub_email_days_before ?? '1')}"></div>
+                        <div class="form-group"><label for="settings-pay-stub-pause">Pay stub emails</label>
+                            <select id="settings-pay-stub-pause" name="auto_email_pause_pay_stubs" aria-describedby="settings-pay-stub-pause-help">
+                                <option value="false" ${s.auto_email_pause_pay_stubs === 'true' ? '' : 'selected'}>On</option>
+                                <option value="true" ${s.auto_email_pause_pay_stubs === 'true' ? 'selected' : ''}>Paused</option>
+                            </select></div>
+                    </div>
+                </div>
+
                 <div class="settings-section" data-group="payroll" data-feature="payroll"${SettingsPage._featureHidden(s, 'payroll')} id="settings-payroll-accounts" role="group" aria-labelledby="settings-h-payroll-accounts">
                     <div class="settings-h-row"><h3 id="settings-h-payroll-accounts">Payroll Accounts</h3>${hintList('Payroll Accounts', [
                         { id: 'settings-payroll-accounts-help', text: `Where a pay run posts. Each piece goes to its usual account unless another is chosen here.
@@ -1704,7 +1725,7 @@ const SettingsPage = {
                 <div class="settings-section" data-group="email" role="group" aria-labelledby="settings-h-email-templates">
                     <div class="settings-h-row"><h3 id="settings-h-email-templates">Email Templates</h3>${hintList('Email Templates', [
                         { id: 'settings-email-templates-help', text: `Customize email templates for invoices, estimates, payment receipts, and collection notices.
-                        Templates use Jinja2 syntax. Available variables: {{ invoice }}, {{ customer_name }}, {{ contact_name }}, {{ contact1_name }} to {{ contact3_name }}, {{ company }}, {{ pay_url }}; the estimate email (estimate_email) gets {{ estimate }} in place of {{ invoice }}. The donation acknowledgment letter (nonprofit) also gets {{ donor }}, {{ donor_name }}, {{ gift }} and {{ irs.text }}. Missing default templates are created automatically when this page opens.` },
+                        Templates use Jinja2 syntax. Available variables: {{ invoice }}, {{ customer_name }}, {{ contact_name }}, {{ contact1_name }} to {{ contact3_name }}, {{ company }}, {{ pay_url }}; the estimate email (estimate_email) gets {{ estimate }} in place of {{ invoice }}. The donation acknowledgment letter (nonprofit) also gets {{ donor }}, {{ donor_name }}, {{ gift }} and {{ irs.text }}. The pay stub email (pay_stub_email) has its own short list, shown when it is edited. Missing default templates are created automatically when this page opens.` },
                         { text: `<strong>Name</strong> is the template's fixed identifier: the key SlowBooks Pro uses to find the template when it sends an email, such as invoice_email. It cannot be changed.` },
                         { text: `<strong>Type</strong> is which kind of email this template is used for: invoice, estimate, payment receipt, past due reminder, collection letter or donation acknowledgment. It decides which variables the template receives.` },
                     ])}</div>
@@ -4991,6 +5012,12 @@ const SettingsPage = {
 
     // What a template can use (#977: behind the Body Template's tortoise).
     _templateVariablesHelp(t) {
+        // the pay stub email (#1950) is given no amount and no number
+        if (t.template_type === 'pay_stub') {
+            return `For the pay stub email: {{ employee_first_name }}, {{ employee_name }}, {{ pay_date }}, {{ period_start }}, {{ period_end }},
+                    {{ password_hint }}, {{ company.company_name }}, {{ company.display_name }}. Filter: | fdate
+                    <br><span>{{ password_hint }} is the sentence that says how the password is formed for this employee (the company's rule, or the password you gave them); keep it in the email. The template has no pay amounts, rates, Social Security digits or passwords to use, by design.</span>`;
+        }
         return `${t.template_type !== 'estimate' ? `Variables: {{ invoice.invoice_number }}, {{ invoice.total }}, {{ invoice.due_date }}, {{ customer_name }},
                     {{ company.company_name }}, {{ company.display_name }}, {{ doc_label }}, {{ pay_url }}. Filters: | currency, | fdate
                     <br><span>${SettingsPage._contactVariablesHelp()}</span>

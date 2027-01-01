@@ -360,6 +360,7 @@ _PRIVATE_FIELDS = {
     "tax_id",
     "ssn",
     "ssn_enc",
+    "stub_password_enc",
     "ein",
     "account_number",
     "routing_number",
@@ -394,6 +395,8 @@ _RATE_FIELDS = {"rate", "unit_cost"}
 _FIELD_WORDS = {
     # said as changed, never with a value (the snapshot holds none, #1654)
     "ssn_enc": "Social Security number",
+    "stub_password_enc": "Pay stub password",
+    "stub_password_mode": "Pay stub password rule",
     "date": "Date",
     "due_date": "Due date",
     "expiration_date": "Expiration date",

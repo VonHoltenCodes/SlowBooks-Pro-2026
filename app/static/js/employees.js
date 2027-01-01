@@ -138,6 +138,7 @@ const EmployeesPage = {
                     ${EmployeesPage._ssnFieldHtml(id, emp)}
                     <div class="form-group"><label>Email</label>
                         <input name="email" type="email" value="${escapeHtml(emp.email || '')}"></div>
+                    ${EmployeesPage._stubPasswordFieldHtml(emp)}
                     <div class="form-group"><label>Pay Type</label>
                         <select name="pay_type">
                             <option value="hourly" ${emp.pay_type==='hourly'?'selected':''}>Hourly</option>
@@ -261,6 +262,44 @@ const EmployeesPage = {
                         <small id="emp-ssn-hint" style="color:var(--gray-400);">${escapeHtml(note ? note + ' ' : '')}Fund reports and year-end forms need all nine digits; everywhere else shows the last four.</small></div>`;
     },
 
+    // The password that opens this employee's emailed pay stub (#1950):
+    // the company's rule, or a password of the employee's own. The
+    // password box never shows what is on file (the server never sends
+    // it); a blank box keeps it. An administrator's field.
+    _stubPasswordFieldHtml(emp) {
+        if (typeof App === 'undefined' || !App.isAdmin() || !App.featureOn('payroll')) return '';
+        const own = emp.stub_password_mode === 'own';
+        const onFile = Boolean(emp.has_stub_password);
+        return `<div class="form-group"><label for="emp-stub-mode">Emailed pay stub password</label>
+                        <select id="emp-stub-mode" name="stub_password_mode" aria-describedby="emp-stub-hint" onchange="EmployeesPage._stubModeChanged(this)">
+                            <option value="default" ${own ? '' : 'selected'}>The company's rule: last name and last four</option>
+                            <option value="own" ${own ? 'selected' : ''}>A password set here</option>
+                        </select>
+                        <input id="emp-stub-password" name="stub_password" type="password" autocomplete="new-password" spellcheck="false" maxlength="64"
+                            aria-label="Pay stub password" aria-describedby="emp-stub-hint" style="margin-top:6px;" ${own ? '' : 'hidden'}
+                            placeholder="${onFile ? 'On file. Type a new one to replace it' : '8 to 64 letters, digits and symbols'}">
+                        <small id="emp-stub-hint" style="color:var(--gray-400);">Opens the pay stub PDF when pay stubs are emailed from a pay run. The rule is the first four letters of the last name, lower case, then the last four digits of the Social Security number. A password set here is stored encrypted, is never shown again, and is yours to give to the employee.</small></div>`;
+    },
+
+    _stubModeChanged(select) {
+        const box = document.getElementById('emp-stub-password');
+        if (!box) return;
+        box.hidden = select.value !== 'own';
+        if (box.hidden) box.value = '';
+    },
+
+    // What the form sends for the pay stub password: nothing unless the
+    // rule changed or a password was typed.
+    _stubPasswordFields(data, emp) {
+        const mode = data.stub_password_mode;
+        const typed = data.stub_password || '';
+        delete data.stub_password_mode;
+        delete data.stub_password;
+        if (mode === undefined) return;
+        if (mode !== (emp.stub_password_mode || 'default')) data.stub_password_mode = mode;
+        if (mode === 'own' && typed) data.stub_password = typed;
+    },
+
     // Typing in the box while it shows the mask starts the number afresh:
     // the dots are never part of what is typed, and a delete key empties
     // it. A click only places the caret (no box selects all its text on a
@@ -327,6 +366,7 @@ const EmployeesPage = {
         const ssnTyped = data.ssn_entry;
         delete data.ssn_entry;
         Object.assign(data, EmployeesPage._ssnFields(ssnTyped, EmployeesPage._ssnEmp || {}, EmployeesPage._ssnRevealed));
+        EmployeesPage._stubPasswordFields(data, EmployeesPage._ssnEmp || {});
         data.pay_rate = parseFloat(data.pay_rate) || 0;
         data.cost_rate = data.cost_rate === '' || data.cost_rate === undefined ? null : parseFloat(data.cost_rate);
         data.burden_pct = data.burden_pct === '' || data.burden_pct === undefined ? null : parseFloat(data.burden_pct);

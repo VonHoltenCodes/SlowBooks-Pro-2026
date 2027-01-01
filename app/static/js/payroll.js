@@ -27,7 +27,7 @@ const PayrollPage = {
             </div>
             <div style="background:#fef3c7;border:1px solid #fbbf24;padding:6px 10px;margin-bottom:12px;font-size:10px;color:#92400e;">
                 <strong>Disclaimer:</strong> Tax calculations are approximate. Verify with a tax professional before filing.
-            </div>${PayrollPage._sCorpNote()}`;
+            </div>${PayrollPage._sCorpNote()}${typeof StubEmails !== 'undefined' ? await StubEmails.pageNote() : ''}`;
 
         if (runs.length === 0) {
             html += '<div class="empty-state"><p>No payroll runs yet</p></div>';
@@ -451,6 +451,7 @@ const PayrollPage = {
             ${stubNotes(run).length ? `<div class="card" role="note" style="padding:10px 12px;margin:8px 0">${stubNotes(run).map(([s, n]) => `<p style="margin:0">${escapeHtml(n.startsWith(`${who(s)}:`) ? n : `${who(s)}: ${n}`)}</p>`).join('')}</div>` : ''}
             <div class="form-actions">
                 ${run.status === 'processed' && run.stubs.some(s => s.direct_deposit) ? `<button class="btn btn-primary" onclick="PayrollPage.downloadDirectDeposit(${run.id})" title="The ACH file to upload to the bank">Direct deposit file</button>` : ''}
+                ${run.status === 'processed' && typeof StubEmails !== 'undefined' ? `<button class="btn btn-secondary" onclick="StubEmails.open(${run.id})" title="Email each employee their pay stub as a PDF locked with a password">Email stubs</button>` : ''}
                 ${run.status === 'processed' ? `<button class="btn btn-secondary" data-destructive onclick="PayrollPage.void(${run.id})">Void</button>` : ''}
                 ${run.status === 'draft' ? `<button class="btn btn-danger" onclick="PayrollPage.discard(${run.id})">Discard draft</button>` : ''}
                 <button class="btn btn-secondary" onclick="closeModal()">Close</button>
