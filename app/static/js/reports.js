@@ -6066,6 +6066,8 @@ ReportsPage.statementOfFinancialPosition = async function (prefill) {
                 + section(g.lines, 36)
                 + `<tr style="font-weight:600;"><td style="padding-left:16px;">Total ${escapeHtml(g.heading)}</td><td class="amount">${formatCurrency(d[g.total_key])}</td></tr>`).join('');
         };
+        // a nonprofit's funds, beneath the total they add up to
+        const funds = (side) => ((d.net_assets_by_fund || {})[side] || []).map(f => `<tr class="net-asset-fund"><td style="padding-left:24px;">${escapeHtml(f.label)}</td><td class="amount">${formatCurrency(f.amount)}</td></tr>`).join('');
         return `${ReportsPage._exportButtons('statement-of-financial-position', qs)}
             <p style="margin-bottom:12px; color:var(--gray-500);">As of ${formatDate(d.as_of_date)}${ReportsPage._basisWords(d)}</p>${ReportsPage._basisNote(d)}
             <div class="table-container"><table>
@@ -6074,8 +6076,8 @@ ReportsPage.statementOfFinancialPosition = async function (prefill) {
                     <tr><td><strong>Assets</strong></td><td></td></tr>${grouped('assets')}${sub('Total Assets', d.total_assets)}
                     <tr><td><strong>Liabilities</strong></td><td></td></tr>${grouped('liabilities')}${sub('Total Liabilities', d.total_liabilities)}
                     <tr><td><strong>Net Assets</strong></td><td></td></tr>${section(d.net_assets)}
-                    ${sub('Net Assets Without Donor Restrictions', d.net_assets_without)}
-                    ${sub('Net Assets With Donor Restrictions', d.net_assets_with)}
+                    ${sub('Net Assets Without Donor Restrictions', d.net_assets_without)}${funds('without')}
+                    ${sub('Net Assets With Donor Restrictions', d.net_assets_with)}${funds('with')}
                     ${sub('Total Net Assets', d.total_net_assets)}
                     <tr style="font-weight:700; font-size:15px; background:var(--primary-light);"><td>Liabilities + Net Assets</td><td class="amount">${formatCurrency(d.total_liabilities_and_net_assets)}</td></tr>
                 </tbody>

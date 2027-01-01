@@ -62,6 +62,8 @@ def statement_of_financial_position(
 
 
 def _line_key(item: dict):
+    if "class_id" in item:  # a fund's line
+        return ("fund", item["class_id"])
     return item.get("account_id") or ("name", item.get("account_name"))
 
 
@@ -86,6 +88,8 @@ def _sofp_section(data: dict, prior: dict | None = None, label: str = "") -> dic
         return [_money(cur)] + ([_money(before)] if prior else [])
 
     blank = [""] * (2 if prior else 1)
+    funds = data.get("net_assets_by_fund") or {}
+    prior_funds = p.get("net_assets_by_fund") or {}
     rows = []
     for title, key, total_key in (
         ("Assets", "assets", "total_assets"),
@@ -102,6 +106,17 @@ def _sofp_section(data: dict, prior: dict | None = None, label: str = "") -> dic
                         "indent": 1,
                     }
                 )
+                # a nonprofit's funds, beneath the 3300 and 3400 lines
+                side = svc.net_assets_side(data, item)
+                for fund, cur, before in _paired(
+                    funds.get(side, []), prior_funds.get(side, [])
+                ):
+                    rows.append(
+                        {
+                            "cells": [f"  {fund['label']}"] + money(cur, before),
+                            "indent": 2,
+                        }
+                    )
         # Current / Fixed / Other Assets, Current / Long Term Liabilities
         # (#390); a group only the prior date has prints too
         prior_groups = {g["heading"]: g for g in (p.get("groups") or {}).get(key) or ()}

@@ -4,7 +4,7 @@ they always reconcile to them.
 
     Statement of Financial Position   balance sheet with equity shown as
                                       net assets without / with donor
-                                      restrictions
+                                      restrictions, each by fund
     Statement of Activities           P&L in two columns by restriction,
                                       with releases between them; the
                                       total change equals P&L net income
@@ -250,9 +250,97 @@ def _net_asset_account(db: Session, number: str) -> tuple:
     return None, name, None if taken else number
 
 
+# A restricted fund's line under "without": its spending less its releases,
+# and any equity it carries outside 3400, which that total already counts
+_RESTRICTED_FUND_WITHOUT = "{} (restricted fund: part without restrictions)"
+
+
+def _net_assets_by_fund(
+    db: Session,
+    as_of: date,
+    basis: str,
+    with_id: Optional[int],
+) -> dict[str, list[dict]]:
+    """{"without": [...], "with": [...]}: each restriction's net assets by
+    fund, from the start of the books through `as_of`. Every line goes to the
+    side the statement's totals count it on, so each list adds up to its
+    total (net_assets_without, net_assets_with):
+
+        with      3400, and the income of restricted funds
+        without   every other equity account (3300, opening balances, ...),
+                  all other income, and ALL expenses
+
+    A fund is listed under its own restriction, at zero too. A restricted
+    fund is also listed under "without" while its spending (or other equity)
+    there is not zero. What carries no fund is Unassigned, as is 3400
+    activity of an unrestricted fund (as on Fund Balances)."""
+    uncat = find_uncategorized_class_id(db)
+    restricted = restricted_class_ids(db)
+    funds = {c.id: c for c in db.query(TxnClass).all() if c.id != uncat}
+    totals: dict[str, dict] = {"without": {}, "with": {}}
+    for side, want_restricted in (("without", False), ("with", True)):
+        for fund_id in funds:
+            if (fund_id in restricted) == want_restricted:
+                totals[side][fund_id] = ZERO
+    types = (AccountType.EQUITY, AccountType.INCOME) + _EXPENSE_TYPES
+    for cls_id, acct_id, _name, _number, acct_type, dr, cr in _class_totals(
+        db, types, None, as_of, basis=basis
+    ):
+        if acct_type == AccountType.EQUITY:
+            side = "with" if acct_id == with_id else "without"
+        elif acct_type == AccountType.INCOME and cls_id in restricted:
+            side = "with"
+        else:
+            side = "without"
+        fund_id = cls_id if cls_id in funds else None
+        if side == "with" and fund_id not in restricted:
+            fund_id = None
+        totals[side][fund_id] = totals[side].get(fund_id, ZERO) + _dec(cr) - _dec(dr)
+
+    def rows(side: str) -> list[dict]:
+        out = []
+        for fund_id, amount in totals[side].items():
+            fund = funds.get(fund_id)
+            away = side == "without" and fund_id in restricted
+            if (fund is None or away) and not amount:
+                continue
+            name = fund.name if fund else "Unassigned"
+            out.append(
+                {
+                    "class_id": fund_id,
+                    "class_name": name,
+                    "label": _RESTRICTED_FUND_WITHOUT.format(name) if away else name,
+                    "amount": _f(amount),
+                }
+            )
+        # the side's own funds, then restricted funds' part, then Unassigned
+        out.sort(
+            key=lambda r: (
+                r["class_id"] is None,
+                r["label"] != r["class_name"],
+                r["class_name"].lower(),
+            )
+        )
+        return out
+
+    return {side: rows(side) for side in totals}
+
+
+def net_assets_side(data: dict, line: dict) -> Optional[str]:
+    """ "without" for the statement's 3300 line and "with" for its 3400 line,
+    which it always lists last and in that order, whatever they are named;
+    None for any other line. The PDF and the CSV list the funds beneath."""
+    for side, own in zip(("without", "with"), data["net_assets"][-2:]):
+        if line is own:
+            return side
+    return None
+
+
 def statement_of_financial_position(
     db: Session, as_of: date, basis: str = "accrual"
 ) -> dict:
+    from app.services.terminology import terms_from_db
+
     with_id, with_name, with_number = _net_asset_account(db, "3400")
     without_id, without_name, without_number = _net_asset_account(db, "3300")
     # a default-typed sub-account prints in its parent's group, as on the
@@ -312,6 +400,9 @@ def statement_of_financial_position(
     total_assets = sum((Decimal(str(r["amount"])) for r in assets), ZERO)
     total_liabilities = sum((Decimal(str(r["amount"])) for r in liabilities), ZERO)
     net_without = other_total + without_composed
+    by_fund = {}
+    if terms_from_db(db).is_nonprofit:
+        by_fund["net_assets_by_fund"] = _net_assets_by_fund(db, as_of, basis, with_id)
     return {
         "as_of_date": as_of.isoformat(),
         "basis": basis,
@@ -330,6 +421,7 @@ def statement_of_financial_position(
         **bs_group_totals(assets, "assets"),
         **bs_group_totals(liabilities, "liabilities"),
         "net_assets": net_assets,
+        **by_fund,
         "total_assets": _f(total_assets),
         "total_liabilities": _f(total_liabilities),
         "net_assets_without": _f(net_without),
@@ -678,6 +770,7 @@ def _csv(header: list, rows: list[list]) -> str:
 
 def financial_position_csv(data: dict) -> str:
     rows = []
+    by_fund = data.get("net_assets_by_fund") or {}
     for label, key, total_key in (
         ("Assets", "assets", "total_assets"),
         ("Liabilities", "liabilities", "total_liabilities"),
@@ -688,6 +781,8 @@ def financial_position_csv(data: dict) -> str:
         if groups is None:
             for r in data[key]:
                 rows.append([f"  {r['account_name']}", f"{r['amount']:.2f}"])
+                for f in by_fund.get(net_assets_side(data, r), ()):
+                    rows.append([f"    {f['label']}", _cell(f["amount"])])
         for g in groups or ():
             rows.append([f"  {g['heading']}", ""])
             for r in g["lines"]:
