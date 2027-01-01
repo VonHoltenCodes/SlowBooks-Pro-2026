@@ -150,19 +150,21 @@ def test_balance_sheet_trend_balances_every_month(client, db_session, seed_accou
 
     today = date.today()
     # Owner contributes 5000 cash, borrows 2000, earns 1200, spends 300.
+    # The first two are dated in earlier months, whatever the day the test
+    # runs on: a fixed January 10 and 15 are still ahead in early January.
     _post(
         db_session,
         debit_account_id=asset_id,
         credit_account_id=equity_id,
         amount="5000.00",
-        when=date(today.year, 1, 10),
+        when=date(*_month_back(3), 10),
     )
     _post(
         db_session,
         debit_account_id=asset_id,
         credit_account_id=liab_id,
         amount="2000.00",
-        when=date(today.year, 1, 15),
+        when=date(*_month_back(2), 15),
     )
     _post(
         db_session,

@@ -330,15 +330,15 @@ def test_browser_back_from_an_open_report_closes_it(browser, company, books):
         # P&L by Class is under the folded All reports (#794, #936)
         page.click('#all-reports-toggle[aria-expanded="false"]')
         page.get_by_text("P&L by Class", exact=True).click(timeout=5000)
-        page.wait_for_selector("#report-content table")
-        assert page.evaluate(TITLE) == "P&L by Class"
-        assert page.evaluate(MODAL_SHOWN)
+        # by its title: the card opens on this year to date, and the books
+        # are dated in 2026, so the grid may have nothing to show
+        page.wait_for_function(f"({MODAL_SHOWN})() && ({TITLE})() === 'P&L by Class'")
 
         # and Forward brings the report back, from its entry
         page.go_back()
         page.wait_for_function(f"!({MODAL_SHOWN})()")
         page.go_forward()
-        page.wait_for_selector("#report-content table")
+        page.wait_for_function(f"({MODAL_SHOWN})()")
         assert page.evaluate(TITLE) == "P&L by Class"
     finally:
         page.close()
@@ -398,9 +398,15 @@ def test_a_three_deep_chain_goes_back_twice_through_history_and_keeps_the_preset
         # under the folded All reports (#794, #936)
         page.click('#all-reports-toggle[aria-expanded="false"]')
         page.get_by_text("P&L by Class", exact=True).click()
+        page.wait_for_function(f"({TITLE})() === 'P&L by Class'")
+        assert _query(_hash(page))["period"] == "this_year_to_date"
+        # the books are dated in 2026, so the chain is walked on the preset
+        # that holds them whatever the year is
+        page.select_option("#report-period-select", "all_dates")
+        settle(page, handled)
         page.wait_for_selector("#report-content thead a")
         by_class = _hash(page)
-        assert _query(by_class)["period"] == "this_year_to_date"
+        assert _query(by_class)["period"] == "all_dates"
         length = _history(page)
 
         page.locator("#report-content thead a").first.click()
@@ -442,7 +448,7 @@ def test_a_three_deep_chain_goes_back_twice_through_history_and_keeps_the_preset
         page.wait_for_selector("#report-content thead a")
         assert page.evaluate(TITLE) == "P&L by Class"
         assert _hash(page) == by_class
-        assert page.evaluate(PERIOD)["period"] == "this_year_to_date"
+        assert page.evaluate(PERIOD)["period"] == "all_dates"
         assert _history(page) == length + 2, "through history, not onto a copy"
 
         # and from there, browser Back is the Report Center, closed
@@ -531,22 +537,25 @@ def test_object_prototype_names_are_not_registered_views(browser, company, books
 
 
 def test_a_date_in_the_address_that_is_not_one_is_said_so(browser, company, books):
+    # the start falls back to this year's first day, so the end is in this year
+    year = dt.date.today().year
+    end = f"{year}-09-30"
     page, handled = _open_at(
-        browser, company, "#/reports/profit-loss?start_date=garbage&end_date=2026-09-30"
+        browser, company, f"#/reports/profit-loss?start_date=garbage&end_date={end}"
     )
     try:
         page.wait_for_selector("#report-content table")
         assert "start_date in the address is not a date (garbage)" in _toasts(page)
         assert "end_date" not in _toasts(page)
         assert _hash(page) == (
-            f"#/reports/profit-loss?start_date={dt.date.today().year}-01-01&end_date=2026-09-30"
+            f"#/reports/profit-loss?start_date={dt.date.today().year}-01-01&end_date={end}"
         )
         # the From box shows the date the report ran on, not a blank
         # where the box refused "garbage" (NEW-24)
         assert page.evaluate(PERIOD) == {
             "period": "custom",
             "start": f"{dt.date.today().year}-01-01",
-            "end": "2026-09-30",
+            "end": end,
         }
     finally:
         page.close()
@@ -589,22 +598,22 @@ def test_a_date_in_the_address_that_is_not_one_is_said_so(browser, company, book
     page, handled = _open_at(
         browser,
         company,
-        "#/reports/profit-loss?start_date=2026-02-30&end_date=2026-08-31",
+        f"#/reports/profit-loss?start_date={year}-02-30&end_date={year}-08-31",
     )
     try:
         page.wait_for_selector("#report-content table")
         assert (
-            "start_date in the address is not a date (2026-02-30) — ignored"
+            f"start_date in the address is not a date ({year}-02-30) — ignored"
             in _toasts(page)
         )
         assert "end_date" not in _toasts(page)
         assert _hash(page) == (
-            f"#/reports/profit-loss?start_date={dt.date.today().year}-01-01&end_date=2026-08-31"
+            f"#/reports/profit-loss?start_date={year}-01-01&end_date={year}-08-31"
         )
         assert page.evaluate(PERIOD) == {
             "period": "custom",
-            "start": f"{dt.date.today().year}-01-01",
-            "end": "2026-08-31",
+            "start": f"{year}-01-01",
+            "end": f"{year}-08-31",
         }
         # the reader itself: a day a month does not have, a leap day in a
         # year without one, a month nobody has — none is a date; a real

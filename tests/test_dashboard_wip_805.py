@@ -38,8 +38,11 @@ def _month_start(n: int) -> date:
 
 
 # The as-of date is a month end three months back, so the entry's month and
-# the reversal's month are both on the card.
+# the reversal's month are both on the card. Its month's first day is read at
+# the same moment: read later, in a test, it named the month after when the
+# suite ran across the midnight that ends a month.
 AS_OF = _month_end(3)
+AS_OF_MONTH_START = _month_start(3)
 NEXT_DAY = AS_OF + timedelta(days=1)
 
 
@@ -73,7 +76,7 @@ def _over_billed_job(db):
             locked=False,
         )
     )
-    when = _month_start(3)
+    when = AS_OF_MONTH_START
     create_journal_entry(
         db,
         when,
@@ -137,7 +140,7 @@ def test_a_wip_posting_across_a_month_end_moves_the_pl_by_period_but_not_the_car
 ):
     _construction_book(client, db_session)
     before = _amounts(_card(client))
-    pl_month = _pl_income(client, _month_start(3), AS_OF)
+    pl_month = _pl_income(client, AS_OF_MONTH_START, AS_OF)
     pl_next = _pl_income(client, _month_start(2), _month_end(2))
 
     r = client.post(f"/api/reports/wip-schedule/post?as_of={AS_OF}")
@@ -145,7 +148,7 @@ def test_a_wip_posting_across_a_month_end_moves_the_pl_by_period_but_not_the_car
     assert r.json()["reversal_date"] == NEXT_DAY.isoformat()
 
     # the P&L by period shows the entry in its month and the reversal in the next
-    assert _pl_income(client, _month_start(3), AS_OF) == pl_month - 10000.0
+    assert _pl_income(client, AS_OF_MONTH_START, AS_OF) == pl_month - 10000.0
     assert _pl_income(client, _month_start(2), _month_end(2)) == pl_next + 10000.0
 
     card = _card(client)

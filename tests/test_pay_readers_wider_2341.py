@@ -161,7 +161,12 @@ def test_an_accounts_register_gives_labor_without_the_name_or_rate(
     client, db_session, seed_accounts, tokens
 ):
     account_id = _labor_entry(client, db_session)
-    address = f"/api/reports/account-transactions?account_id={account_id}"
+    # the entry is dated in 2026: the year is named, as the report read
+    # with no dates is this year to date
+    address = (
+        f"/api/reports/account-transactions?account_id={account_id}"
+        "&start_date=2026-01-01&end_date=2026-12-31"
+    )
     whole = client.get(address)
     assert whole.status_code == 200, whole.text
     assert "Ann Crew" in whole.text and "40.0000" in whole.text
@@ -219,7 +224,8 @@ def test_a_time_off_entry_names_no_one_as_its_payee_or_in_find(
     )
     assert made.status_code in (200, 201), made.text
     reads = [
-        f"/api/reports/account-transactions?account_id={accounts[0].id}",
+        f"/api/reports/account-transactions?account_id={accounts[0].id}"
+        "&start_date=2026-01-01&end_date=2026-12-31",
         "/api/search?q=371.30",
         "/api/reports/profit-loss-detail?start_date=2026-01-01&end_date=2026-12-31",
     ]
