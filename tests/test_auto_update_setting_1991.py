@@ -611,7 +611,7 @@ def test_the_update_check_has_no_setting_still(client, desktop):
     from app.models.settings import DEFAULT_SETTINGS
 
     assert not [k for k in DEFAULT_SETTINGS if "update_check" in k]
-    kept = json.loads(desktop.places.settings.read_text())
+    kept = json.loads(desktop.places.settings.read_text(encoding="utf-8"))
     assert set(kept) == {"schema", "enabled", "hour", "changed_by", "changed_at"}
 
 
@@ -832,7 +832,9 @@ def test_the_choice_sits_in_updates_beside_update_now():
     # a labelled checkbox and a labelled select, described by the help text
     assert '<label for="auto-update-on"' in section
     assert '<label for="auto-update-hour">' in section
-    assert section.count('aria-describedby="auto-update-help"') == 2
+    assert (
+        section.count('aria-describedby="auto-update-about-help auto-update-help"') == 2
+    )
     assert 'role="group" aria-labelledby="auto-update-h"' in section
     # saved by its own button: its fields carry no name
     assert 'name="auto' not in section

@@ -6,6 +6,7 @@ for the installer, the held file, the question, the disk image and the
 verifier. No installer and no disk image has been run or opened here.
 """
 
+import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -522,7 +523,7 @@ def test_a_file_that_is_not_there_is_skipped_not_failed(tmp_path):
 
 
 def test_the_launcher_runs_it_with_no_server_running():
-    text = (ROOT / "desktop_launcher.py").read_text()
+    text = (ROOT / "desktop_launcher.py").read_text(encoding="utf-8")
     main = text[text.index("def main() -> int:") :]
     start = main.index('if _automatic_update("start"):')
     window = main.index("code = run_window(port, log_fh)")
@@ -534,14 +535,16 @@ def test_the_launcher_runs_it_with_no_server_running():
 
 
 def test_the_installer_reopens_the_app_only_when_asked():
-    iss = (ROOT / "packaging" / "windows" / "SlowBooksPro.iss").read_text()
+    iss = (ROOT / "packaging" / "windows" / "SlowBooksPro.iss").read_text(
+        encoding="utf-8"
+    )
     assert "Check: WantsRelaunch and not ServerTaskExists" in iss
     assert "CompareText(ParamStr(I), '/RELAUNCH') = 0" in iss
     assert auto_update_desktop.RELAUNCH == "/RELAUNCH"
 
 
 def test_the_server_inside_the_app_starts_the_background_check():
-    text = (ROOT / "app" / "main.py").read_text()
+    text = (ROOT / "app" / "main.py").read_text(encoding="utf-8")
     assert "_auto_update_desktop.start()" in text
     auto_update_host.forget()
     assert auto_update_desktop.start() is False  # not the desktop app here
@@ -570,8 +573,17 @@ def test_the_disk_image_is_staged_for_this_account_only(mac):
     assert stager.tick() == "staged"
     staged = auto_update.staged_path(mac.places.stage, "macos")
     assert staged.name == app_update.INSTALLER_NAMES["macos"]
-    assert stat.S_IMODE(mac.places.stage.stat().st_mode) == 0o700
-    assert stat.S_IMODE(staged.stat().st_mode) == 0o600
+    assert staged.parent == mac.places.stage and staged.is_file()
+    assert not staged.is_symlink() and not mac.places.stage.is_symlink()
+    if os.name == "posix":
+        # macOS (and this test on Linux): the folder and the file are this
+        # account's alone
+        assert stat.S_IMODE(mac.places.stage.stat().st_mode) == 0o700
+        assert stat.S_IMODE(staged.stat().st_mode) == 0o600
+    else:
+        # Windows has no such modes and the code sets none: the desktop's
+        # folder is the person's own profile folder, as Windows made it
+        assert auto_update.ensure_stage_dir(mac.places.stage) is None
 
 
 def test_at_close_the_disk_image_is_checked_again_and_opened(mac):
@@ -652,7 +664,7 @@ def test_once_the_new_version_runs_the_disk_image_is_cleared_away(mac):
 
 
 def test_the_launcher_opens_the_disk_image_the_way_update_now_does():
-    text = (ROOT / "desktop_launcher.py").read_text()
+    text = (ROOT / "desktop_launcher.py").read_text(encoding="utf-8")
     body = text[text.index("def _automatic_update(") :]
     body = body[: body.index("\ndef ")]
     assert 'app_update.launch(path, "macos")' in body

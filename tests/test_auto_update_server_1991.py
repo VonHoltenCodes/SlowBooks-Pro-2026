@@ -428,8 +428,10 @@ def _stable_plan():
 def test_the_hand_over_writes_a_plan_of_five_plain_values(world):
     stage = world.places.stage
     stage.mkdir()
-    (stage / auto_update_server.DONE_FILE).write_text("{}")
-    (stage / auto_update_server.APPLY_SCRIPT).write_text("left from before")
+    (stage / auto_update_server.DONE_FILE).write_text("{}", encoding="utf-8")
+    (stage / auto_update_server.APPLY_SCRIPT).write_text(
+        "left from before", encoding="utf-8"
+    )
     tasks = _Tasks()
     auto_update_server.hand_over(
         world.install,
@@ -672,8 +674,8 @@ def test_tools_are_run_by_full_path():
 
 def test_the_script_ships_with_the_app():
     spec = (ROOT / "packaging" / "windows").glob("*.spec")
-    text = "".join(p.read_text() for p in spec) or "".join(
-        p.read_text() for p in ROOT.glob("*.spec")
+    text = "".join(p.read_text(encoding="utf-8") for p in spec) or "".join(
+        p.read_text(encoding="utf-8") for p in ROOT.glob("*.spec")
     )
     assert '_tree("scripts/windows"' in text
     assert auto_update_server.apply_script_text() == _script()
@@ -690,19 +692,23 @@ def test_a_file_about_to_be_migrated_is_named_first(tmp_path):
     db = tmp_path / "harbor.db"
     # no update under way: nothing is written
     assert auto_update_server.note_migration(stage, db, ["a1"], {"b2"}) is False
-    (stage / auto_update_server.PROGRESS_FILE).write_text("{}")
+    (stage / auto_update_server.PROGRESS_FILE).write_text("{}", encoding="utf-8")
     # already at this version's revision: nothing to migrate
     assert auto_update_server.note_migration(stage, db, ["b2"], {"b2"}) is False
     assert not (stage / auto_update_server.MIGRATED_FILE).exists()
     assert auto_update_server.note_migration(stage, db, ["a1"], {"b2"}) is True
     # a file that cannot be read is named too
     assert auto_update_server.note_migration(stage, db, None, {"b2"}) is True
-    lines = (stage / auto_update_server.MIGRATED_FILE).read_text().splitlines()
+    lines = (
+        (stage / auto_update_server.MIGRATED_FILE)
+        .read_text(encoding="utf-8")
+        .splitlines()
+    )
     assert len(lines) == 2 and all(line.endswith("\tharbor.db") for line in lines)
 
 
 def test_the_launcher_names_the_file_before_it_migrates():
-    text = (ROOT / "desktop_launcher.py").read_text()
+    text = (ROOT / "desktop_launcher.py").read_text(encoding="utf-8")
     body = text[text.index("def migrate(db_url") :]
     assert body.index("note_migration_here(db_url, key)") < body.index(
         "command.upgrade(cfg"
@@ -841,7 +847,7 @@ def test_the_result_is_read_even_when_the_choice_was_turned_off(world):
 
 def test_a_result_written_by_powershell_with_a_mark_in_front_is_read(world):
     _pending(world, None, done=True)
-    state = json.loads(world.places.state.read_text())
+    state = json.loads(world.places.state.read_text(encoding="utf-8"))
     state["apply_result"] = {"result": "installed", "detail": "ok"}
     world.places.state.write_text("\ufeff" + json.dumps(state), encoding="utf-8")
     assert _resolve(world, NEW) == "installed"
@@ -925,7 +931,7 @@ def test_no_thread_where_the_server_does_not_update_itself():
 
 
 def test_the_server_starts_the_night_from_its_lifespan():
-    text = (ROOT / "app" / "main.py").read_text()
+    text = (ROOT / "app" / "main.py").read_text(encoding="utf-8")
     assert "_auto_update_server.start()" in text
 
 

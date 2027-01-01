@@ -74,7 +74,8 @@ def test_off_by_default_then_saved_by_its_own_button(
         box = page.locator("#auto-update-on")
         assert box.is_visible() and not box.is_checked()
         assert page.locator("#auto-update-h").inner_text() == heading
-        assert page.get_by_label(heading, exact=True).count() == 1
+        # one checkbox of that name (the group around it carries the name too)
+        assert page.get_by_role("checkbox", name=heading, exact=True).count() == 1
         assert page.locator("#auto-update-hour").is_visible() is hour_shown
         help_text = page.locator("#auto-update-help").inner_text()
         assert "With Yes" in help_text and "3 days" in help_text

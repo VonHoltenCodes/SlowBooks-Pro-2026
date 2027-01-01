@@ -164,7 +164,7 @@ def test_the_choice_is_kept_with_who_and_when(tmp_path):
         "hour": 23,
     }
     assert auto_update.load_settings(path) == {"enabled": True, "hour": 23}
-    kept = json.loads(path.read_text())
+    kept = json.loads(path.read_text(encoding="utf-8"))
     assert kept["changed_by"] == "pat"
     assert kept["changed_at"] == "2027-01-04T08:00:00+00:00"
     assert [p.name for p in path.parent.iterdir()] == ["auto-update.json"]
@@ -183,7 +183,7 @@ def test_the_choice_is_kept_with_who_and_when(tmp_path):
 )
 def test_only_a_plain_true_turns_it_on(tmp_path, written):
     path = tmp_path / "auto-update.json"
-    path.write_text(written)
+    path.write_text(written, encoding="utf-8")
     assert auto_update.load_settings(path)["enabled"] is False
 
 
@@ -196,7 +196,7 @@ def test_an_hour_that_is_not_one_is_refused(tmp_path, hour):
 
 def test_an_hour_in_the_file_that_is_not_one_reads_as_two(tmp_path):
     path = tmp_path / "auto-update.json"
-    path.write_text('{"enabled": true, "hour": 99}')
+    path.write_text('{"enabled": true, "hour": 99}', encoding="utf-8")
     assert auto_update.load_settings(path) == {"enabled": True, "hour": 2}
 
 
@@ -208,7 +208,7 @@ def test_on_or_off_must_be_a_plain_yes_or_no(tmp_path):
 @pytest.mark.skipif(os.name != "posix", reason="a link needs POSIX here")
 def test_a_settings_file_that_is_a_link_is_not_read(tmp_path):
     real = tmp_path / "elsewhere.json"
-    real.write_text('{"enabled": true, "hour": 2}')
+    real.write_text('{"enabled": true, "hour": 2}', encoding="utf-8")
     link = tmp_path / "auto-update.json"
     link.symlink_to(real)
     assert auto_update.load_settings(link)["enabled"] is False
@@ -238,14 +238,18 @@ def test_the_state_is_kept_whole(tmp_path):
 
 def test_a_state_file_that_cannot_be_read_is_set_aside_not_lost(tmp_path):
     path = tmp_path / "update-state.json"
-    path.write_text("{ half a file")
+    path.write_text("{ half a file", encoding="utf-8")
     assert auto_update.load_state(path) == auto_update.new_state()
-    assert (tmp_path / "update-state.json.unreadable").read_text() == "{ half a file"
+    assert (tmp_path / "update-state.json.unreadable").read_text(
+        encoding="utf-8"
+    ) == "{ half a file"
 
 
 def test_a_part_of_the_wrong_type_reads_as_empty(tmp_path):
     path = tmp_path / "update-state.json"
-    path.write_text(json.dumps({"failed_versions": ["99.0.0"], "night": 7}))
+    path.write_text(
+        json.dumps({"failed_versions": ["99.0.0"], "night": 7}), encoding="utf-8"
+    )
     state = auto_update.load_state(path)
     assert state["failed_versions"] == {} and state["night"] == ""
 
@@ -800,7 +804,7 @@ def test_the_kept_record_reads_back_as_the_plan_it_was_staged_for(tmp_path):
 
 def test_discarding_leaves_other_files_alone(tmp_path):
     stage, state = _staged(tmp_path)
-    (stage / "install.log").write_text("kept")
+    (stage / "install.log").write_text("kept", encoding="utf-8")
     auto_update.discard_staged(stage, state)
     assert [p.name for p in stage.iterdir()] == ["install.log"]
 
