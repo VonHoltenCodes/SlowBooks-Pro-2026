@@ -646,10 +646,15 @@ have a sign-in in, picks one, and switches between them from the topbar with
 no second password. A company they are not in is answered exactly like one
 that does not exist.
 
-- **Ten wrong passwords in a row lock that username for 15 minutes**, on top
-  of the limit on attempts from one address. A locked username, an unknown
-  one and a wrong password all get the same answer: "Incorrect username or
-  password".
+- **Ten wrong passwords in a row from one computer lock that username at
+  that computer for 15 minutes**, on top of the limit on attempts from one
+  address. The person can still sign in at another computer, so nobody can
+  keep someone out by typing wrong passwords for them. (Computers that reach
+  the server through one shared address, such as a reverse proxy that does
+  not pass the caller's address on, count as one.) A locked username, an
+  unknown one and a wrong password all get the same answer: "Incorrect
+  username or password". Firm Staff shows a person whose sign-in is locked
+  at some computer, and until when.
 - A sign-in that sits at the company list ends after the same idle time as
   any other sign-in.
 - **Forgot your password?** A firm administrator resets it (below). A firm

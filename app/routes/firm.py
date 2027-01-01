@@ -52,7 +52,7 @@ from app.services.auth import (
     restore_under_way,
     sign_in_refusal,
 )
-from app.services.rate_limit import limiter
+from app.services.rate_limit import limiter, sign_in_address
 
 router = APIRouter(prefix="/api/auth/firm", tags=["firm"])
 logger = logging.getLogger(__name__)
@@ -181,8 +181,9 @@ def firm_login(request: Request, payload: FirmLogin):
     """Sign in as one of the firm's staff: the one password, checked once in
     the firm directory, whatever number of companies the install holds.
 
-    The tenth wrong password locks that person's sign-in for fifteen
-    minutes, on top of the five a minute this route allows one address. A
+    The tenth wrong password from one address locks that person's sign-in
+    from that address for fifteen minutes, on top of the five a minute this
+    route allows one address; the person still signs in from another. A
     wrong password, a username that is not in the firm, a sign-in turned
     off and a locked one get the same answer, after the same one check.
 
@@ -193,7 +194,9 @@ def firm_login(request: Request, payload: FirmLogin):
     first (POST /api/auth/firm/password)."""
     _firm_or_404()
     _no_token(request)
-    found = firm_store.check_sign_in(payload.username, payload.password)
+    found = firm_store.check_sign_in(
+        payload.username, payload.password, address=sign_in_address(request)
+    )
     if found is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail=SIGN_IN_REFUSAL
@@ -249,7 +252,10 @@ def firm_password(request: Request, payload: FirmPassword):
     if not session.get(firm_users.SESSION_MUST_CHANGE_KEY):
         if (
             not payload.current_password
-            or firm_store.check_sign_in(username, payload.current_password) is None
+            or firm_store.check_sign_in(
+                username, payload.current_password, address=sign_in_address(request)
+            )
+            is None
         ):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

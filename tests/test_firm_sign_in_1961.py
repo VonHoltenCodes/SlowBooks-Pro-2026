@@ -238,8 +238,8 @@ def test_wrong_password_unknown_person_off_and_locked_are_one_answer(install):
     firm_store.update_person("morgan", "kim", is_active=False)
     firm_store.add_person("morgan", "pat", "Pat", "readonly")
     for _ in range(firm_store.LOCKOUT_FAILURES):
-        firm_store.check_sign_in("pat", made_up.password())
-    assert firm_store.locked(firm_store.person("pat"))
+        firm_store.check_sign_in("pat", made_up.password(), address="testclient")
+    assert firm_store.locked_at(firm_store.person("pat"), "testclient")
     from app.services import auth as auth_service
 
     checks = []
@@ -727,3 +727,23 @@ def test_signing_out_succeeds_when_the_firm_profile_cannot_be_written(
     monkeypatch.setattr(firm_store, "_write_private", refuse)
     assert client.post("/api/auth/logout").status_code == 200
     assert "signed_in" not in client.get("/api/auth/status").json()["firm"]
+
+
+# ---- the lock is for one username from one address -------------------------
+
+
+def test_wrong_passwords_from_one_computer_do_not_lock_out_another(install):
+    here = TestClient(app, client=("192.0.2.10", 50000))
+    there = TestClient(app, client=("192.0.2.20", 50000))
+    right = {"username": "morgan", "password": install.passwords["morgan"]}
+    for _ in range(firm_store.LOCKOUT_FAILURES):
+        r = here.post(
+            "/api/auth/firm/login",
+            json={"username": "morgan", "password": made_up.password()},
+        )
+        assert r.status_code == 401
+    refused = here.post("/api/auth/firm/login", json=right)
+    assert (refused.status_code, refused.json()) == (401, r.json())
+    assert there.post("/api/auth/firm/login", json=right).status_code == 200
+    install.clock.at += firm_store.LOCKOUT_SECONDS
+    assert here.post("/api/auth/firm/login", json=right).status_code == 200

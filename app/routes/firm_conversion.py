@@ -39,7 +39,7 @@ from app.routes.firm import _firm_admin, _no_token, _sentence
 from app.schemas.common import StrictModel
 from app.services import firm_companies, firm_conversion, firm_store, firm_users
 from app.services.auth import sign_in_refusal
-from app.services.rate_limit import limiter
+from app.services.rate_limit import limiter, sign_in_address
 
 router = APIRouter(prefix="/api/auth/firm", tags=["firm"])
 logger = logging.getLogger(__name__)
@@ -354,7 +354,13 @@ def firm_remove(request: Request, payload: RemoveFirm):
             raise HTTPException(status_code=400, detail=problem)
     if payload.check:
         return _started(lambda: firm_conversion.check_run(me, name))
-    if not payload.password or firm_store.check_sign_in(me, payload.password) is None:
+    if (
+        not payload.password
+        or firm_store.check_sign_in(
+            me, payload.password, address=sign_in_address(request)
+        )
+        is None
+    ):
         raise HTTPException(status_code=403, detail=WRONG_FIRM_PASSWORD)
     return _started(
         lambda: firm_conversion.remove_run(me, name, payload.admin_password)

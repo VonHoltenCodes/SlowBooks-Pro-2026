@@ -70,7 +70,7 @@ const FirmStaff = {
                 const name = escapeHtml(p.username);
                 const notes = [];
                 if (p.must_change_password) notes.push('one-time password, not yet replaced');
-                if (p.locked) notes.push('locked after ten wrong passwords until ' + escapeHtml(formatDateTime(p.locked_until)));
+                if (p.locked) notes.push('locked at one computer after ten wrong passwords there, until ' + escapeHtml(formatDateTime(p.locked_until)));
                 if (!p.is_active) notes.push('sign-in off');
                 return `<tr>
                     <td>${name}${p.username === data.you ? ' <span style="color:var(--text-muted);">(you)</span>' : ''}</td>

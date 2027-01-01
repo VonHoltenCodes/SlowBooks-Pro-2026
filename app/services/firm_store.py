@@ -8,7 +8,7 @@
 #
 # With a firm profile the install keeps ONE directory outside every company
 # file: the firm's name and, for each person, the username, display name,
-# role, active flag, password hash and failed sign-in count. It is the
+# role, active flag, password hash and failed sign-in counts. It is the
 # authority for who the firm's staff are and for their password. A company
 # file keeps a `users` row per person with auth_source='firm' and no
 # password of its own (app/services/firm_users.py): that row says what the
@@ -50,10 +50,16 @@ AUDIT_FILE_NAME = "firm-audit.log"
 BACKUP_PREFIX = "firm-directory-"
 BACKUP_KEEP = 10
 
-# Ten wrong passwords lock that person's sign-in for fifteen minutes, on
-# top of the per-address limit the sign-in routes already have.
+# Ten wrong passwords from one address lock that person's sign-in from that
+# address for fifteen minutes, on top of the per-address limit the sign-in
+# routes already have. The count is kept per person and address, so wrong
+# passwords typed at one computer never keep the person out at another.
 LOCKOUT_FAILURES = 10
 LOCKOUT_SECONDS = 15 * 60
+# how many addresses are remembered for one person (the oldest goes first);
+# one with no lock and nothing wrong for fifteen minutes is forgotten
+TRIES_ADDRESSES_KEPT = 20
+_ADDRESS_MAX = 64
 
 MIN_PASSWORD_LEN = 8
 _USERNAME_RE = re.compile(r"[a-z0-9][a-z0-9._-]{2,49}")
@@ -358,8 +364,6 @@ def _new_person(display_name: str, role: str, password: str, must_change: bool) 
         "is_active": True,
         "password_hash": hash_password(password),
         "must_change_password": bool(must_change),
-        "failed_attempts": 0,
-        "locked_until": None,
         "session_version": 0,
         "created_at": _now_iso(),
         "last_login_at": None,
@@ -437,26 +441,122 @@ def person(username: str) -> dict | None:
     return found if isinstance(found, dict) else None
 
 
+# A person's record keeps the wrong passwords per address they came from:
+#   "sign_in_tries": {address: {"failed": n, "locked_until": t or None,
+#                               "at": when the last one was}}
+TRIES_KEY = "sign_in_tries"
+
+
+def clean_address(address) -> str:
+    return address.strip()[:_ADDRESS_MAX] if isinstance(address, str) else ""
+
+
+def _tries(record: dict) -> dict:
+    """The record's tries, as stored (anything that is not one is dropped)."""
+    found = record.get(TRIES_KEY)
+    if not isinstance(found, dict):
+        return {}
+    return {a: e for a, e in found.items() if isinstance(e, dict)}
+
+
+def _locked_until(entry) -> float | None:
+    until = entry.get("locked_until") if isinstance(entry, dict) else None
+    return until if isinstance(until, (int, float)) else None
+
+
+def locked_at(record: dict, address: str, now: float | None = None) -> bool:
+    """Whether this person's sign-in from this address is locked."""
+    until = _locked_until(_tries(record).get(clean_address(address)))
+    return until is not None and (clock() if now is None else now) < until
+
+
+def _latest_lock(record: dict, now: float | None = None) -> float | None:
+    now = clock() if now is None else now
+    live = [
+        until
+        for until in map(_locked_until, _tries(record).values())
+        if until is not None and now < until
+    ]
+    return max(live) if live else None
+
+
 def locked(record: dict, now: float | None = None) -> bool:
-    until = record.get("locked_until")
-    if not isinstance(until, (int, float)):
-        return False
-    return (clock() if now is None else now) < until
+    """Whether this person's sign-in is locked from any address."""
+    return _latest_lock(record, now) is not None
+
+
+def _keep_tries(record: dict, tries: dict, at: float) -> None:
+    """Store the tries, small: without what has run out, and never more
+    addresses than are kept."""
+    live = {}
+    for address, entry in tries.items():
+        until = _locked_until(entry)
+        seen = entry.get("at")
+        seen = seen if isinstance(seen, (int, float)) else at
+        if (until is not None and at < until) or (
+            int(entry.get("failed") or 0) > 0 and at - seen < LOCKOUT_SECONDS
+        ):
+            live[address] = {
+                "failed": int(entry.get("failed") or 0),
+                "locked_until": until if until is not None and at < until else None,
+                "at": seen,
+            }
+    by_age = sorted(live, key=lambda a: live[a]["at"])
+    for address in by_age[: max(0, len(by_age) - TRIES_ADDRESSES_KEPT)]:
+        del live[address]
+    if live:
+        record[TRIES_KEY] = live
+    else:
+        record.pop(TRIES_KEY, None)
+    # what a record from before the count was kept per address carried
+    record.pop("failed_attempts", None)
+    record.pop("locked_until", None)
+
+
+def _note_wrong(record: dict, address: str, at: float) -> bool:
+    """Count one wrong try from this address; the tenth locks the person's
+    sign-in from it. True when this one locked it."""
+    tries = _tries(record)
+    entry = tries.get(address) or {}
+    failed = int(entry.get("failed") or 0) + 1
+    locks = failed >= LOCKOUT_FAILURES
+    tries[address] = {
+        "failed": 0 if locks else failed,
+        "locked_until": at + LOCKOUT_SECONDS if locks else None,
+        "at": at,
+    }
+    _keep_tries(record, tries, at)
+    return locks
+
+
+def _note_right(record: dict, address: str, at: float) -> None:
+    """A sign-in from this address clears what was counted against it
+    there, and nothing counted against it anywhere else."""
+    tries = _tries(record)
+    tries.pop(address, None)
+    _keep_tries(record, tries, at)
+
+
+def _forget_tries(record: dict) -> None:
+    record.pop(TRIES_KEY, None)
+    record.pop("failed_attempts", None)
+    record.pop("locked_until", None)
 
 
 def public_person(username: str, record: dict) -> dict:
-    """What a page is shown of a person: never the hash."""
-    until = record.get("locked_until")
+    """What a page is shown of a person: never the hash. ``locked`` is a
+    lock from any address; ``locked_until`` is when the last of them ends."""
+    until = _latest_lock(record)
     return {
         "username": username,
         "display_name": record.get("display_name") or "",
         "role": record.get("role") or "",
         "is_active": bool(record.get("is_active")),
         "must_change_password": bool(record.get("must_change_password")),
-        "locked": locked(record),
+        "locked": until is not None,
         "locked_until": (
             datetime.fromtimestamp(until, timezone.utc).isoformat(timespec="seconds")
-            if locked(record)
+            if until is not None
             else None
         ),
         "created_at": record.get("created_at"),
@@ -560,9 +660,8 @@ def update_person(
             record["is_active"] = bool(is_active)
             ends = True
             if is_active:
-                # turned back on: the old lock and count do not carry over
-                record["failed_attempts"] = 0
-                record["locked_until"] = None
+                # turned back on: the old locks and counts do not carry over
+                _forget_tries(record)
         if ends:
             record["session_version"] = int(record.get("session_version") or 0) + 1
         return public_person(username, record)
@@ -591,8 +690,7 @@ def reset_password(actor: str, username: str) -> dict:
             raise FirmError(NO_PERSON_MESSAGE)
         record["password_hash"] = hashed
         record["must_change_password"] = True
-        record["failed_attempts"] = 0
-        record["locked_until"] = None
+        _forget_tries(record)
         record["session_version"] = int(record.get("session_version") or 0) + 1
         return public_person(username, record)
 
@@ -670,8 +768,7 @@ def reset_at_the_computer(username: str, new_password: str, how: str) -> int:
             raise FirmError(NO_PERSON_MESSAGE)
         record["password_hash"] = hashed
         record["must_change_password"] = False
-        record["failed_attempts"] = 0
-        record["locked_until"] = None
+        _forget_tries(record)
         record["session_version"] = int(record.get("session_version") or 0) + 1
         return record["session_version"]
 
@@ -697,22 +794,29 @@ def dummy_hash() -> str:
         return _dummy["hash"]
 
 
-def check_sign_in(username: str, password: str, now: float | None = None):
-    """(username, record) when the password is this active, unlocked
-    person's; else None. One argon2 check whatever the outcome, and one
-    write of the directory whatever the outcome, so an unknown username, a
-    sign-in turned off, a locked one and a wrong password cannot be told
-    apart by the answer or by how long it took.
+def check_sign_in(
+    username: str, password: str, now: float | None = None, address: str = ""
+):
+    """(username, record) when the password is this active person's and
+    their sign-in from ``address`` is not locked; else None. One argon2
+    check whatever the outcome, and one write of the directory whatever the
+    outcome, so an unknown username, a sign-in turned off, a locked one and
+    a wrong password cannot be told apart by the answer or by how long it
+    took.
 
-    A wrong password is counted; the tenth locks the person for fifteen
-    minutes. While locked nothing is counted and nothing signs in, the
-    right password included. A sign-in clears the count."""
+    A wrong password is counted against the person at the address it came
+    from (the one the rate limit goes by); the tenth locks their sign-in
+    from that address for fifteen minutes. While it is locked nothing from
+    there is counted and nothing from there signs in, the right password
+    included; the person signs in from any other address as ever. A sign-in
+    clears the count of its own address."""
     from app.services.auth import verify_password
 
     # made before anything is looked up: the first call after a start pays
     # for it whoever is asked for
     dummy = dummy_hash()
     username = clean_username(username)
+    address = clean_address(address)
     at = clock() if now is None else now
     outcome: dict = {}
 
@@ -721,24 +825,18 @@ def check_sign_in(username: str, password: str, now: float | None = None):
         usable = (
             isinstance(record, dict)
             and bool(record.get("is_active"))
-            and not locked(record, at)
+            and not locked_at(record, address, at)
         )
         stored = record.get("password_hash") if usable else None
         matched = verify_password(password, stored or dummy) and usable
         if not usable:
             return
-        until = record.get("locked_until")
-        if isinstance(until, (int, float)) and at >= until:
-            record["locked_until"] = None  # a lock that has run out
         if matched:
-            record["failed_attempts"] = 0
+            _note_right(record, address, at)
             record["last_login_at"] = _now_iso()
             outcome["record"] = dict(record)
             return
-        record["failed_attempts"] = int(record.get("failed_attempts") or 0) + 1
-        if record["failed_attempts"] >= LOCKOUT_FAILURES:
-            record["failed_attempts"] = 0
-            record["locked_until"] = at + LOCKOUT_SECONDS
+        if _note_wrong(record, address, at):
             outcome["locked"] = True
 
     try:
@@ -749,7 +847,12 @@ def check_sign_in(username: str, password: str, now: float | None = None):
         verify_password(password, dummy)
         return None
     if outcome.get("locked"):
-        audit("system", "sign-in locked", username, {"minutes": LOCKOUT_SECONDS // 60})
+        audit(
+            "system",
+            "sign-in locked",
+            username,
+            {"minutes": LOCKOUT_SECONDS // 60, "address": address},
+        )
     if "record" not in outcome:
         return None
     return username, outcome["record"]
@@ -1004,6 +1107,7 @@ def audit_lines(limit: int = 200) -> list[dict]:
 # What each sign-in changes in a person's record. A copy beside the backups
 # that differs from the directory only in these is as good as a new one.
 _SIGN_IN_COUNTERS = (
+    TRIES_KEY,
     "failed_attempts",
     "locked_until",
     "last_login_at",
