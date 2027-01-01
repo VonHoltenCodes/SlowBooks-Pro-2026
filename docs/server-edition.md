@@ -607,9 +607,13 @@ many clients?* and *Just me on this computer, or several people?* Choose
 administrator. Then set up the first company, and add the others under
 Companies → + New Company. The firm's own books are just one more company to
 add whenever you like. (One business and just me is the setup
-SlowBooks Pro has always had. "Several people" turns nothing on by itself: it
-points to this guide.) An install that already has a company is not offered a
-firm profile in this release.
+SlowBooks Pro has always had. "Several people" turns nothing on by itself:
+when setup is done, SlowBooks Pro shows **Serve this office from this
+computer**, which says what will happen and asks first; where this computer
+cannot do that, it says why and points to this guide. With no company yet,
+the company list on the computer offers the same.) An install that already
+has companies gets a firm profile from Settings: see **An install that
+already has companies**, below.
 
 **Signing in.** The sign-in screen asks for a username and a password and
 nothing else. Before that, the server names no company, no username, no logo
@@ -624,8 +628,16 @@ that does not exist.
   password".
 - A sign-in that sits at the company list ends after the same idle time as
   any other sign-in.
-- **Forgot your password?** A firm administrator resets it (below). There is
-  no reset at the computer for a firm sign-in.
+- **Forgot your password?** A firm administrator resets it (below). A firm
+  administrator who has forgotten their own sets a new one in the SlowBooks
+  Pro window on the computer that holds the books: **Forgot your password?**,
+  then **Set a new firm administrator password**. It is offered in that
+  window only, never in a browser or on a server that serves the office, and
+  asks for the recovery key first when the open company file is encrypted
+  under one. Their other sign-ins end, and the firm's log records it.
+- A firm administrator reaches **Firm Staff** and the firm's companies from
+  the list of companies too, with no company open: **Firm staff and
+  companies**.
 
 **Firm Staff** (Settings → Users and security → Firm Staff, for a firm
 administrator) lists the firm's people, adds one, changes a role, turns a
@@ -641,9 +653,27 @@ sign-in off or on, and resets a password.
   administrator can change the role there, or deactivate the person in that
   company alone, under Settings → Users and security → Users. Rows that come
   from the firm read "firm sign-in"; their password is not set there.
-- A person added to the firm later is in every company made after that. To
-  put them in a company that already exists, open it and choose them under
-  Users, **Firm staff not in this company**, then **Add to This Company**.
+- **A new person is added to every company the firm has**, with the role
+  chosen for them, unless **Add to every existing company** is cleared. They
+  are in every company made after that either way.
+- **Companies…** beside a person lists every company with their role in it,
+  changes one, and has **Add to Every Company** (with one role for all, or
+  the role they have in the firm) and **Remove from Every Company**. Each
+  company answers for itself: done, already so, or skipped with the reason
+  (the company file is missing, it is encrypted and locked, it has not been
+  opened in this version yet, one of its own users has that username, or it
+  would be left with no active administrator). Nothing is skipped silently,
+  and running it again is safe: a company already as asked says so. A
+  person already in a company keeps the role that company gave them.
+  Removing turns the person's row off in each company and never deletes it:
+  the audit trail names it. Each company's audit log gets its line, and the
+  firm's log one line for the run with the counts.
+- With a few hundred companies this takes a while (about four seconds for
+  100 on an ordinary PC). It runs on its own and the page shows how far it
+  is; one such run at a time.
+- To put one person in one company from inside it, open it and choose them
+  under Users, **Firm staff not in this company**, then **Add to This
+  Company**.
 - The firm always keeps at least one active firm administrator, and a
   company always keeps at least one active administrator.
 - Each change is a line in the firm's own log (**Firm activity…** on the same
@@ -659,6 +689,67 @@ sign-in address**. A firm administrator makes it under Users (**Make the
 Address**); it looks like `http://<server>:3001/?company=<code>`. Send it to
 the client with their username. **Make a New Address** replaces it, and the
 old one stops working. A company's own user reaches that company only.
+
+**An install that already has companies.** An administrator signed in to a
+company, with that company's own username and password, opens Settings →
+Users and security → **Firm profile** → **Set up a firm profile…**. The
+screen says what changes before it asks, and it is worth reading twice:
+
+- **The sign-in page changes for everyone at once.** It asks for a firm
+  username and password and names no company. The next time anyone else
+  opens SlowBooks Pro they see that page, and their own username and
+  password do not open it.
+- You become the firm's first administrator, with a firm username and
+  password you choose. Your sign-in in each company stays as it is; it is
+  not turned into the firm's.
+- **No company is changed.** Every company gets a sign-in address of its own
+  (`http://<server>:3001/?company=<code>`), and until a company is brought
+  into the firm that address is how its people sign in, with the usernames
+  and passwords they have. The firm's page lists every address, with **Copy**
+  and **Copy every address**: hand them out before you tell people about
+  the change. In the SlowBooks Pro window on the computer itself, which has
+  no address bar, the firm's sign-in has **Not one of the firm's staff?** →
+  **Sign in to this company with its own sign-in**.
+
+**Bringing a company in** is done on the firm's page (**Firm staff and
+companies** on the list of companies, or Settings → Firm profile →
+**Companies and the firm…**), and only on the word of one of that company's
+own administrators: type that company's administrator username and password
+and choose **Check**. It is checked against each company that is not in the
+firm, so one sign-in used in several companies proves them all; a company it
+does not open is left exactly as it is. Nobody gains a company they could not
+already open. Ten checks in a row that prove nothing lock checking for 15
+minutes. Then, for each company proved:
+
+- a backup of the company is made first (it is among the company's backups,
+  named `…-before-firm.db`), and a copy of the firm profile is put beside
+  the backups;
+- the firm's staff get rows in it with their firm roles;
+- **each of its own users stays one of the company's own**, with the
+  password they have, unless you say that user is one of the firm's people.
+  A user matched that way signs in with the firm's username and password
+  from then on and keeps the role they had in the company;
+- the company keeps at least one active administrator throughout, or it is
+  left as it is.
+
+A company nobody has set up yet needs no proof and starts with the firm's
+staff. A company left out keeps working as it always did, at its own
+address, for as long as you like.
+
+**Remove the firm profile** (on the firm's page, for a firm administrator,
+with their password) is the way back. The screen says exactly what it does
+and looks at every company first:
+
+- it is allowed only when every company of the firm has an active
+  administrator of its own, with a password of its own. A company that has
+  none is named, and can be given one in the same step (one username and
+  password, used for each such company). If any company still stops it,
+  **nothing is changed anywhere**;
+- a backup of each company is made first;
+- in each company the firm's people are turned off, not deleted, and the
+  company goes back to its own sign-in page;
+- the firm profile file is moved aside in the data folder as
+  `firm-removed-<date>.json`, not deleted, and you are signed out.
 
 **When a client's books leave the firm.** Before the company file goes to
 the client or to another bookkeeper, add a user in it with the Admin role
@@ -698,7 +789,7 @@ came from, so keep the two together.
 
 **Not yet.** A firm profile needs the desktop app or Windows Server Edition
 for now: a Docker or PostgreSQL server shows the usual first-run setup and
-has none. Signing in with an identity provider (OIDC) is not part of the
+has none, and an install with single sign-on set up is not offered one. Signing in with an identity provider (OIDC) is not part of the
 firm sign-in. In the desktop app, the company picker on the computer itself
 still lists that computer's company files; the firm sign-in decides who
 opens one.

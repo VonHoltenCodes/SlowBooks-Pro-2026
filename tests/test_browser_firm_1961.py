@@ -1113,3 +1113,60 @@ def test_several_people_is_answered_by_serve_this_office_after_setup(browser):
         )
     finally:
         page.close()
+
+
+def test_a_firm_administrator_sets_a_new_password_in_the_apps_window(browser):
+    """Offered only where the launcher can send it; the page never sends
+    the reset itself."""
+    page = _open_raw(browser, 1280, 800)
+    page.add_init_script("""
+        window.calls = [];
+        window.pywebview = { api: {
+            reset_firm_admins: () => Promise.resolve({ success: true, admins: ['morgan', 'pat'] }),
+            reset_firm_admin_password: (who, pw) => {
+                window.calls.push([who, pw]);
+                return Promise.resolve({ success: false, error: 'That is not an active administrator of the firm.' });
+            },
+        } };
+    """)
+    page.route("**/api/auth/status", _json(dict(BEFORE, desktop=True)))
+    page.route("**/api/auth/firm/offer", _json({"offered": False, "supported": True}))
+    sent = []
+    page.on("request", lambda r: sent.append(r.url))
+    page.goto(f"{ORIGIN}/")
+    page.wait_for_selector("#auth-overlay #auth-form")
+    try:
+        page.click("#auth-forgot")
+        page.wait_for_selector("#auth-firm-reset-offer:not([hidden])")
+        page.click("#auth-firm-reset")
+        page.wait_for_selector("#auth-reset-user")
+        assert page.inner_text("#auth-title") == "Set a new firm administrator password"
+        assert page.locator("#auth-reset-user option").all_inner_texts() == [
+            "morgan",
+            "pat",
+        ]
+        word = made_up.password()
+        page.select_option("#auth-reset-user", "pat")
+        page.fill("#auth-new-password", word)
+        page.fill("#auth-new-password-confirm", word + "x")
+        page.click("#auth-submit")
+        assert page.inner_text("#auth-error") == "Passwords do not match."
+        page.fill("#auth-new-password-confirm", word)
+        page.click("#auth-submit")
+        page.wait_for_function(
+            "() => document.getElementById('auth-error').textContent.includes('not an active administrator')"
+        )
+        assert page.evaluate("() => window.calls") == [["pat", word]]
+        assert not any("reset-at-computer" in url for url in sent)
+        page.click("#auth-firm-back")
+        page.wait_for_selector("#auth-username")
+    finally:
+        page.close()
+    # in a browser, with no launcher behind the page: not offered
+    page = _overlay(browser, BEFORE)
+    try:
+        page.click("#auth-forgot")
+        assert "Ask a firm administrator" in page.inner_text("#auth-forgot-panel")
+        assert not page.is_visible("#auth-firm-reset-offer")
+    finally:
+        page.close()
