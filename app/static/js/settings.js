@@ -381,6 +381,46 @@ const SettingsPage = {
         return h;
     },
 
+    // Inventory adjustments post to (#1918): a labelled picker of the
+    // chart's active expense and cost of goods sold accounts, blank for the
+    // rule that was always there (the account numbered 5900 when the chart
+    // has it, else each item's own cost of goods account). A saved id that
+    // is no longer one of them stays selected and named "(unavailable)",
+    // and the line under the picker says adjustments post as if none were
+    // chosen, which is what the server does. String concatenation, like
+    // _payFromAccountsHtml.
+    _adjustmentAccountKinds: ['expense', 'cogs'],
+    _inventoryAdjustmentAccountHtml(s, accounts) {
+        const all = Array.isArray(accounts) ? accounts : [];
+        const offered = all.filter(a => SettingsPage._adjustmentAccountKinds.includes(a.account_type) && a.is_active !== false);
+        const sel = String(s.inventory_adjustment_account_id || '');
+        const usual = all.find(a => String(a.account_number || '') === '5900');
+        const usualWords = usual ? accountWords(usual) : 'each item’s own cost of goods sold account';
+        let h = '<div class="form-grid">';
+        h += '<div class="form-group full-width"><label for="settings-inventory-adjustment-account">Inventory adjustments post to</label>';
+        h += '<select name="inventory_adjustment_account_id" id="settings-inventory-adjustment-account" aria-describedby="settings-inventory-adjustment-account-help" data-admin>';
+        h += '<option value=""' + (sel ? '' : ' selected') + '>None chosen: ' + escapeHtml(usualWords) + '</option>';
+        let matched = false;
+        for (const a of offered) {
+            const isSel = String(a.id) === sel;
+            if (isSel) matched = true;
+            h += '<option value="' + Number(a.id) + '"' + (isSel ? ' selected' : '') + '>' + escapeHtml(accountWords(a)) + '</option>';
+        }
+        let gone = '';
+        if (sel && !matched) {
+            const was = all.find(a => String(a.id) === sel);
+            const words = was ? accountWords(was) : '#' + sel;
+            h += '<option value="' + escapeHtml(sel) + '" selected>(unavailable) ' + escapeHtml(words) + '</option>';
+            const why = !was ? 'is no longer in the chart' : (was.is_active === false ? 'is inactive' : 'is no longer an expense or cost of goods sold account');
+            gone = 'The account chosen (' + words + ') ' + why + ', so the choice no longer stands: inventory adjustments post as if none were chosen, to ' + usualWords + '. Choose another account, or None chosen.';
+        }
+        // its description is in the Inventory note (#977)
+        h += '</select>';
+        if (gone) h += '<div class="form-hint" id="settings-inventory-adjustment-account-gone" style="color:var(--text-warning); margin-top:4px;">' + escapeHtml(gone) + '</div>';
+        h += '</div></div>';
+        return h;
+    },
+
     // Customer deposits and retainers (#1237): a labelled box per active
     // liability account canHoldCustomerDeposits takes (no bank or credit
     // card account, no control account, no construction account the app
@@ -1465,6 +1505,13 @@ const SettingsPage = {
                                 Hold bills for missing paperwork
                             </label>
                         </div>` : ''}
+                </div>
+
+                <div class="settings-section" data-group="connections" id="settings-inventory" role="group" aria-labelledby="settings-h-inventory">
+                    <div class="settings-h-row"><h3 id="settings-h-inventory">Inventory</h3>${hintList('Inventory', [
+                        { name: 'Inventory adjustments post to', id: 'settings-inventory-adjustment-account-help', text: 'An inventory adjustment (a count correction, shrinkage, spoilage) changes the item’s inventory account, and its other side posts to the account chosen here, wherever the adjustment is made: Adjust Inventory, an item’s own adjustment, or the API. With none chosen it posts as it always has: to the account numbered 5900 (Inventory Adjustments) when the chart has one, else to the item’s own cost of goods sold account. Only active expense and cost of goods sold accounts can be chosen. If the account chosen is later made inactive or deleted, adjustments post as if none were chosen until another is picked. Adjustments already saved are not changed.' },
+                    ])}</div>
+                    ${SettingsPage._inventoryAdjustmentAccountHtml(s, accounts)}
                 </div>
 
                 <div class="settings-section" data-group="connections" data-feature="online_payments"${SettingsPage._featureHidden(s, 'online_payments')} role="group" aria-labelledby="settings-h-online-payments">

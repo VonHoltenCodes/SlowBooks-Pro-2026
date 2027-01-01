@@ -877,6 +877,57 @@ def _guard_pay_from_account(db: Session, cleaned: dict) -> list[str]:
     return []
 
 
+def _guard_inventory_adjustment_account(db: Session, cleaned: dict) -> list[str]:
+    """ "Inventory adjustments post to" (#1918) is "" (the rule that was
+    always there) or an active expense or cost of goods sold account from
+    the chart. Anything else (Accounts Receivable, Accounts Payable,
+    Undeposited Funds, an inventory asset account, an inactive account) is
+    refused with a 422 before any setting is written. Stored as the account
+    id.
+
+    A choice that no longer stands (the account made inactive, deleted or
+    retyped since), sent back unchanged, is left as it was and named in the
+    sentence returned, as a default account made inactive is (#1449): it
+    does not refuse the other settings, and adjustments post as if none
+    were chosen meanwhile."""
+    from app.models.accounts import Account
+    from app.services import inventory_service
+
+    key = inventory_service.ADJUSTMENT_ACCOUNT_KEY
+    label = inventory_service.ADJUSTMENT_ACCOUNT_LABEL
+    if key not in cleaned:
+        return []
+    text = str(cleaned[key] or "").strip()
+    if not text:
+        cleaned[key] = ""
+        return []
+    acct = db.get(Account, int(text)) if text.isdigit() else None
+    problem = inventory_service.adjustment_account_problem(acct)
+    if not problem:
+        cleaned[key] = str(acct.id)
+        return []
+    if text == (get_setting_raw(db, key) or "").strip():
+        del cleaned[key]
+        return [
+            said(
+                label + ": {}, so it was left as it was and adjustments post "
+                "as if no account were chosen. Choose another account, or "
+                "None.",
+                problem,
+            )
+        ]
+    if acct is None:
+        problem = f"no account {text} in the chart"
+    raise HTTPException(
+        status_code=422,
+        detail=said(
+            label + ": {}. Choose an active expense or cost of goods sold "
+            "account. Nothing was saved.",
+            problem,
+        ),
+    )
+
+
 def _clearing_off_warnings(db: Session, cleaned: dict) -> list[str]:
     """Turning a provider's clearing off while its clearing account still
     holds money is allowed, with a warning (#584): payouts stay available
@@ -1093,6 +1144,7 @@ def update_settings(
     _guard_payroll_accounts(db, cleaned)
     account_notes = _guard_deposit_accounts(db, cleaned)
     account_notes += _guard_pay_from_account(db, cleaned)
+    account_notes += _guard_inventory_adjustment_account(db, cleaned)
     _guard_customer_deposit_accounts(db, cleaned)
     _guard_job_cost_items(db, cleaned)
     feature_notes = _guard_features(db, cleaned)

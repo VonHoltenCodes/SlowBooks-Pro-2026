@@ -432,10 +432,11 @@ def adjust_inventory(
 ):
     """Manual inventory adjustment (count correction, shrinkage, spoilage).
 
-    Posts the offsetting entry to #5900 Inventory Adjustments when the chart
-    has it, else to the item's own cost of goods account (the chart's first
-    COGS account when the item names none). Quantity delta can be positive
-    or negative.
+    Posts the offsetting entry to the account chosen under Settings,
+    "Inventory adjustments post to" (#1918); with none chosen, to #5900
+    Inventory Adjustments when the chart has it, else to the item's own cost
+    of goods account (the chart's first COGS account when the item names
+    none). Quantity delta can be positive or negative.
     """
     item = get_or_404(db, Item, item_id)
     if not item.track_inventory:

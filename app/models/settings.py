@@ -450,6 +450,11 @@ DEFAULT_SETTINGS = {
     "ach_immediate_origin": "",
     "ach_company_id": "",
     "ach_company_account": "",
+    # Inventory adjustments post to (#1918): the id of the expense or cost of
+    # goods sold account an adjustment's other side posts to, "" for the rule
+    # that was always there (5900 when the chart has it, else the item's cost
+    # of goods account). inventory_service.adjustment_offset_account_id.
+    "inventory_adjustment_account_id": "",
     # Where a pay run posts (#620): the account id for each piece, "" for the
     # seeded account it always used (services/payroll_accounts.py holds the
     # table). Net pay takes a bank account or a liability such as 2300
