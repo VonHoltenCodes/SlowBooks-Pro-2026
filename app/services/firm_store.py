@@ -1,0 +1,809 @@
+# ============================================================================
+# The firm directory: an install's firm profile and its staff (#1961).
+#
+# A bookkeeping or accounting firm keeps many client companies on one
+# install. Users used to live in each company file alone, so five people on
+# a hundred companies were five hundred entries, and the sign-in screen of a
+# served host listed every client by name before anyone had signed in.
+#
+# With a firm profile the install keeps ONE directory outside every company
+# file: the firm's name and, for each person, the username, display name,
+# role, active flag, password hash and failed sign-in count. It is the
+# authority for who the firm's staff are and for their password. A company
+# file keeps a `users` row per person with auth_source='firm' and no
+# password of its own (app/services/firm_users.py): that row says what the
+# person's role is in that company, and whether they are in it at all.
+#
+# The directory is one JSON file in the install's data folder, written
+# whole through a temporary file and moved into place, readable by the
+# account that runs SlowBooks Pro only (mode 600 where the system has
+# modes; on Windows the data folder's own access list, which the Server
+# Edition install narrows to SYSTEM and Administrators). It holds argon2
+# hashes, as a company file's users table does, never a password.
+#
+# Only an install of SQLite company files has one (the desktop app and the
+# Windows Server Edition). A PostgreSQL server ignores any such file.
+#
+# Nothing here reads a request or a session: app/routes/firm.py does.
+# ============================================================================
+
+import json
+import logging
+import os
+import re
+import secrets
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from app.config import DATABASE_URL
+
+logger = logging.getLogger(__name__)
+
+VERSION = 1
+FILE_NAME = "firm.json"
+PREVIOUS_FILE_NAME = "firm.json.bak"
+AUDIT_FILE_NAME = "firm-audit.log"
+# the copies put beside the company backups: firm-directory-<stamp>.json
+BACKUP_PREFIX = "firm-directory-"
+BACKUP_KEEP = 10
+
+# Ten wrong passwords lock that person's sign-in for fifteen minutes, on
+# top of the per-address limit the sign-in routes already have.
+LOCKOUT_FAILURES = 10
+LOCKOUT_SECONDS = 15 * 60
+
+MIN_PASSWORD_LEN = 8
+_USERNAME_RE = re.compile(r"[a-z0-9][a-z0-9._-]{2,49}")
+# the audit log writes these two for a sign-in with no user row and for the
+# app itself: nobody signs in under them
+RESERVED_USERNAMES = frozenset({"operator", "system"})
+# a direct sign-in code for one company's own users: letters and digits
+_LINK_RE = re.compile(r"[A-Za-z0-9_-]{16,64}")
+
+ROLE_ADMIN = "admin"
+
+
+class FirmError(Exception):
+    """A change the directory refuses. ``str(exc)`` is the sentence to show."""
+
+
+class FirmExists(FirmError):
+    """This install already has a firm profile."""
+
+
+# The time, as the lockout reads it. Tests replace it; nothing sleeps.
+clock = time.time
+
+_lock = threading.RLock()
+_cache: dict = {"stamp": None, "data": None}
+_dummy: dict = {"hash": None}
+
+
+def supported() -> bool:
+    """Whether this install can hold a firm profile: SQLite company files
+    (the desktop app, Server Edition). Never a PostgreSQL server, and never
+    the in-memory database."""
+    return DATABASE_URL.startswith("sqlite:///") and ":memory:" not in DATABASE_URL
+
+
+def _data_dir() -> Path:
+    from app.services import company_service
+
+    return company_service.data_dir()
+
+
+def path() -> Path:
+    return _data_dir() / FILE_NAME
+
+
+def audit_path() -> Path:
+    return _data_dir() / AUDIT_FILE_NAME
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+# ---------------------------------------------------------------------------
+# Reading and writing the file
+# ---------------------------------------------------------------------------
+
+
+def _valid(data) -> bool:
+    return (
+        isinstance(data, dict)
+        and isinstance(data.get("firm_id"), str)
+        and bool(data.get("firm_id"))
+        and isinstance(data.get("people"), dict)
+        and all(isinstance(p, dict) for p in data["people"].values())
+    )
+
+
+def _read_file() -> dict | None:
+    """The directory as it is on disk, or None when there is none. A file
+    that cannot be read or is not a directory is NOT "no firm profile": it
+    raises, so a damaged file never turns the install back into one whose
+    sign-in screen names every company."""
+    target = path()
+    try:
+        text = target.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        raise FirmError(DAMAGED_MESSAGE) from exc
+    if not _valid(data):
+        raise FirmError(DAMAGED_MESSAGE)
+    data.setdefault("name", "")
+    data.setdefault("links", {})
+    if not isinstance(data["links"], dict):
+        data["links"] = {}
+    return data
+
+
+DAMAGED_MESSAGE = (
+    "The firm profile on this computer cannot be read. Put back the last "
+    "copy of it from the backups folder, or ask whoever looks after this "
+    "install."
+)
+
+
+def load() -> dict | None:
+    """The directory, or None when this install has no firm profile. Read
+    again only when the file has changed. The answer is the cache's own
+    object: callers read it and never change it (``_change`` does)."""
+    if not supported():
+        return None
+    target = path()
+    try:
+        stat = target.stat()
+    except FileNotFoundError:
+        with _lock:
+            _cache.update(stamp=None, data=None)
+        return None
+    stamp = (str(target), stat.st_mtime_ns, stat.st_size)
+    with _lock:
+        if _cache["stamp"] == stamp and _cache["data"] is not None:
+            return _cache["data"]
+        data = _read_file()
+        _cache.update(stamp=stamp if data is not None else None, data=data)
+        return data
+
+
+def exists() -> bool:
+    """Whether this install has a firm profile. A directory that is there
+    but cannot be read still counts: the install stays a firm's, and says
+    nothing to a caller who has not signed in."""
+    if not supported():
+        return False
+    try:
+        return load() is not None
+    except FirmError:
+        return True
+
+
+def forget_cache() -> None:
+    """For tests that move the data folder."""
+    with _lock:
+        _cache.update(stamp=None, data=None)
+
+
+def _write_private(target: Path, text: str) -> None:
+    """Write a file only this account can read, whole: made with mode 600
+    from the start in the same folder, flushed to disk, then moved over the
+    old one. A reader sees the old file or the new one, never half of one."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f".{target.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, target)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    if os.name != "nt":
+        os.chmod(target, 0o600)
+
+
+def _dump(data: dict) -> str:
+    return json.dumps(data, indent=2, sort_keys=True) + "\n"
+
+
+def _save(data: dict, keep_previous: bool) -> None:
+    target = path()
+    if keep_previous:
+        try:
+            before = target.read_text(encoding="utf-8")
+        except OSError:
+            before = None
+        if before:
+            try:
+                _write_private(target.with_name(PREVIOUS_FILE_NAME), before)
+            except OSError:
+                # the change itself still goes through
+                logger.warning("could not keep the previous firm directory")
+    _write_private(target, _dump(data))
+    _cache.update(stamp=None, data=None)
+
+
+def _change(work, keep_previous: bool = True):
+    """Read the directory from disk, let ``work(data)`` change it, write it.
+    One change at a time in this process; the file is read again first, so
+    a change another process made is not written over. Returns what
+    ``work`` returned."""
+    with _lock:
+        data = _read_file()
+        if data is None:
+            raise FirmError(NO_FIRM_MESSAGE)
+        out = work(data)
+        _save(data, keep_previous)
+        return out
+
+
+NO_FIRM_MESSAGE = "This install has no firm profile."
+
+
+# ---------------------------------------------------------------------------
+# People
+# ---------------------------------------------------------------------------
+
+
+def clean_username(username) -> str:
+    return (username or "").strip().lower() if isinstance(username, str) else ""
+
+
+def username_problem(username: str) -> str | None:
+    if not _USERNAME_RE.fullmatch(username):
+        return "Username must be 3-50 characters: letters, digits, . _ -"
+    if username in RESERVED_USERNAMES:
+        return "That username is kept for SlowBooks Pro itself. Choose another."
+    return None
+
+
+def _role_problem(role) -> str | None:
+    from app.models.users import VALID_ROLES
+
+    return None if role in VALID_ROLES else "Invalid role"
+
+
+def _password_problem(password) -> str | None:
+    if not isinstance(password, str) or len(password) < MIN_PASSWORD_LEN:
+        return f"Password must be at least {MIN_PASSWORD_LEN} characters"
+    return None
+
+
+def _new_person(display_name: str, role: str, password: str, must_change: bool) -> dict:
+    from app.services.auth import hash_password
+
+    return {
+        "display_name": display_name,
+        "role": role,
+        "is_active": True,
+        "password_hash": hash_password(password),
+        "must_change_password": bool(must_change),
+        "failed_attempts": 0,
+        "locked_until": None,
+        "session_version": 0,
+        "created_at": _now_iso(),
+        "last_login_at": None,
+    }
+
+
+def create(name: str, username: str, display_name: str, password: str) -> dict:
+    """Make this install's firm profile: its name and the first person, who
+    is the firm's administrator. Refused when there is one already (the
+    file is made exclusively, so of two at once only one is made)."""
+    if not supported():
+        raise FirmError(NOT_SUPPORTED_MESSAGE)
+    name = (name or "").strip()
+    if not name:
+        raise FirmError("Enter the firm's name.")
+    if len(name) > 200:
+        raise FirmError("The firm's name must be 200 characters or fewer.")
+    username = clean_username(username)
+    problem = username_problem(username) or _password_problem(password)
+    if problem:
+        raise FirmError(problem)
+    display_name = (display_name or "").strip()[:200] or username.title()
+    data = {
+        "version": VERSION,
+        "firm_id": secrets.token_hex(16),
+        "name": name,
+        "created_at": _now_iso(),
+        "people": {username: _new_person(display_name, ROLE_ADMIN, password, False)},
+        "links": {},
+    }
+    target = path()
+    with _lock:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            # the claim: made exclusively, empty, then filled by a whole write
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            raise FirmExists("This install already has a firm profile.") from None
+        os.close(fd)
+        try:
+            _write_private(target, _dump(data))
+        except BaseException:
+            try:
+                os.unlink(target)
+            except OSError:
+                pass
+            raise
+        _cache.update(stamp=None, data=None)
+    audit(username, "firm created", username, {"firm": name, "role": ROLE_ADMIN})
+    return public_person(username, data["people"][username])
+
+
+NOT_SUPPORTED_MESSAGE = (
+    "A firm profile needs the desktop app or the Windows Server Edition for now."
+)
+
+
+def firm_id() -> str | None:
+    data = load()
+    return data["firm_id"] if data else None
+
+
+def firm_name() -> str:
+    data = load()
+    return (data.get("name") or "") if data else ""
+
+
+def person(username: str) -> dict | None:
+    """The person's own record (hash included: for this module's callers in
+    the sign-in path only), or None."""
+    data = load()
+    if not data:
+        return None
+    found = data["people"].get(clean_username(username))
+    return found if isinstance(found, dict) else None
+
+
+def locked(record: dict, now: float | None = None) -> bool:
+    until = record.get("locked_until")
+    if not isinstance(until, (int, float)):
+        return False
+    return (clock() if now is None else now) < until
+
+
+def public_person(username: str, record: dict) -> dict:
+    """What a page is shown of a person: never the hash."""
+    until = record.get("locked_until")
+    return {
+        "username": username,
+        "display_name": record.get("display_name") or "",
+        "role": record.get("role") or "",
+        "is_active": bool(record.get("is_active")),
+        "must_change_password": bool(record.get("must_change_password")),
+        "locked": locked(record),
+        "locked_until": (
+            datetime.fromtimestamp(until, timezone.utc).isoformat(timespec="seconds")
+            if locked(record)
+            else None
+        ),
+        "created_at": record.get("created_at"),
+        "last_login_at": record.get("last_login_at"),
+    }
+
+
+def people() -> list[dict]:
+    data = load()
+    if not data:
+        return []
+    return [public_person(u, r) for u, r in sorted(data["people"].items())]
+
+
+def active_people() -> list[tuple[str, dict]]:
+    """(username, record) of everyone whose sign-in is on, by username."""
+    data = load()
+    if not data:
+        return []
+    return [(u, r) for u, r in sorted(data["people"].items()) if r.get("is_active")]
+
+
+def _active_admins(data: dict, besides: str | None = None) -> int:
+    return sum(
+        1
+        for u, r in data["people"].items()
+        if u != besides and r.get("is_active") and r.get("role") == ROLE_ADMIN
+    )
+
+
+def is_admin(username: str) -> bool:
+    record = person(username)
+    return bool(record and record.get("is_active") and record.get("role") == ROLE_ADMIN)
+
+
+LAST_ADMIN_MESSAGE = "The firm must keep one active administrator."
+
+
+def add_person(actor: str, username: str, display_name: str, role: str) -> dict:
+    """Add a person to the firm with a one-time password, returned once as
+    ``password``: they replace it at their first sign-in."""
+    from app.services.auth import one_time_password
+
+    username = clean_username(username)
+    problem = username_problem(username) or _role_problem(role)
+    if problem:
+        raise FirmError(problem)
+    display_name = (display_name or "").strip()[:200] or username.title()
+    one_time = one_time_password()
+
+    def work(data):
+        if username in data["people"]:
+            raise FirmError("Username already exists")
+        data["people"][username] = _new_person(display_name, role, one_time, True)
+        return public_person(username, data["people"][username])
+
+    out = _change(work)
+    audit(actor, "person added", username, {"role": role})
+    out["password"] = one_time  # shown once; never stored or logged
+    return out
+
+
+def update_person(
+    actor: str,
+    username: str,
+    *,
+    display_name: str | None = None,
+    role: str | None = None,
+    is_active: bool | None = None,
+) -> dict:
+    """Change a person's name, role or whether their sign-in is on. A role
+    change and turning a sign-in off end that person's open sessions in
+    every company at their next request."""
+    username = clean_username(username)
+    if role is not None and _role_problem(role):
+        raise FirmError("Invalid role")
+    changed: dict = {}
+
+    def work(data):
+        record = data["people"].get(username)
+        if record is None:
+            raise FirmError(NO_PERSON_MESSAGE)
+        was_admin = record.get("is_active") and record.get("role") == ROLE_ADMIN
+        stays_admin = (
+            record.get("is_active") if is_active is None else is_active
+        ) and ((record.get("role") if role is None else role) == ROLE_ADMIN)
+        if was_admin and not stays_admin and not _active_admins(data, username):
+            raise FirmError(LAST_ADMIN_MESSAGE)
+        ends = False
+        if display_name is not None:
+            new = display_name.strip()[:200] or username.title()
+            if new != record.get("display_name"):
+                changed["display_name"] = new
+                record["display_name"] = new
+        if role is not None and role != record.get("role"):
+            changed["role"] = role
+            record["role"] = role
+            ends = True
+        if is_active is not None and bool(is_active) != bool(record.get("is_active")):
+            changed["is_active"] = bool(is_active)
+            record["is_active"] = bool(is_active)
+            ends = True
+            if is_active:
+                # turned back on: the old lock and count do not carry over
+                record["failed_attempts"] = 0
+                record["locked_until"] = None
+        if ends:
+            record["session_version"] = int(record.get("session_version") or 0) + 1
+        return public_person(username, record)
+
+    out = _change(work)
+    if changed:
+        audit(actor, "person changed", username, changed)
+    return out
+
+
+NO_PERSON_MESSAGE = "That person is not in the firm profile."
+
+
+def reset_password(actor: str, username: str) -> dict:
+    """A one-time password for a person, returned once as ``password``.
+    Their open sessions end, and a lock on their sign-in is lifted."""
+    from app.services.auth import hash_password, one_time_password
+
+    username = clean_username(username)
+    one_time = one_time_password()
+    hashed = hash_password(one_time)
+
+    def work(data):
+        record = data["people"].get(username)
+        if record is None:
+            raise FirmError(NO_PERSON_MESSAGE)
+        record["password_hash"] = hashed
+        record["must_change_password"] = True
+        record["failed_attempts"] = 0
+        record["locked_until"] = None
+        record["session_version"] = int(record.get("session_version") or 0) + 1
+        return public_person(username, record)
+
+    out = _change(work)
+    audit(actor, "password reset", username, {})
+    out["password"] = one_time  # shown once; never stored or logged
+    return out
+
+
+def set_own_password(username: str, new_password: str) -> int:
+    """The person's own new password. Their other sessions end; the answer
+    is the session version the session that made the change keeps."""
+    from app.services.auth import hash_password
+
+    username = clean_username(username)
+    problem = _password_problem(new_password)
+    if problem:
+        raise FirmError(problem)
+    hashed = hash_password(new_password)
+
+    def work(data):
+        record = data["people"].get(username)
+        if record is None or not record.get("is_active"):
+            raise FirmError(NO_PERSON_MESSAGE)
+        record["password_hash"] = hashed
+        record["must_change_password"] = False
+        record["session_version"] = int(record.get("session_version") or 0) + 1
+        return record["session_version"]
+
+    version = _change(work)
+    audit(username, "password changed", username, {})
+    return version
+
+
+# ---------------------------------------------------------------------------
+# The sign-in check
+# ---------------------------------------------------------------------------
+
+
+def _dummy_hash() -> str:
+    """A hash nobody's password matches, made once with the app's own
+    hasher, so a sign-in for a username that is not there, is turned off or
+    is locked costs the same one argon2 check as a wrong password."""
+    with _lock:
+        if _dummy["hash"] is None:
+            from app.services.auth import hash_password
+
+            _dummy["hash"] = hash_password(secrets.token_urlsafe(32))
+        return _dummy["hash"]
+
+
+def check_sign_in(username: str, password: str, now: float | None = None):
+    """(username, record) when the password is this active, unlocked
+    person's; else None. One argon2 check whatever the outcome, and one
+    write of the directory whatever the outcome, so an unknown username, a
+    sign-in turned off, a locked one and a wrong password cannot be told
+    apart by the answer or by how long it took.
+
+    A wrong password is counted; the tenth locks the person for fifteen
+    minutes. While locked nothing is counted and nothing signs in, the
+    right password included. A sign-in clears the count."""
+    from app.services.auth import verify_password
+
+    # made before anything is looked up: the first call after a start pays
+    # for it whoever is asked for
+    dummy = _dummy_hash()
+    username = clean_username(username)
+    at = clock() if now is None else now
+    outcome: dict = {}
+
+    def work(data):
+        record = data["people"].get(username)
+        usable = (
+            isinstance(record, dict)
+            and bool(record.get("is_active"))
+            and not locked(record, at)
+        )
+        stored = record.get("password_hash") if usable else None
+        matched = verify_password(password, stored or dummy) and usable
+        if not usable:
+            return
+        until = record.get("locked_until")
+        if isinstance(until, (int, float)) and at >= until:
+            record["locked_until"] = None  # a lock that has run out
+        if matched:
+            record["failed_attempts"] = 0
+            record["last_login_at"] = _now_iso()
+            outcome["record"] = dict(record)
+            return
+        record["failed_attempts"] = int(record.get("failed_attempts") or 0) + 1
+        if record["failed_attempts"] >= LOCKOUT_FAILURES:
+            record["failed_attempts"] = 0
+            record["locked_until"] = at + LOCKOUT_SECONDS
+            outcome["locked"] = True
+
+    try:
+        _change(work, keep_previous=False)
+    except FirmError:
+        # no directory, or one that cannot be read: the same check, and the
+        # same refusal
+        verify_password(password, dummy)
+        return None
+    if outcome.get("locked"):
+        audit("system", "sign-in locked", username, {"minutes": LOCKOUT_SECONDS // 60})
+    if "record" not in outcome:
+        return None
+    return username, outcome["record"]
+
+
+def session_current(username: str, version) -> bool:
+    """Whether a session made for this person at this session version is
+    still good: they are in the directory, their sign-in is on, and nothing
+    that ends sessions (turned off, role changed, password set) has
+    happened since."""
+    try:
+        record = person(username)
+    except FirmError:
+        return False
+    if record is None or not record.get("is_active"):
+        return False
+    return int(record.get("session_version") or 0) == version
+
+
+# ---------------------------------------------------------------------------
+# Direct sign-in codes: one company's own (local) users
+# ---------------------------------------------------------------------------
+
+
+def link_for(filename: str) -> str | None:
+    data = load()
+    if not data:
+        return None
+    for code, target in data.get("links", {}).items():
+        if target == filename:
+            return code
+    return None
+
+
+def company_for_link(code) -> str | None:
+    """The company file a direct sign-in code names, or None."""
+    if not isinstance(code, str) or not _LINK_RE.fullmatch(code):
+        return None
+    try:
+        data = load()
+    except FirmError:
+        return None
+    if not data:
+        return None
+    found = None
+    for known, target in data.get("links", {}).items():
+        # every code is compared, each in constant time
+        if secrets.compare_digest(known.encode(), code.encode()):
+            found = target
+    return found if isinstance(found, str) else None
+
+
+def make_link(actor: str, filename: str) -> str:
+    """A new direct sign-in code for a company, replacing any it had."""
+    code = secrets.token_urlsafe(18)
+
+    def work(data):
+        links = {c: f for c, f in data.get("links", {}).items() if f != filename}
+        links[code] = filename
+        data["links"] = links
+
+    _change(work)
+    audit(actor, "direct sign-in link made", filename, {})
+    return code
+
+
+def remove_link(actor: str, filename: str) -> bool:
+    def work(data):
+        links = data.get("links", {})
+        kept = {c: f for c, f in links.items() if f != filename}
+        data["links"] = kept
+        return len(kept) != len(links)
+
+    removed = _change(work)
+    if removed:
+        audit(actor, "direct sign-in link removed", filename, {})
+    return removed
+
+
+# ---------------------------------------------------------------------------
+# The firm's own log
+#
+# A change to the firm profile is nobody's company's: it is written here,
+# one JSON line each, beside the directory and as private as it is. A
+# change to a person's row inside a company (their role there, taken out of
+# it) is in that company's own audit log, as every users change is.
+# Never a password, a hash or a session value.
+# ---------------------------------------------------------------------------
+
+_AUDIT_NEVER = ("password", "hash", "session", "secret", "token", "code")
+
+
+def audit(actor: str, action: str, subject: str, details: dict | None = None) -> None:
+    """Append one line. Never fatal: the change it records has been made."""
+    clean = {
+        k: v
+        for k, v in (details or {}).items()
+        if not any(word in str(k).lower() for word in _AUDIT_NEVER)
+    }
+    line = json.dumps(
+        {
+            "at": _now_iso(),
+            "actor": actor or "system",
+            "action": action,
+            "subject": subject,
+            "details": clean,
+        },
+        sort_keys=True,
+    )
+    target = audit_path()
+    try:
+        with _lock:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8", newline="\n") as fh:
+                fh.write(line + "\n")
+            if os.name != "nt":
+                os.chmod(target, 0o600)
+    except OSError:
+        logger.warning("could not write the firm's log")
+
+
+def audit_lines(limit: int = 200) -> list[dict]:
+    """The newest lines of the firm's log, newest first."""
+    try:
+        rows = audit_path().read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    out = []
+    for row in reversed(rows[-limit:] if limit else rows):
+        try:
+            entry = json.loads(row)
+        except ValueError:
+            continue
+        if isinstance(entry, dict):
+            out.append(entry)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# A copy beside the backups
+# ---------------------------------------------------------------------------
+
+
+def copy_to_backups(folder: Path | None = None) -> Path | None:
+    """Put a dated copy of the directory in the backups folder, as private
+    as the backups are, when it differs from the newest copy there; the
+    newest ten are kept. Called when a company backup is made, so whatever
+    carries the backups off this computer carries the firm profile too.
+    Never fatal. Returns the copy made, or None."""
+    if not supported():
+        return None
+    try:
+        text = path().read_text(encoding="utf-8")
+    except OSError:
+        return None
+    try:
+        if folder is None:
+            from app.services import storage
+
+            folder = storage.backups_root()
+        folder.mkdir(parents=True, exist_ok=True)
+        copies = sorted(folder.glob(BACKUP_PREFIX + "*.json"))
+        if copies:
+            try:
+                if copies[-1].read_text(encoding="utf-8") == text:
+                    return None
+            except OSError:
+                pass
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
+        made = folder / f"{BACKUP_PREFIX}{stamp}.json"
+        _write_private(made, text)
+        for old in sorted(folder.glob(BACKUP_PREFIX + "*.json"))[:-BACKUP_KEEP]:
+            old.unlink(missing_ok=True)
+        return made
+    except OSError:
+        logger.warning("could not copy the firm directory beside the backups")
+        return None
