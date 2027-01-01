@@ -101,7 +101,7 @@ EVERY = 15 * 60
 NO_EMAIL = "no email address on the employee's record"
 PAUSED_MESSAGE = (
     "Pay stub emails are paused, so none were sent. Resume them under "
-    "Settings, Pay Stub Emails, then try again."
+    "Settings, Payroll and checks, Pay Stub Emails, then try again."
 )
 PAUSED_DURING = (
     "Pay stub emails were paused during the send, so the rest were not sent."
@@ -115,7 +115,7 @@ NOT_PROCESSED = (
 )
 TEMPLATE_BROKEN = (
     "The pay stub email template could not be used. Check its variables "
-    "under Settings, Email Templates (pay_stub_email)."
+    "under Settings, Email, Email Templates (pay_stub_email)."
 )
 PREPARE_FAILED = "The pay stub could not be prepared (the server log has the reason)."
 

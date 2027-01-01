@@ -425,7 +425,7 @@ their own. The file is locked with AES-256.
 
 **The email** says that a pay stub is attached and how the password is
 formed, in general words, never the password. Its words are the
-`pay_stub_email` template under Settings → Email Templates. That template
+`pay_stub_email` template under Settings → Email → Email Templates. That template
 is given the employee's name, the pay date, the pay period, the sentence
 about the password (`{{ password_hint }}`) and the company's name; it is
 given no amount, rate, Social Security digit or password, so no edit can
@@ -443,7 +443,7 @@ went) and each email is in the emails log. Neither holds a password or a
 digit of a Social Security number.
 
 **Schedule.** Instead of sending now, pick a day. The day offered is the
-day before the pay date; *Settings → Pay Stub Emails* changes how many days
+day before the pay date; *Settings → Payroll and checks → Pay Stub Emails* changes how many days
 before (0 to 14), and the day can be changed for each run. SlowBooks Pro
 sends on that day while it is running. The desktop app sends nothing while
 it is closed: if it is closed on the day, the stubs go when it is next
@@ -451,7 +451,7 @@ opened and someone has signed in, up to seven days late; after that the
 run says the scheduled send did not run, and Send now still works. A
 Server Edition or Docker install that is always running sends on the day.
 
-**Pause.** *Settings → Pay Stub Emails* can pause them: Send now says so,
+**Pause.** *Settings → Payroll and checks → Pay Stub Emails* can pause them: Send now says so,
 and a scheduled send waits until they are resumed.
 
 An accountant's copy of the company file carries no employee's pay stub

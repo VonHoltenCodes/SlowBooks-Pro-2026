@@ -70,7 +70,7 @@ const StubEmails = {
             : sched.status === 'done' ? `The scheduled send ran: ${sched.note || ''}`
             : `The scheduled send for ${formatDate(sched.send_on)} did not run. ${sched.note || ''}`;
         const blocked = view.paused
-            ? 'Pay stub emails are paused under Settings → Pay Stub Emails. Nothing is sent until they are resumed.'
+            ? 'Pay stub emails are paused under Settings → Payroll and checks → Pay Stub Emails. Nothing is sent until they are resumed.'
             : !view.email_set_up ? 'Outgoing email is not set up yet. Set it up under Settings → Email, then come back.'
             : !view.processed ? 'Only a processed pay run can be emailed.' : '';
         const can = !blocked;
@@ -91,7 +91,7 @@ const StubEmails = {
                         <button type="button" class="btn btn-secondary" ${can ? '' : 'disabled'} onclick="StubEmails.schedule()">${waiting ? 'Change the day' : 'Schedule'}</button>
                         ${waiting ? '<button type="button" class="btn btn-secondary" onclick="StubEmails.cancelSchedule()">Cancel the scheduled send</button>' : ''}
                     </div>
-                    <small id="stub-email-day-hint" style="color:var(--gray-400);">${escapeHtml(schedNote ? schedNote + ' ' : '')}The day offered is ${view.days_before === 0 ? 'the pay date' : view.days_before === 1 ? 'the day before the pay date' : `${view.days_before} days before the pay date`} (Settings → Pay Stub Emails). SlowBooks Pro sends on that day while it is open; if it is closed that day, it sends when it is next opened.</small></div>
+                    <small id="stub-email-day-hint" style="color:var(--gray-400);">${escapeHtml(schedNote ? schedNote + ' ' : '')}The day offered is ${view.days_before === 0 ? 'the pay date' : view.days_before === 1 ? 'the day before the pay date' : `${view.days_before} days before the pay date`} (Settings → Payroll and checks → Pay Stub Emails). SlowBooks Pro sends on that day while it is open; if it is closed that day, it sends when it is next opened.</small></div>
             </div>
             <div class="form-actions">
                 <button type="button" class="btn btn-primary" id="stub-email-send" ${can && toSend ? '' : 'disabled'} onclick="StubEmails.send()">Send now${toSend ? ` (${toSend})` : ''}</button>
@@ -162,7 +162,7 @@ const StubEmails = {
         let seen;
         try { seen = await API.get('/payroll/stub-emails'); } catch (err) { return ''; }
         const lines = [];
-        if (seen.paused) lines.push('Pay stub emails are paused (Settings → Pay Stub Emails).');
+        if (seen.paused) lines.push('Pay stub emails are paused (Settings → Payroll and checks → Pay Stub Emails).');
         for (const s of seen.scheduled || []) {
             const open = `<a href="#" onclick="StubEmails.open(${Number(s.pay_run_id)});return false;">Open</a>`;
             if (s.status === 'missed') lines.push(`A scheduled pay stub email for ${escapeHtml(formatDate(s.send_on))} did not run. ${escapeHtml(s.note || '')} ${open}`);

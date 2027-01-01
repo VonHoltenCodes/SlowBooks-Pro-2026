@@ -101,7 +101,7 @@ test('nothing to send, paused or email not set up: Send now is off and the dialo
     assert.ok(off(S._html(view({ items: [item({ will_send: false, already_sent: true, status: 'sent' })] }), null)));
     const paused = S._html(view({ paused: true }), null);
     assert.ok(off(paused));
-    assert.match(paused, /Pay stub emails are paused under Settings → Pay Stub Emails/);
+    assert.match(paused, /Pay stub emails are paused under Settings → Payroll and checks → Pay Stub Emails/);
     const noMail = S._html(view({ email_set_up: false }), null);
     assert.ok(off(noMail));
     assert.match(noMail, /Outgoing email is not set up yet/);

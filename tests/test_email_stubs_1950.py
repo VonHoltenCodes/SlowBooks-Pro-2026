@@ -21,10 +21,8 @@ import io
 import json
 import logging
 import secrets
-import shutil
 import smtplib
 import ssl
-import subprocess
 from datetime import date, timedelta
 from email import message_from_string
 from email.header import decode_header, make_header
@@ -1420,17 +1418,8 @@ def test_the_lock_uses_the_cryptography_package_the_app_already_requires():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_the_dialog_and_the_employee_field_in_node():
-    out = subprocess.run(
-        ["node", "--test", str(ROOT / "tests" / "js" / "stub_emails_1950.test.cjs")],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=60,
-    )
-    assert out.returncode == 0, out.stdout + out.stderr
+# (the dialog's own logic is tests/js/stub_emails_1950.test.cjs, which
+# tests/test_js_node_suites.py runs)
 
 
 def test_the_window_has_the_button_the_settings_and_the_script():
