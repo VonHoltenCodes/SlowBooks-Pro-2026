@@ -1045,6 +1045,8 @@ const InvoicesPage = {
         // opened from a job (Bill job costs, #1206): the job is chosen
         if (!id && opts && opts.jobId) inv.job_id = opts.jobId;
         if (id) inv = await API.get(`/invoices/${id}`);
+        // the version the form was opened with: a save after someone else changed it is refused (#1949)
+        InvoicesPage._openedVersion = (inv && inv.version) || null;
         if (id) await ItemQuickAdd.hold(items, inv.lines);  // an item made inactive since stays on its line
         // Bill job costs (#1206): what the Job costs to bill panel starts with
         InvoicesPage._jobCosts = [];
@@ -1777,10 +1779,10 @@ const InvoicesPage = {
                 await API.put('/invoices/' + id, {
                     notes: form.notes.value || null,
                     no_online_payment: form.no_online_payment ? form.no_online_payment.checked : false,
-                });
+                }, { version: InvoicesPage._openedVersion });
                 toastPosted(InvoicesPage.savedToast(true, form));
                 App.refresh();
-            } catch (err) { toast(err.message, 'error'); }
+            } catch (err) { if (err.alreadySaid) return; toast(err.message, 'error'); }
             return;
         }
         const lines = [];
@@ -1850,7 +1852,7 @@ const InvoicesPage = {
                 const body = { ...data, ...flags };
                 // a new invoice carries the files attached before its first save (#881)
                 if (!id) body.pending_attachments = PendingFiles.ids();
-                return id ? API.put(`/invoices/${id}`, body) : API.post('/invoices', body);
+                return id ? API.put(`/invoices/${id}`, body, { version: InvoicesPage._openedVersion }) : API.post('/invoices', body);
             }, { ...zero, ...(InvoicesPage._overLimitOk ? { allow_over_credit_limit: true } : {}) });
             if (!saved) return; // $0.00 and the user said no: the form stays open
             if (!id) PendingFiles.saved();
@@ -1866,7 +1868,7 @@ const InvoicesPage = {
                 });
             }
             else App.refresh();
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { if (err.alreadySaid) return; toast(err.message, 'error'); }
     },
 
     // The customer's credit limit, as a warning the user can pass: an invoice

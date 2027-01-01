@@ -573,6 +573,10 @@ class InvoiceResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
 
+    # What an edit sends back in If-Match so a save against a record someone
+    # else changed is refused (#1949).
+    version: Optional[str] = None
+
     model_config = {"from_attributes": True}
 
     @field_serializer("payment_token")

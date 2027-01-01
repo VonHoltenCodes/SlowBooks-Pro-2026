@@ -312,6 +312,10 @@ class CustomerResponse(BaseModel):
     # contact first
     contacts: list[ContactResponse] = []
 
+    # What an edit sends back in If-Match so a save against a record someone
+    # else changed is refused (#1949).
+    version: Optional[str] = None
+
     model_config = {"from_attributes": True}
 
 
@@ -462,5 +466,9 @@ class VendorResponse(BaseModel):
     # the people at the vendor (#1231), inactive ones too, the primary
     # contact first
     contacts: list[ContactResponse] = []
+
+    # What an edit sends back in If-Match so a save against a record someone
+    # else changed is refused (#1949).
+    version: Optional[str] = None
 
     model_config = {"from_attributes": True}

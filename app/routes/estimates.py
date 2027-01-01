@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from app.services.record_version import SaveGuard
 from pydantic import Field
 from sqlalchemy.exc import IntegrityError
 from fastapi.responses import JSONResponse, Response
@@ -653,12 +654,16 @@ def create_estimate(data: EstimateCreate, db: Session = Depends(get_db)):
 
 @router.put("/{estimate_id}", response_model=EstimateResponse)
 def update_estimate(
-    estimate_id: int, data: EstimateUpdate, db: Session = Depends(get_db)
+    estimate_id: int,
+    data: EstimateUpdate,
+    db: Session = Depends(get_db),
+    guard: SaveGuard = Depends(),
 ):
     estimate = db.query(Estimate).filter(Estimate.id == estimate_id).first()
     if not estimate:
         raise HTTPException(status_code=404, detail="Estimate not found")
     _refuse_void(estimate, "edited")
+    guard.check(db, estimate)
     if data.status == EstimateStatus.VOID:
         raise HTTPException(
             status_code=409,
