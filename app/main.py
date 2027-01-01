@@ -208,6 +208,12 @@ from app.services.settings_service import (
     ENCRYPTED_SETTINGS_KEYS as _ENCRYPTED_SETTINGS_KEYS,
 )
 from app.services import access_log as _access_log  # noqa: F401  (its filter)
+from app.models.users import is_known_role
+from app.routes._roles import (
+    UNKNOWN_ROLE_HEADER,
+    UNKNOWN_ROLE_REFUSAL,
+    UNKNOWN_ROLE_TOKEN_REFUSAL,
+)
 from app.services.api_token_service import ADMIN_TOKEN_REFUSAL
 from app.services.api_token_service import from_the_link_itself as _from_the_link
 from app.services.api_token_service import is_link_label as _is_link_label
@@ -1416,6 +1422,10 @@ def _is_hr_sensitive(path: str) -> bool:
 
 
 def _role_allows(role: str, method: str, path: str) -> bool:
+    # A role this version does not define is allowed nothing (#1935): it
+    # used to fall through to the bookkeeper's rules at the end.
+    if not is_known_role(role):
+        return False
     if role == "admin":
         return True
     # Making a print page's one-time address (#823) is a read whatever the
@@ -1541,6 +1551,8 @@ def _role_refusal(role: str, method: str = "POST", path: str = "") -> str:
     employee routes are an administrator's even to read); the others keep
     the one the pages pin. A read that is a step in sending (the pay link,
     #822) says whose it is, to either role."""
+    if not is_known_role(role):
+        return UNKNOWN_ROLE_REFUSAL
     if method in _READ_METHODS and _SENDING_READ_RE.match(path):
         return PAY_LINK_REFUSAL
     if role == "accountant":
@@ -1849,6 +1861,24 @@ async def _require_session(request: Request, call_next):
             or (allow_payroll and _is_token_payroll_route(request.method, path))
             or (allow_imports and _under(path, "/api/migration"))
             or (allow_tax_forms and _is_token_tax_form_route(request.method, path))
+        )
+
+    # A role this version does not define (#1935: a file edited by hand, or
+    # one a newer version wrote) is refused here, before a token's
+    # permissions or a person's own preferences are asked: those ride on a
+    # role, and this one is not known. Sign-in status and Sign out are under
+    # /api/auth/, which never reaches this gate, so the page can say why.
+    if not is_known_role(role):
+        return JSONResponse(
+            status_code=403,
+            content={
+                "detail": (
+                    UNKNOWN_ROLE_REFUSAL
+                    if token_principal is None
+                    else UNKNOWN_ROLE_TOKEN_REFUSAL
+                )
+            },
+            headers={UNKNOWN_ROLE_HEADER: "1"},
         )
 
     # A signed-in person's own preferences (#480: Enter moves between

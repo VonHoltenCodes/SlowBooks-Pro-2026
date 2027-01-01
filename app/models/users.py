@@ -29,6 +29,13 @@ ROLE_ACCOUNTANT = "accountant"
 VALID_ROLES = (ROLE_ADMIN, ROLE_BOOKKEEPER, ROLE_ACCOUNTANT, ROLE_READONLY)
 
 
+def is_known_role(role) -> bool:
+    """Whether ``role`` is one this version defines. A value it does not
+    know (a file edited by hand, or one a newer version wrote) is refused
+    everything: no role's access is guessed for it (#1935)."""
+    return isinstance(role, str) and role in VALID_ROLES
+
+
 class User(Base):
     __tablename__ = "users"
 

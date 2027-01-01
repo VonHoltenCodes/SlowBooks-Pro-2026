@@ -644,13 +644,23 @@ def _auth_status(request: Request, db: Session) -> dict:
     elif not authenticated:
         # "Forgot your password?" (#719): what to do for this company
         out["forgot"] = _forgot_password(request, db)
+    role = request.session.get("role") or "admin"
     if authenticated and request.session.get("username"):
         out["user"] = {
             "username": request.session.get("username"),
             "display_name": request.session.get("display_name") or "",
-            "role": request.session.get("role") or "admin",
+            "role": role,
             "must_change_password": bool(request.session.get("must_change_password")),
         }
+    if authenticated:
+        # A role this version does not define (#1935): the page shows this
+        # sentence and Sign out in place of the shell, whose every request
+        # the gate refuses. Absent for every role it knows.
+        from app.models.users import is_known_role
+        from app.routes._roles import UNKNOWN_ROLE_REFUSAL
+
+        if not is_known_role(role):
+            out["role_unknown"] = UNKNOWN_ROLE_REFUSAL
     return out
 
 
