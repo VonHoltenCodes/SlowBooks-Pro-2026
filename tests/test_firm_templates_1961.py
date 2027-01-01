@@ -266,6 +266,8 @@ def test_turned_off_in_the_directory_is_no_standing_anywhere(install):
     firm_store.add_person("morgan", "pat", "Pat Lindqvist", "admin")
     install.passwords["pat"] = firm_1961.made_up.password()
     firm_store.set_own_password("pat", install.passwords["pat"])
+    # a firm administrator: shown their recovery codes, and saved them
+    firm_store.make_recovery_codes("pat", saved=True)
     run = firm_companies.person_run("morgan", "pat", firm_companies.ADD)
     firm_companies.wait(run)
     client = _in(install, "pat", alpha)

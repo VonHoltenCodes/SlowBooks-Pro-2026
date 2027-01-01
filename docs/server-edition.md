@@ -676,15 +676,65 @@ that does not exist.
 - A sign-in that sits at the company list ends after the same idle time as
   any other sign-in.
 - **Forgot your password?** A firm administrator resets it (below). A firm
-  administrator who has forgotten their own sets a new one in the SlowBooks
-  Pro window on the computer that holds the books: **Forgot your password?**,
-  then **Set a new firm administrator password**. It is offered in that
-  window only, never in a browser or on a server that serves the office, and
-  asks for the recovery key first when the open company file is encrypted
-  under one. Their other sign-ins end, and the firm's log records it.
+  administrator who has forgotten their own has two ways back:
+  - **Use a recovery code**, anywhere the sign-in page opens: in a browser
+    on the network, and on a computer that serves the office. **Forgot your
+    password?**, then **Use a recovery code**: the username, one of their
+    ten recovery codes, and a new password twice. The code is used up, their
+    other sign-ins end, and the firm's log records it. See "Recovery codes"
+    below.
+  - In the SlowBooks Pro window on the computer that holds the books:
+    **Forgot your password?**, then **Set a new firm administrator
+    password**. It is offered in that window only, never in a browser or on
+    a server that serves the office, and asks for the recovery key first
+    when the open company file is encrypted under one. Their other sign-ins
+    end, and the firm's log records it.
 - A firm administrator reaches **Firm Staff** and the firm's companies from
   the list of companies too, with no company open: **Firm staff and
   companies**.
+
+**Recovery codes.** Every firm administrator has ten recovery codes, so one
+who forgets their password is not locked out of a server nobody sits at.
+
+- The codes are **shown once**, to the administrator themselves, right
+  after they have chosen their own password: when the firm profile is made
+  at first-run setup, when it is set up on an install that already has
+  companies, when a new firm administrator replaces their one-time password,
+  and at the next sign-in of a person whose role was changed to
+  administrator. The page has **Copy** and **Print**. Nothing opens until
+  the person ticks **I have saved these codes**. A page closed before the
+  tick shows a new set the next time, and the set not saved stops working.
+- **Each code works one time.** It sets a new password under **Forgot your
+  password?** → **Use a recovery code**. It can be typed with or without the
+  hyphens, in capitals or not. The letters O, I and L and the digits 0 and 1
+  are never in a code.
+- They are never shown again and never sent anywhere. The firm profile keeps
+  a scrambled form of each that a code cannot be read back from, so nobody,
+  the firm's other administrators and SlowBooks Pro support included, can
+  look them up. **Without the codes and without another firm administrator
+  there is no way back in** on a server; on a desktop install the reset in
+  the SlowBooks Pro window (above) still works.
+- A wrong code gets one answer, "That username and recovery code did not
+  work", whatever was wrong: the code, the username, a person who is not a
+  firm administrator, a sign-in that is off or one that is locked. Wrong
+  codes count with wrong passwords toward the same lock: ten in a row from
+  one computer lock that username at that computer for 15 minutes.
+- Firm Staff shows a firm administrator how many of their own codes are
+  left, and says so at the top, and on the list of companies, when **three
+  or fewer** are left.
+- **New recovery codes…** in Firm Staff makes a new set for the person
+  signed in, after their current password: the old codes stop working and
+  the new ten are shown once. Use it when the sheet is lost or most codes
+  are used. It is not a way back for someone who cannot sign in.
+- When another firm administrator **resets** a person's password, turns
+  their sign-in **off**, or changes their **role**, that person's codes stop
+  working. If they are a firm administrator afterwards, they are shown a new
+  set when they next choose their own password or sign in.
+- A recovery code sets the firm password and nothing else. It is not a
+  company's **recovery key** and opens no encrypted company file: a company
+  file encrypted under its own recovery key still asks for that key, as
+  before. A firm person's password never opened such a file.
+- An API token cannot use a code, make a set, or read a count.
 
 **Firm Staff** (Settings → Users and security → Firm Staff, for a firm
 administrator) lists the firm's people, adds one, changes a role, turns a
@@ -703,6 +753,9 @@ sign-in off or on, and resets a password.
 - **A new person is added to every company the firm has**, with the role
   chosen for them, unless **Add to every existing company** is cleared. They
   are in every company made after that either way.
+- Beside a firm administrator who has used one of their recovery codes,
+  Firm Staff reads "recovered with a recovery code on" the date, and how
+  many they have left. Every firm administrator sees that line.
 - **Companies…** beside a person lists every company with their role in it,
   changes one, and has **Add to Every Company** (with one role for all, or
   the role they have in the firm) and **Remove from Every Company**. Each

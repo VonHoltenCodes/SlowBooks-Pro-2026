@@ -569,3 +569,17 @@ def test_the_notice_count_is_in_the_status_of_the_person_signed_in(install):
     assert morgan.get("/api/auth/status").json()["firm"]["recovery_codes_left"] == 3
     lee, _ = _sign_in(install, "lee")
     assert "recovery_codes_left" not in lee.get("/api/auth/status").json()["firm"]
+
+
+def test_a_request_that_is_refused_for_its_shape_repeats_nothing(install):
+    code = install.codes["morgan"][0]
+    password = made_up.password()
+    # too long to be a code, and a field under a wrong name
+    for body in (
+        {"username": "morgan", "code": code * 8, "new_password": password},
+        {"username": "morgan", "recovery_code": code, "new_password": password},
+    ):
+        r = TestClient(app).post("/api/auth/firm/recover", json=body)
+        assert r.status_code == 422
+        assert _in_no_form(code, r.text) and password not in r.text
+    assert firm_store.recovery_left(firm_store.person("morgan")) == 10

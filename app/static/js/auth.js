@@ -1069,6 +1069,11 @@
     const FIRM_SETUP_URL = "/api/auth/firm/setup";
     const FIRM_COMPANY_SETUP_URL = "/api/auth/firm/company-setup";
     const SERVING_GUIDE_URL = "https://www.slowbookspro.com/docs/server-edition/";
+    const FIRM_RECOVER_URL = "/api/auth/firm/recover";
+    const FIRM_CODES_URL = "/api/auth/firm/recovery-codes";
+    const FIRM_CODES_SAVED_URL = "/api/auth/firm/recovery-codes/saved";
+    // at this many codes left, or fewer, a firm administrator is told
+    const RECOVERY_CODES_LOW = 3;
 
     // What /api/auth/status said of the firm's sign-in, or null on an
     // install with no firm profile (where none of this is ever drawn).
@@ -1119,6 +1124,10 @@
             linkButtonStyle() + '">Forgot your password?</button></div>' +
             '<div id="auth-forgot-panel" hidden style="' + noticeStyle() + 'margin-top:10px;">' +
             "Ask a firm administrator to reset it under Firm Staff." +
+            // a firm administrator's own way back, wherever they are
+            " A firm administrator who has their recovery codes can set a new password with one: " +
+            '<button type="button" id="auth-firm-use-code" style="' + linkButtonStyle() +
+            '">Use a recovery code</button>.' +
             // a firm administrator's own, at the computer that holds the
             // books: the link is shown once the window's bridge is there
             '<span id="auth-firm-reset-offer" hidden> A firm administrator who has forgotten theirs can set a new one here, ' +
@@ -1170,6 +1179,193 @@
         );
     }
 
+    // A firm administrator who has forgotten their password: who they
+    // are, one of their ten recovery codes, and the new password.
+    function firmRecoverHTML() {
+        return firmFormHTML(
+            "Use a recovery code",
+            "For a firm administrator who has forgotten their password. Enter your username and one of your " +
+            "recovery codes, then a new password. Each code works one time. You are signed out everywhere else.",
+            field("auth-username", "Username", { required: true, autocomplete: "username" }) +
+            field("auth-recovery-code", "Recovery code", {
+                required: true,
+                autocomplete: "off",
+                placeholder: "XXXX-XXXX-XXXX-XXXX",
+            }) +
+            field("auth-new-password", "New password", {
+                type: "password",
+                required: true,
+                minlength: MIN_PASSWORD_LEN,
+                autocomplete: "new-password",
+                placeholder: MIN_PASSWORD_LEN + "+ characters",
+            }) +
+            field("auth-new-password-confirm", "Confirm the new password", {
+                type: "password",
+                required: true,
+                minlength: MIN_PASSWORD_LEN,
+                autocomplete: "new-password",
+            }) +
+            '<div style="height:14px"></div>' +
+            '<button type="submit" id="auth-submit" style="' + primaryButtonStyle() + '">Set the new password</button>'
+        );
+    }
+
+    // ----- a firm administrator's recovery codes (#1961) -------------------
+    //
+    // Ten codes, shown once: here after the administrator has chosen their
+    // own password, and in Firm Staff when they make a new set. The sheet
+    // is the same in both; it is not passed until the box is ticked.
+
+    const CODES_WORDS =
+        "<strong>These codes are shown this once.</strong> If you forget your password, one of them sets a new one: " +
+        "choose Forgot your password? on the sign-in page, then Use a recovery code. Each code works one time. " +
+        "Without them, and without another firm administrator, there is no way back in. " +
+        "Print them or copy them somewhere safe now, apart from your password.";
+
+    function recoveryCodesText(codes) {
+        return codes.join("\n");
+    }
+
+    function recoveryCodesSheetHTML(codes) {
+        const buttonStyle = "flex:1;padding:8px;border:1px solid #c6ccd4;border-radius:6px;background:#f4f6f8;color:#111;cursor:pointer;";
+        return (
+            '<div id="recovery-codes-sheet">' +
+            '<p id="recovery-codes-words" style="margin:0 0 10px;font-size:13px;line-height:1.5;">' + CODES_WORDS + "</p>" +
+            '<ol id="recovery-codes-list" aria-label="Your ten recovery codes" style="margin:0 0 12px;padding:10px 10px 10px 34px;' +
+            "border:1px solid #c6ccd4;border-radius:6px;font-family:monospace;font-size:15px;line-height:1.7;" +
+            'letter-spacing:0.04em;columns:2;user-select:text;">' +
+            codes.map(function (code) { return "<li>" + escapeText(code) + "</li>"; }).join("") +
+            "</ol>" +
+            '<div style="display:flex;gap:8px;margin-bottom:12px;">' +
+            '<button type="button" id="recovery-codes-copy" style="' + buttonStyle + '">Copy</button>' +
+            '<button type="button" id="recovery-codes-print" style="' + buttonStyle + '">Print</button>' +
+            "</div>" +
+            '<div id="recovery-codes-said" role="status" aria-live="polite" style="min-height:16px;font-size:12px;margin-bottom:8px;"></div>' +
+            '<label for="recovery-codes-saved" style="display:flex;gap:8px;align-items:center;margin:0 0 12px;font-size:13px;">' +
+            '<input type="checkbox" id="recovery-codes-saved"> I have saved these codes</label>' +
+            '<button type="button" id="recovery-codes-continue" disabled style="' + primaryButtonStyle() + 'opacity:0.5;">Continue</button>' +
+            "</div>"
+        );
+    }
+
+    const PRINT_SHEET_ID = "recovery-codes-print";
+    const PRINT_CLASS = "printing-recovery-codes";
+
+    function forgetPrintedCodes() {
+        const sheet = document.getElementById(PRINT_SHEET_ID);
+        if (sheet) sheet.remove();
+        const root = document.documentElement;
+        if (root && root.classList) root.classList.remove(PRINT_CLASS);
+    }
+
+    // The codes alone on the printed page (style.css hides the rest while
+    // the class is on). Nothing is sent anywhere: the browser's own print.
+    function printRecoveryCodes(codes, who) {
+        forgetPrintedCodes();
+        const sheet = document.createElement("div");
+        sheet.id = PRINT_SHEET_ID;
+        sheet.innerHTML =
+            "<h1>SlowBooks Pro recovery codes</h1>" +
+            "<p>" + (who ? "For " + escapeText(who) + ". " : "") +
+            "Each code sets a new password one time: on the sign-in page choose Forgot your password?, " +
+            "then Use a recovery code. Keep this sheet apart from your password.</p>" +
+            "<ol>" + codes.map(function (code) { return "<li>" + escapeText(code) + "</li>"; }).join("") + "</ol>";
+        document.body.appendChild(sheet);
+        const root = document.documentElement;
+        if (root && root.classList) root.classList.add(PRINT_CLASS);
+        if (typeof window.print !== "function") return false;
+        // the sheet holds the codes: it goes as soon as printing is over
+        if (typeof window.addEventListener === "function") {
+            window.addEventListener("afterprint", forgetPrintedCodes, { once: true });
+        }
+        window.print();
+        return true;
+    }
+
+    // `done` is called when the box is ticked and Continue pressed; a
+    // refusal it throws is shown and the button given back.
+    function wireRecoveryCodes(root, codes, who, done) {
+        const find = function (sel) { return root.querySelector(sel); };
+        const said = find("#recovery-codes-said");
+        const tick = find("#recovery-codes-saved");
+        const go = find("#recovery-codes-continue");
+        find("#recovery-codes-copy").addEventListener("click", async function () {
+            try {
+                await navigator.clipboard.writeText(recoveryCodesText(codes));
+                said.textContent = "Copied. Paste them somewhere safe now.";
+            } catch (e) {
+                said.textContent = "This page could not copy them. Select the codes and copy them, or print them.";
+            }
+        });
+        find("#recovery-codes-print").addEventListener("click", function () {
+            if (!printRecoveryCodes(codes, who)) {
+                said.textContent = "Printing is not available here. Copy the codes instead.";
+            }
+        });
+        tick.addEventListener("change", function () {
+            go.disabled = !tick.checked;
+            go.style.opacity = tick.checked ? "1" : "0.5";
+        });
+        go.addEventListener("click", async function () {
+            if (!tick.checked) {
+                said.textContent = "Tick the box when you have saved the codes.";
+                return;
+            }
+            go.disabled = true;
+            try {
+                await done();
+                forgetPrintedCodes();
+            } catch (err) {
+                said.textContent = err.message;
+                go.disabled = false;
+            }
+        });
+    }
+
+    // Shown to a firm administrator right after they have chosen their own
+    // password, before any company: the set is made as the page opens.
+    async function renderRecoveryCodes(onSuccess) {
+        removeOverlay();
+        const overlay = buildShell(firmFormHTML(
+            "Your recovery codes",
+            "A way back in if you forget your password.",
+            '<div id="auth-codes-box"></div>'
+        ));
+        document.body.appendChild(overlay);
+        paintStatusBar("login");
+        overlay.querySelector("#auth-form").addEventListener("submit", function (e) { e.preventDefault(); });
+        firmLinkRow(overlay, ['<button type="button" id="auth-firm-sign-out" style="' + linkButtonStyle() + '">Sign out</button>']);
+        wireFirmSignOut(overlay, onSuccess);
+        if (window.SlowBooksBoot) window.SlowBooksBoot.drawn();
+        let made;
+        try {
+            made = await postJSON(FIRM_CODES_URL, {});
+        } catch (err) {
+            if (err.status === 401) {
+                // the sign-in ended while this screen was coming up
+                removeOverlay();
+                promptAuth(onSuccess);
+                return;
+            }
+            overlay.querySelector("#auth-error").textContent = err.message;
+            return;
+        }
+        const codes = Array.isArray(made.codes) ? made.codes : [];
+        overlay.querySelector("#auth-codes-box").innerHTML = recoveryCodesSheetHTML(codes);
+        wireRecoveryCodes(overlay, codes, firm && (firm.display_name || firm.username), async function () {
+            const done = await postJSON(FIRM_CODES_SAVED_URL, {});
+            forgetPrintedCodes();
+            if (done && done.authenticated) {
+                firmDone(onSuccess);
+                return;
+            }
+            removeOverlay();
+            promptAuth(onSuccess);
+        });
+        const first = overlay.querySelector("#recovery-codes-copy");
+        if (first) first.focus();
+    }
+
     // Changing a password of your own, from the sign-in screen: who you
     // are and the password in use, then the new one.
     function firmChangeHTML() {
@@ -1200,6 +1396,23 @@
         );
     }
 
+    // A firm administrator with few recovery codes left is told where a
+    // new set is made.
+    function codesLowText(left) {
+        if (typeof left !== "number" || left > RECOVERY_CODES_LOW) return "";
+        const have = left === 0 ? "You have no recovery codes left."
+            : left === 1 ? "You have 1 recovery code left."
+            : "You have " + left + " recovery codes left.";
+        return have + " Make a new set under Firm Staff: the old codes stop working and the new ten are shown once.";
+    }
+
+    function codesLowHTML() {
+        const text = firm && firm.admin === true ? codesLowText(firm.recovery_codes_left) : "";
+        return text
+            ? '<p id="auth-codes-low" role="status" style="' + noticeStyle() + 'margin:0 0 12px;">' + escapeText(text) + "</p>"
+            : "";
+    }
+
     function firmCompaniesHTML() {
         const list = Array.isArray(firm.companies) ? firm.companies : [];
         const who = firm.display_name || firm.username || "";
@@ -1219,6 +1432,7 @@
         return firmFormHTML(
             "Choose a company",
             who ? "Signed in as " + escapeText(who) + "." : "Choose the company to open.",
+            codesLowHTML() +
             '<label for="auth-company" style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Company</label>' +
             '<select id="auth-company" required style="' + inputStyle() + '">' + opts + "</select>" +
             '<div style="height:14px"></div>' +
@@ -1614,6 +1828,12 @@
     // The three screens of a firm's sign-in, and the one a company's own
     // users get at that company's address.
     function renderFirm(onSuccess, asked) {
+        if (firm.signed_in === true && !firm.must_change_password && firm.recovery_codes_owed === true) {
+            // a firm administrator who has just chosen their own password:
+            // their recovery codes, before the first company or any other
+            renderRecoveryCodes(onSuccess);
+            return;
+        }
         if (firm.signed_in === true && !firm.must_change_password && firm.first_company === true) {
             // a new firm profile whose first company is still to be set up
             renderFirstCompany(onSuccess);
@@ -1627,7 +1847,9 @@
         // "own": the desktop window's one company, which needs no code
         else if (code || asked === "own") view = "company";
         else if (asked === "change") view = "change";
+        else if (asked === "recover") view = "recover";
         const html = view === "who" ? firmSignInHTML()
+            : view === "recover" ? firmRecoverHTML()
             : view === "company" ? companySignInHTML()
             : view === "password" ? firmPasswordHTML()
             : view === "change" ? firmChangeHTML()
@@ -1654,6 +1876,14 @@
                 panel.hidden = !panel.hidden;
                 forgotLink.setAttribute("aria-expanded", panel.hidden ? "false" : "true");
             });
+            overlay.querySelector("#auth-firm-use-code").addEventListener("click", function () {
+                renderFirm(onSuccess, "recover");
+            });
+            if (asked === "recovered") {
+                // back from Use a recovery code, which worked
+                overlay.querySelector("#auth-lead").textContent =
+                    "Your password is changed, and that recovery code is used up. Sign in with the new password.";
+            }
             // offered only where the launcher can send it: the app's window
             bridgeFor("reset_firm_admin_password").then(function (api) {
                 const offer = overlay.querySelector("#auth-firm-reset-offer");
@@ -1678,6 +1908,9 @@
                 // has signed this browser in
                 window.location.reload();
             });
+        } else if (view === "recover") {
+            firmLinkRow(overlay, ['<button type="button" id="auth-firm-back" style="' + linkButtonStyle() + '">Back to sign in</button>']);
+            overlay.querySelector("#auth-firm-back").addEventListener("click", function () { renderFirm(onSuccess); });
         } else if (view === "company") {
             firmLinkRow(overlay, ['<a id="auth-firm-staff" href="/" style="' + linkButtonStyle() + '">Firm staff sign in here</a>']);
         } else {
@@ -1716,7 +1949,7 @@
                     url = FIRM_COMPANY_LOGIN_URL;
                     if (code) body.link = code;
                 }
-            } else if (view === "password" || view === "change") {
+            } else if (view === "password" || view === "change" || view === "recover") {
                 const pw = overlay.querySelector("#auth-new-password").value;
                 if (pw.length < MIN_PASSWORD_LEN) {
                     errBox.textContent = "Password must be at least " + MIN_PASSWORD_LEN + " characters.";
@@ -1729,6 +1962,14 @@
                 url = FIRM_PASSWORD_URL;
                 body = { new_password: pw };
                 if (view === "change") body.current_password = overlay.querySelector("#auth-password").value;
+                if (view === "recover") {
+                    url = FIRM_RECOVER_URL;
+                    body = {
+                        username: overlay.querySelector("#auth-username").value.trim(),
+                        code: overlay.querySelector("#auth-recovery-code").value.trim(),
+                        new_password: pw,
+                    };
+                }
             } else {
                 url = AUTH_COMPANY_URL;
                 body = { file: overlay.querySelector("#auth-company").value };
@@ -1745,6 +1986,11 @@
                     });
                 }
                 const done = await postJSON(url, body);
+                if (view === "recover") {
+                    // the new password is set: it is typed at the sign-in
+                    renderFirm(onSuccess, "recovered");
+                    return;
+                }
                 if (done && done.authenticated) {
                     if (view === "companies") window.location.hash = "#/";
                     firmDone(onSuccess);
@@ -1904,6 +2150,14 @@
         },
         promptSetup: function () {
             renderView("setup");
+        },
+        // a firm administrator's recovery codes, as a sheet another page
+        // (Firm Staff, for a new set) shows in its own dialog
+        recoveryCodes: {
+            html: recoveryCodesSheetHTML,
+            wire: wireRecoveryCodes,
+            forget: forgetPrintedCodes,
+            lowText: codesLowText,
         },
     };
 

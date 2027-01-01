@@ -296,8 +296,13 @@ for every company.
 - **One check, one answer.** `POST /api/auth/firm/login` runs one Argon2id
   check for every attempt (against a fixed hash when the username is unknown,
   turned off or locked) and answers 401 "Incorrect username or password" in
-  each case. Ten failures in a row lock the username for 15 minutes; the
-  per-address limit (5 a minute) still applies. `POST /api/auth/login` and
+  each case. Ten failures in a row from one address lock the username at
+  that address for 15 minutes; the per-address limit (5 a minute) still
+  applies. A firm administrator's ten recovery codes
+  (`POST /api/auth/firm/recover`) follow the same rule: one answer for every
+  kind of wrong try after the same work, counted toward the same lock. The
+  codes are 79 bits each from the `secrets` module and are kept only as an
+  HMAC-SHA256 under a random key of the firm profile's own. `POST /api/auth/login` and
   `POST /api/auth/setup` give one fixed refusal on such an install.
 - **The grant is the company's own row.** A firm person opens a company only
   through an active `users` row there with `auth_source = 'firm'`, in a
