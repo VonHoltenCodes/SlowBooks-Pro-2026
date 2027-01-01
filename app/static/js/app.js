@@ -3,37 +3,6 @@
  * remembers from QuickBooks) plus hash-based routing to each page.
  */
 
-// Someone is at the screen (#1991). A server that updates itself overnight
-// waits until nobody has worked for a while, and it knows of work only by
-// the requests it gets: typing in a long form sends none. So while a key
-// is pressed or the pointer is used, with this tab showing and someone
-// signed in, the page says so with one small read, at most every five
-// minutes. The read changes nothing; a failure is nobody's concern.
-const AtTheScreen = {
-    EVERY_MS: 5 * 60 * 1000,
-    on: false,
-    listening: false,
-    last: 0,
-    note() {
-        if (!AtTheScreen.on || document.visibilityState !== 'visible') return;
-        const now = Date.now();
-        if (now - AtTheScreen.last < AtTheScreen.EVERY_MS) return;
-        AtTheScreen.last = now;
-        try {
-            const asked = fetch('/api/system/activity', { credentials: 'same-origin' });
-            if (asked && asked.catch) asked.catch(() => {});
-        } catch (e) { /* nothing to do about it */ }
-    },
-    start() {
-        AtTheScreen.on = true;
-        if (AtTheScreen.listening) return;
-        AtTheScreen.listening = true;
-        document.addEventListener('keydown', AtTheScreen.note, { capture: true, passive: true });
-        document.addEventListener('pointerdown', AtTheScreen.note, { capture: true, passive: true });
-    },
-    stop() { AtTheScreen.on = false; },
-};
-
 const App = {
     routes: {
         '/':              { page: 'dashboard',       label: 'Dashboard',          render: () => DashboardPage.render() },
@@ -4286,6 +4255,37 @@ const App = {
         btn.addEventListener('click', read);
         document.getElementById('books-update-open').addEventListener('click', read);
     },
+};
+
+// Someone is at the screen (#1991). A server that updates itself overnight
+// waits until nobody has worked for a while, and it knows of work only by
+// the requests it gets: typing in a long form sends none. So while a key
+// is pressed or the pointer is used, with this tab showing and someone
+// signed in, the page says so with one small read, at most every five
+// minutes. The read changes nothing; a failure is nobody's concern.
+const AtTheScreen = {
+    EVERY_MS: 5 * 60 * 1000,
+    on: false,
+    listening: false,
+    last: 0,
+    note() {
+        if (!AtTheScreen.on || document.visibilityState !== 'visible') return;
+        const now = Date.now();
+        if (now - AtTheScreen.last < AtTheScreen.EVERY_MS) return;
+        AtTheScreen.last = now;
+        try {
+            const asked = fetch('/api/system/activity', { credentials: 'same-origin' });
+            if (asked && asked.catch) asked.catch(() => {});
+        } catch (e) { /* nothing to do about it */ }
+    },
+    start() {
+        AtTheScreen.on = true;
+        if (AtTheScreen.listening) return;
+        AtTheScreen.listening = true;
+        document.addEventListener('keydown', AtTheScreen.note, { capture: true, passive: true });
+        document.addEventListener('pointerdown', AtTheScreen.note, { capture: true, passive: true });
+    },
+    stop() { AtTheScreen.on = false; },
 };
 
 // Top-level `const` creates a global *lexical* binding, not a window
