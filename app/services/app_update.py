@@ -183,6 +183,9 @@ def newer(remote: str, local: str) -> bool:
 
 
 _NOT_OURS = "The installer's address is not one SlowBooks Pro downloads from."
+_NOT_THIS_RELEASE = (
+    "The installer's address is not the published version's own release."
+)
 
 
 def address_refusal(url: str, plat: str, *, redirect: bool = False) -> str:
@@ -214,6 +217,30 @@ def address_refusal(url: str, plat: str, *, redirect: bool = False) -> str:
             return "The installer's address does not name this computer's installer."
         return ""
     return _NOT_OURS
+
+
+def release_refusal(url: str, version: str) -> str:
+    """Empty when the installer's address is in the published version's own
+    release: the folder that holds the file is that version's, written
+    ``v2.34.5`` or ``2.34.5``, directly under the release host's folder.
+
+    The signature and the version check say a file is one of ours and not
+    older than the published one. They cannot tell a release from a release
+    candidate, which is signed alike and carries the number of the release
+    it is a candidate for, so the address has to."""
+    try:
+        parts = urlsplit(str(url or ""))
+    except ValueError:
+        return _NOT_THIS_RELEASE
+    host = (parts.hostname or "").lower()
+    path = parts.path or ""
+    for allowed_host, prefix in INSTALLER_SOURCES:
+        if host != allowed_host or not path.startswith(prefix):
+            continue
+        folder, _, name = path[len(prefix) :].partition("/")
+        if folder in (f"v{version}", version) and name and "/" not in name:
+            return ""
+    return _NOT_THIS_RELEASE
 
 
 def download_page(manifest: dict) -> str:
@@ -321,7 +348,7 @@ def plan_from(manifest: dict, plat: str, running: str = __version__) -> Plan:
             "manifest",
             f"Version {version} does not list an installer for this computer.",
         )
-    refusal = address_refusal(url, plat)
+    refusal = address_refusal(url, plat) or release_refusal(url, version)
     if refusal:
         raise UpdateRefused("address", refusal)
     return Plan(version=version, url=url, sha256=sha, plat=plat)
