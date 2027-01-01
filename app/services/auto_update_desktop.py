@@ -169,6 +169,16 @@ def mac_text(version: str) -> str:
     )
 
 
+GONE = "The staged installer was no longer there; it will be downloaded again."
+BACKUPS_BROKE = "the copies could not be made"
+
+
+def _unplanned(exc: BaseException) -> str:
+    """Words for a failure nobody planned for: what kind, never its text
+    (which may hold a path)."""
+    return f"It could not be done ({type(exc).__name__})."
+
+
 def _day(now: datetime) -> str:
     return now.astimezone().date().isoformat()
 
@@ -225,6 +235,17 @@ class Closed:
         state = auto_update.load_state(self.places.state)
         try:
             return self._run(state, when)
+        except Exception as exc:
+            # Anything nobody planned for is a failed try like any other:
+            # counted, and after DOWNLOAD_NIGHTS days an administrator is
+            # told. It never stalls with no notice.
+            logger.exception("The automatic update step failed")
+            now = self.clock()
+            version = str((state.get("staged") or {}).get("version") or "")
+            if not state.get("pending") and version:
+                _note(state, now, version, "install", "failed", _unplanned(exc))
+                self._not_today(state, version, _day(now))
+            return "error"
         finally:
             auto_update.save_state(self.places.state, state)
 
@@ -254,14 +275,20 @@ class Closed:
         if word:
             return word
 
+        where = auto_update.staged_path(self.places.stage, staged.plat)
+        if not os.path.lexists(where):
+            # gone (cleared away by a clean-up tool, say): not a failed
+            # try; the record is dropped so that it is downloaded again
+            auto_update.discard_staged(self.places.stage, state)
+            _note(state, now, version, "verify", "gone", GONE)
+            return "staged-gone"
+
         held = None
         try:
-            # held first, so the file that is checked is the file that runs
-            if self.hold is not None:
-                held = self.hold(
-                    auto_update.staged_path(self.places.stage, staged.plat)
-                )
             try:
+                # held first, so the file that is checked is the file that runs
+                if self.hold is not None:
+                    held = self.hold(where)
                 path = auto_update.reverify_staged(
                     self.places.stage,
                     state,
@@ -269,22 +296,33 @@ class Closed:
                     check=self.check,
                     running=self.running,
                 )
-            except (app_update.UpdateRefused, OSError) as refused:
+            except app_update.UpdateRefused as refused:
                 if held is not None:
                     held.close()
                     held = None
                 auto_update.discard_staged(self.places.stage, state)
-                detail = getattr(refused, "sentence", "") or "It could not be read."
-                _note(state, now, version, "verify", "failed", detail)
+                _note(state, now, version, "verify", "failed", refused.sentence)
                 self._not_today(state, version, today)
                 return "staged-refused"
+            except Exception as exc:
+                # it could not be held or checked at all (another program
+                # has it open, a system tool did not answer): a failed try,
+                # and the file is kept for the next one
+                logger.exception("The staged installer could not be checked")
+                _note(state, now, version, "verify", "failed", _unplanned(exc))
+                self._not_today(state, version, today)
+                return "verify-failed"
 
             if mode == "at-close-ask":
                 if self.ask is None or not self.ask(ask_text(version)):
                     state["declined"] = f"{version} {today}"
                     return "declined"
 
-            made = self.backups()
+            try:
+                made = self.backups()
+            except Exception:
+                logger.exception("The copies before the update failed")
+                made = [{"company": "every company", "failed": BACKUPS_BROKE}]
             failed = [r for r in made if r.get("failed")]
             if failed:
                 detail = "; ".join(f"{r['company']}: {r['failed']}" for r in failed)
@@ -550,7 +588,11 @@ class Stager:
                         fetch_file=self.fetch_file,
                         check=self.check,
                     )
-                except (app_update.UpdateRefused, OSError) as exc:
+                except Exception as exc:
+                    # a refusal, or anything nobody planned for (a system
+                    # tool that never answered): a failed try either way
+                    if not isinstance(exc, (app_update.UpdateRefused, OSError)):
+                        logger.exception("Staging the update failed")
                     detail = getattr(exc, "sentence", "") or "It was not kept."
                     entry = auto_update.record_attempt(
                         state, now, plan.version, "download", "failed", detail

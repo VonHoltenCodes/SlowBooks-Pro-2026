@@ -49,7 +49,12 @@ Rules that hold everywhere:
 - **A download (or any step before the install) that fails is tried on
   three nights (days, on a desktop), then an administrator is told** and it
   stops for that version. Turning the choice off and on again is "try once
-  more".
+  more". Every way a step can go wrong counts, planned for or not: a check
+  that refuses the file, a file another program has open, a system tool
+  that never answers, backups that cannot be made, a task that will not
+  start. The one exception is a staged installer that is simply gone on a
+  desktop: its record is dropped and it is downloaded again, with nothing
+  counted.
 - **Only an administrator signed in** changes the choice. An API token and
   an AI assistant cannot change it, and no API operation starts an
   install: the paths under `/api/system/auto-update` are refused to every

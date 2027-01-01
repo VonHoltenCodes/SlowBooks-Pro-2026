@@ -212,8 +212,9 @@ def hand_over(
     environ=None,
     script_text: str | None = None,
 ) -> None:
-    """Write the hand-over files and start the one-shot task. Raises OSError
-    when Windows refuses any part of it; nothing has been stopped then."""
+    """Write the hand-over files and start the one-shot task. Raises
+    (OSError when Windows refuses any part of it) with nothing stopped and
+    nothing left to run later."""
     stage = install.places.stage
     host, port = health_address(environ)
     write_handover(
@@ -228,10 +229,13 @@ def hand_over(
     try:
         win.register_update_task(stage / APPLY_SCRIPT, stage)
         win.run_update_task()
-    except OSError:
+    except Exception:
         # a task that was registered and not started must not run at the
-        # next start of Windows
-        win.delete_update_task()
+        # next start of Windows, whatever went wrong
+        try:
+            win.delete_update_task()
+        except Exception:
+            logger.exception("The update task could not be removed")
         for name in (PLAN_FILE, APPLY_SCRIPT):
             try:
                 (stage / name).unlink()
@@ -583,7 +587,11 @@ class Nightly:
                     check=self.check,
                     make_private=self.make_private,
                 )
-            except (app_update.UpdateRefused, OSError) as exc:
+            except Exception as exc:
+                # a refusal, a folder Windows will not make private, or
+                # anything nobody planned for: a failed night either way
+                if not isinstance(exc, (app_update.UpdateRefused, OSError)):
+                    logger.exception("Staging the update failed")
                 detail = getattr(exc, "sentence", "") or "The installer was not kept."
                 self._said(state, plan.version, "download", "failed", detail)
                 self._not_tonight(state, plan.version, night, "the download failed")
@@ -603,19 +611,28 @@ class Nightly:
                 check=self.check,
                 running=self.running,
             )
-        except (app_update.UpdateRefused, OSError) as refused:
+        except Exception as refused:
             if isinstance(refused, OSError):
                 auto_update.discard_staged(self.places.stage, state)
-            detail = getattr(refused, "sentence", "") or (
-                "The update folder is not SYSTEM's and Administrators' alone."
-            )
+                detail = "The update folder is not SYSTEM's and Administrators' alone."
+            elif isinstance(refused, app_update.UpdateRefused):
+                detail = refused.sentence
+            else:
+                # anything nobody planned for is a failed night too; the
+                # staged file is kept for the next one
+                logger.exception("Checking the staged installer failed")
+                detail = f"The check could not be made ({type(refused).__name__})."
             self._said(state, plan.version, "verify", "failed", detail)
             self._not_tonight(
                 state, plan.version, night, "the staged installer failed its checks"
             )
             return "staged-refused"
         if self._backed_up != (night, plan.version):
-            made = self.backups(plan.version)
+            try:
+                made = self.backups(plan.version)
+            except Exception:
+                logger.exception("The backups before the update failed")
+                made = [{"company": "every company", "failed": "no backup was made"}]
             failed = [r for r in made if r.get("failed")]
             if failed:
                 detail = "; ".join(
@@ -645,10 +662,11 @@ class Nightly:
         auto_update.save_state(self.places.state, state)
         try:
             self.handoff(self.install, plan, now=now, from_version=self.running)
-        except OSError as exc:
+        except Exception as exc:
             logger.exception("The update could not be handed over")
             state["pending"] = {}
-            self._said(state, plan.version, "handover", "failed", str(exc)[:300])
+            detail = str(exc) if isinstance(exc, OSError) else type(exc).__name__
+            self._said(state, plan.version, "handover", "failed", detail[:300])
             self._not_tonight(
                 state, plan.version, night, "the update task could not be started"
             )
