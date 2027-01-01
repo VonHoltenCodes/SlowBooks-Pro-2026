@@ -11,6 +11,7 @@
       "Payroll: email each employee a pay stub locked with a password, W-2 box 12 code TT for 2026, and a Bookkeeper can be given Can run payroll.",
       "Scan several receipts at once, and a scan waits three days in Receipts to Review.",
       "Combined Profit & Loss and Balance Sheet across company files, Hide donor identity for a token or a Read-only user, and a save against a record someone else changed is refused.",
+      "The LedgerSync bank feed brings in credit cards: link each one to a credit-card account in Settings → Connections → Bank Feeds.",
       "A next check number you set on each bank account, custom fields on items (a bin location, for instance) that can print on purchase orders and bills, a setting for the Hours a new pay run starts at, and a choice of account for inventory adjustments."
     ]
   },
