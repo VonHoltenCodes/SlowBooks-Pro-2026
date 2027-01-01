@@ -7,6 +7,7 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+- **Contact names can go in your own email templates and documents (#1959).** `{{ contact_name }}` is the person the document is addressed to: the Attn contact on it, or the first contact who receives that kind of document, or the customer's first contact. With no contacts it reads the customer's name. `{{ contact1_name }}`, `{{ contact2_name }}` and `{{ contact3_name }}` are the customer's contacts in the order the customer's page lists them. Use them in Settings → Email Templates, in the reminder rules, and in local templates for invoices, estimates, credit memos, statements and letters. The emails and documents SlowBooks Pro comes with do not change.
 - **A receipt is kept while it waits to be read (#1952).** The form shows Waiting and Scanning. If the reader times out or the server stops during a scan, choose Try again or Enter it by hand without uploading the receipt again.
 
 - **Contact support: Reveal log file is offered only to an administrator (#1942).** In the installed app, the button and the request behind it now follow the same rule as the log lines in a support request: an administrator who is signed in. The other roles keep the note that an administrator can send the log. A company with no sign-in set up works as before.
