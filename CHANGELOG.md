@@ -7,6 +7,7 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+- **Deleting an unused account, and every cash-basis report, no longer stop with "VIEWs and/or subqueries nested too deep"** (#1988). Where the database is SQLite version 3.54.0 or 3.54.1, SlowBooks Pro read the cash basis in one statement larger than those two versions take, so anything that reads it failed: deleting an account with nothing posted to it answered with a server error, and so did the cash-basis reports and the filing of a closed period's cash lines. The cash basis is now worked out in smaller steps and comes to the same figures. Nothing in the company file changes, and PostgreSQL was not affected.
 - **Update now takes an installer only from the published version's own release.** The download's address has to sit in the release it names, as every published one does. The signature, the publisher and the version were already checked and still are.
 - **"Warn when a transaction is saved without a class": no question when every line has a class.** A split register entry and Make Deposits' other lines asked "No class is chosen" whenever the class at the top was blank, even with a class on each line. They now go by the lines, as a bill does: a line with no class, or a fee with none, is still asked about, and so is a deposit that takes payments. What was posted was right either way, so nothing in the books changes.
 

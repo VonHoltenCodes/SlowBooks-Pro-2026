@@ -42,6 +42,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Session
 
+from app import cash_reading
 from app import db_definitions as defs
 from app.models.transactions import (
     BASIS_CASH,
@@ -154,7 +155,8 @@ def file_closed_periods(db: Session) -> int:
     defined = _reading(
         db.execute(
             text(
-                f"SELECT {columns} FROM sbp_cash_ledger WHERE id > {defs.LINE_ID_BASE} "
+                f"SELECT {columns} FROM {cash_reading.ledger(db)} "
+                f"WHERE id > {defs.LINE_ID_BASE} "
                 "AND transaction_id IN (SELECT id FROM transactions "
                 "WHERE date <= :closing AND cash_lines_filed IS NULL) ORDER BY id"
             ).bindparams(bindparam("closing", closing, Date))
