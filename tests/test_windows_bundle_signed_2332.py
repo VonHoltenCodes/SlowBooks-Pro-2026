@@ -145,3 +145,25 @@ def test_an_install_of_setup_is_measured_and_its_uninstaller_run():
     assert "'^unins\\d+\\.exe$'" in run
     assert "The installed uninstaller is not signed and timestamped" in run
     assert "The uninstaller left the program in place" in run
+
+
+def test_the_server_edition_scripts_are_signed_with_the_program_files():
+    """Serve this office (#1961) runs a script from inside the app. The
+    build signs the scripts with the program files, checks the three are
+    this publisher's, and checks them again in an install of Setup."""
+    steps = _steps()
+    for name in (
+        "List the bundle's unsigned program files",
+        "Verify every program file in the bundle is signed",
+        "Verify an install of Setup has every program file signed",
+    ):
+        assert "'.exe', '.dll', '.pyd', '.ps1'" in _named(steps, name)["run"], name
+    verify = _named(steps, "Verify every program file in the bundle is signed")["run"]
+    assert "_internal\\scripts\\windows\\*.ps1" in verify
+    assert "$scripts.Count -lt 3" in verify
+    shipped = sorted(p.name for p in (ROOT / "scripts" / "windows").glob("*.ps1"))
+    assert len(shipped) >= 3, shipped
+    for script in shipped:
+        # a signature is appended as text: the scripts stay plain ASCII so
+        # the signed file reads the same under every PowerShell
+        (ROOT / "scripts" / "windows" / script).read_bytes().decode("ascii")

@@ -7,6 +7,7 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+- **The Server Edition scripts inside the Windows app are signed**, like every other program file in it. A PC that checks what it runs (Smart App Control, or a policy that allows only signed scripts) gives an unsigned script less room or none, and Serve this office runs one.
 - **The Server Edition install script takes ownership of the data folder for Administrators**, and says so when the app it is serving is not under Program Files (#1961). An owner can always give themselves access again, so a folder an ordinary Windows account had made beforehand stayed that account's to open; the script now hands the folder and everything in it to the Administrators group. Run by hand from a copy outside Program Files it carries on as before, with a warning that the server will run that copy with full control of the PC.
 
 - **W-2 for 2026: box 12 code TT, qualified overtime** (#1924). 2026 W-2s have a new box 12 code, TT, for the year's qualified overtime pay, which an employee needs to claim the overtime deduction. Enter the amount on Payroll & HR → Tax Forms, under W-2 / W-3: choose the year and the employee, type the amount and save. The W-2 prints it in box 12, and the API's `box12` carries it. Boxes 1, 3 and 5 are not changed, and the W-3 has no total for it. Only the premium part of overtime that the Fair Labor Standards Act requires counts (the "half" of time-and-a-half), so SlowBooks Pro does not work the amount out from the hours: whoever runs payroll does.
