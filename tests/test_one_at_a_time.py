@@ -35,6 +35,9 @@ LEFT_OUT = {
     "charges",
     "check",
     "classifications",
+    # a firm person into or out of every company (#1961): it starts a run,
+    # and a second run is refused while one is under way
+    "companies",
     "contacts",
     "create-checkout-session",
     "documents",
@@ -54,6 +57,9 @@ LEFT_OUT = {
     "region",
     "remind",
     "replace",
+    # a firm person's password (#1961): one save to the firm's own
+    # directory, under that directory's lock
+    "reset-password",
     "seed",
     "send",
     "send-test",

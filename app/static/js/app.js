@@ -93,6 +93,8 @@ const App = {
         '/sales-tax':     { page: 'sales-tax',       label: 'Sales Tax',          render: () => SalesTaxPage.render() },
         // Phase 6: Ambitious
         '/companies':     { page: 'companies',       label: 'Companies',          render: () => CompaniesPage.render() },
+        // Many companies from one sheet (#1961)
+        '/companies/bulk': { page: 'companies',      label: 'New Companies from a Spreadsheet', render: () => CompanyBulkPage.render() },
         '/employees':     { page: 'employees',       label: 'Employees',          render: () => EmployeesPage.render() },
         '/payroll':       { page: 'payroll',         label: 'Payroll',            render: () => PayrollPage.render() },
         '/payroll/:id':   { page: 'payroll',         label: 'Pay Run',            document: true, render: (id) => App.withDocument(() => PayrollPage.render(), () => PayrollPage.view(id)) },
@@ -766,12 +768,58 @@ const App = {
     dialogClosed() {
         const under = App._dialogUnder;
         App._dialogUnder = null;
-        if (!under || (location.hash || '#/') === under) return;
+        const doc = location.hash || '#/';
+        if (!under || doc === under) return;
+        const back = App.closesBack(doc);
         // replaced, and the entry keeps its state: what it was pushed from
         // is still behind it, so the toolbar's Back follows (NEW-30)
         history.replaceState(history.state, '', under);
         App.addressShown();
         App.renderOpenTabs();
+        if (back) App._closeBack(doc, under);
+    },
+
+    // ---- Close on a document opened from a report (#1990) -------------------
+    // A report's line (a drill-down's entry, an aging row's customer) opens
+    // its document at the document's own address, over that kind's list,
+    // and Close left the person on the list (Journal Entries, say) with the
+    // report gone: only Back returned to it. Close on such a document is
+    // now the same step as Back: through history to the entry it was
+    // opened from, which opens the report again and puts the keyboard on
+    // the line left (history.state.focus, ReportsPage._leaveFrom). Every
+    // document route shares it; a document opened any other way (its own
+    // list, a page's link, Find, an address typed or pasted) closes as it
+    // always has.
+    //
+    // Whether the document at `doc` was opened from a report: its entry
+    // was pushed from one (history.state.from, as Back reads it).
+    closesBack(doc) {
+        const from = history.state && history.state.from;
+        if (!from || typeof history.back !== 'function') return false;
+        const { route, param } = App.matchRoute(App.parseHash(doc).path);
+        if (!route || !route.document || param === null) return false;
+        // a report itself ('#/reports/aging?…'), not the Report Center: its
+        // cards open reports, so a document over it came by Find or an address
+        const behind = App.matchRoute(App.parseHash(from).path);
+        return !!behind.route && behind.route.page === 'reports' && behind.param !== null;
+    },
+    // The step back, once the close is seen to be a dismissal (Close, ×,
+    // Escape) and not the app moving on: a void or a delete closes the
+    // dialog and moves to the list in the same breath, and reads the
+    // address on its way, so the list's address goes on the bar first, as
+    // before, and the step waits a moment. It is dropped when a move has
+    // started since, another dialog has opened or the address has changed.
+    // The entry gets the document's address back before the step, so
+    // Forward from the report opens the document again, as after Back.
+    _closeBack(doc, under) {
+        const seq = App._navSeq, n = App._nShown;
+        setTimeout(() => {
+            if (App._overtaken(seq) || App._nShown !== n || (location.hash || '#/') !== under) return;
+            const overlay = $('#modal-overlay');
+            if (overlay && !overlay.classList.contains('hidden')) return;
+            history.replaceState(history.state, '', doc);
+            history.back();
+        }, 0);
     },
 
     // The page a document's or a view's address opens over: the list route

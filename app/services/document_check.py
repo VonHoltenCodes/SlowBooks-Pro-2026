@@ -46,7 +46,7 @@ from app.services.tax_forms.form_941 import (
     without_months,
 )
 from app.services.tax_forms.w2_w3 import compute_w2, compute_w3
-from app.services.w2_box12 import without_box12
+from app.services.w2_box12 import ENTERED_CODES, without_box12, without_entered
 
 FORM_NAMES = {"w2": "W-2", "w3": "W-3", "940": "Form 940", "941": "Form 941"}
 
@@ -310,14 +310,34 @@ def _generated_without(doc_type: str, form: str, figures: dict, before: dict) ->
     no_box12 = without_box12(figures)
     if no_box12 is None:
         return []
-    return [
-        (
-            no_box12,
-            f"Re-figured today the {form} also has box 12 amounts, from the W-2 "
-            "box 12 codes on the benefit codes, which it was generated without. "
-            "If it was filed, check whether a corrected form is needed.",
-        )
+    out = []
+    # A W-2 generated before an amount was entered for it (#1924: box 12
+    # code TT) matches with that amount left out.
+    codes = [
+        ln["code"] for ln in figures.get("box12") or [] if ln["code"] in ENTERED_CODES
     ]
+    entered = ""
+    if codes:
+        entered = (
+            f"Re-figured today the {form} also has an amount in box 12 under "
+            f"code {' and '.join(codes)}, entered after it was generated. If it "
+            "was given to the employee or filed, check whether a corrected "
+            "form is needed."
+        )
+        out.append((without_entered(figures), entered))
+        if no_box12 == out[0][0]:
+            return out  # no other box 12 amount to leave out
+    benefits = (
+        f"Re-figured today the {form} also has box 12 amounts, from the W-2 "
+        "box 12 codes on the benefit codes, which it was generated without. "
+        "If it was filed, check whether a corrected form is needed."
+    )
+    if codes:
+        benefits += (
+            f" It also has an amount under code {' and '.join(codes)}, entered "
+            "after it was generated."
+        )
+    return out + [(no_box12, benefits)]
 
 
 def recheck(db: Session, audit: DocumentAudit) -> dict:
@@ -462,6 +482,14 @@ def recheck(db: Session, audit: DocumentAudit) -> dict:
             if earlier and audit.doc_type in ("w2", "w3")
             else ""
         )
+        if audit.doc_type == "w2" and any(
+            ln["code"] in ENTERED_CODES for ln in figures.get("box12") or []
+        ):
+            # an amount entered for the employee and the year (#1924)
+            letters = (
+                ", or a benefit code's W-2 box 12 code or the amount entered "
+                "for box 12 code TT,"
+            )
         if audit.doc_type == "940" and figures["line_4_boxes"]:
             letters = ", or a benefit code's name or settings,"
         out["message"] = (

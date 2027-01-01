@@ -680,6 +680,8 @@ def cash_reading_agrees(db_session):
     from tests import cash_rule
     from sqlalchemy import text
 
+    from app import cash_reading
+
     db_session.flush()
     db_session.expire_all()
     wanted, got = cash_rule.expected(db_session), cash_rule.defined(db_session)
@@ -694,7 +696,7 @@ def cash_reading_agrees(db_session):
         for entry, net in db_session.execute(
             text(
                 "SELECT transaction_id, ROUND(SUM(debit - credit), 2) "
-                "FROM sbp_cash_ledger GROUP BY transaction_id "
+                f"FROM {cash_reading.ledger(db_session)} GROUP BY transaction_id "
                 "HAVING ABS(SUM(debit - credit)) > 0.004"
             )
         )

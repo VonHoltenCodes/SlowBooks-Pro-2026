@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.users import ROLE_ACCOUNTANT, ROLE_ADMIN, VALID_ROLES, User
-from app.services import oidc
+from app.services import firm_store, firm_users, oidc
 from app.services.auth import MIN_PASSWORD_LEN, hash_password, one_time_password
 
 
@@ -74,6 +74,20 @@ def _other_active_admin_exists(db: Session, user: User) -> bool:
     return others.count() > 0
 
 
+def _another_admin_of_a_firm_company(db: Session, user: User) -> bool:
+    return (
+        db.query(User)
+        .filter(
+            User.auth_source.in_(("local", firm_users.FIRM)),
+            User.role == ROLE_ADMIN,
+            User.is_active,
+            User.id != user.id,
+        )
+        .count()
+        > 0
+    )
+
+
 class UserCreate(StrictModel):
     username: str = Field(..., min_length=3, max_length=50)
     display_name: str = Field("", max_length=200)
@@ -125,6 +139,10 @@ def create_user(payload: UserCreate, request: Request, db: Session = Depends(get
         )
     if db.query(User).filter(User.username == username).first():
         raise HTTPException(status_code=409, detail="Username already exists")
+    if _firm_person_asking(request) and firm_store.person(username) is not None:
+        # told to the firm's own staff only: a company's own administrator
+        # is not told who is in the firm
+        raise HTTPException(status_code=409, detail=FIRM_USERNAME_TAKEN)
     user = User(
         username=username,
         display_name=payload.display_name.strip() or username.title(),
@@ -134,6 +152,90 @@ def create_user(payload: UserCreate, request: Request, db: Session = Depends(get
     )
     db.add(user)
     db.commit()
+    return _user_out(user)
+
+
+# ---------------------------------------------------------------------------
+# Firm staff in this company (#1961). A company on an install with a firm
+# profile starts with the firm's staff in it; an administrator of the
+# company changes a person's role here or takes them out with the routes
+# above, and adds a person who joined the firm later with these. Only the
+# firm's own staff are told who is in the firm: a company's own
+# administrator (a client's) sees the people in their company and no more.
+# ---------------------------------------------------------------------------
+
+FIRM_USERNAME_TAKEN = (
+    "That username is one of the firm's staff. Add them under Firm staff "
+    "in this company instead."
+)
+NOT_A_FIRM_COMPANY = "This company does not belong to a firm profile on this install."
+FIRM_STAFF_ONLY = "Only the firm's own staff add firm staff to a company."
+NOT_IN_THE_FIRM = "No such person in the firm, or their sign-in is off."
+
+
+def _firm_person_asking(request: Request) -> str | None:
+    return firm_users.identity(request.session)
+
+
+def _firm_admin_of_this_company(request: Request, db: Session) -> None:
+    _require_admin(request)
+    if not firm_store.exists() or not firm_users.belongs(db):
+        raise HTTPException(status_code=409, detail=NOT_A_FIRM_COMPANY)
+    if _firm_person_asking(request) is None:
+        raise HTTPException(status_code=403, detail=FIRM_STAFF_ONLY)
+
+
+@router.get("/firm-staff")
+def firm_staff_not_here(request: Request, db: Session = Depends(get_db)):
+    """The firm's people who are not in this company yet (their sign-in on
+    in the firm, no row here), for its Users page to offer. For one of the
+    firm's staff who is an administrator of this company."""
+    _firm_admin_of_this_company(request, db)
+    here = {name for (name,) in db.query(User.username).all()}
+    return [
+        {
+            "username": username,
+            "display_name": record.get("display_name") or "",
+            "role": record.get("role") or "",
+        }
+        for username, record in firm_store.active_people()
+        if username not in here
+    ]
+
+
+class FirmUserAdd(StrictModel):
+    username: str = Field(..., min_length=1, max_length=100)
+    # left out, the role the firm gave them
+    role: Optional[str] = None
+
+
+@router.post("/firm", status_code=201)
+def add_firm_user(
+    payload: FirmUserAdd, request: Request, db: Session = Depends(get_db)
+):
+    """Put one of the firm's people in this company, with a role here. The
+    row has no password: they sign in with the firm's sign-in."""
+    _firm_admin_of_this_company(request, db)
+    username = firm_store.clean_username(payload.username)
+    record = firm_store.person(username)
+    if record is None or not record.get("is_active"):
+        raise HTTPException(status_code=404, detail=NOT_IN_THE_FIRM)
+    role = payload.role or record.get("role")
+    if role not in VALID_ROLES:
+        raise HTTPException(status_code=400, detail="Invalid role")
+    if db.query(User).filter(User.username == username).first():
+        raise HTTPException(status_code=409, detail="Username already exists")
+    user = User(
+        username=username,
+        display_name=record.get("display_name") or username.title(),
+        password_hash=firm_users.NO_PASSWORD,
+        auth_source=firm_users.FIRM,
+        role=role,
+        is_active=True,
+    )
+    db.add(user)
+    db.commit()
+    firm_users.forget_grants()
     return _user_out(user)
 
 
@@ -148,6 +250,10 @@ def update_user(
 
     if user.auth_source == "oidc" and payload.password is not None:
         raise HTTPException(409, "Password managed by your identity provider")
+    if user.auth_source == firm_users.FIRM and payload.password is not None:
+        # a firm person's password is the firm directory's (#1961): a row
+        # in a company never carries one
+        raise HTTPException(409, firm_users.PASSWORD_REFUSAL)
     if user.auth_source == "oidc" and payload.role is not None:
         raise HTTPException(409, "Role managed by your identity provider")
     demoting = payload.role is not None and payload.role != ROLE_ADMIN
@@ -166,6 +272,19 @@ def update_user(
         and (demoting or deactivating or ending)
         and not _other_active_admin_exists(db, user)
     ):
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot remove the last active admin",
+        )
+    if (
+        user.role == ROLE_ADMIN
+        and user.is_active
+        and user.auth_source == firm_users.FIRM
+        and (demoting or deactivating)
+        and not _another_admin_of_a_firm_company(db, user)
+    ):
+        # a firm's company (#1961) keeps an administrator too: a firm
+        # person's row or a sign-in of the company's own
         raise HTTPException(
             status_code=409,
             detail="Cannot remove the last active admin",
@@ -201,6 +320,9 @@ def update_user(
 
         bump_session_version(user)
     db.commit()
+    if user.auth_source == firm_users.FIRM:
+        # the list of companies this person is offered is worked out again
+        firm_users.forget_grants()
     # an administrator removed, demoted or reset no longer unlocks the
     # company file (#290); a reset one is wrapped again once they set a
     # password of their own

@@ -47,7 +47,13 @@ const CompaniesPage = {
         const companies = await API.get('/companies');
         // a Server Edition host serving several company files (#358)
         let served = [];
-        try { served = (await API.get('/auth/status')).companies || []; } catch (e) { /* an older server */ }
+        // an install with a firm profile (#1961): the list is this person's
+        let firm = null;
+        try {
+            const st = await API.get('/auth/status');
+            served = st.companies || [];
+            firm = st.firm || null;
+        } catch (e) { /* an older server */ }
         const serves = served.length > 1;
         let ac = { is_copy: false, copy: null, sent: [], can_make: false };
         try { ac = { ...ac, ...((await API.get('/accountants-copy/status')) || {}) }; } catch (e) { /* an older server */ }
@@ -59,6 +65,10 @@ const CompaniesPage = {
                 <div style="display:flex; gap:4px; align-items:center;"><h2>Company Files</h2>${hint(`Each company is stored in its own separate database.
                 ${CompaniesPage._isDesktop()
                     ? 'Switch company takes you back to the company picker; this company is signed out.'
+                    : firm && firm.staff
+                    ? 'These are the companies your firm sign-in opens. A firm administrator adds a company here; it starts with the firm\'s staff and their roles, and each company can change a person\'s role or take them out under Settings, Users and security.'
+                    : firm
+                    ? 'This sign-in belongs to this company alone.'
                     : serves
                     ? 'This server serves every company in this list. Open one here or choose it on the sign-in screen: each has its own users and roles, and a company this sign-in is not a user of asks for its own password. A new company is set up by the administrator who opens it first.'
                     : 'A server serves one database, the one its DATABASE_URL names. A new company is created as its own database, ready to serve: run a second server pointed at it (on Docker, a second service in docker-compose.yml on another port), or point this one at it and restart. The sign-in page names the company a server serves; it never lists them. See docs/operations.md, "Several companies on a server".'}`, 'Company Files')}</div>
@@ -71,6 +81,7 @@ const CompaniesPage = {
                     ${!ac.is_copy ? '<button class="btn btn-secondary" data-admin data-write onclick="CompaniesPage.trySample(this)">Try a sample company</button> ' : ''}
                     ${!ac.is_copy ? '<button class="btn btn-secondary" data-admin data-write onclick="CompaniesPage.makeSandbox(this)">Make a developer sandbox</button> ' : ''}
                     ${!ac.is_copy ? '<button class="btn btn-secondary" data-admin data-write data-kind="construction" onclick="CompaniesPage.makeSandbox(this)">Make a construction sandbox</button> ' : ''}
+                    ${!ac.is_copy && !CompaniesPage._onDatabases ? '<a class="btn btn-secondary" data-admin href="#/companies/bulk">New companies from a spreadsheet…</a> ' : ''}
                     <button class="btn btn-primary" data-admin onclick="CompaniesPage.showCreate()">+ New Company</button>
                 </div>
             </div>
@@ -324,16 +335,45 @@ const CompaniesPage = {
         return `The name of this company's file on ${CompaniesPage._isDesktop() ? 'this computer' : 'the server'}: letters, numbers, hyphens and underscores, saved in lowercase. Leave it blank to use the company name.`;
     },
 
-    showCreate() {
+    // What a company started from another may also bring, each by its own
+    // choice and off until chosen (#1961): that company's bank rules and
+    // its memorized journal entries. The same two boxes, with the same
+    // words, on the New Company form and on the spreadsheet page.
+    _extrasHTML(prefix) {
+        const note = 'font-size:11px; color:var(--text-muted); margin:2px 0 6px;';
+        return `<label style="font-weight:normal;display:block"><input type="checkbox" name="copy_bank_rules" id="${prefix}-bank-rules" aria-describedby="${prefix}-bank-rules-note"> Bring its bank rules</label>
+                        <div id="${prefix}-bank-rules-note" style="${note}">Each rule comes with its patterns, amounts, account, ${T('class')} and memo. Vendors, ${T('customers')} and ${T('jobs')} are not copied, so a rule comes without them, and a rule that would then do nothing is left out.</div>
+                        <label style="font-weight:normal;display:block"><input type="checkbox" name="copy_memorized_transactions" id="${prefix}-memorized" aria-describedby="${prefix}-memorized-note"> Bring its memorized journal entries</label>
+                        <div id="${prefix}-memorized-note" style="${note}">They arrive paused and set to remind, so nothing is entered until you resume one. Memorized bills name a vendor and are left out. Recurring ${T('invoices')} are not copied.</div>`;
+    },
+
+    // The companies this person may start a new one from (#1961): the one
+    // in hand and, on a server serving several, each other company they are
+    // an administrator of. None on a server that keeps databases.
+    _templates: [],
+
+    async showCreate() {
+        let templates = [];
+        try { templates = (await API.get('/companies/templates')) || []; } catch (e) { /* an older server, or not an administrator */ }
+        CompaniesPage._templates = Array.isArray(templates) ? templates : [];
+        const startFrom = CompaniesPage._templates.length ? `
+                    <div class="form-group full-width"><label for="new-company-template">Start from ${hint(`A new company normally starts with the standard chart of accounts for its type. Start it from one of your companies instead and it gets that company's chart of accounts (every balance zero), items, ${T('classes')}, payment terms, sales tax setup, document choices and feature switches. Nothing entered in that company is copied: no transactions, ${T('customers')}, vendors, employees or users, and no password, key or connection of any kind. You can start from a company you are an administrator of.`, 'Start from')}</label>
+                        <select id="new-company-template" name="template" onchange="CompaniesPage.templateChosen(this)">
+                            <option value="">The standard starter for the company type</option>
+                            ${CompaniesPage._templates.map(t => `<option value="${escapeHtml(t.file)}" data-type="${escapeHtml(t.company_type || 'business')}">${escapeHtml(t.name || t.file)}${t.current ? ' (this company)' : ''}</option>`).join('')}
+                        </select></div>
+                    <div class="form-group full-width" id="new-company-extras" hidden>
+                        ${CompaniesPage._extrasHTML('new-company')}</div>` : '';
         openModal('New Company', `
             <form onsubmit="CompaniesPage.create(event)">
                 <div class="form-grid">
                     <div class="form-group"><label>Company Name *</label>
                         <input name="name" required></div>
                     <div class="form-group"><label for="new-company-type">Company Type</label>
-                        <select id="new-company-type" name="company_type">
+                        <select id="new-company-type" name="company_type" aria-describedby="new-company-type-note">
                             ${SettingsPage.companyTypeOptions('business')}
-                        </select></div>
+                        </select>
+                        <div id="new-company-type-note" style="font-size:11px; color:var(--text-muted); margin-top:4px;"></div></div>${startFrom}
                     <div class="form-group full-width"><label for="new-company-file">File name</label>
                         <input id="new-company-file" name="database_name" pattern="[A-Za-z0-9_\\-]+" title="Letters, numbers, hyphens and underscores only"
                             autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"
@@ -352,6 +392,31 @@ const CompaniesPage = {
             </form>`);
     },
 
+    // A company started from a template is of the template's type: the
+    // Company Type box shows it and stops taking a choice.
+    templateChosen(select) {
+        const form = select.form;
+        const type = form && form.querySelector('#new-company-type');
+        const note = form && form.querySelector('#new-company-type-note');
+        // the two choices of what else comes are shown only with a company
+        // to bring them from, and a box ticked before is cleared with them
+        const extras = form && form.querySelector('#new-company-extras');
+        if (extras) {
+            extras.hidden = !select.value;
+            if (!select.value) extras.querySelectorAll('input[type="checkbox"]').forEach(box => { box.checked = false; });
+        }
+        if (!type) return;
+        const chosen = select.selectedOptions[0];
+        if (select.value && chosen) {
+            type.value = chosen.dataset.type || 'business';
+            type.disabled = true;
+            if (note) note.textContent = 'The type of the company it starts from.';
+        } else {
+            type.disabled = false;
+            if (note) note.textContent = '';
+        }
+    },
+
     async create(e) {
         e.preventDefault();
         const form = e.target;
@@ -361,6 +426,16 @@ const CompaniesPage = {
         // then would not send (NEW-328, 2.33.3 gate). The file is lowercase.
         data.database_name = (data.database_name || '').trim().toLowerCase();
         if (!data.database_name) delete data.database_name;
+        // Start from (#1961): the type is the template's, so it is not sent
+        // (a disabled box sends nothing either way)
+        if (!data.template) delete data.template;
+        else delete data.company_type;
+        // the two choices are sent only when ticked, and only with a
+        // company to bring them from (a ticked box is "on" in FormData)
+        for (const choice of ['copy_bank_rules', 'copy_memorized_transactions']) {
+            if (data.template && form[choice] && form[choice].checked) data[choice] = true;
+            else delete data[choice];
+        }
         // Building a company file (its tables and chart of accounts) takes a
         // few seconds, and the dialog used to sit unchanged until it was done
         // (explore 2.17.3, skytech M18). Say so, and take away a second click.
@@ -376,11 +451,13 @@ const CompaniesPage = {
             if (made && made.file && !CompaniesPage._isDesktop()) {
                 try { serves = ((await API.get('/auth/status')).companies || []).length > 1; } catch (err) { /* said below */ }
             }
-            toast(CompaniesPage._isDesktop()
+            // what came with it by choice, in the server's own words
+            const came = made && made.summary ? ` It came with: ${Terms.text(made.summary)}` : '';
+            toast((CompaniesPage._isDesktop()
                 ? 'Company created. Switch company… opens it.'
                 : serves
                 ? 'Company created. Open it here to set it up; this server serves it with the others.'
-                : `Company created as its own database${data.database_name ? ` (${data.database_name})` : ''}. To open it, run a second server pointed at that database, or point this one at it and restart (docs/operations.md, "Several companies on a server").`);
+                : `Company created as its own database${data.database_name ? ` (${data.database_name})` : ''}. To open it, run a second server pointed at that database, or point this one at it and restart (docs/operations.md, "Several companies on a server").`) + came);
             closeModal();
             App.navigate('#/companies');
         } catch (err) {
@@ -390,5 +467,227 @@ const CompaniesPage = {
             if (btn) { btn.disabled = false; btn.textContent = 'Create Company'; }
             if (status) status.textContent = '';
         }
+    },
+};
+
+/**
+ * New companies from a spreadsheet (#1961): one row per company in SlowBooks
+ * Pro's own sheet (the blank one this page hands out). The sheet is read
+ * and shown first, with every problem said; nothing is made until the
+ * person confirms. Then each row that is in order is made with the same
+ * request + New Company sends, one at a time, so a row that fails leaves
+ * the others as they are, and the run ends in a report that can be saved.
+ */
+const CompanyBulkPage = {
+    _preview: null,   // what the server understood of the sheet
+    _results: null,   // row number -> { result, file, details }
+    _run: null,       // the run under way: { stop }
+
+    render() {
+        CompanyBulkPage._preview = null;
+        CompanyBulkPage._results = null;
+        if (CompanyBulkPage._run) CompanyBulkPage._run.stop = true;
+        CompanyBulkPage._run = null;
+        return `
+            <div class="page-header">
+                <div style="display:flex; gap:4px; align-items:center;"><h2>New Companies from a Spreadsheet</h2>${hint(`Make a company for each client in one run. The sheet has one row per company: its name, its legal entity, its company type, the first month of its fiscal year, and the company to start it from. Leave Start From blank for the standard starter of the company type, or name one of your companies to copy its chart of accounts, items, ${T('classes')}, terms, document choices and feature switches (nothing entered in it, no users, and no password, key or connection). This is SlowBooks Pro's own sheet: start from the blank one.`, 'New Companies from a Spreadsheet')}</div>
+                <div><a class="btn btn-secondary" href="#/companies">Company Files</a></div>
+            </div>
+            <p class="hidden" data-admin-note style="font-size:11px;color:var(--text-muted);margin-bottom:12px;">New company files are created by an administrator.</p>
+            <div class="settings-section" data-admin>
+                <div class="settings-h-row"><h3>1. Fill in the sheet</h3></div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                    <a href="/api/companies/bulk/blank.xlsx" class="btn btn-secondary" download>Blank sheet (Excel)</a>
+                    <a href="/api/companies/bulk/blank.csv" class="btn btn-secondary" download>Blank sheet (CSV)</a>
+                </div>
+                <p style="font-size:11px; color:var(--text-muted);">One sheet makes at most 500 companies.</p>
+            </div>
+            <div class="settings-section" data-admin>
+                <div class="settings-h-row"><h3>2. Check it, then make the companies</h3></div>
+                <form id="bulk-companies-form" onsubmit="CompanyBulkPage.preview(event)">
+                    <div class="form-group"><label for="bulk-companies-file">Sheet (.xlsx or .csv) ${hint(`Keep the blank sheet's headings as they are and put one company on each row. Its example row is made up: delete it or leave it, it is never made.<br><br><strong>Company Name</strong>: the company's name; its file is named from it.<br><strong>Legal Entity</strong>: Sole proprietor, General partnership, Limited partnership, LLP, LLC, C corporation, S corporation, Nonprofit corporation, or blank.<br><strong>Company Type</strong>: Business, Nonprofit, Construction, Real Estate, or blank for Business. A company started from another is of that company's type.<br><strong>First Month of Fiscal Year</strong>: a month's name or 1 to 12; blank for January.<br><strong>Start From</strong>: the name of one of your companies, or blank for the standard starter.<br><br>Preview shows every row as it was read and every problem. Nothing is made until you confirm.`, 'Sheet')}</label>
+                        <input type="file" id="bulk-companies-file" name="file" accept=".csv,.tsv,.txt,.xlsx" required></div>
+                    <div class="form-group" id="bulk-companies-extras">
+                        <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px;">For every row that starts from a company (rows with Start From blank get neither):</div>
+                        ${CompaniesPage._extrasHTML('bulk-companies')}</div>
+                    <button type="submit" class="btn btn-primary">Preview</button>
+                </form>
+                <div id="bulk-companies-results" style="margin-top:12px;"></div>
+            </div>`;
+    },
+
+    async preview(e) {
+        e.preventDefault();
+        const out = $('#bulk-companies-results');
+        const file = e.target.file.files[0];
+        if (!file) return;
+        const formData = new FormData();
+        formData.append('file', file);
+        out.innerHTML = '<div style="font-size:11px; color:var(--text-muted);">Reading the sheet…</div>';
+        try {
+            const resp = await API.fetch('/api/companies/bulk/preview', { method: 'POST', body: formData });
+            if (!resp.ok) throw new Error(await API.responseError(resp, 'The sheet could not be read'));
+            CompanyBulkPage._preview = await resp.json();
+            CompanyBulkPage._results = null;
+            CompanyBulkPage._draw();
+        } catch (err) {
+            CompanyBulkPage._preview = null;
+            out.innerHTML = `<div role="alert" style="color:var(--danger); font-size:12px;">${escapeHtml(err.message)}</div>`;
+        }
+    },
+
+    _statusHtml(row) {
+        const done = (CompanyBulkPage._results || {})[row.row];
+        if (done) {
+            if (done.result === 'made') return `<span style="color:var(--text-success);">Made</span>${done.file ? ` <span style="color:var(--text-muted);">(${escapeHtml(done.file)})</span>` : ''}${done.details ? `<div style="font-size:10px;">${escapeHtml(done.details)}</div>` : ''}`;
+            if (done.result === 'making') return 'Making…';
+            const word = done.result === 'refused' ? 'Refused' : 'Not made';
+            return `<span style="color:var(--danger);">${word}</span>${done.details ? `<div style="font-size:10px;">${escapeHtml(done.details)}</div>` : ''}`;
+        }
+        if (row.ok) return 'Ready';
+        return `<span style="color:var(--danger);">Will not be made</span><div style="font-size:10px;">${row.problems.map(p => escapeHtml(p)).join('<br>')}</div>`;
+    },
+
+    _draw() {
+        const out = $('#bulk-companies-results');
+        const p = CompanyBulkPage._preview;
+        if (!out || !p) return;
+        const results = CompanyBulkPage._results;
+        const running = !!CompanyBulkPage._run;
+        const rows = p.rows.map(r => `<tr data-row="${r.row}">
+                <td>${r.row}</td>
+                <td>${escapeHtml(r.name)}</td>
+                <td>${escapeHtml(r.entity_label)}</td>
+                <td>${escapeHtml(r.company_type_label)}</td>
+                <td>${escapeHtml(r.month_label || 'January')}</td>
+                <td>${escapeHtml(r.template_name || 'Standard starter')}</td>
+                <td data-status>${CompanyBulkPage._statusHtml(r)}</td>
+            </tr>`).join('');
+        let head;
+        if (!results) {
+            head = `<div><strong>Nothing has been made yet.</strong> ${p.ready} ${p.ready === 1 ? 'company is' : 'companies are'} ready to make${p.refused ? `; ${p.refused} ${p.refused === 1 ? 'row has' : 'rows have'} a problem and will not be made. Fix the sheet and preview it again, or go on without ${p.refused === 1 ? 'it' : 'them'}` : ''}.</div>`;
+        } else {
+            const all = Object.values(results);
+            const made = all.filter(x => x.result === 'made').length;
+            const refused = all.filter(x => x.result === 'refused').length;
+            const left = all.filter(x => x.result === 'skipped').length;
+            head = running
+                ? `<div role="status" aria-live="polite">Making the companies, one at a time: ${made} made so far. Keep this page open.</div>`
+                : `<div role="status" aria-live="polite"><strong>Done.</strong> ${made} made, ${refused} refused${left ? `, ${left} not made` : ''}.</div>`;
+        }
+        const unknown = (p.unknown_columns || []).length
+            ? `<div style="color:var(--text-muted); margin-top:4px;">Not read (no such column in the blank sheet): ${p.unknown_columns.map(c => escapeHtml(c)).join(', ')}.</div>`
+            : '';
+        let actions = '';
+        if (!results && p.ready) {
+            actions = `<button type="button" class="btn btn-primary" style="margin-top:8px;" onclick="CompanyBulkPage.make()">Make ${p.ready} ${p.ready === 1 ? 'company' : 'companies'}</button>`;
+        } else if (running) {
+            actions = `<button type="button" class="btn btn-secondary" style="margin-top:8px;" onclick="CompanyBulkPage.stop(this)">Stop after this one</button>`;
+        } else if (results) {
+            actions = `<button type="button" class="btn btn-primary" style="margin-top:8px;" onclick="CompanyBulkPage.saveReport()">Save report (CSV)</button>
+                <a class="btn btn-secondary" style="margin-top:8px;" href="#/companies">Company Files</a>`;
+        }
+        out.innerHTML = `<div style="font-size:11px;">${head}${unknown}
+            <div class="table-container" style="max-height:420px; overflow:auto; margin-top:6px;"><table>
+                <thead><tr><th scope="col">Row</th><th scope="col">Company Name</th><th scope="col">Legal Entity</th><th scope="col">Company Type</th><th scope="col">First Month</th><th scope="col">Start From</th><th scope="col">Status</th></tr></thead>
+                <tbody>${rows}</tbody></table></div>
+            ${actions}</div>`;
+    },
+
+    _setStatus(row) {
+        const cell = document.querySelector(`#bulk-companies-results tr[data-row="${row.row}"] [data-status]`);
+        if (cell) cell.innerHTML = CompanyBulkPage._statusHtml(row);
+    },
+
+    stop(btn) {
+        if (CompanyBulkPage._run) CompanyBulkPage._run.stop = true;
+        if (btn) { btn.disabled = true; btn.textContent = 'Stopping after this one…'; }
+    },
+
+    // The confirm, then the companies one by one. A row the preview found a
+    // problem with is not sent; a row the server refuses is reported and
+    // the run goes on to the next.
+    async make() {
+        const p = CompanyBulkPage._preview;
+        if (!p || CompanyBulkPage._run || CompanyBulkPage._results) return;
+        const ready = p.rows.filter(r => r.ok);
+        if (!ready.length) return;
+        // the two choices, as they stand when the run is confirmed: one
+        // answer for the whole run, for every row that starts from a company
+        const ticked = id => { const box = document.getElementById(id); return !!(box && box.checked); };
+        const bring = { copy_bank_rules: ticked('bulk-companies-bank-rules'), copy_memorized_transactions: ticked('bulk-companies-memorized') };
+        const from = ready.filter(r => r.template).length;
+        const brought = [bring.copy_bank_rules ? 'bank rules' : '', bring.copy_memorized_transactions ? 'memorized journal entries' : ''].filter(Boolean).join(' and ');
+        const bringing = brought && from ? ` ${from === 1 ? 'The 1 company that starts' : `Each of the ${from} companies that start`} from another also gets that company's ${brought}.` : '';
+        if (!(await askConfirm(`Make ${ready.length} ${ready.length === 1 ? 'company' : 'companies'}?${bringing} The first one can take a minute or so; the rest are quick. Keep this page open until it is done.`))) return;
+        const run = { stop: false };
+        CompanyBulkPage._run = run;
+        const results = {};
+        for (const r of p.rows) {
+            if (!r.ok) results[r.row] = { result: 'refused', file: '', details: r.problems.join(' ') };
+        }
+        CompanyBulkPage._results = results;
+        CompanyBulkPage._draw();
+        for (const r of ready) {
+            // leaving the page stops the run after the company in hand
+            if (!document.getElementById('bulk-companies-results')) run.stop = true;
+            if (run.stop || CompanyBulkPage._run !== run) {
+                results[r.row] = { result: 'skipped', file: '', details: 'The run was stopped before this row.' };
+                continue;
+            }
+            results[r.row] = { result: 'making', file: '', details: '' };
+            CompanyBulkPage._setStatus(r);
+            const body = { name: r.name };
+            if (r.template) {
+                body.template = r.template;
+                if (bring.copy_bank_rules) body.copy_bank_rules = true;
+                if (bring.copy_memorized_transactions) body.copy_memorized_transactions = true;
+            } else if (r.company_type) body.company_type = r.company_type;
+            if (r.month) body.fiscal_year_start_month = parseInt(r.month, 10);
+            if (r.entity_type) body.entity_type = r.entity_type;
+            try {
+                const made = await API.post('/companies', body);
+                results[r.row] = { result: 'made', file: (made && made.file) || '', details: r.template_name ? `Started from ${r.template_name}.${made && made.summary ? ` ${Terms.text(made.summary)}` : ''}` : '' };
+            } catch (err) {
+                results[r.row] = { result: 'refused', file: '', details: (err && err.message) || 'The company could not be made.' };
+            }
+            CompanyBulkPage._setStatus(r);
+        }
+        if (CompanyBulkPage._run === run) {
+            CompanyBulkPage._run = null;
+            CompanyBulkPage._draw();
+        }
+    },
+
+    // The report: what was made, what was refused and why. The desktop app
+    // saves it to Documents/SlowBooks Pro/Reports and says where; a browser
+    // downloads it.
+    async saveReport() {
+        const p = CompanyBulkPage._preview;
+        const results = CompanyBulkPage._results;
+        if (!p || !results) return;
+        const rows = p.rows.map(r => {
+            const done = results[r.row] || { result: 'skipped', file: '', details: '' };
+            return { row: r.row, name: r.name, result: done.result, file: done.file || '', details: (done.details || '').slice(0, 2000) };
+        });
+        try {
+            const res = await API.fetch('/api/companies/bulk/report', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Slowbooks-Desktop': '1' },
+                body: JSON.stringify({ rows }),
+            });
+            if (!res.ok) throw new Error(await API.responseError(res, 'The report could not be saved'));
+            const blob = await res.blob();
+            const filename = `New-companies-report_${todayISO()}.csv`;
+            const desktop = window.SlowbooksDesktop;
+            if (!(desktop && await desktop.saveFile(blob, filename))) {
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(blob);
+                a.download = filename;
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+                toast(`Saved ${filename}`);
+            }
+        } catch (err) { toast(err.message, 'error'); }
     },
 };

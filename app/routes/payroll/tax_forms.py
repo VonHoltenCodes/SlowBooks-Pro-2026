@@ -20,7 +20,7 @@ from app.services.payroll_documents import employer_block
 from app.services.request_utils import content_disposition, file_name
 from app.services.tax_forms.form_940 import compute_940, generate_940_pdf
 from app.services.tax_forms.form_941 import compute_941, generate_941_pdf
-from app.services.w2_box12 import box12_opening_notes
+from app.services.w2_box12 import box12_opening_notes, box12_overtime_notes
 from app.services.tax_forms.w2_w3 import (
     compute_w2,
     local_opening_notes,
@@ -88,7 +88,8 @@ def generate_w2_form(
         }
         for line in w2_state_lines(db, year, emp_id)
     ]
-    # boxes 12 and 13 (#1728); neither key is here for an employee with none
+    # boxes 12 and 13 (#1728); neither key is here for an employee with none.
+    # Box 12 has the amount entered under code TT too (#1924).
     if data.get("box12"):
         w2_data["box_12"] = [
             {"code": line["code"], "amount": str(line["amount"])}
@@ -121,6 +122,8 @@ def generate_w2_form(
     warnings = missing_work_state(db, year, employee_id=emp_id)
     warnings += local_opening_notes(db, year, emp_id)
     warnings += box12_opening_notes(db, year, emp_id)
+    # overtime hours and no amount for box 12 code TT (#1924)
+    warnings += box12_overtime_notes(db, year, emp_id)
     if warnings:
         w2_data["warnings"] = warnings
 

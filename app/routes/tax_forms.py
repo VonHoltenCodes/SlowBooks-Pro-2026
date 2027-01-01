@@ -16,6 +16,8 @@ from app.schemas.common import check_quarter
 from app.services.tax_forms import form_941, form_940, w2_w3, state_sui, tax_liability
 from app.services import form_1099
 from app.services.payroll_documents import employer_block
+from app.schemas.payroll import W2Box12AmountInput
+from app.services import w2_box12
 from app.services.w2_box12 import box12_opening_notes
 from app.services.request_utils import content_disposition, file_name
 
@@ -124,13 +126,89 @@ def get_w2_pdf(employee_id: int, year: TaxYear, db: Session = Depends(get_db)):
     return _pdf(pdf, "W-2", year, emp.full_name if emp else None)
 
 
+# --- W-2 box 12 amounts entered by hand: code TT (#1924) -------------------
+def _entered_amounts(db: Session, year: int, employee_id: int | None = None) -> dict:
+    """What GET /w2-box12 answers, for the year or for one employee of it."""
+    entered = w2_box12.entered_by_employee(db, year, employee_id)
+    hours = w2_box12.overtime_hours(db, year, employee_id)
+    people = (
+        db.query(Employee).filter(Employee.id.in_(set(entered) | set(hours))).all()
+        if entered or hours
+        else []
+    )
+    return {
+        "year": year,
+        "codes": [
+            {
+                "code": code,
+                "label": text,
+                "from_year": w2_box12.ENTERED_FROM_YEAR[code],
+            }
+            for code, text in w2_box12.ENTERED_CODES.items()
+        ],
+        "employees": [
+            {
+                "employee_id": emp.id,
+                "name": emp.full_name,
+                "overtime_hours": str(hours.get(emp.id, 0)),
+                "amounts": {
+                    code: str(amount)
+                    for code, amount in sorted(entered.get(emp.id, {}).items())
+                },
+            }
+            for emp in sorted(people, key=lambda e: (e.full_name, e.id))
+        ],
+        "notes": w2_box12.box12_overtime_notes(db, year, employee_id),
+    }
+
+
+@router.get("/w2-box12")
+def get_w2_box12_amounts(year: TaxYear, db: Session = Depends(get_db)):
+    """The W-2 box 12 amounts entered by hand for the year (#1924). `codes`
+    lists the codes an amount is entered for: TT, the year's qualified
+    overtime, on the W-2 from 2026. `employees` has each employee with
+    overtime hours on the year's processed paychecks or an amount entered:
+    `overtime_hours` (overtime and double-time together) and `amounts`, code
+    to amount; an amount of "0.00" says there is none to report. `notes` has
+    a sentence for each employee with overtime hours and no TT amount.
+
+    Code TT is only the premium part of the overtime the Fair Labor Standards
+    Act requires (the "half" of time-and-a-half), so SlowBooks Pro does not
+    work it out from the hours. Set one with
+    PUT /api/tax-forms/w2/{employee_id}/box12."""
+    return _entered_amounts(db, year)
+
+
+@router.put("/w2/{employee_id}/box12")
+def put_w2_box12_amount(
+    employee_id: int, data: W2Box12AmountInput, db: Session = Depends(get_db)
+):
+    """Enter, change or take away the employee's W-2 box 12 amount for
+    `year` under `code` (TT, qualified overtime; #1924). The W-2 prints it
+    in box 12 and GET /api/tax-forms/w2 carries it in `box12`; boxes 1, 3
+    and 5 and the W-3 stay as they are. `amount` 0 says none of the overtime
+    qualifies, and null takes the entry away. The audit log keeps the amount
+    before and after. Answers the employee's entry as GET /w2-box12 lists
+    it (`employees` is empty once there is no entry and no overtime)."""
+    _employee_or_404(db, employee_id)
+    try:
+        w2_box12.set_entered(db, employee_id, data.year, data.code, data.amount)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(e))
+    db.commit()
+    return _entered_amounts(db, data.year, employee_id)
+
+
 # --- Paychecks with no work state (#818) -----------------------------------
 @router.get("/work-state-missing")
 def get_work_state_missing(year: TaxYear, db: Session = Depends(get_db)):
     """The employees paid in the year with no work state: their wages are
     on no state's SUI report and the W-2 leaves the state boxes empty; and
     the employees whose opening balance the W-2's local boxes (#1691) or
-    box 12 (#1728) can't include. The Tax Forms page shows these sentences."""
+    box 12 (#1728) can't include. The Tax Forms page shows these sentences.
+    The notes about box 12 code TT (#1924) are GET /api/tax-forms/w2-box12's
+    `notes`, which the page shows for the W-2 year chosen."""
     return {
         "year": year,
         "warnings": w2_w3.missing_work_state(db, year)

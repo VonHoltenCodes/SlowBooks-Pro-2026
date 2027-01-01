@@ -916,6 +916,7 @@ const SettingsPage = {
             SettingsPage.loadApiTokens();
             SettingsPage.loadSignInPref();
             SettingsPage.loadAppUpdatePref();
+            SettingsPage.loadServeOffice();
             SettingsPage.loadOcrStatus();
             SettingsPage.loadSwitchboard();
             SettingsPage.loadBankFeeds();
@@ -1992,6 +1993,23 @@ const SettingsPage = {
 
                 ${SettingsPage._isAdmin() ? '<div class="settings-section" data-group="backups" id="settings-legacy-files" data-admin hidden></div>' : ''}
 
+                <!-- Serve this office from this computer (#1961): an administrator's,
+                     shown by loadServeOffice. On Windows the desktop app starts the
+                     Server Edition set-up itself; elsewhere the section says how an
+                     office is served there. -->
+                <div class="settings-section" data-group="security" id="settings-serve-office" data-admin hidden role="group" aria-labelledby="settings-h-serve-office">
+                    <div class="settings-h-row"><h3 id="settings-h-serve-office">Serve the office</h3>${hintList('Serve the office', [
+                        { id: 'serve-office-help', text: `One computer can serve the books to the whole office: everyone else opens SlowBooks Pro in a browser
+                                and signs in with a username and a role of their own. On Windows, <strong>Serve this office from this computer</strong> sets that up:
+                                Windows asks for permission once, this computer then runs SlowBooks Pro whenever it is on, the books are copied to a folder only
+                                its administrators can read, and the screen shows the address to give the office. It needs SlowBooks Pro installed for all users
+                                (a copy installed for you only: uninstall it, then run the installer and choose &ldquo;Install for all users&rdquo;; your books are not touched). Your own copies of the books are left where they are.` },
+                        { name: 'Stop serving the office', id: 'serve-office-stop-help', text: `Open SlowBooks Pro from the Start menu on the computer that serves and choose
+                                Stop serving the office. The books stay where the office worked in them; nothing is deleted.` },
+                    ])}</div>
+                    <div id="serve-office-panel" aria-describedby="serve-office-help serve-office-stop-help"></div>
+                </div>
+
                 <div class="settings-section" data-group="security" id="settings-users" data-admin hidden role="group" aria-labelledby="settings-h-users-server-edition">
                     <div class="settings-h-row"><h3 id="settings-h-users-server-edition">Users &mdash; Server Edition</h3>${hintList('Users — Server Edition', [
                         { id: 'settings-users-help', text: `Add a second user and this deployment becomes
@@ -2000,6 +2018,7 @@ const SettingsPage = {
                         roles limit what each person can do.` },
                     ])}</div>
                     <div id="users-list" style="margin-bottom:12px;"></div>
+                    <div id="firm-company-box" hidden style="margin-bottom:12px;"></div>
                     <div class="form-grid" style="align-items:end;">
                         <div class="form-group"><label>Username</label>
                             <input id="user-new-username" autocomplete="off"></div>
@@ -2017,6 +2036,33 @@ const SettingsPage = {
                     </div>
                     <button type="button" class="btn btn-primary" onclick="SettingsPage.createUser()">Add User</button>
                     <button type="button" class="btn btn-secondary" onclick="SettingsPage.showInvite()">Invite your accountant…</button>
+                </div>
+
+                <div class="settings-section" data-group="security" id="settings-firm-staff" data-admin hidden role="group" aria-labelledby="settings-h-firm-staff">
+                    <div class="settings-h-row"><h3 id="settings-h-firm-staff">Firm Staff</h3>${hintList('Firm Staff', [
+                        { id: 'settings-firm-staff-help', text: `The firm's people and their sign-ins, kept once for every
+                        company on this install. A person signs in with one username and
+                        password and sees the companies they were put in. Turning a sign-in
+                        off here ends it in every company at once.` },
+                        { id: 'settings-firm-staff-roles', text: `The role here is the one a new company starts the person with,
+                        and Admin also makes them an administrator of the firm itself. Their role
+                        inside a company is set in that company, under Users.` },
+                    ])}</div>
+                    ${typeof FirmStaff !== 'undefined' ? FirmStaff.formHtml() : ''}
+                </div>
+
+                <!-- A firm profile on an install that already has companies (#1961):
+                     setting one up, and the firm's page once there is one. Shown by
+                     FirmPage.renderSettings. -->
+                <div class="settings-section" data-group="security" id="settings-firm-profile" data-admin hidden role="group" aria-labelledby="settings-h-firm-profile">
+                    <div class="settings-h-row"><h3 id="settings-h-firm-profile">Firm profile</h3>${hintList('Firm profile', [
+                        { id: 'settings-firm-profile-help', text: `For a bookkeeping or accounting firm that keeps books for many clients on this install.
+                        Setting a firm profile up changes the sign-in page for everyone at once: it asks for a firm username and password and names
+                        no company. No company is changed by it. Each company gets a sign-in address of its own, and stays out of the firm, with its
+                        own users and passwords, until one of its own administrators brings it in. Remove the firm profile puts every company back
+                        on its own sign-in.` },
+                    ])}</div>
+                    <div id="firm-profile-panel" aria-describedby="settings-firm-profile-help"></div>
                 </div>
 
                 <div class="settings-section" data-group="security" id="settings-api-tokens" data-admin hidden role="group" aria-labelledby="settings-h-api-tokens-agents-integrations">
@@ -2691,7 +2737,7 @@ const SettingsPage = {
                     <select ${u.auth_source === "oidc" ? "disabled" : ""} onchange="SettingsPage.updateUser(${u.id}, {role: this.value})">
                         ${['admin', 'bookkeeper', 'accountant', 'readonly'].map(r =>
                             `<option value="${r}" ${u.role === r ? 'selected' : ''}>${r}</option>`).join('')}
-                    </select>${u.auth_source === "oidc" ? " SSO managed" : ""}
+                    </select>${u.auth_source === "oidc" ? " SSO managed" : ""}${u.auth_source === "firm" ? " firm sign-in" : ""}
                 </td>
                 <td>${u.last_login_at ? formatDate(u.last_login_at) : '—'}${u.must_change_password ? '<div style="font-size:10px; color:var(--gray-500);">one-time password, not yet replaced</div>' : ''}</td>
                 <td>${u.expires_on
@@ -2702,13 +2748,19 @@ const SettingsPage = {
                 <td class="actions">${u.is_active
                     ? `<button type="button" class="btn btn-sm btn-secondary" onclick="SettingsPage.updateUser(${u.id}, {is_active: false})">Deactivate</button>`
                     : `<button type="button" class="btn btn-sm btn-secondary" onclick="SettingsPage.updateUser(${u.id}, {is_active: true})">Reactivate</button>`}
-                    <button ${u.auth_source === "oidc" ? "disabled" : ""} type="button" class="btn btn-sm btn-secondary" onclick="SettingsPage.resetUserPassword(${u.id}, '${escapeHtml(u.username)}')">Reset password</button>
+                    <button ${u.auth_source === "oidc" || u.auth_source === "firm" ? "disabled" : ""} type="button" class="btn btn-sm btn-secondary" onclick="SettingsPage.resetUserPassword(${u.id}, '${escapeHtml(u.username)}')">Reset password</button>
                 </td>
             </tr>`).join('');
             $('#users-list').innerHTML = `<div class="table-container"><table>
                 <thead><tr><th scope="col">Username</th><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Last login</th><th scope="col">Ends</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${rows}</tbody></table></div>`;
             SettingsPage._showSection(section, true);
+            // a company of a firm profile (#1961): its firm staff, its own
+            // sign-in address, and the Firm Staff section (firm_staff.js)
+            if (typeof FirmStaff !== 'undefined') FirmStaff.show(status);
+            if (typeof FirmPage !== 'undefined' && await FirmPage.renderSettings($('#firm-profile-panel'), status)) {
+                SettingsPage._showSection($('#settings-firm-profile'), true);
+            }
         } catch (e) { /* non-admin or pre-upgrade server: section stays hidden */ }
     },
 
@@ -2732,6 +2784,16 @@ const SettingsPage = {
         try {
             const sys = await API.get('/system');
             if (sys && sys.in_app_update_offered) SettingsPage._showSection(section, true);
+        } catch (e) { /* stays hidden */ }
+    },
+
+    // Serve this office from this computer (#1961): what this install can
+    // do, in the section's own panel (serve_office.js); an administrator's.
+    async loadServeOffice() {
+        const section = $('#settings-serve-office');
+        if (!section || !SettingsPage._isAdmin() || typeof ServeOffice === 'undefined') return;
+        try {
+            if (await ServeOffice.renderPanel($('#serve-office-panel'))) SettingsPage._showSection(section, true);
         } catch (e) { /* stays hidden */ }
     },
 

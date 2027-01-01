@@ -571,6 +571,20 @@ def _combine_split_numbers(loose: list[list[dict]], off) -> list[list[dict]]:
     return joined
 
 
+def _line_text(ln: dict, ttype: str, several: bool) -> str:
+    """What a posted line reads: the row's Memo, else its Name, else the
+    transaction's Type. In an entry of several names the entry's payee is
+    only the first of them, and QuickBooks prints the deposit's own memo
+    ("Deposit") on every line that has none, so a deposit of many receipts
+    read "Deposit" line after line under one name (#1990). There a line
+    with a name carries it before its memo ("Ann Lee: Deposit"), unless
+    the memo names it already."""
+    memo, name = ln["memo"], ln["name"]
+    if several and memo and name and name.lower() not in memo.lower():
+        return f"{name}: {memo}"
+    return memo or name or ttype
+
+
 def _import_key(journal: list[dict], seen: dict) -> str:
     """The journal's key, what a second upload checks: type, number, date
     and its one name, numbered when a key repeats in the file. It was the
@@ -1788,12 +1802,15 @@ def import_ledger_report(
         journal = t["lines"]
         first = journal[0]
         names = [ln["name"] for ln in journal if ln["name"]]
+        # an entry of several names (a deposit of many receipts) is named
+        # for the first of them: each of its lines says its own (#1990)
+        several = len(set(names)) > 1
         lines_out = [
             {
                 "account_id": accounts[ln["path"]].id,
                 "debit": ln["debit"],
                 "credit": ln["credit"],
-                "description": (ln["memo"] or ln["name"] or first["type"])[:300],
+                "description": _line_text(ln, first["type"], several)[:300],
                 # the row's own Class cell (#722); the entry's header keeps
                 # none, as each line says its own
                 "class_id": class_of(ln["class"]),

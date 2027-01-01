@@ -221,7 +221,9 @@ STAY = [
 # tortoises; the two that had three lines carry one list each
 TORTOISES = {
     "auth.js": (0, 1),
-    "companies.js": (4, 0),
+    # + Start from in the New Company dialog, and the page and the sheet
+    # of New companies from a spreadsheet (#1961)
+    "companies.js": (7, 0),
     "payroll.js": (2, 0),
     # the two hints are the employee number's and the S corporation
     # shareholder mark's (#1729), on the form
@@ -229,7 +231,8 @@ TORTOISES = {
     # two of them only on a code taxable to the employee (#1729)
     "benefits.js": (6, 0),
     "deductions.js": (1, 0),
-    "tax_forms.js": (3, 0),
+    # the fourth is box 12 code TT's, beside its amount under W-2 / W-3 (#1924)
+    "tax_forms.js": (4, 0),
     "time_entries.js": (1, 0),
     "reseller_permits.js": (2, 0),
     "in_kind.js": (1, 0),

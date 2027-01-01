@@ -256,6 +256,11 @@ PostgreSQL server (Docker, or a native install on PostgreSQL) there is
 no picker to switch to, and the sign-in page never lists companies: it names
 the company the server serves.
 
+A **firm profile** (one sign-in for a bookkeeping firm's staff across its
+client companies; [server-edition.md](server-edition.md), "A firm profile")
+needs the desktop app or Windows Server Edition for now. A PostgreSQL server
+shows the usual first-run setup and has none.
+
 On a native install, the database user in `DATABASE_URL` must be allowed
 to create databases, or **Companies → + New Company** fails. A user made
 without `--createdb` gets it with
@@ -264,7 +269,10 @@ without `--createdb` gets it with
 
 **Companies → + New Company** on a server install creates the new company as
 its own PostgreSQL database, migrated and seeded, and lists it under Company
-Files. Nothing serves it until a server points at it. Two ways:
+Files. **Start from** a template company (#1961) is for installs that keep
+each company as a file, the desktop app and the Windows Server Edition; on a
+PostgreSQL server the dialog does not offer it and the API refuses it. The
+same goes for **New companies from a spreadsheet**. Nothing serves it until a server points at it. Two ways:
 
 1. **A second server, side by side** (the usual answer). In
    `docker-compose.yml`, add a service beside `slowbooks` with the **File

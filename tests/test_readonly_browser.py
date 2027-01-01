@@ -591,7 +591,15 @@ def _reads(controls):
 # Reads that are the administrator's alone: a backup is the whole company,
 # password hashes and payroll records included, and the list of employees is
 # payroll's, as the Employees page is (the server refuses the rest).
-ADMIN_ONLY_READS = ("/api/backups/download/", "/api/csv/export/employees")
+ADMIN_ONLY_READS = (
+    "/api/backups/download/",
+    "/api/csv/export/employees",
+    # New companies from a spreadsheet (#1961) is an administrator's page
+    "/api/companies/bulk/",
+    # Serve the office (#1961) is shown to an administrator only, and its
+    # guide link with it
+    "https://www.slowbookspro.com/docs/server-edition/",
+)
 # The rows of the sign-in's own Fast Rack (#912, Settings -> My
 # Preferences): each sign-in's list holds what it may use, so a read-only
 # one has fewer rows to move or remove than the administrator's. Its own

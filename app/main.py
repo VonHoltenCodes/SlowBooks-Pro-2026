@@ -137,8 +137,12 @@ from app.routes import analytics
 # Phase 9.7: Single-user authentication
 from app.routes import auth as auth_routes
 from app.routes import oidc as oidc_routes
+from app.routes import firm as firm_routes
+from app.routes import firm_companies as firm_companies_routes
+from app.routes import firm_conversion as firm_conversion_routes
 
 # System info + update check (desktop installs)
+from app.routes import office_serving as office_serving_routes
 from app.routes import system as system_routes
 
 # In-app "Contact support": read-only diagnostics for the mailto form
@@ -1347,6 +1351,10 @@ _ADMIN_WRITE_PREFIXES = (
     # Update now (#765): downloading and opening an installer is an
     # administrator's (the route also refuses any API token).
     "/api/system/app-update",
+    # Serve this office from this computer (#1961): asking Windows to make
+    # this computer the office's server is an administrator's (the routes
+    # also refuse any API token).
+    "/api/server-edition",
 )
 # HR and payroll are admin functions, reads included: pay stubs, W-2s and
 # 941s, NACHA files, benefit elections, garnishments and onboarding
@@ -1582,6 +1590,13 @@ def api_token_refusal(request: Request):
     auth_header = request.headers.get("authorization") or ""
     if auth_header.startswith("Bearer "):
         token_principal = _resolve_api_token(auth_header[7:].strip())
+        if request.scope.get(_COMPANY_NOT_NAMED):
+            # On a firm's install (#1961) the token named a company this
+            # server does not serve: it is answered as a secret that matches
+            # nothing, after the same lookup, so the answer does not say
+            # which company files exist. Whatever the lookup found in the
+            # company the server was started for is not the token's.
+            token_principal = None
     if token_principal is not None and token_principal.get("revoked"):
         # A revoked token says so (#434): the client that holds it is
         # usually unattended, and "Not authenticated" sent its operator
@@ -1771,6 +1786,16 @@ async def _require_session(request: Request, call_next):
                 status_code=403,
                 content={
                     "detail": "An API token cannot reach the AI assistant connection."
+                },
+            )
+        # Serving the office from this computer (#1961) changes the computer,
+        # not the books: a signed-in administrator's, at the window, never a
+        # token's and so never the AI assistant's, whatever its role.
+        if path.startswith("/api/server-edition"):
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "detail": "An API token cannot serve the office or stop serving it."
                 },
             )
         # A bank's statements and its check images show whole account and
@@ -1964,6 +1989,10 @@ class ActingUserContextMiddleware:
         # The company this request works in (#358), here for the same reason
         # as the username: every Session the request opens binds to it.
         company = _request_company(scope, session)
+        if session.get("authenticated") is not True and (
+            company is not None or _names_a_company(scope)
+        ):
+            company = _company_on_a_firms_install(scope, company)
         if company is _UNSERVED:
             _acting_username.reset(token)
             _acting_source.reset(source_token)
@@ -1984,6 +2013,44 @@ class ActingUserContextMiddleware:
 
 # what _request_company answers for a company header the server cannot honor
 _UNSERVED = object()
+# set on the request when a token named a company a firm's install does not
+# serve (api_token_refusal reads it)
+_COMPANY_NOT_NAMED = "slowbooks.company_not_named"
+
+
+def _names_a_company(scope) -> bool:
+    wanted = _COMPANY_HEADER.lower().encode("latin-1")
+    return any(name == wanted for name, _value in scope.get("headers") or [])
+
+
+def _company_on_a_firms_install(scope, company):
+    """The company a request with no sign-in works in on an install with a
+    firm profile (#1961), where a caller who has not signed in is told
+    nothing of any company, its file's name included.
+
+    Such a caller never chooses a company: the company header, and a
+    company an earlier sign-in left in the cookie, are ignored, and every
+    answer comes from the company the server was started for (the sign-in
+    routes open none at all). An API token still names its company in the
+    header, since a token is looked up where it is asked for; but a header
+    that names no company this server serves is not refused with its own
+    answer (that would say which names exist): the request goes on as one
+    whose token matches nothing. Nothing changes on an install with no
+    firm profile."""
+    from app.routes import firm as _firm
+
+    if not _firm.on():
+        return company
+    bearer = any(
+        name == b"authorization" and value[:7].lower() == b"bearer "
+        for name, value in scope.get("headers") or []
+    )
+    if not bearer:
+        return None
+    if company is _UNSERVED:
+        scope[_COMPANY_NOT_NAMED] = True
+        return None
+    return company
 
 
 def _request_company(scope, session):
@@ -2095,6 +2162,11 @@ if FORCE_HTTPS:
 # Phase 9.7: Auth routes MUST be included (they're exempt from the session gate)
 app.include_router(auth_routes.router)
 app.include_router(oidc_routes.router)
+# the firm profile's sign-in (#1961): under /api/auth/, each route checks
+# the session itself and answers 404 on an install with no firm profile
+app.include_router(firm_routes.router)
+app.include_router(firm_companies_routes.router)
+app.include_router(firm_conversion_routes.router)
 
 # Original API routes
 app.include_router(dashboard.router)
@@ -2174,6 +2246,7 @@ app.include_router(company_file_routes.router)
 app.include_router(accountants_copy_routes.router)
 app.include_router(reclassify_routes.router)
 app.include_router(system_routes.router)
+app.include_router(office_serving_routes.router)
 app.include_router(support_routes.router)
 # Phase 6: Ambitious
 app.include_router(companies.router)
@@ -2412,6 +2485,15 @@ async def health_check():
     instance = os.environ.get("SLOWBOOKS_SERVER_INSTANCE")
     if instance:
         answer["instance"] = instance
+    # The copy the Server Edition install set up to serve the office says so
+    # (#1961): the desktop app on the same computer asks, to show "this
+    # computer serves the office" in place of its own copies of the books.
+    # The sidebar says Server Edition to anyone already.
+    if (
+        os.environ.get("SLOWBOOKS_SERVER_MODE") == "1"
+        and os.environ.get("SLOWBOOKS_OFFICE_HOST") == "1"
+    ):
+        answer["served"] = True
     return answer
 
 

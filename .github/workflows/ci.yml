@@ -938,7 +938,12 @@ jobs:
           # 666 with the PostgreSQL case of
           # test_starting_quantity_counts_2341.py
           # 667 with the PostgreSQL case of test_one_at_a_time.py (#1956)
-          MAX_SKIPS: "667"
+          # 669 with the PostgreSQL step of
+          # test_migration_w2_box12_amounts_1924.py and the test of
+          # test_w2_box12_tt_1924.py that makes the W-2 and W-3 PDFs (#1924)
+          # 671 with the browser modules test_browser_firm_1961.py and
+          # test_browser_company_template_1961.py (#1961)
+          MAX_SKIPS: "671"
         run: |
           total=0
           for f in shards/*/skips.txt; do
