@@ -12,8 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.invoices import Invoice
-from app.models.users import ROLE_ACCOUNTANT, ROLE_READONLY
-from app.routes._roles import current_role, require_admin
+from app.routes._roles import require_admin, sends_documents
 from app.services import stripe_invoicing, stripe_invoicing_sync
 from app.services.payments.stripe_api import StripeProblem
 
@@ -30,8 +29,7 @@ def _invoice(db: Session, invoice_id: int) -> Invoice:
 def _answer(db: Session, request: Request, invoice: Invoice) -> dict:
     # Stripe's page takes a payment from anyone who holds its address, so it
     # is shown to who may send an invoice, as our own pay link is (#822)
-    sees_link = current_role(request) not in (ROLE_READONLY, ROLE_ACCOUNTANT)
-    return stripe_invoicing.view(db, invoice, sees_link)
+    return stripe_invoicing.view(db, invoice, sends_documents(request))
 
 
 @router.get("/status")

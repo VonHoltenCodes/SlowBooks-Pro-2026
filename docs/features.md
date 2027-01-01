@@ -26,7 +26,15 @@ a bookkeeper's or an administrator's to read as well as to make: copying it
 sends the invoice, so a read-only or accountant sign-in or token is refused it
 and is not offered Copy Payment Link (#822; the customer's page at
 `/pay/<token>` stays public). Payroll, tax forms, benefits,
-garnishments and onboarding are an administrator's, reads included. A
+garnishments and onboarding are an administrator's, reads included; an
+administrator can tick **Can run payroll** on a Bookkeeper's sign-in (#2010),
+which opens pay runs, tax forms, benefits, garnishments, union payroll and
+employees with their pay, and shows pay in job costing and field tickets,
+without users, settings, direct deposit or an employee's bank accounts and
+full Social Security number
+([what it reaches](server-edition.md#can-run-payroll-on-a-bookkeepers-sign-in)).
+A sign-in whose role this version does not know opens nothing and is told so
+(#1935). A
 program signs in with an **API token** (Settings → API Tokens; `Authorization:
 Bearer sbp_…`) as bookkeeper, accountant or read-only, never administrator
 (since v2.29.0; one made as an administrator before then is refused since

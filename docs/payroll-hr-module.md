@@ -7,13 +7,21 @@ onboarding, and a self-service portal for employees. This document is the
 reference for where each piece lives and how the routes fit together; the
 state tables are in [state-withholding.md](state-withholding.md).
 
-**Who can use it.** Payroll and HR need an administrator signed in.
-Bookkeeper, accountant and read-only sign-ins, and every API token (a token
-is never an administrator since 2.29.0; older administrator tokens stopped
-working in 2.31.2), are refused on `/api/payroll`, `/api/benefits`,
+**Who can use it.** Payroll and HR need an administrator signed in, or a
+Bookkeeper whose sign-in an administrator ticked **Can run payroll** on
+(Settings → Users and security → Users; #2010). Other Bookkeeper sign-ins,
+accountant and read-only sign-ins, and every API token without the same box
+(a token is never an administrator since 2.29.0; older administrator tokens
+stopped working in 2.31.2), are refused on `/api/payroll`, `/api/benefits`,
 `/api/deductions`, `/api/onboarding`, `/api/tax-forms`,
 `/api/document-audits` and the employee portal-token, bank-account and YTD
-routes. Payroll forms stay on the calendar year whatever fiscal year the
+routes. With the box, a Bookkeeper runs pay, prints stubs and the tax forms,
+keeps benefits, garnishments and union payroll, and adds and edits employees
+with their pay. An administrator is still needed for an employee's bank
+accounts, documents, E-Verify and portal sign-in, the full Social Security
+number, the direct deposit file, onboarding and the review of weekly
+timesheets; what the box reaches is listed in
+[server-edition.md](server-edition.md#can-run-payroll-on-a-bookkeepers-sign-in). Payroll forms stay on the calendar year whatever fiscal year the
 company reports on.
 
 ---

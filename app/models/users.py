@@ -29,6 +29,13 @@ ROLE_ACCOUNTANT = "accountant"
 VALID_ROLES = (ROLE_ADMIN, ROLE_BOOKKEEPER, ROLE_ACCOUNTANT, ROLE_READONLY)
 
 
+def is_known_role(role) -> bool:
+    """Whether ``role`` is one this version defines. A value it does not
+    know (a file edited by hand, or one a newer version wrote) is refused
+    everything: no role's access is guessed for it (#1935)."""
+    return isinstance(role, str) and role in VALID_ROLES
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -67,3 +74,16 @@ class User(Base):
     hide_donor_identity = Column(
         Boolean, nullable=False, default=False, server_default=sa_false()
     )
+    # Can run payroll (#2010), for a Bookkeeper: what the same box on an API
+    # token reaches (app.main, _is_token_payroll_route). On any other role
+    # the column gives nothing; see runs_payroll below.
+    allow_payroll = Column(
+        Boolean, nullable=False, default=False, server_default=sa_false()
+    )
+
+    @property
+    def runs_payroll(self) -> bool:
+        """What the gate honors: the box, on an active Bookkeeper."""
+        return bool(
+            self.is_active and self.role == ROLE_BOOKKEEPER and self.allow_payroll
+        )

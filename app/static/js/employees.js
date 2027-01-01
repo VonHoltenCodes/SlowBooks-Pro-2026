@@ -253,13 +253,17 @@ const EmployeesPage = {
                     title="Show the full number (recorded in the audit log)" onclick="EmployeesPage.toggleSsn(${Number(id)})">Show</button>`
             : '';
         const note = emp.has_full_ssn ? 'Full number on file.' : (emp.ssn_last_four ? 'Last four on file.' : '');
+        // entering or clearing the full number is an administrator's; a
+        // Bookkeeper who can run payroll (#2010) enters the last four
+        const adminOnly = typeof App !== 'undefined' && typeof App.isAdmin === 'function' && !App.isAdmin()
+            ? ' An administrator enters the full number; you can enter the last four.' : '';
         return `<div class="form-group"><label for="emp-ssn">Social Security number</label>
                         <div style="display:flex;gap:6px;align-items:center;">
                         <input id="emp-ssn" name="ssn_entry" autocomplete="off" spellcheck="false" inputmode="numeric" maxlength="11"
                             title="The full Social Security number, like 123-45-6789, or only its last four" aria-describedby="emp-ssn-hint"
                             data-ssn-mask="${escapeHtml(mask)}" value="${escapeHtml(mask)}" onbeforeinput="EmployeesPage._ssnBeforeInput(this, event)">
                         ${show}</div>
-                        <small id="emp-ssn-hint" style="color:var(--gray-400);">${escapeHtml(note ? note + ' ' : '')}Fund reports and year-end forms need all nine digits; everywhere else shows the last four.</small></div>`;
+                        <small id="emp-ssn-hint" style="color:var(--gray-400);">${escapeHtml(note ? note + ' ' : '')}Fund reports and year-end forms need all nine digits; everywhere else shows the last four.${adminOnly}</small></div>`;
     },
 
     // The password that opens this employee's emailed pay stub (#1950):
@@ -502,13 +506,26 @@ const EmployeesPage = {
         openModal(`Employee: ${fullName}`, html);
 
         // Load all sections asynchronously after modal opens
-        EmployeesPage._loadPortal(id);
-        EmployeesPage._loadEverify(id);
         EmployeesPage._loadYTD(id);
         EmployeesPage._loadOpening(id);
+        if (typeof App !== 'undefined' && typeof App.isAdmin === 'function' && !App.isAdmin()) {
+            // A Bookkeeper who can run payroll (#2010) reads the record and
+            // its pay. The parts that are a sign-in, an identity paper or a
+            // bank account are an administrator's, and the server refuses
+            // them: said once in each place, not asked for.
+            for (const part of ['portal', 'everify', 'bank', 'docs']) {
+                const el = document.getElementById(`emp-${part}-section-${id}`);
+                if (el) el.innerHTML = `<p class="text-muted">${EmployeesPage.ADMIN_PART}</p>`;
+            }
+            return;
+        }
+        EmployeesPage._loadPortal(id);
+        EmployeesPage._loadEverify(id);
         EmployeesPage._loadBankAccounts(id);
         EmployeesPage._loadDocuments(id);
     },
+
+    ADMIN_PART: "This part of the record opens to an administrator's sign-in only.",
 
     async _loadEverify(id) {
         const el = document.getElementById(`emp-everify-section-${id}`);
@@ -885,7 +902,7 @@ const EmployeesPage = {
                 </div>
                 <div id="emp-opening-error-${id}" role="alert" style="color:var(--danger);font-size:12px;margin-top:6px"></div>
                 <div class="form-actions">
-                    ${data.opening ? `<button type="button" data-destructive class="btn btn-danger" onclick="EmployeesPage.deleteOpening(${id}, ${year})">Delete</button>` : ''}
+                    ${data.opening && (typeof App === 'undefined' || typeof App.isAdmin !== 'function' || App.isAdmin()) ? `<button type="button" data-destructive class="btn btn-danger" onclick="EmployeesPage.deleteOpening(${id}, ${year})">Delete</button>` : ''}
                     <button type="submit" class="btn btn-primary">Save Opening Balance</button>
                 </div>
             </form>`;

@@ -18,7 +18,7 @@ per-employee pay stub password and the record of what was sent; the emails
 log and the audit log keep their own rows.
 
 Revision ID: 59cd1aaabaad
-Revises: f1969d0e7a3b
+Revises: b2010a5e7c31
 Create Date: 2027-01-01
 """
 
@@ -28,7 +28,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision: str = "59cd1aaabaad"
-down_revision: Union[str, None] = "f1969d0e7a3b"
+down_revision: Union[str, None] = "b2010a5e7c31"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

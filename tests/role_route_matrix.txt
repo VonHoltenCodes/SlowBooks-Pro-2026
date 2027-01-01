@@ -1,0 +1,1257 @@
+# Every operation SlowBooks Pro serves, and the roles whose sign-in the
+# request gate (app.main._require_session) lets through to it.
+#
+# Made by tests/test_role_route_matrix.py, which asks the gate itself. After
+# adding or renaming an operation, or changing a role's access, make it again
+# and read the changed lines:
+#
+#     UPDATE_ROLE_MATRIX=1 python3 -m pytest tests/test_role_route_matrix.py -q
+#
+# A administrator   B bookkeeper   P bookkeeper who can run payroll
+# C accountant      R read-only    - refused
+# open             answered with no sign-in (the gate asks nobody)
+# [handler: ...]   the handler also looks at the role, through these helpers;
+#                  what it then decides is not in this table
+#
+# The gate's answer only: see the test's own notes for what that leaves out.
+open  GET    /
+open  GET    /analytics
+ABPCR  GET    /api/accountants-copy/changes
+A----  POST   /api/accountants-copy/changes/apply  [handler: require_admin]
+A----  POST   /api/accountants-copy/changes/preview  [handler: require_admin]
+ABPCR  GET    /api/accountants-copy/download/{copy_id}  [handler: require_admin]
+A----  POST   /api/accountants-copy/make  [handler: require_admin]
+A----  POST   /api/accountants-copy/open  [handler: require_admin]
+ABPCR  GET    /api/accountants-copy/status
+ABPCR  GET    /api/accounts
+ABP--  POST   /api/accounts
+ABPCR  GET    /api/accounts/detail-types
+ABP--  POST   /api/accounts/rebuild-balances  [handler: require_admin]
+ABPCR  GET    /api/accounts/unused-seeded
+ABP--  POST   /api/accounts/unused-seeded/remove
+ABP--  DELETE /api/accounts/{account_id}
+ABPCR  GET    /api/accounts/{account_id}
+ABP--  PUT    /api/accounts/{account_id}
+ABPCR  GET    /api/activity
+ABPCR  GET    /api/analytics/ai-actions
+ABP--  POST   /api/analytics/ai-actions/{action_key}
+ABPCR  GET    /api/analytics/ai-config
+ABP--  PUT    /api/analytics/ai-config  [handler: require_admin]
+ABP--  POST   /api/analytics/ai-config/test  [handler: require_admin]
+ABP--  POST   /api/analytics/ai-insights
+ABPCR  GET    /api/analytics/ai-models  [handler: require_admin]
+ABP--  POST   /api/analytics/ai-models  [handler: require_admin]
+ABP--  POST   /api/analytics/ai-query
+ABPCR  GET    /api/analytics/cash-flow
+ABPCR  GET    /api/analytics/dashboard
+ABPCR  GET    /api/analytics/expenses
+ABPCR  GET    /api/analytics/export.csv
+ABPCR  GET    /api/analytics/export.pdf
+ABPCR  GET    /api/analytics/profitability
+ABPCR  GET    /api/analytics/revenue
+ABPCR  GET    /api/attachments/download/{attachment_id}
+ABP--  POST   /api/attachments/pending
+ABP--  DELETE /api/attachments/pending/{pending_id}
+ABP--  DELETE /api/attachments/{attachment_id}
+ABPCR  GET    /api/attachments/{entity_type}/{entity_id}
+ABP--  POST   /api/attachments/{entity_type}/{entity_id}
+ABPC-  GET    /api/audit  [handler: is_admin]
+ABPC-  GET    /api/audit/tables  [handler: is_admin]
+open  GET    /api/auth/app-icon/{kind}
+open  GET    /api/auth/app-manifest
+open  POST   /api/auth/company  [handler: session role]
+open  POST   /api/auth/company-closing
+open  GET    /api/auth/company-logo
+open  POST   /api/auth/login  [handler: session role]
+open  POST   /api/auth/logout
+open  GET    /api/auth/oidc/callback
+open  GET    /api/auth/oidc/login
+open  POST   /api/auth/password
+open  GET    /api/auth/reset-at-computer
+open  POST   /api/auth/reset-at-computer
+open  POST   /api/auth/setup  [handler: session role]
+open  GET    /api/auth/status  [handler: session role]
+open  POST   /api/auth/window-closing
+ABPCR  GET    /api/automatic-emails
+ABP--  POST   /api/automatic-emails/statements/customers
+ABP--  PUT    /api/automatic-emails/{kind}  [handler: require_admin]
+ABPCR  GET    /api/automatic-emails/{kind}/customers
+ABPCR  GET    /api/backups
+A----  POST   /api/backups
+ABPCR  GET    /api/backups/at-close  [handler: is_admin]
+A----  PUT    /api/backups/at-close  [handler: is_admin]
+A----  POST   /api/backups/at-close/dismiss  [handler: is_admin]
+ABPCR  GET    /api/backups/download/{filename}  [handler: may_download_backups]
+A----  POST   /api/backups/restore
+A----  POST   /api/backups/restore/upload  [handler: require_admin]
+A----  DELETE /api/backups/{filename}  [handler: is_admin]
+ABP--  POST   /api/bank-import/import-csv/{bank_account_id}
+ABP--  POST   /api/bank-import/import/{bank_account_id}
+ABP--  POST   /api/bank-import/preview
+ABP--  POST   /api/bank-import/preview-csv
+ABPCR  GET    /api/bank-rules
+ABP--  POST   /api/bank-rules
+ABP--  POST   /api/bank-rules/apply
+ABP--  DELETE /api/bank-rules/{rule_id}
+ABPCR  GET    /api/bank-rules/{rule_id}
+ABP--  PUT    /api/bank-rules/{rule_id}
+ABPCR  GET    /api/banking/accounts
+ABP--  POST   /api/banking/accounts
+ABPCR  GET    /api/banking/accounts/{account_id}
+ABP--  PUT    /api/banking/accounts/{account_id}
+ABP--  POST   /api/banking/accounts/{account_id}/feed/add-all
+ABP--  POST   /api/banking/accounts/{account_id}/feed/auto-match
+ABP--  POST   /api/banking/accounts/{account_id}/feed/exclude-all
+ABPCR  GET    /api/banking/accounts/{account_id}/feed/excluded
+ABP--  POST   /api/banking/accounts/{account_id}/post-legacy-balance
+ABPCR  GET    /api/banking/check-register  [handler: current_role]
+ABPCR  GET    /api/banking/entries/{txn_id}
+ABP--  PUT    /api/banking/entries/{txn_id}
+ABP--  POST   /api/banking/entries/{txn_id}/void
+ABPCR  GET    /api/banking/ledger-balance
+ABPCR  GET    /api/banking/overview
+ABPCR  GET    /api/banking/reconciliations
+ABP--  POST   /api/banking/reconciliations
+ABP--  DELETE /api/banking/reconciliations/{recon_id}
+ABP--  PUT    /api/banking/reconciliations/{recon_id}
+ABP--  POST   /api/banking/reconciliations/{recon_id}/complete
+ABP--  POST   /api/banking/reconciliations/{recon_id}/mark-all
+ABPCR  GET    /api/banking/reconciliations/{recon_id}/pdf
+ABPCR  GET    /api/banking/reconciliations/{recon_id}/print
+ABPCR  GET    /api/banking/reconciliations/{recon_id}/report
+ABP--  POST   /api/banking/reconciliations/{recon_id}/toggle/{line_id}
+ABPCR  GET    /api/banking/reconciliations/{recon_id}/transactions
+ABP--  POST   /api/banking/registers/{account_id}/lines/{line_id}/cleared
+ABPCR  GET    /api/banking/transactions
+ABP--  POST   /api/banking/transactions
+ABP--  POST   /api/banking/transactions/vendors
+ABP--  PATCH  /api/banking/transactions/{txn_id}
+ABP--  POST   /api/banking/transactions/{txn_id}/add
+ABPCR  GET    /api/banking/transactions/{txn_id}/candidates
+ABP--  POST   /api/banking/transactions/{txn_id}/exclude
+ABP--  POST   /api/banking/transactions/{txn_id}/match
+ABP--  POST   /api/banking/transactions/{txn_id}/pay-bills
+ABP--  POST   /api/banking/transactions/{txn_id}/payout
+ABP--  POST   /api/banking/transactions/{txn_id}/receive-payment
+ABP--  POST   /api/banking/transactions/{txn_id}/restore
+ABP--  POST   /api/banking/transactions/{txn_id}/unmatch
+ABP--  POST   /api/batch-payments
+A-P--  GET    /api/benefits/codes
+A-P--  POST   /api/benefits/codes
+A-P--  POST   /api/benefits/codes/seed-standard
+A-P--  DELETE /api/benefits/codes/{code_id}
+A-P--  GET    /api/benefits/codes/{code_id}
+A-P--  PUT    /api/benefits/codes/{code_id}
+A-P--  GET    /api/benefits/codes/{code_id}/rates
+A-P--  POST   /api/benefits/codes/{code_id}/rates
+A-P--  DELETE /api/benefits/codes/{code_id}/rates/{rate_id}
+A-P--  GET    /api/benefits/employee/{emp_id}/resolved
+A-P--  GET    /api/benefits/enrollments
+A-P--  POST   /api/benefits/enrollments
+A-P--  DELETE /api/benefits/enrollments/{enrollment_id}
+A-P--  PUT    /api/benefits/enrollments/{enrollment_id}
+A-P--  GET    /api/benefits/groups
+A-P--  POST   /api/benefits/groups
+A-P--  DELETE /api/benefits/groups/{group_id}
+A-P--  PUT    /api/benefits/groups/{group_id}
+A-P--  PUT    /api/benefits/groups/{group_id}/codes
+A-P--  PUT    /api/benefits/groups/{group_id}/members
+A-P--  GET    /api/benefits/remittance
+A-P--  POST   /api/benefits/remittance/bill
+A-P--  POST   /api/benefits/setup-accounts
+A-P--  GET    /api/benefits/ytd
+A-P--  POST   /api/benefits/ytd/rebuild
+ABPCR  GET    /api/bill-payments
+ABP--  POST   /api/bill-payments  [handler: is_admin]
+ABPCR  GET    /api/bill-payments/{bill_payment_id}
+ABP--  POST   /api/bill-payments/{bill_payment_id}/discount  [handler: is_admin]
+ABP--  PUT    /api/bill-payments/{bill_payment_id}/memo
+ABP--  PUT    /api/bill-payments/{bill_payment_id}/number
+ABP--  POST   /api/bill-payments/{bill_payment_id}/replace
+ABP--  POST   /api/bill-payments/{bill_payment_id}/void
+ABPCR  GET    /api/billing-schedules
+ABP--  POST   /api/billing-schedules
+ABP--  DELETE /api/billing-schedules/{schedule_id}
+ABPCR  GET    /api/billing-schedules/{schedule_id}
+ABP--  PUT    /api/billing-schedules/{schedule_id}
+ABP--  POST   /api/billing-schedules/{schedule_id}/milestones/{milestone_id}/complete
+ABP--  POST   /api/billing-schedules/{schedule_id}/milestones/{milestone_id}/invoice
+ABP--  POST   /api/billing-schedules/{schedule_id}/milestones/{milestone_id}/reopen
+ABPCR  GET    /api/bills
+ABP--  POST   /api/bills
+ABP--  POST   /api/bills/apply-program-holds
+ABPCR  GET    /api/bills/{bill_id}
+ABP--  PUT    /api/bills/{bill_id}
+ABP--  POST   /api/bills/{bill_id}/hold
+ABPCR  GET    /api/bills/{bill_id}/pdf
+ABPCR  GET    /api/bills/{bill_id}/print-preview
+ABP--  POST   /api/bills/{bill_id}/release-hold
+ABP--  POST   /api/bills/{bill_id}/void
+A----  GET    /api/brokerage/agents
+A----  POST   /api/brokerage/agents
+A----  DELETE /api/brokerage/agents/{agent_id}
+A----  GET    /api/brokerage/agents/{agent_id}
+A----  PUT    /api/brokerage/agents/{agent_id}
+A----  POST   /api/brokerage/agents/{agent_id}/charges
+A----  POST   /api/brokerage/agents/{agent_id}/charges/bill
+A----  DELETE /api/brokerage/charges/{charge_id}
+A----  PUT    /api/brokerage/charges/{charge_id}
+A----  GET    /api/brokerage/deals
+A----  POST   /api/brokerage/deals
+A----  DELETE /api/brokerage/deals/{deal_id}
+A----  GET    /api/brokerage/deals/{deal_id}
+A----  PUT    /api/brokerage/deals/{deal_id}
+A----  POST   /api/brokerage/deals/{deal_id}/close
+A----  GET    /api/brokerage/deals/{deal_id}/disbursement/pdf
+A----  GET    /api/brokerage/deals/{deal_id}/disbursement/print
+A----  POST   /api/brokerage/deals/{deal_id}/earnest-money
+A----  PUT    /api/brokerage/deals/{deal_id}/escrow
+A----  POST   /api/brokerage/deals/{deal_id}/reopen
+A----  GET    /api/brokerage/deals/{deal_id}/statement
+A----  GET    /api/brokerage/deals/{deal_id}/statement/pdf
+A----  GET    /api/brokerage/deals/{deal_id}/statement/print
+A----  POST   /api/brokerage/deals/{deal_id}/trust
+A----  DELETE /api/brokerage/earnest-money/{held_id}
+A----  PUT    /api/brokerage/earnest-money/{held_id}
+A----  GET    /api/brokerage/plans
+A----  POST   /api/brokerage/plans
+A----  DELETE /api/brokerage/plans/{plan_id}
+A----  GET    /api/brokerage/plans/{plan_id}
+A----  PUT    /api/brokerage/plans/{plan_id}
+A----  GET    /api/brokerage/teams
+A----  POST   /api/brokerage/teams
+A----  DELETE /api/brokerage/teams/{team_id}
+A----  PUT    /api/brokerage/teams/{team_id}
+A----  GET    /api/brokerage/trust-accounts
+A----  POST   /api/brokerage/trust-accounts
+A----  DELETE /api/brokerage/trust-accounts/{trust_id}
+A----  GET    /api/brokerage/trust-accounts/{trust_id}
+A----  PUT    /api/brokerage/trust-accounts/{trust_id}
+A----  POST   /api/brokerage/trust-accounts/{trust_id}/own-funds
+A----  POST   /api/brokerage/trust-accounts/{trust_id}/statements
+A----  POST   /api/brokerage/trust-own/{entry_id}/void
+A----  GET    /api/brokerage/trust-rules
+A----  PUT    /api/brokerage/trust-rules
+A----  DELETE /api/brokerage/trust-statements/{statement_id}
+A----  PUT    /api/brokerage/trust/{entry_id}
+A----  GET    /api/brokerage/trust/{entry_id}/receipt/pdf
+A----  GET    /api/brokerage/trust/{entry_id}/receipt/print
+A----  POST   /api/brokerage/trust/{entry_id}/void
+ABPCR  GET    /api/budgets
+ABP--  POST   /api/budgets
+ABP--  POST   /api/budgets/bulk
+ABPCR  GET    /api/budgets/calendar
+ABPCR  GET    /api/budgets/print
+ABPCR  GET    /api/budgets/variance
+ABPCR  GET    /api/budgets/variance/print
+ABPCR  GET    /api/cc-charges
+ABP--  POST   /api/cc-charges
+ABP--  POST   /api/cc-charges/{charge_id}/replace
+ABP--  POST   /api/cc-charges/{charge_id}/void
+ABPCR  GET    /api/change-orders
+ABP--  POST   /api/change-orders
+ABP--  POST   /api/change-orders/allowance-return
+ABPCR  GET    /api/change-orders/pending-summary
+ABP--  DELETE /api/change-orders/{co_id}
+ABPCR  GET    /api/change-orders/{co_id}
+ABP--  PUT    /api/change-orders/{co_id}
+ABP--  POST   /api/change-orders/{co_id}/approve
+ABPCR  GET    /api/change-orders/{co_id}/pdf
+ABP--  POST   /api/change-orders/{co_id}/promote
+ABP--  POST   /api/change-orders/{co_id}/reject
+ABP--  POST   /api/change-orders/{co_id}/revise
+ABP--  POST   /api/change-orders/{co_id}/sub-order
+ABP--  POST   /api/change-orders/{co_id}/submit
+ABP--  POST   /api/change-orders/{co_id}/void
+ABP--  POST   /api/change-orders/{co_id}/withdraw
+ABPCR  GET    /api/checks/print
+ABP--  POST   /api/checks/print-batch
+ABPCR  GET    /api/checks/test-print
+ABPCR  GET    /api/checks/unprinted
+ABPCR  GET    /api/classes
+ABP--  POST   /api/classes
+ABPCR  GET    /api/classes/activity
+ABP--  DELETE /api/classes/{class_id}
+ABPCR  GET    /api/classes/{class_id}
+ABP--  PUT    /api/classes/{class_id}
+ABPCR  GET    /api/classes/{class_id}/summary
+ABPCR  GET    /api/classes/{class_id}/transactions
+ABPCR  GET    /api/collections/invoices
+ABP--  POST   /api/collections/invoices/{invoice_id}/remind  [handler: reads_mail_server_words]
+ABPCR  GET    /api/collections/reminders/due
+ABP--  POST   /api/collections/reminders/run  [handler: reads_mail_server_words]
+ABP--  POST   /api/collections/reminders/run-if-due
+ABPCR  GET    /api/collections/rules
+ABP--  POST   /api/collections/rules  [handler: require_admin]
+ABP--  DELETE /api/collections/rules/{rule_id}  [handler: require_admin]
+ABP--  PUT    /api/collections/rules/{rule_id}  [handler: require_admin]
+ABPCR  GET    /api/collections/statements/due
+ABP--  POST   /api/collections/statements/run  [handler: reads_mail_server_words]
+ABPCR  GET    /api/companies
+A----  POST   /api/companies
+A----  POST   /api/companies/sample  [handler: require_admin]
+A----  POST   /api/companies/sandbox  [handler: require_admin]
+A----  POST   /api/companies/sandbox/reset  [handler: require_admin]
+ABPCR  GET    /api/company-file/encryption  [handler: require_admin]
+A----  POST   /api/company-file/encryption  [handler: require_admin]
+A----  POST   /api/company-file/encryption/recovery-key  [handler: require_admin]
+ABP--  POST   /api/construction/setup
+ABPCR  GET    /api/cost-categories
+A----  POST   /api/cost-categories
+A----  DELETE /api/cost-categories/{category_id}
+A----  PUT    /api/cost-categories/{category_id}
+ABPCR  GET    /api/cost-codes
+ABP--  POST   /api/cost-codes
+ABP--  POST   /api/cost-codes/import
+ABP--  POST   /api/cost-codes/standard
+ABPCR  GET    /api/cost-codes/tree
+ABP--  DELETE /api/cost-codes/{code_id}
+ABP--  PUT    /api/cost-codes/{code_id}
+ABPCR  GET    /api/cost-types
+ABP--  POST   /api/cost-types
+ABP--  POST   /api/cost-types/setup-offsets
+ABP--  DELETE /api/cost-types/{type_id}
+ABP--  PUT    /api/cost-types/{type_id}
+ABPCR  GET    /api/credit-memos
+ABP--  POST   /api/credit-memos
+ABPCR  GET    /api/credit-memos/{cm_id}
+ABP--  POST   /api/credit-memos/{cm_id}/apply
+ABPCR  GET    /api/credit-memos/{cm_id}/pdf
+ABPCR  GET    /api/credit-memos/{cm_id}/print-preview
+ABP--  POST   /api/credit-memos/{cm_id}/refund
+ABP--  POST   /api/credit-memos/{cm_id}/refunds/{refund_id}/void
+ABP--  POST   /api/credit-memos/{cm_id}/replace
+ABP--  POST   /api/credit-memos/{cm_id}/void
+ABPCR  GET    /api/csv/export/accounts
+ABPCR  GET    /api/csv/export/bills
+ABPCR  GET    /api/csv/export/classes
+ABPCR  GET    /api/csv/export/customers
+ABPCR  GET    /api/csv/export/deposits
+ABPCR  GET    /api/csv/export/employees  [handler: may_run_payroll]
+ABPCR  GET    /api/csv/export/invoices
+ABPCR  GET    /api/csv/export/items
+ABPCR  GET    /api/csv/export/jobs
+ABPCR  GET    /api/csv/export/sales-receipts
+ABPCR  GET    /api/csv/export/vendors
+ABP--  POST   /api/csv/import/accounts
+ABP--  POST   /api/csv/import/customers
+ABP--  POST   /api/csv/import/invoices
+ABPCR  GET    /api/csv/import/invoices/template
+ABP--  POST   /api/csv/import/items
+ABP--  POST   /api/csv/import/qb-report  [handler: may_run_payroll]
+ABP--  POST   /api/csv/import/vendors
+ABPCR  GET    /api/csv/templates/{entity}.xlsx
+ABPCR  GET    /api/customers
+ABP--  POST   /api/customers
+ABPCR  GET    /api/customers/check-duplicate
+ABPCR  GET    /api/customers/past
+ABPCR  GET    /api/customers/past.csv
+ABPCR  GET    /api/customers/past/labels.pdf
+ABP--  DELETE /api/customers/{customer_id}
+ABPCR  GET    /api/customers/{customer_id}
+ABP--  PUT    /api/customers/{customer_id}
+ABPCR  GET    /api/customers/{customer_id}/account-history
+ABPCR  GET    /api/customers/{customer_id}/contacts
+ABP--  POST   /api/customers/{customer_id}/contacts
+ABP--  DELETE /api/customers/{customer_id}/contacts/{contact_id}
+ABP--  PUT    /api/customers/{customer_id}/contacts/{contact_id}
+ABPCR  GET    /api/customers/{customer_id}/credits
+ABPCR  GET    /api/customers/{customer_id}/exemption-warning
+ABPCR  GET    /api/customers/{customer_id}/send-to
+ABPCR  GET    /api/customers/{customer_id}/subs
+ABPCR  GET    /api/dashboard/data
+ABPCR  GET    /api/dashboard/weekly-revenue
+ABPCR  GET    /api/dashboard/widgets
+A-P--  GET    /api/deductions/garnishments
+A-P--  POST   /api/deductions/garnishments
+A-P--  DELETE /api/deductions/garnishments/{order_id}
+A-P--  POST   /api/deductions/garnishments/{order_id}/end
+ABPCR  GET    /api/deposits
+ABP--  POST   /api/deposits
+ABPCR  GET    /api/deposits/pending
+ABPCR  GET    /api/deposits/test-slip
+ABPCR  GET    /api/deposits/{deposit_id}
+ABP--  PUT    /api/deposits/{deposit_id}
+ABPCR  GET    /api/deposits/{deposit_id}/pdf
+ABPCR  GET    /api/deposits/{deposit_id}/print-preview
+ABP--  POST   /api/deposits/{deposit_id}/void
+A-P--  GET    /api/document-audits
+A-P--  GET    /api/document-audits/verify/{content_hash}
+A-P--  GET    /api/document-audits/{audit_id}
+A-P--  GET    /api/document-audits/{audit_id}/check
+ABP--  POST   /api/donors/gifts/{kind}/{gift_id}/acknowledgment/email  [handler: reads_mail_server_words]
+ABPCR  GET    /api/donors/gifts/{kind}/{gift_id}/acknowledgment/pdf
+ABPCR  GET    /api/donors/gifts/{kind}/{gift_id}/acknowledgment/preview
+ABPCR  GET    /api/donors/giving-statement/preview
+ABP--  POST   /api/donors/giving-statements/batch-email  [handler: reads_mail_server_words]
+ABPCR  GET    /api/donors/giving-statements/pdf
+ABPCR  GET    /api/donors/{customer_id}/giving-statement/pdf
+ABPCR  GET    /api/email-log  [handler: reads_mail_server_words]
+ABPCR  GET    /api/email-templates
+A----  POST   /api/email-templates
+A----  POST   /api/email-templates/preview
+A----  POST   /api/email-templates/seed-defaults
+A----  DELETE /api/email-templates/{template_id}
+ABPCR  GET    /api/email-templates/{template_id}
+A----  PUT    /api/email-templates/{template_id}
+A----  POST   /api/email-templates/{template_id}/send-test  [handler: reads_mail_server_words]
+ABP-R  GET    /api/employees  [handler: may_run_payroll]
+A-P--  POST   /api/employees  [handler: is_admin]
+ABP-R  GET    /api/employees/{emp_id}  [handler: may_run_payroll]
+A-P--  PUT    /api/employees/{emp_id}  [handler: is_admin]
+A----  GET    /api/employees/{emp_id}/bank-accounts
+A----  POST   /api/employees/{emp_id}/bank-accounts
+A----  DELETE /api/employees/{emp_id}/bank-accounts/{ba_id}
+A----  PUT    /api/employees/{emp_id}/bank-accounts/{ba_id}
+A----  GET    /api/employees/{emp_id}/documents
+A----  POST   /api/employees/{emp_id}/documents
+A----  DELETE /api/employees/{emp_id}/documents/{doc_id}
+A----  GET    /api/employees/{emp_id}/documents/{doc_id}
+A----  GET    /api/employees/{emp_id}/everify
+A----  PUT    /api/employees/{emp_id}/everify
+A----  DELETE /api/employees/{emp_id}/opening-ytd
+A-P--  GET    /api/employees/{emp_id}/opening-ytd
+A-P--  PUT    /api/employees/{emp_id}/opening-ytd
+A----  GET    /api/employees/{emp_id}/portal-access
+A----  GET    /api/employees/{emp_id}/portal-token
+A----  POST   /api/employees/{emp_id}/portal-token
+A----  POST   /api/employees/{emp_id}/ssn  [handler: require_admin]
+A-P--  GET    /api/employees/{emp_id}/ytd
+ABPCR  GET    /api/equipment
+ABP--  POST   /api/equipment
+ABP--  DELETE /api/equipment/{eq_id}
+ABP--  PUT    /api/equipment/{eq_id}
+ABPCR  GET    /api/estimates  [handler: sees_estimate_cost]
+ABP--  POST   /api/estimates
+ABPCR  GET    /api/estimates/{estimate_id}  [handler: sees_estimate_cost]
+ABP--  PUT    /api/estimates/{estimate_id}
+ABP--  POST   /api/estimates/{estimate_id}/accept
+ABP--  POST   /api/estimates/{estimate_id}/convert
+ABP--  POST   /api/estimates/{estimate_id}/email  [handler: reads_mail_server_words]
+ABP--  POST   /api/estimates/{estimate_id}/lost
+ABPCR  GET    /api/estimates/{estimate_id}/pdf
+ABPCR  GET    /api/estimates/{estimate_id}/print-preview
+ABP--  POST   /api/estimates/{estimate_id}/void
+ABPCR  GET    /api/expenses
+ABP--  POST   /api/expenses
+ABPCR  GET    /api/expenses/{expense_id}
+ABP--  POST   /api/expenses/{expense_id}/replace
+ABP--  POST   /api/expenses/{expense_id}/void
+ABPCR  GET    /api/field-tickets
+ABP--  POST   /api/field-tickets
+ABP--  POST   /api/field-tickets/bill
+ABP--  POST   /api/field-tickets/make-change-order
+ABPCR  GET    /api/field-tickets/purchase-orders
+ABP--  DELETE /api/field-tickets/{ticket_id}
+ABPCR  GET    /api/field-tickets/{ticket_id}
+ABP--  PUT    /api/field-tickets/{ticket_id}
+ABP--  POST   /api/field-tickets/{ticket_id}/post
+ABP--  POST   /api/field-tickets/{ticket_id}/sign
+ABP--  POST   /api/field-tickets/{ticket_id}/void
+ABPCR  GET    /api/fixed-assets
+ABP--  POST   /api/fixed-assets
+ABP--  POST   /api/fixed-assets/import-csv
+ABPCR  GET    /api/fixed-assets/reports/reconciliation
+ABP--  POST   /api/fixed-assets/run-depreciation
+ABPCR  GET    /api/fixed-assets/types
+ABP--  POST   /api/fixed-assets/types
+ABP--  PUT    /api/fixed-assets/types/{type_id}
+ABPCR  GET    /api/fixed-assets/{asset_id}
+ABP--  PUT    /api/fixed-assets/{asset_id}
+ABP--  POST   /api/fixed-assets/{asset_id}/dispose
+ABP--  POST   /api/fixed-assets/{asset_id}/post-purchase
+ABPCR  GET    /api/fx/rate
+ABPCR  GET    /api/iif/export/accounts
+ABPCR  GET    /api/iif/export/all
+ABPCR  GET    /api/iif/export/bill-payments
+ABPCR  GET    /api/iif/export/bills
+ABPCR  GET    /api/iif/export/classes
+ABPCR  GET    /api/iif/export/customers
+ABPCR  GET    /api/iif/export/deposits
+ABPCR  GET    /api/iif/export/estimates
+ABPCR  GET    /api/iif/export/invoices
+ABPCR  GET    /api/iif/export/items
+ABPCR  GET    /api/iif/export/journal-entries
+ABPCR  GET    /api/iif/export/payments
+ABPCR  GET    /api/iif/export/register-entries
+ABPCR  GET    /api/iif/export/sales-receipts
+ABPCR  GET    /api/iif/export/transfers
+ABPCR  GET    /api/iif/export/vendors
+ABP--  POST   /api/iif/import
+ABP--  POST   /api/iif/validate
+ABPCR  GET    /api/in-kind-gifts
+ABP--  POST   /api/in-kind-gifts
+ABPCR  GET    /api/in-kind-gifts/{gift_id}
+ABP--  POST   /api/in-kind-gifts/{gift_id}/void
+ABPCR  GET    /api/incoming-lien-waivers
+ABP--  POST   /api/incoming-lien-waivers
+ABP--  DELETE /api/incoming-lien-waivers/{waiver_id}
+ABPCR  GET    /api/incoming-lien-waivers/{waiver_id}
+ABP--  PUT    /api/incoming-lien-waivers/{waiver_id}
+ABPCR  GET    /api/inventory/adjustments
+ABP--  POST   /api/inventory/adjustments
+ABPCR  GET    /api/inventory/adjustments/{adjustment_id}
+ABPCR  GET    /api/invoice-messages
+A----  POST   /api/invoice-messages
+A----  DELETE /api/invoice-messages/{message_id}
+A----  PUT    /api/invoice-messages/{message_id}
+ABPCR  GET    /api/invoices
+ABP--  POST   /api/invoices
+ABP--  POST   /api/invoices/apply-late-fees
+ABPCR  GET    /api/invoices/pdf
+ABPCR  GET    /api/invoices/print-preview
+ABP--  POST   /api/invoices/write-offs
+ABPCR  GET    /api/invoices/write-offs/candidates
+ABP--  DELETE /api/invoices/{invoice_id}
+ABPCR  GET    /api/invoices/{invoice_id}
+ABP--  PUT    /api/invoices/{invoice_id}
+ABP--  POST   /api/invoices/{invoice_id}/duplicate
+ABP--  POST   /api/invoices/{invoice_id}/email  [handler: reads_mail_server_words]
+ABP--  POST   /api/invoices/{invoice_id}/email-preview
+ABPCR  GET    /api/invoices/{invoice_id}/pdf
+ABP--  POST   /api/invoices/{invoice_id}/post
+ABPCR  GET    /api/invoices/{invoice_id}/print-preview
+ABP--  DELETE /api/invoices/{invoice_id}/purchase-orders/{po_id}
+ABP--  POST   /api/invoices/{invoice_id}/purchase-orders/{po_id}
+ABP--  POST   /api/invoices/{invoice_id}/send
+ABP--  POST   /api/invoices/{invoice_id}/void
+ABP--  POST   /api/invoices/{invoice_id}/write-off
+ABPCR  GET    /api/items
+ABP--  POST   /api/items
+ABPCR  GET    /api/items/low-stock
+ABPCR  GET    /api/items/refused-accounts
+ABPCR  GET    /api/items/valuation
+ABP--  DELETE /api/items/{item_id}
+ABPCR  GET    /api/items/{item_id}
+ABP--  PUT    /api/items/{item_id}
+ABP--  POST   /api/items/{item_id}/adjust
+ABPCR  GET    /api/items/{item_id}/movements
+ABPCR  GET    /api/job-costs
+ABP--  POST   /api/job-costs
+ABP--  POST   /api/job-costs/allocate
+ABPCR  GET    /api/job-costs/allocation-preview
+ABPCR  GET    /api/job-costs/{jc_id}
+ABP--  PUT    /api/job-costs/{jc_id}/reverses-on
+ABP--  POST   /api/job-costs/{jc_id}/void
+ABPCR  GET    /api/jobs
+ABP--  POST   /api/jobs
+ABPCR  GET    /api/jobs/budget-vs-actual
+ABPCR  GET    /api/jobs/profitability
+ABP--  DELETE /api/jobs/{job_id}
+ABPCR  GET    /api/jobs/{job_id}
+ABP--  PUT    /api/jobs/{job_id}
+ABPCR  GET    /api/jobs/{job_id}/budgets
+ABP--  PUT    /api/jobs/{job_id}/budgets
+ABP--  POST   /api/jobs/{job_id}/budgets/from-estimate/{estimate_id}
+ABPCR  GET    /api/jobs/{job_id}/buyout
+ABPCR  GET    /api/jobs/{job_id}/contract
+ABP--  PUT    /api/jobs/{job_id}/contract
+ABP--  POST   /api/jobs/{job_id}/contract/from-estimate/{estimate_id}
+ABPCR  GET    /api/jobs/{job_id}/cost-to-complete-forecast
+ABP--  PUT    /api/jobs/{job_id}/cost-to-complete-forecast
+ABPCR  GET    /api/jobs/{job_id}/cost-tree
+ABPCR  GET    /api/jobs/{job_id}/cost-tree/csv
+ABPCR  GET    /api/jobs/{job_id}/cost-tree/pdf
+ABPCR  GET    /api/jobs/{job_id}/deposits
+ABP--  POST   /api/jobs/{job_id}/deposits
+ABP--  POST   /api/jobs/{job_id}/deposits/{deposit_id}/void
+ABP--  PUT    /api/jobs/{job_id}/sov
+ABPCR  GET    /api/jobs/{job_id}/transactions
+ABPCR  GET    /api/jobs/{job_id}/unbilled-costs
+ABPCR  GET    /api/journal  [handler: current_role]
+ABPC-  POST   /api/journal  [handler: current_role]
+ABPCR  GET    /api/journal/{entry_id}  [handler: current_role]
+ABP--  PUT    /api/journal/{entry_id}  [handler: current_role]
+ABPC-  POST   /api/journal/{entry_id}/void  [handler: current_role]
+ABPCR  GET    /api/leases
+ABP--  POST   /api/leases
+ABP--  POST   /api/leases/billing-preview
+ABPCR  GET    /api/leases/rent-roll
+ABP--  DELETE /api/leases/{lease_id}
+ABPCR  GET    /api/leases/{lease_id}
+ABP--  PUT    /api/leases/{lease_id}
+ABP--  POST   /api/leases/{lease_id}/billing
+A----  POST   /api/ledgersync/connect
+A----  POST   /api/ledgersync/disconnect
+ABP--  POST   /api/ledgersync/documents/fetch
+ABPCR  GET    /api/ledgersync/documents/images/{image_id}/file
+A----  POST   /api/ledgersync/documents/link
+ABPCR  GET    /api/ledgersync/documents/register
+ABPCR  GET    /api/ledgersync/documents/statements
+ABPCR  GET    /api/ledgersync/documents/statements/{statement_id}/file
+A----  POST   /api/ledgersync/map
+ABP--  POST   /api/ledgersync/refresh
+ABPCR  GET    /api/ledgersync/status
+ABP--  POST   /api/ledgersync/sync
+ABPCR  GET    /api/lien-notices
+ABP--  POST   /api/lien-notices
+ABP--  DELETE /api/lien-notices/{notice_id}
+ABPCR  GET    /api/lien-notices/{notice_id}
+ABP--  PUT    /api/lien-notices/{notice_id}
+ABPCR  GET    /api/lien-waivers
+ABP--  POST   /api/lien-waivers
+ABPCR  GET    /api/lien-waivers/{waiver_id}/pdf
+ABPCR  GET    /api/memorized
+ABP--  POST   /api/memorized
+ABPCR  GET    /api/memorized/due
+ABP--  POST   /api/memorized/enter-due
+ABPCR  GET    /api/memorized/entered-recently
+ABP--  DELETE /api/memorized/{mem_id}
+ABPCR  GET    /api/memorized/{mem_id}
+ABP--  PUT    /api/memorized/{mem_id}
+ABP--  POST   /api/memorized/{mem_id}/enter
+ABP--  POST   /api/memorized/{mem_id}/pause
+ABP--  POST   /api/memorized/{mem_id}/resume
+A----  POST   /api/mercury/connect
+A----  POST   /api/mercury/disconnect
+A----  POST   /api/mercury/map
+ABP--  POST   /api/mercury/refresh
+ABPCR  GET    /api/mercury/status
+ABP--  POST   /api/mercury/sync
+open  POST   /api/mercury/webhook
+A----  DELETE /api/mercury/webhook-settings
+A----  POST   /api/mercury/webhook-settings
+ABPCR  GET    /api/migration/sources
+A----  POST   /api/migration/{source}/dry-run  [handler: may_run_payroll]
+A----  POST   /api/migration/{source}/import  [handler: may_run_payroll]
+ABPCR  GET    /api/nonprofit/allocation-rules
+ABP--  POST   /api/nonprofit/allocation-rules
+ABP--  DELETE /api/nonprofit/allocation-rules/{rule_id}
+ABPCR  GET    /api/nonprofit/allocation-rules/{rule_id}
+ABP--  PUT    /api/nonprofit/allocation-rules/{rule_id}
+ABPCR  GET    /api/nonprofit/allocation-rules/{rule_id}/preview
+ABPCR  GET    /api/nonprofit/allocation-rules/{rule_id}/split
+ABPCR  GET    /api/nonprofit/allocations
+ABP--  POST   /api/nonprofit/allocations
+ABPCR  GET    /api/nonprofit/allocations/{fa_id}
+ABP--  POST   /api/nonprofit/allocations/{fa_id}/void
+ABPCR  GET    /api/nonprofit/releases
+ABP--  POST   /api/nonprofit/releases
+ABPCR  GET    /api/nonprofit/releases/suggest
+ABPCR  GET    /api/nonprofit/releases/{rel_id}
+ABP--  POST   /api/nonprofit/releases/{rel_id}/void
+ABP--  POST   /api/nonprofit/setup-accounts
+ABPCR  GET    /api/ocr/intake
+ABP--  DELETE /api/ocr/intake/{intake_id}
+ABPCR  GET    /api/ocr/intake/{intake_id}
+ABP--  POST   /api/ocr/intake/{intake_id}/attach
+ABPCR  GET    /api/ocr/intake/{intake_id}/image
+ABP--  POST   /api/ocr/intake/{intake_id}/region
+ABP--  POST   /api/ocr/intake/{intake_id}/retry
+ABP--  POST   /api/ocr/receipt
+ABPCR  GET    /api/ocr/status
+A----  POST   /api/onboarding/tasks
+A----  PUT    /api/onboarding/tasks/{task_id}
+A----  POST   /api/onboarding/tasks/{task_id}/complete
+A----  GET    /api/onboarding/{emp_id}
+A----  GET    /api/onboarding/{emp_id}/new-hire-report
+A----  GET    /api/onboarding/{emp_id}/new-hire-report/pdf
+A----  POST   /api/onboarding/{emp_id}/seed
+ABP--  POST   /api/opening-balances
+ABPCR  GET    /api/opening-balances/status
+ABPCR  GET    /api/packs
+ABPCR  GET    /api/packs/{key}
+ABPCR  GET    /api/pay-applications
+ABP--  POST   /api/pay-applications
+ABP--  DELETE /api/pay-applications/{app_id}
+ABPCR  GET    /api/pay-applications/{app_id}
+ABP--  PUT    /api/pay-applications/{app_id}
+ABP--  POST   /api/pay-applications/{app_id}/approve
+ABPCR  GET    /api/pay-applications/{app_id}/payments
+ABPCR  GET    /api/pay-applications/{app_id}/pdf
+ABP--  POST   /api/pay-applications/{app_id}/refresh-lines
+ABP--  POST   /api/pay-applications/{app_id}/submit
+ABP--  POST   /api/pay-applications/{app_id}/void
+ABPCR  GET    /api/payment-terms
+A----  POST   /api/payment-terms
+ABPCR  GET    /api/payment-terms/dates
+A----  DELETE /api/payment-terms/{term_id}
+ABPCR  GET    /api/payment-terms/{term_id}
+A----  PATCH  /api/payment-terms/{term_id}
+A----  PUT    /api/payment-terms/{term_id}
+ABPCR  GET    /api/payments
+ABP--  POST   /api/payments  [handler: is_admin]
+ABP--  GET    /api/payments/payment-link/{invoice_id}
+ABP--  POST   /api/payments/payment-link/{invoice_id}
+ABPCR  GET    /api/payments/{payment_id}
+ABP--  POST   /api/payments/{payment_id}/apply
+ABP--  POST   /api/payments/{payment_id}/discount  [handler: is_admin]
+ABP--  POST   /api/payments/{payment_id}/refund
+ABP--  POST   /api/payments/{payment_id}/refunds/{refund_id}/void
+ABP--  POST   /api/payments/{payment_id}/replace
+ABP--  POST   /api/payments/{payment_id}/return
+ABP--  POST   /api/payments/{payment_id}/return/void
+ABP--  POST   /api/payments/{payment_id}/void
+ABP--  POST   /api/payments/{provider_name}/check-status/{invoice_id}
+open  POST   /api/payments/{provider_name}/create-checkout-session
+ABP--  POST   /api/payments/{provider_name}/payout
+open  POST   /api/payments/{provider_name}/webhook
+A-P--  GET    /api/payroll
+A-P--  POST   /api/payroll
+A-P--  GET    /api/payroll/earnings-types
+A-P--  POST   /api/payroll/earnings-types
+A-P--  DELETE /api/payroll/earnings-types/{type_id}
+A-P--  GET    /api/payroll/earnings-types/{type_id}
+A-P--  PUT    /api/payroll/earnings-types/{type_id}
+A-P--  POST   /api/payroll/forms/940/{year}
+A-P--  GET    /api/payroll/forms/940/{year}/pdf
+A-P--  POST   /api/payroll/forms/940/{year}/pdf
+A-P--  POST   /api/payroll/forms/941/{year}/{quarter}
+A-P--  GET    /api/payroll/forms/941/{year}/{quarter}/pdf
+A-P--  POST   /api/payroll/forms/941/{year}/{quarter}/pdf
+A-P--  POST   /api/payroll/forms/w2/{emp_id}
+A-P--  GET    /api/payroll/forms/w2/{emp_id}/pdf
+A-P--  POST   /api/payroll/forms/w2/{emp_id}/pdf
+A-P--  POST   /api/payroll/forms/w3/{year}
+A-P--  GET    /api/payroll/forms/w3/{year}/pdf
+A-P--  POST   /api/payroll/forms/w3/{year}/pdf
+A-P--  POST   /api/payroll/gross-up
+A-P--  GET    /api/payroll/local-tax/accounts
+A-P--  GET    /api/payroll/local-tax/jurisdictions
+A-P--  POST   /api/payroll/local-tax/jurisdictions
+A-P--  DELETE /api/payroll/local-tax/jurisdictions/{jurisdiction_id}
+A-P--  GET    /api/payroll/local-tax/jurisdictions/{jurisdiction_id}
+A-P--  PUT    /api/payroll/local-tax/jurisdictions/{jurisdiction_id}
+A-P--  POST   /api/payroll/local-tax/jurisdictions/{jurisdiction_id}/rates
+A-P--  DELETE /api/payroll/local-tax/rates/{rate_id}
+A-P--  PUT    /api/payroll/local-tax/rates/{rate_id}
+A-P--  GET    /api/payroll/local-tax/register/search
+A-P--  GET    /api/payroll/local-tax/register/{state}/{code}
+A-P--  GET    /api/payroll/local-tax/registers
+A-P--  GET    /api/payroll/local-tax/report
+A-P--  POST   /api/payroll/local-tax/report/bill
+A-P--  GET    /api/payroll/local-tax/report/csv
+A-P--  GET    /api/payroll/local-tax/report/pdf
+A-P--  GET    /api/payroll/local-tax/report/print
+A-P--  GET    /api/payroll/opening-ytd
+A-P--  POST   /api/payroll/opening-ytd/import
+A-P--  GET    /api/payroll/opening-ytd/template
+A-P--  GET    /api/payroll/register
+A-P--  GET    /api/payroll/register/csv
+A-P--  GET    /api/payroll/states
+A----  GET    /api/payroll/stub-emails  [handler: require_admin]
+A----  POST   /api/payroll/stub-emails/run-due  [handler: require_admin]
+A-P--  DELETE /api/payroll/{run_id}
+A-P--  GET    /api/payroll/{run_id}
+A----  GET    /api/payroll/{run_id}/nacha
+A----  POST   /api/payroll/{run_id}/nacha
+A-P--  GET    /api/payroll/{run_id}/paystub/{stub_id}
+A-P--  POST   /api/payroll/{run_id}/process
+A----  GET    /api/payroll/{run_id}/stub-emails  [handler: require_admin]
+A----  DELETE /api/payroll/{run_id}/stub-emails/schedule  [handler: require_admin]
+A----  PUT    /api/payroll/{run_id}/stub-emails/schedule  [handler: require_admin]
+A----  POST   /api/payroll/{run_id}/stub-emails/send  [handler: reads_mail_server_words, require_admin]
+A-P--  POST   /api/payroll/{run_id}/void
+ABPCR  DELETE /api/preferences/{key}
+ABPCR  GET    /api/preferences/{key}
+ABPCR  PUT    /api/preferences/{key}
+ABPCR  POST   /api/print-tokens
+ABPCR  GET    /api/pto/accruals
+ABP--  POST   /api/pto/accruals
+ABP--  POST   /api/pto/accruals/year-end-carryover
+ABP--  POST   /api/pto/accruals/{accrual_id}/accrue
+ABP--  POST   /api/pto/accruals/{accrual_id}/revalue
+ABPCR  GET    /api/pto/policies
+ABP--  POST   /api/pto/policies
+ABPCR  GET    /api/pto/policies/{policy_id}
+ABP--  PUT    /api/pto/policies/{policy_id}
+ABPCR  GET    /api/pto/requests
+ABP--  POST   /api/pto/requests
+ABP--  POST   /api/pto/requests/{request_id}/approve
+ABP--  POST   /api/pto/requests/{request_id}/cancel
+ABP--  POST   /api/pto/requests/{request_id}/decision
+ABP--  POST   /api/pto/requests/{request_id}/reject
+ABPCR  GET    /api/purchase-orders
+ABP--  POST   /api/purchase-orders
+ABPCR  GET    /api/purchase-orders/{po_id}
+ABP--  PUT    /api/purchase-orders/{po_id}
+ABP--  POST   /api/purchase-orders/{po_id}/convert-to-bill
+ABP--  POST   /api/purchase-orders/{po_id}/email  [handler: reads_mail_server_words]
+ABPCR  GET    /api/purchase-orders/{po_id}/pay-app
+ABPCR  GET    /api/purchase-orders/{po_id}/pdf
+ABPCR  GET    /api/purchase-orders/{po_id}/print-preview
+ABP--  POST   /api/purchase-orders/{po_id}/release-retainage
+ABPC-  POST   /api/reclassify
+ABPCR  GET    /api/reclassify/lines
+ABPCR  GET    /api/recurring
+ABP--  POST   /api/recurring
+ABP--  POST   /api/recurring/generate
+ABP--  DELETE /api/recurring/{rec_id}
+ABPCR  GET    /api/recurring/{rec_id}
+ABP--  PUT    /api/recurring/{rec_id}
+ABP--  POST   /api/recurring/{rec_id}/generate
+ABPCR  GET    /api/reports/1099-summary
+ABPCR  GET    /api/reports/account-transactions
+ABPCR  GET    /api/reports/account-transactions/csv
+ABPCR  GET    /api/reports/account-transactions/pdf
+ABPCR  GET    /api/reports/account-transactions/print
+ABPCR  GET    /api/reports/accountants-package  [handler: current_role, is_admin]
+ABPCR  GET    /api/reports/accountants-package/manifest  [handler: current_role, is_admin]
+ABPCR  GET    /api/reports/adjusting-entries
+ABPCR  GET    /api/reports/adjusting-entries/csv
+ABPCR  GET    /api/reports/adjusting-entries/pdf
+ABPCR  GET    /api/reports/adjusting-entries/print
+ABPCR  GET    /api/reports/ap-aging
+ABPCR  GET    /api/reports/ap-aging/csv
+ABPCR  GET    /api/reports/ap-aging/pdf
+ABPCR  GET    /api/reports/ap-aging/print
+ABPCR  GET    /api/reports/ar-aging
+ABPCR  GET    /api/reports/ar-aging/csv
+ABPCR  GET    /api/reports/ar-aging/pdf
+ABPCR  GET    /api/reports/ar-aging/print
+ABPCR  GET    /api/reports/balance-sheet
+ABPCR  GET    /api/reports/balance-sheet/csv
+ABPCR  GET    /api/reports/balance-sheet/pdf
+ABPCR  GET    /api/reports/balance-sheet/print
+ABP--  POST   /api/reports/batch-email-statements  [handler: reads_mail_server_words]
+ABPCR  GET    /api/reports/books-check
+ABPCR  GET    /api/reports/books-check/csv
+ABPCR  GET    /api/reports/books-check/pdf
+ABPCR  GET    /api/reports/books-check/print
+ABPCR  GET    /api/reports/books-check/update
+ABPCR  GET    /api/reports/books-check/update/changes
+ABP--  POST   /api/reports/books-check/update/seen
+A----  GET    /api/reports/brokerage-agent-statement
+A----  GET    /api/reports/brokerage-agent-statement/csv
+A----  GET    /api/reports/brokerage-agent-statement/pdf
+A----  GET    /api/reports/brokerage-agent-statement/print
+A----  GET    /api/reports/brokerage-agents
+A----  GET    /api/reports/brokerage-agents/csv
+A----  GET    /api/reports/brokerage-agents/pdf
+A----  GET    /api/reports/brokerage-agents/print
+A----  GET    /api/reports/brokerage-earnest-money
+A----  GET    /api/reports/brokerage-earnest-money/csv
+A----  GET    /api/reports/brokerage-earnest-money/pdf
+A----  GET    /api/reports/brokerage-earnest-money/print
+A----  GET    /api/reports/brokerage-pending
+A----  GET    /api/reports/brokerage-pending/csv
+A----  GET    /api/reports/brokerage-pending/pdf
+A----  GET    /api/reports/brokerage-pending/print
+A----  GET    /api/reports/brokerage-sources
+A----  GET    /api/reports/brokerage-sources/csv
+A----  GET    /api/reports/brokerage-sources/pdf
+A----  GET    /api/reports/brokerage-sources/print
+A----  GET    /api/reports/brokerage-state-record
+A----  GET    /api/reports/brokerage-state-record/csv
+A----  GET    /api/reports/brokerage-state-record/pdf
+A----  GET    /api/reports/brokerage-state-record/print
+A----  GET    /api/reports/brokerage-trust-balances
+A----  GET    /api/reports/brokerage-trust-balances/csv
+A----  GET    /api/reports/brokerage-trust-balances/pdf
+A----  GET    /api/reports/brokerage-trust-balances/print
+A----  GET    /api/reports/brokerage-trust-ledger
+A----  GET    /api/reports/brokerage-trust-ledger/csv
+A----  GET    /api/reports/brokerage-trust-ledger/pdf
+A----  GET    /api/reports/brokerage-trust-ledger/print
+A----  GET    /api/reports/brokerage-trust-reconciliation
+A----  GET    /api/reports/brokerage-trust-reconciliation/csv
+A----  GET    /api/reports/brokerage-trust-reconciliation/pdf
+A----  GET    /api/reports/brokerage-trust-reconciliation/print
+ABPCR  GET    /api/reports/buyout
+ABPCR  GET    /api/reports/buyout/csv
+ABPCR  GET    /api/reports/buyout/pdf
+ABPCR  GET    /api/reports/buyout/print
+ABPCR  GET    /api/reports/cash-flow
+ABPCR  GET    /api/reports/change-order-log
+ABPCR  GET    /api/reports/change-order-log/csv
+ABPCR  GET    /api/reports/change-order-log/pdf
+ABPCR  GET    /api/reports/change-order-log/print
+ABPCR  GET    /api/reports/closing-date-exceptions  [handler: is_admin]
+ABPCR  GET    /api/reports/closing-date-exceptions/csv  [handler: is_admin]
+ABPCR  GET    /api/reports/closing-date-exceptions/pdf  [handler: is_admin]
+ABPCR  GET    /api/reports/closing-date-exceptions/print  [handler: is_admin]
+ABP--  POST   /api/reports/collection-letters  [handler: reads_mail_server_words]
+ABPCR  GET    /api/reports/combined-balance-sheet
+ABPCR  GET    /api/reports/combined-balance-sheet/csv
+ABPCR  GET    /api/reports/combined-balance-sheet/pdf
+ABPCR  GET    /api/reports/combined-balance-sheet/print
+ABPCR  GET    /api/reports/combined-companies
+ABPCR  GET    /api/reports/combined-profit-loss
+ABPCR  GET    /api/reports/combined-profit-loss/csv
+ABPCR  GET    /api/reports/combined-profit-loss/pdf
+ABPCR  GET    /api/reports/combined-profit-loss/print
+ABPCR  GET    /api/reports/commitment-status
+ABPCR  GET    /api/reports/commitment-status/csv
+ABPCR  GET    /api/reports/commitment-status/pdf
+ABPCR  GET    /api/reports/commitment-status/print
+ABPCR  GET    /api/reports/compliance
+ABPCR  GET    /api/reports/compliance/csv
+ABPCR  GET    /api/reports/compliance/pdf
+ABPCR  GET    /api/reports/compliance/print
+ABPCR  GET    /api/reports/cost-to-complete
+ABPCR  GET    /api/reports/cost-to-complete-forecast
+ABPCR  GET    /api/reports/cost-to-complete-forecast/csv
+ABPCR  GET    /api/reports/cost-to-complete-forecast/pdf
+ABPCR  GET    /api/reports/cost-to-complete-forecast/print
+ABPCR  GET    /api/reports/cost-to-complete/csv
+ABPCR  GET    /api/reports/cost-to-complete/pdf
+ABPCR  GET    /api/reports/cost-to-complete/print
+ABPCR  GET    /api/reports/customer-statement/{customer_id}/pdf
+ABPCR  GET    /api/reports/customer-statement/{customer_id}/print
+ABPCR  GET    /api/reports/equipment-earnings
+ABPCR  GET    /api/reports/equipment-earnings/csv
+ABPCR  GET    /api/reports/equipment-earnings/detail
+ABPCR  GET    /api/reports/equipment-earnings/pdf
+ABPCR  GET    /api/reports/equipment-earnings/print
+ABPCR  GET    /api/reports/estimate-closing-rate
+ABPCR  GET    /api/reports/estimate-closing-rate/csv
+ABPCR  GET    /api/reports/estimate-closing-rate/pdf
+ABPCR  GET    /api/reports/estimate-closing-rate/print
+ABPCR  GET    /api/reports/field-ticket-log
+ABPCR  GET    /api/reports/field-ticket-log/csv
+ABPCR  GET    /api/reports/field-ticket-log/pdf
+ABPCR  GET    /api/reports/field-ticket-log/print
+ABPCR  GET    /api/reports/financial-statements/pdf
+ABPCR  GET    /api/reports/financial-statements/print
+ABPCR  GET    /api/reports/first-date
+ABPCR  GET    /api/reports/functional-expenses
+ABPCR  GET    /api/reports/functional-expenses/csv
+ABPCR  GET    /api/reports/functional-expenses/pdf
+ABPCR  GET    /api/reports/functional-expenses/print
+ABPCR  GET    /api/reports/fund-balances
+ABPCR  GET    /api/reports/fund-balances/csv
+ABPCR  GET    /api/reports/fund-balances/pdf
+ABPCR  GET    /api/reports/fund-balances/print
+ABPCR  GET    /api/reports/general-ledger
+ABPCR  GET    /api/reports/general-ledger/csv
+ABPCR  GET    /api/reports/general-ledger/pdf
+ABPCR  GET    /api/reports/general-ledger/print
+ABPCR  GET    /api/reports/income-by-customer
+ABPCR  GET    /api/reports/income-by-customer/csv
+ABPCR  GET    /api/reports/income-by-customer/pdf
+ABPCR  GET    /api/reports/income-by-customer/print
+ABPCR  GET    /api/reports/job-budget-vs-actual/csv
+ABPCR  GET    /api/reports/job-budget-vs-actual/pdf
+ABPCR  GET    /api/reports/job-budget-vs-actual/print
+ABPCR  GET    /api/reports/job-cost-by-vendor
+ABPCR  GET    /api/reports/job-cost-by-vendor/csv
+ABPCR  GET    /api/reports/job-cost-by-vendor/pdf
+ABPCR  GET    /api/reports/job-cost-by-vendor/print
+ABPCR  GET    /api/reports/job-profitability
+ABPCR  GET    /api/reports/job-profitability/csv
+ABPCR  GET    /api/reports/job-profitability/pdf
+ABPCR  GET    /api/reports/job-profitability/print
+ABPCR  GET    /api/reports/pending-change-order-log
+ABPCR  GET    /api/reports/pending-change-order-log/csv
+ABPCR  GET    /api/reports/pending-change-order-log/pdf
+ABPCR  GET    /api/reports/pending-change-order-log/print
+ABPCR  GET    /api/reports/pledges
+ABPCR  GET    /api/reports/pledges/csv
+ABPCR  GET    /api/reports/pledges/pdf
+ABPCR  GET    /api/reports/pledges/print
+ABPCR  GET    /api/reports/possible-duplicates
+ABPCR  GET    /api/reports/possible-duplicates/csv
+ABP--  POST   /api/reports/possible-duplicates/dismiss
+ABP--  DELETE /api/reports/possible-duplicates/dismissals/{dismissal_id}
+ABPCR  GET    /api/reports/possible-duplicates/pdf
+ABPCR  GET    /api/reports/possible-duplicates/print
+ABPCR  GET    /api/reports/profit-loss
+ABPCR  GET    /api/reports/profit-loss-by-class
+ABPCR  GET    /api/reports/profit-loss-by-class/csv
+ABPCR  GET    /api/reports/profit-loss-by-class/pdf
+ABPCR  GET    /api/reports/profit-loss-by-class/print
+ABPCR  GET    /api/reports/profit-loss-by-job
+ABPCR  GET    /api/reports/profit-loss-by-job/csv
+ABPCR  GET    /api/reports/profit-loss-by-job/pdf
+ABPCR  GET    /api/reports/profit-loss-by-job/print
+ABPCR  GET    /api/reports/profit-loss-detail
+ABPCR  GET    /api/reports/profit-loss-detail/csv
+ABPCR  GET    /api/reports/profit-loss-detail/pdf
+ABPCR  GET    /api/reports/profit-loss-detail/print
+ABPCR  GET    /api/reports/profit-loss/csv
+ABPCR  GET    /api/reports/profit-loss/pdf
+ABPCR  GET    /api/reports/profit-loss/print
+ABPCR  GET    /api/reports/purchases-by-item
+ABPCR  GET    /api/reports/purchases-by-item/csv
+ABPCR  GET    /api/reports/purchases-by-item/lines
+ABPCR  GET    /api/reports/purchases-by-item/pdf
+ABPCR  GET    /api/reports/purchases-by-item/print
+ABPCR  GET    /api/reports/retainage
+ABPCR  GET    /api/reports/retainage/csv
+ABPCR  GET    /api/reports/retainage/pdf
+ABPCR  GET    /api/reports/retainage/print
+ABPCR  GET    /api/reports/sales-by-item
+ABPCR  GET    /api/reports/sales-by-item/csv
+ABPCR  GET    /api/reports/sales-by-item/lines
+ABPCR  GET    /api/reports/sales-by-item/pdf
+ABPCR  GET    /api/reports/sales-by-item/print
+ABPCR  GET    /api/reports/sales-tax
+ABPCR  GET    /api/reports/sales-tax/csv
+ABP--  POST   /api/reports/sales-tax/pay
+ABPCR  GET    /api/reports/sales-tax/pdf
+ABPCR  GET    /api/reports/sales-tax/print
+ABPCR  GET    /api/reports/statement-of-activities
+ABPCR  GET    /api/reports/statement-of-activities/csv
+ABPCR  GET    /api/reports/statement-of-activities/pdf
+ABPCR  GET    /api/reports/statement-of-activities/print
+ABPCR  GET    /api/reports/statement-of-financial-position
+ABPCR  GET    /api/reports/statement-of-financial-position/csv
+ABPCR  GET    /api/reports/statement-of-financial-position/pdf
+ABPCR  GET    /api/reports/statement-of-financial-position/print
+ABPCR  GET    /api/reports/trial-balance
+ABPCR  GET    /api/reports/trial-balance/csv
+ABPCR  GET    /api/reports/trial-balance/pdf
+ABPCR  GET    /api/reports/trial-balance/print
+ABPCR  GET    /api/reports/unbilled-job-costs
+ABPCR  GET    /api/reports/unbilled-job-costs/csv
+ABPCR  GET    /api/reports/unbilled-job-costs/pdf
+ABPCR  GET    /api/reports/unbilled-job-costs/print
+ABPCR  GET    /api/reports/wip-schedule
+ABPCR  GET    /api/reports/wip-schedule/csv
+ABPCR  GET    /api/reports/wip-schedule/pdf
+ABPC-  POST   /api/reports/wip-schedule/post  [handler: current_role]
+ABPCR  GET    /api/reports/wip-schedule/print
+ABPC-  POST   /api/reports/wip-schedule/void  [handler: current_role]
+ABPCR  GET    /api/reseller-permits
+ABP--  POST   /api/reseller-permits
+ABPCR  GET    /api/reseller-permits/expiring
+ABPCR  GET    /api/reseller-permits/validate-format
+ABP--  DELETE /api/reseller-permits/{permit_id}
+ABPCR  GET    /api/reseller-permits/{permit_id}
+ABP--  PUT    /api/reseller-permits/{permit_id}
+ABP--  POST   /api/reseller-permits/{permit_id}/mark-verified
+ABPCR  GET    /api/sales-receipts
+ABP--  POST   /api/sales-receipts
+ABPCR  GET    /api/saved-reports
+ABP--  POST   /api/saved-reports
+ABP--  DELETE /api/saved-reports/{report_id}
+ABPCR  GET    /api/saved-reports/{report_id}
+ABP--  PUT    /api/saved-reports/{report_id}
+ABPCR  GET    /api/search  [handler: current_role]
+ABPCR  GET    /api/settings
+A----  PUT    /api/settings
+ABPCR  GET    /api/settings/check-bank-details/{account_id}
+A----  PUT    /api/settings/check-bank-details/{account_id}
+ABPCR  GET    /api/settings/closing-date/unapplied
+ABPCR  GET    /api/settings/deposit-slip-layout-file
+A----  POST   /api/settings/deposit-slip-layout-file
+A----  POST   /api/settings/email-oauth/cancel  [handler: require_admin]
+A----  POST   /api/settings/email-oauth/check  [handler: require_admin]
+A----  POST   /api/settings/email-oauth/disconnect  [handler: require_admin]
+A----  POST   /api/settings/email-oauth/finish  [handler: require_admin]
+A----  POST   /api/settings/email-oauth/poll  [handler: require_admin]
+A----  POST   /api/settings/email-oauth/start  [handler: require_admin]
+ABPCR  GET    /api/settings/email-oauth/status  [handler: require_admin]
+ABPCR  GET    /api/settings/features
+ABPCR  GET    /api/settings/payroll-accounts
+ABPCR  GET    /api/settings/sales-defaults
+A----  POST   /api/settings/test-email  [handler: reads_mail_server_words]
+ABPCR  GET    /api/settings/unreadable-secrets
+ABP--  POST   /api/simplefin/claim  [handler: require_admin]
+ABP--  POST   /api/simplefin/disconnect  [handler: require_admin]
+ABP--  POST   /api/simplefin/limits  [handler: require_admin]
+ABP--  POST   /api/simplefin/map  [handler: require_admin]
+ABP--  POST   /api/simplefin/move  [handler: require_admin]
+ABPCR  GET    /api/simplefin/offered-accounts  [handler: require_admin]
+ABP--  POST   /api/simplefin/refresh  [handler: require_admin]
+ABPCR  GET    /api/simplefin/status
+ABP--  POST   /api/simplefin/sync
+ABP--  POST   /api/simplefin/update-token  [handler: require_admin]
+ABP--  POST   /api/stripe-invoicing/check-all
+A----  POST   /api/stripe-invoicing/check-connection  [handler: require_admin]
+ABPCR  GET    /api/stripe-invoicing/invoices/{invoice_id}  [handler: sends_documents]
+ABP--  POST   /api/stripe-invoicing/invoices/{invoice_id}/cancel  [handler: sends_documents]
+ABP--  POST   /api/stripe-invoicing/invoices/{invoice_id}/check  [handler: sends_documents]
+ABP--  POST   /api/stripe-invoicing/invoices/{invoice_id}/send  [handler: sends_documents]
+ABPCR  GET    /api/stripe-invoicing/status
+open  POST   /api/stripe/webhook
+ABPCR  GET    /api/support/diagnostics  [handler: is_admin]
+ABP--  POST   /api/support/reveal-log  [handler: is_admin]
+A----  POST   /api/switchboard/add  [handler: session role]
+A----  POST   /api/switchboard/code  [handler: session role]
+A----  POST   /api/switchboard/connect  [handler: session role]
+A----  POST   /api/switchboard/disconnect  [handler: session role]
+A----  POST   /api/switchboard/dismiss  [handler: session role]
+ABPCR  GET    /api/switchboard/status  [handler: session role]
+A----  POST   /api/switchboard/take-off  [handler: session role]
+ABPCR  GET    /api/system
+A----  POST   /api/system/app-update/cancel  [handler: is_admin]
+A----  POST   /api/system/app-update/start  [handler: is_admin]
+ABPCR  GET    /api/system/app-update/status  [handler: is_admin]
+ABPCR  GET    /api/system/update-check  [handler: is_admin]
+A-P--  GET    /api/tax-forms/1096-misc/pdf
+A-P--  GET    /api/tax-forms/1096/pdf
+A-P--  GET    /api/tax-forms/1099
+A-P--  GET    /api/tax-forms/1099-misc
+A-P--  GET    /api/tax-forms/1099-misc/{vendor_id}/pdf
+A-P--  GET    /api/tax-forms/1099/{vendor_id}/pdf
+A-P--  GET    /api/tax-forms/940
+A-P--  GET    /api/tax-forms/940/pdf
+A-P--  GET    /api/tax-forms/941
+A-P--  GET    /api/tax-forms/941/pdf
+A-P--  GET    /api/tax-forms/liability
+A-P--  GET    /api/tax-forms/sui
+A-P--  GET    /api/tax-forms/w2
+A-P--  GET    /api/tax-forms/w2/{employee_id}
+A-P--  GET    /api/tax-forms/w2/{employee_id}/pdf
+A-P--  GET    /api/tax-forms/work-state-missing
+ABPCR  GET    /api/tax/mappings
+ABP--  POST   /api/tax/mappings
+ABP--  PUT    /api/tax/report-worksheet
+ABPCR  GET    /api/tax/return
+ABPCR  GET    /api/tax/return/csv
+ABPCR  GET    /api/tax/schedule-c
+ABPCR  GET    /api/tax/schedule-c/csv
+ABPCR  GET    /api/tax/worksheets
+ABPCR  GET    /api/tax/worksheets/{worksheet}
+ABP--  PUT    /api/tax/worksheets/{worksheet}/accounts
+ABP--  POST   /api/tax/worksheets/{worksheet}/lines
+ABP--  DELETE /api/tax/worksheets/{worksheet}/lines/{key}
+ABP--  PUT    /api/tax/worksheets/{worksheet}/lines/{key}
+ABP--  PUT    /api/tax/worksheets/{worksheet}/order
+ABP--  POST   /api/tax/worksheets/{worksheet}/start-over
+ABPCR  GET    /api/time-entries
+ABP--  POST   /api/time-entries
+ABP--  POST   /api/time-entries/classify
+A----  GET    /api/time-entries/hours-report
+ABP--  POST   /api/time-entries/post-to-job
+ABPCR  GET    /api/time-entries/summary
+A----  DELETE /api/time-entries/weekly
+A----  GET    /api/time-entries/weekly
+A----  POST   /api/time-entries/weekly/review
+ABP--  DELETE /api/time-entries/{entry_id}
+ABP--  PUT    /api/time-entries/{entry_id}  [handler: require_admin]
+ABP--  POST   /api/time-entries/{entry_id}/approve
+ABP--  POST   /api/time-entries/{entry_id}/post-to-job
+ABP--  POST   /api/time-entries/{entry_id}/reject
+ABP--  POST   /api/time-entries/{entry_id}/submit
+ABPCR  GET    /api/tokens  [handler: session role]
+A----  POST   /api/tokens  [handler: session role]
+A----  PUT    /api/tokens/{token_id}  [handler: session role]
+ABPCR  GET    /api/trade-packages
+ABP--  POST   /api/trade-packages
+ABP--  DELETE /api/trade-packages/{package_id}
+ABP--  PUT    /api/trade-packages/{package_id}
+ABPCR  GET    /api/transfers
+ABP--  POST   /api/transfers
+ABP--  POST   /api/transfers/{transfer_id}/replace
+ABP--  POST   /api/transfers/{transfer_id}/void
+A-P--  PUT    /api/union/certified/classifications
+A-P--  GET    /api/union/certified/determinations
+A-P--  GET    /api/union/certified/jobs
+A-P--  GET    /api/union/certified/jobs/{job_id}
+A-P--  PUT    /api/union/certified/jobs/{job_id}
+A-P--  GET    /api/union/certified/plan-credits
+A-P--  PUT    /api/union/certified/plan-credits/{employee_id}
+A-P--  GET    /api/union/certified/report
+A-P--  PUT    /api/union/certified/report
+A-P--  GET    /api/union/certified/report/csv
+A-P--  GET    /api/union/certified/report/pdf
+A-P--  GET    /api/union/certified/report/print
+A-P--  DELETE /api/union/classifications/{class_id}
+A-P--  PUT    /api/union/classifications/{class_id}
+A-P--  GET    /api/union/employees/{employee_id}
+A-P--  PUT    /api/union/employees/{employee_id}
+A-P--  GET    /api/union/entry-context
+A-P--  GET    /api/union/fund-reports
+A-P--  POST   /api/union/fund-reports/bill
+A-P--  GET    /api/union/fund-reports/csv  [handler: require_admin]
+A-P--  GET    /api/union/fund-reports/pdf  [handler: require_admin]
+A-P--  GET    /api/union/fund-reports/print  [handler: require_admin]
+A-P--  DELETE /api/union/funds/{fund_id}
+A-P--  PUT    /api/union/funds/{fund_id}
+A-P--  GET    /api/union/labor-rate
+A-P--  GET    /api/union/labor-rate/csv
+A-P--  GET    /api/union/labor-rate/pdf
+A-P--  GET    /api/union/labor-rate/print
+A-P--  GET    /api/union/labor-rate/setups
+A-P--  POST   /api/union/labor-rate/setups
+A-P--  DELETE /api/union/labor-rate/setups/{setup_id}
+A-P--  GET    /api/union/labor-rate/setups/{setup_id}
+A-P--  PUT    /api/union/labor-rate/setups/{setup_id}
+A-P--  GET    /api/union/labor-rate/starting-figures
+A-P--  GET    /api/union/locals
+A-P--  POST   /api/union/locals
+A-P--  DELETE /api/union/locals/{local_id}
+A-P--  GET    /api/union/locals/{local_id}
+A-P--  PUT    /api/union/locals/{local_id}
+A-P--  POST   /api/union/locals/{local_id}/classifications
+A-P--  GET    /api/union/locals/{local_id}/fund-offices
+A-P--  PUT    /api/union/locals/{local_id}/fund-offices/{vendor_id}
+A-P--  POST   /api/union/locals/{local_id}/funds
+A-P--  GET    /api/union/locals/{local_id}/in-force
+A-P--  POST   /api/union/locals/{local_id}/sheets
+A-P--  GET    /api/union/options
+A-P--  DELETE /api/union/sheets/{sheet_id}
+A-P--  GET    /api/union/sheets/{sheet_id}
+A-P--  PUT    /api/union/sheets/{sheet_id}
+A-P--  POST   /api/union/sheets/{sheet_id}/copy-forward
+A-P--  PUT    /api/union/sheets/{sheet_id}/extras
+A-P--  PUT    /api/union/sheets/{sheet_id}/grid
+A-P--  GET    /api/union/sheets/{sheet_id}/resolve
+ABPCR  GET    /api/uploads/app-icons  [handler: require_admin]
+ABP--  POST   /api/uploads/app-icons  [handler: require_admin]
+ABP--  DELETE /api/uploads/app-icons/{file_id}  [handler: require_admin]
+ABPCR  GET    /api/uploads/app-icons/{file_id}  [handler: require_admin]
+ABP--  DELETE /api/uploads/legacy  [handler: require_admin]
+ABPCR  GET    /api/uploads/legacy  [handler: require_admin]
+ABP--  DELETE /api/uploads/logo  [handler: require_admin]
+ABPCR  GET    /api/uploads/logo
+ABP--  POST   /api/uploads/logo  [handler: require_admin]
+ABPCR  GET    /api/uploads/logo/{file_id}
+ABPCR  GET    /api/users  [handler: session role]
+A----  POST   /api/users  [handler: session role]
+A----  POST   /api/users/invite  [handler: session role]
+A----  PUT    /api/users/{user_id}  [handler: session role]
+ABPCR  GET    /api/vendor-credits
+ABP--  POST   /api/vendor-credits
+ABPCR  GET    /api/vendor-credits/{vc_id}
+ABP--  POST   /api/vendor-credits/{vc_id}/apply
+ABP--  POST   /api/vendor-credits/{vc_id}/replace
+ABP--  POST   /api/vendor-credits/{vc_id}/void
+ABPCR  GET    /api/vendors
+ABP--  POST   /api/vendors
+ABPCR  GET    /api/vendors/check-duplicate
+ABPCR  GET    /api/vendors/compliance
+ABP--  DELETE /api/vendors/{vendor_id}
+ABPCR  GET    /api/vendors/{vendor_id}
+ABP--  PUT    /api/vendors/{vendor_id}
+ABPCR  GET    /api/vendors/{vendor_id}/bank-entries
+ABPCR  GET    /api/vendors/{vendor_id}/compliance
+ABP--  PATCH  /api/vendors/{vendor_id}/compliance
+ABPCR  GET    /api/vendors/{vendor_id}/contacts
+ABP--  POST   /api/vendors/{vendor_id}/contacts
+ABP--  DELETE /api/vendors/{vendor_id}/contacts/{contact_id}
+ABP--  PUT    /api/vendors/{vendor_id}/contacts/{contact_id}
+ABPCR  GET    /api/vendors/{vendor_id}/payment-history
+ABPCR  GET    /api/vendors/{vendor_id}/payments/csv
+ABPCR  GET    /api/vendors/{vendor_id}/send-to
+ABPCR  GET    /api/vendors/{vendor_id}/summary
+ABPCR  GET    /api/whoami  [handler: current_role]
+ABPCR  GET    /docs
+ABPCR  GET    /docs/oauth2-redirect
+open  GET    /favicon.ico
+open  GET    /health
+open  GET    /openapi.json
+open  GET    /pay/{token}
+open  GET    /portal/
+open  GET    /portal/bank
+open  POST   /portal/bank
+open  POST   /portal/bank/{acct_id}/delete
+open  POST   /portal/bank/{acct_id}/update
+open  GET    /portal/favicon.ico
+open  GET    /portal/logo
+open  POST   /portal/logout
+open  GET    /portal/paystubs
+open  GET    /portal/paystubs/{stub_id}/pdf
+open  GET    /portal/profile
+open  POST   /portal/profile
+open  GET    /portal/pto
+open  POST   /portal/pto
+open  POST   /portal/pto/{request_id}/withdraw
+open  GET    /portal/timesheets
+open  GET    /portal/timesheets/data
+open  POST   /portal/timesheets/data
+open  GET    /portal/{token}
+open  GET    /portal/{token}/bank
+open  POST   /portal/{token}/bank
+open  GET    /portal/{token}/paystubs
+open  GET    /portal/{token}/profile
+open  POST   /portal/{token}/profile
+open  GET    /portal/{token}/pto
+open  POST   /portal/{token}/pto
+open  GET    /print/{token}
+ABPCR  GET    /redoc
+open  GET    /robots.txt
+open  GET    /static/uploads/{rest:path}
+open  GET    /sw.js

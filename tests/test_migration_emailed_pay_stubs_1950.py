@@ -14,7 +14,7 @@ import pytest
 
 from tests.test_tax_rate_not_null_1366 import postgres_url  # noqa: F401
 
-PREV = "f1969d0e7a3b"
+PREV = "b2010a5e7c31"
 REVISION = "59cd1aaabaad"
 ROOT = Path(__file__).resolve().parent.parent
 TABLES = {"pay_stub_emails", "pay_stub_email_schedules"}

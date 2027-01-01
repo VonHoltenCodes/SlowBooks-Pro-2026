@@ -1050,6 +1050,58 @@
         form.querySelector("#auth-kept-key").focus();
     }
 
+    // ----- a role this version does not know (#1935) ----------------------
+    // The server refuses such a sign-in everything but its status and Sign
+    // out, so the shell behind would be half drawn and every click a
+    // refusal. This box says why, in the server's own sentence, and offers
+    // the one thing that works.
+
+    function unknownRoleViewHTML(sentence) {
+        return (
+            '<div id="auth-form" role="alertdialog" aria-labelledby="auth-title" aria-describedby="auth-role-unknown" ' +
+            'style="background:#fff;color:#111;padding:calc(32px / var(--ui-scale, 1)) 28px;border-radius:8px;' +
+            'min-width:340px;max-width:400px;width:100%;' +
+            'box-shadow:0 20px 60px rgba(0,0,0,0.4);">' +
+            '<h2 id="auth-title" style="margin:0 0 6px;font-size:20px;">This sign-in cannot open SlowBooks Pro</h2>' +
+            '<p id="auth-role-unknown" style="margin:0 0 20px;color:#555;font-size:13px;line-height:1.5;">' +
+            escapeText(sentence) +
+            "</p>" +
+            '<button type="button" id="auth-sign-out" style="' +
+            primaryButtonStyle() +
+            '">Sign out</button>' +
+            '<div id="auth-error" style="' +
+            errorBoxStyle() +
+            '"></div>' +
+            "</div>"
+        );
+    }
+
+    function renderUnknownRole(sentence) {
+        removeOverlay();
+        const overlay = buildShell(unknownRoleViewHTML(sentence));
+        document.body.appendChild(overlay);
+        const text = document.getElementById("status-text");
+        if (text) text.textContent = "Sign out to continue";
+        const button = overlay.querySelector("#auth-sign-out");
+        button.addEventListener("click", async function () {
+            button.disabled = true;
+            try {
+                await postJSON("/api/auth/logout", {});
+            } catch (e) {
+                // the cookie may have ended already: carry on, as the
+                // header's Sign out does
+            }
+            const shell = window.pywebview && window.pywebview.api;
+            if (shell && typeof shell.show_picker === "function") {
+                shell.show_picker();
+                return;
+            }
+            window.location.reload();
+        });
+        button.focus();
+        if (window.SlowBooksBoot) window.SlowBooksBoot.drawn();
+    }
+
     // ----- view orchestration ---------------------------------------------
 
     function removeOverlay() {
@@ -1128,6 +1180,12 @@
                     hasData: status.has_data === true,
                 };
                 const ssoSentence = takeSsoSentence();
+                if (status.authenticated && typeof status.role_unknown === "string" && status.role_unknown) {
+                    // signed in, with a role this version does not know
+                    // (#1935): the sentence and Sign out, not the shell
+                    renderUnknownRole(status.role_unknown);
+                    return true;
+                }
                 if (status.authenticated) return false;
                 renderView(status.setup_needed ? "setup" : "login", onSuccess);
                 if (status.company_unavailable) {
