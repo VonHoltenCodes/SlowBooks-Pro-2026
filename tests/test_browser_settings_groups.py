@@ -718,7 +718,10 @@ def test_a_new_token_can_be_limited_to_a_pack(browser, company, books):
         row = page.locator("#api-token-list tr", has_text="year-end-program")
         row.wait_for()
         assert "Limited to Tax preparation" in row.inner_text()
-        assert row.locator("input").count() == 0  # nothing to tick on it
+        # the pack's own permissions are not boxes; the one box on the row
+        # narrows it further, Hide donor identity (#1969)
+        assert row.locator("input").count() == 1
+        assert row.locator('input[aria-label^="Hide donor identity"]').count() == 1
         settle(page, handled)
         after = page.evaluate(PACK_FORM)
         assert after["role"] == ["readonly", False] and after["about"] is None
