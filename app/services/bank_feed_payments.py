@@ -166,6 +166,7 @@ def pay_bills(db: Session, bt: BankTransaction, data) -> BankTransaction:
     from app.models.bills import BillPayment
     from app.routes.bill_payments import create_bill_payment
     from app.schemas.bills import BillPaymentAllocationCreate, BillPaymentCreate
+    from app.services.check_numbers import not_written_now
     from app.services.replace_transaction import _one_commit
 
     acct = _waiting(db, bt)
@@ -177,7 +178,9 @@ def pay_bills(db: Session, bt: BankTransaction, data) -> BankTransaction:
         )
     _applied(data.allocations, -amount, "vendor's open bills")
     check_closing_date(db, bt.date)
-    with _one_commit(db):
+    # the line is the bank's: a check it names was written before now, and
+    # does not move the next check number (#1911)
+    with _one_commit(db), not_written_now():
         resp = create_bill_payment(
             BillPaymentCreate(
                 vendor_id=data.vendor_id,

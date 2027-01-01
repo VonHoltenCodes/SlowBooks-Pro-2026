@@ -17,7 +17,7 @@ from app.schemas.expenses import ExpenseCreate, ExpenseLineOut, ExpenseResponse
 from app.services.accounting import create_journal_entry, reversing_lines
 from app.services.job_costing import line_cost_type
 from app.services.bank_posting import assert_not_reconciled, release_statement_links
-from app.services.check_numbers import refuse_duplicate
+from app.services.check_numbers import check_written, refuse_duplicate
 from app.services import pending_attachments
 from app.services.closing_date import check_closing_date
 from app.services.purchase_posting import _line_label, refuse_control_account
@@ -404,6 +404,9 @@ def create_expense(
     # from an expense saved before the column existed
     txn.memo = memo
     db.flush()
+    # an expense paid out of a bank account under a number is a check
+    # (#1911); a receipt reference in words, or one paid by card, is not
+    check_written(db, paid_from.id, data.reference)
     pending_attachments.bind(db, pending, "expense", txn.id)
     db.commit()
     db.refresh(txn)

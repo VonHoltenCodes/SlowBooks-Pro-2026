@@ -18,7 +18,7 @@ from app.models.accounts import (
     detail_label,
     detail_type_problem,
 )
-from app.services import control_accounts
+from app.services import check_numbers, control_accounts
 from app.services.terminology import said, terms_from_db
 from app.services.trust import refuse_account_change
 from app.services.account_tree import (
@@ -636,7 +636,13 @@ def rebuild_balances(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/{account_id}", response_model=AccountResponse)
 def get_account(account_id: int, db: Session = Depends(get_db)):
-    return _in_company_words(db, [get_or_404(db, Account, account_id)])[0]
+    account = get_or_404(db, Account, account_id)
+    if account.bank_kind == "bank" and account.next_check_number is None:
+        # its next check number, started the first time it is asked for
+        # (#1911) and kept from here on
+        check_numbers.next_check_number_for_reading(db, account.id)
+        account = get_or_404(db, Account, account_id)
+    return _in_company_words(db, [account])[0]
 
 
 def _in_company_words(db: Session, accounts):
@@ -707,7 +713,11 @@ def check_new_account(db: Session, data: AccountCreate) -> None:
 @router.post("", response_model=AccountResponse, status_code=201)
 def create_account(data: AccountCreate, db: Session = Depends(get_db)):
     check_new_account(db, data)
-    account = Account(**data.model_dump())
+    fields = data.model_dump()
+    next_number = fields.pop("next_check_number")
+    account = Account(**fields)
+    if next_number is not None:
+        check_numbers.set_next_check_number(db, account, next_number)
     # Restoring a SEEDED control account (the guard above let it through as
     # the registry's name and type) brings it back is_system=True, as the seed
     # creates it — otherwise the same account differs from a fresh company's.
@@ -751,6 +761,9 @@ def update_account(account_id: int, data: AccountUpdate, db: Session = Depends(g
     if "parent_id" in fields and fields["parent_id"] == account.parent_id:
         del fields["parent_id"]
     moved = "parent_id" in fields
+    # the next check number (#1911) is set after the rest, on the account as
+    # this save leaves it; null leaves it as it is
+    next_number = fields.pop("next_check_number", None)
 
     # Issue #119: the posting code resolves these accounts BY NUMBER, so
     # renumbering one makes every later document skip its journal entry —
@@ -861,6 +874,10 @@ def update_account(account_id: int, data: AccountUpdate, db: Session = Depends(g
 
     for key, val in fields.items():
         setattr(account, key, val)
+    if next_number is not None:
+        check_numbers.set_next_check_number(db, account, next_number)
+    elif account.bank_kind != "bank":
+        account.next_check_number = None  # only a bank account keeps one
     try:
         db.commit()
     except IntegrityError:

@@ -19,7 +19,8 @@ from app.services.bank_register import payees_for, voided_transaction_ids
 from app.models.accounts import Account
 from app.schemas.common import StrictModel
 from app.services.check_numbers import (
-    next_check_number,
+    check_written,
+    next_check_number_for_reading,
     refuse_duplicate,
     unprinted_payments,
 )
@@ -469,9 +470,12 @@ def unprinted_checks(
         v.id: vendor_payee(v)
         for v in db.query(Vendor).filter(Vendor.id.in_({p.vendor_id for p in payments}))
     }
+    # the account's own next check number (#1911); one started here, the
+    # first time it is needed, is kept
+    next_number = next_check_number_for_reading(db, bank_account_id)
     return {
         "bank_account_id": bank_account_id,
-        "next_check_number": next_check_number(db, bank_account_id),
+        "next_check_number": next_number,
         "checks": [
             {
                 "bill_payment_id": p.id,
@@ -567,6 +571,7 @@ def print_check_batch(
     pdf_bytes = generate_checks_pdf(checks, company)
     for bp, number in zip(payments, numbers):
         bp.check_number = number
+        check_written(db, data.bank_account_id, number)  # (#1911)
     db.commit()
     return Response(
         content=pdf_bytes,

@@ -40,6 +40,17 @@ class AccountCreate(StrictModel):
     # The cost category a billable cost entered to this expense or cost of
     # goods sold account starts in (#1206).
     cost_category_id: Optional[int] = None
+    # A bank account's next check number (#1911): digits alone, 1 to 9 of
+    # them ("1051" or 1051). Only a bank account takes one. Left out or
+    # null, it stays as it is.
+    next_check_number: Optional[str] = None
+
+    @field_validator("next_check_number", mode="before")
+    @classmethod
+    def next_check_number_digits(cls, v):
+        from app.services.check_numbers import clean_next_number
+
+        return None if v is None else str(clean_next_number(v))
 
     @field_validator("account_number")
     @classmethod
@@ -60,6 +71,17 @@ class AccountUpdate(StrictModel):
     # The cost category a billable cost entered to this expense or cost of
     # goods sold account starts in (#1206).
     cost_category_id: Optional[int] = None
+    # A bank account's next check number (#1911): digits alone, 1 to 9 of
+    # them ("1051" or 1051). Only a bank account takes one. Left out or
+    # null, it stays as it is.
+    next_check_number: Optional[str] = None
+
+    @field_validator("next_check_number", mode="before")
+    @classmethod
+    def next_check_number_digits(cls, v):
+        from app.services.check_numbers import clean_next_number
+
+        return None if v is None else str(clean_next_number(v))
 
     @field_validator("account_number")
     @classmethod
@@ -93,6 +115,11 @@ class AccountResponse(BaseModel):
     detail_type: Optional[str] = None
     detail_type_label: str = ""
     cost_category_id: Optional[int] = None
+    # A bank account's next check number (#1911), as digits. GET
+    # /api/accounts/{id} always says it for a bank account; the list says
+    # it once it has been set or needed, null until then and for every
+    # account that is not a bank account.
+    next_check_number: Optional[str] = None
     # The sub-accounts a PUT's detail-type cascade retyped (#416); None on
     # every response but that PUT, so a client can name what changed.
     retyped_sub_accounts: Optional[list[RetypedSubAccount]] = None
@@ -108,6 +135,11 @@ class AccountResponse(BaseModel):
     nonprofit_only: bool = False
     balance: Decimal
     created_at: datetime
+
+    @field_validator("next_check_number", mode="before")
+    @classmethod
+    def next_check_number_as_digits(cls, v):
+        return None if v is None else str(v)
 
     @field_validator("balance", mode="before")
     @classmethod
