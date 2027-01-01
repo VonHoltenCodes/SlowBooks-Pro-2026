@@ -302,7 +302,8 @@ What a token can do:
   have it.
 - With **Can read tax forms** ticked, on a token of any role (#1755): read
   `/api/tax-forms` (the 941, 940, W-2 and W-3, state unemployment, tax liability,
-  1099-NEC and 1096 figures, and their PDFs) and the local tax report with its
+  1099-NEC and 1096 figures, their PDFs, and the W-2 box 12 amounts entered
+  by hand, #1924) and the local tax report with its
   CSV (`GET /api/payroll/local-tax/report`, `/report/csv`), and nothing else:
   not pay runs, pay stubs, employee records, Form history or the rest of local
   tax, and never a write. It is for a program that fills in tax forms. A W-2
