@@ -640,9 +640,8 @@ def get_account(account_id: int, db: Session = Depends(get_db)):
     if account.bank_kind == "bank" and account.next_check_number is None:
         # its next check number, started the first time it is asked for
         # (#1911) and kept from here on
-        check_numbers.next_check_number(db, account.id)
-        db.commit()
-        db.refresh(account)
+        check_numbers.next_check_number_for_reading(db, account.id)
+        account = get_or_404(db, Account, account_id)
     return _in_company_words(db, [account])[0]
 
 

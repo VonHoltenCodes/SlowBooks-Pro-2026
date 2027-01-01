@@ -34,6 +34,7 @@ from decimal import Decimal
 
 from fastapi import HTTPException
 from sqlalchemy import func, or_
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.services.account_label import label_for
@@ -326,7 +327,12 @@ def _held(db: Session, account_id: int) -> Account | None:
         db.query(Account)
         .filter(Account.id == account_id)
         .populate_existing()
-        .with_for_update()
+        # FOR NO KEY UPDATE on PostgreSQL: the lines this same save has
+        # just written point at the account, and each of them holds the
+        # row's key. A plain FOR UPDATE waits for those, so two people
+        # saving a check on one bank account at the same moment would
+        # each wait for the other and one save would be refused.
+        .with_for_update(key_share=True)
         .first()
     )
 
@@ -351,6 +357,22 @@ def next_check_number(db: Session, account_id: int) -> str:
     if account is None or account.bank_kind != "bank":
         return str(_before_it_was_kept(db, account_id))
     return str(_started(db, account))
+
+
+def next_check_number_for_reading(db: Session, account_id: int) -> str:
+    """next_check_number for a request that only reads (the account's form,
+    the list of checks to print): the number is started and kept as there,
+    with a commit of its own. A read never fails because the number could
+    not be kept (the file busy with someone's long save): it then answers
+    with what the old rule gives and keeps nothing, and the next asking
+    tries again."""
+    try:
+        number = next_check_number(db, account_id)
+        db.commit()
+        return number
+    except SQLAlchemyError:
+        db.rollback()
+        return str(_before_it_was_kept(db, account_id))
 
 
 # Set while an entry is being saved that is not a check being written now:

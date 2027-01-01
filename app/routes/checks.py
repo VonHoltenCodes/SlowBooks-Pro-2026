@@ -20,7 +20,7 @@ from app.models.accounts import Account
 from app.schemas.common import StrictModel
 from app.services.check_numbers import (
     check_written,
-    next_check_number,
+    next_check_number_for_reading,
     refuse_duplicate,
     unprinted_payments,
 )
@@ -472,8 +472,7 @@ def unprinted_checks(
     }
     # the account's own next check number (#1911); one started here, the
     # first time it is needed, is kept
-    next_number = next_check_number(db, bank_account_id)
-    db.commit()
+    next_number = next_check_number_for_reading(db, bank_account_id)
     return {
         "bank_account_id": bank_account_id,
         "next_check_number": next_number,

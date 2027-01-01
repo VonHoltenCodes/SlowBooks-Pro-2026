@@ -642,3 +642,55 @@ def test_two_checks_saved_at_once_both_count(tmp_path):
     engine.dispose()
     assert not errors, errors
     assert kept == 2006
+
+
+# --- reading never fails because the number could not be kept ----------------
+
+
+def test_a_read_that_cannot_keep_the_number_still_answers(
+    client, db_session, seed_accounts, monkeypatch
+):
+    """The file is busy with someone's long save: the account's form and the
+    list of checks to print still open, with the number the old rule gives,
+    and nothing is kept until a later asking."""
+    from sqlalchemy.exc import OperationalError
+
+    from app.services import check_numbers
+
+    bank = _bank(seed_accounts)
+    _entry(client, seed_accounts, "-50.00", "1040")
+    _forget(db_session, bank)
+
+    def busy(db, account_id):
+        raise OperationalError("UPDATE accounts", {}, Exception("database is locked"))
+
+    monkeypatch.setattr(check_numbers, "next_check_number", busy)
+    r = client.get(f"/api/checks/unprinted?bank_account_id={bank}")
+    assert r.status_code == 200, r.text
+    assert r.json()["next_check_number"] == "1041"
+    r = client.get(f"/api/accounts/{bank}")
+    assert r.status_code == 200, r.text
+    assert r.json()["next_check_number"] is None
+    assert _kept(db_session, bank) is None
+
+    monkeypatch.undo()
+    assert _next(client, seed_accounts) == "1041"
+    assert _kept(db_session, bank) == 1041
+
+
+def test_the_account_is_held_without_waiting_for_its_own_lines():
+    """On PostgreSQL the lock is FOR NO KEY UPDATE: a save's own lines point
+    at the bank account and hold its key, and a plain FOR UPDATE by two
+    saves at once would have each wait for the other."""
+    from sqlalchemy.dialects import postgresql
+    from sqlalchemy.orm import Query
+
+    from app.models.accounts import Account as A
+
+    q = Query(A).filter(A.id == 1).with_for_update(key_share=True)
+    assert "FOR NO KEY UPDATE" in str(q.statement.compile(dialect=postgresql.dialect()))
+    import inspect
+
+    from app.services import check_numbers
+
+    assert "with_for_update(key_share=True)" in inspect.getsource(check_numbers._held)
