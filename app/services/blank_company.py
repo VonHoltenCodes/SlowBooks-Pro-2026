@@ -122,13 +122,22 @@ def _new_company_file(url: str) -> Path | None:
     if path is None or "?" in path.name:
         return None
     try:
-        if path.parent.resolve() != company_service.companies_dir().resolve():
+        # the name as the disk has it, and only a file directly in the
+        # companies folder: the containment check a new company file's
+        # name gets where it is made (manifest_create_company), normpath
+        # then startswith, before anything on the disk is touched
+        root = os.path.normpath(os.path.realpath(company_service.companies_dir()))
+        candidate = os.path.normpath(os.path.realpath(str(path)))
+        if not candidate.startswith(root + os.sep):
             return None
-        if path.exists():
+        if os.path.dirname(candidate) != root:
+            return None
+        target = Path(candidate)
+        if target.exists():
             return None
     except OSError:
         return None
-    return path
+    return target
 
 
 def _remove(path: Path) -> None:
