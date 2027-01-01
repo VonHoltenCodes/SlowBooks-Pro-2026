@@ -123,6 +123,7 @@ CHECKS = {
     "signer": "the installer is not signed by the SlowBooks Pro publisher",
     "gatekeeper": "macOS Gatekeeper did not accept the installer",
     "launch": "the installer could not be opened",
+    "staged": "the staged installer was not the file that was verified",
 }
 
 
