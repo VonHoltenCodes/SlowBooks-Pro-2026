@@ -89,7 +89,7 @@ def test_creating_the_firm_makes_its_first_administrator(firm_dir):
     assert person["role"] == "admin"
     assert person["is_active"] is True
     assert person["display_name"] == "Morgan Reyes"
-    assert person["failed_attempts"] == 0
+    assert "sign_in_tries" not in person
     assert person["must_change_password"] is False
     # an argon2 hash, never the password
     assert person["password_hash"].startswith("$argon2")
@@ -200,6 +200,34 @@ def test_a_damaged_file_is_still_a_firm_install(firm_dir):
     assert firm_store.session_current("morgan", 0) is False
 
 
+def test_an_empty_file_is_no_firm_profile_and_can_be_claimed(firm_dir):
+    """What is left when the app stops between claiming the file and
+    filling it: nothing was made, so nothing is there."""
+    (firm_dir / "firm.json").write_bytes(b"")
+    firm_store.forget_cache()
+    assert firm_store.exists() is False
+    assert firm_store.load() is None
+    assert firm_store.people() == []
+    assert firm_store.check_sign_in("morgan", made_up.password()) is None
+    with pytest.raises(firm_store.FirmError, match="no firm profile"):
+        firm_store.add_person("morgan", "lee", "Lee", "bookkeeper")
+    password = _firm()
+    assert firm_store.exists() is True
+    assert firm_store.check_sign_in("morgan", password) is not None
+    # one that is there is still not made twice
+    with pytest.raises(firm_store.FirmExists):
+        _firm()
+
+
+def test_a_file_with_anything_in_it_is_never_claimed_over(firm_dir):
+    (firm_dir / "firm.json").write_text("\n", encoding="utf-8")
+    firm_store.forget_cache()
+    assert firm_store.exists() is True
+    with pytest.raises(firm_store.FirmExists):
+        _firm()
+    assert (firm_dir / "firm.json").read_text(encoding="utf-8") == "\n"
+
+
 def test_the_right_password_signs_in_and_a_wrong_one_does_not(firm_dir, clock):
     password = _firm()
     assert firm_store.check_sign_in("morgan", made_up.password()) is None
@@ -209,7 +237,7 @@ def test_the_right_password_signs_in_and_a_wrong_one_does_not(firm_dir, clock):
     assert username == "morgan"
     assert record["role"] == "admin"
     # a sign-in clears the count
-    assert firm_store.person("morgan")["failed_attempts"] == 0
+    assert not firm_store.person("morgan").get("sign_in_tries")
     assert firm_store.person("morgan")["last_login_at"]
 
 
@@ -249,6 +277,84 @@ def test_unknown_inactive_and_wrong_all_make_one_check(firm_dir, clock, monkeypa
         assert len(writes) == 1, username
 
 
+def test_a_count_that_cannot_be_written_does_not_refuse_the_right_password(
+    firm_dir, clock, monkeypatch, caplog
+):
+    """Another process has the file open (Windows refuses the move): the
+    sign-in is answered as ever, never with an error."""
+    password = _firm()
+    from app.services import auth as auth_service
+
+    checks = []
+    real = auth_service.verify_password
+
+    def counting(plain, hashed):
+        checks.append(1)
+        return real(plain, hashed)
+
+    monkeypatch.setattr(auth_service, "verify_password", counting)
+
+    def refuse(target, text):
+        raise PermissionError(13, "Access is denied")
+
+    monkeypatch.setattr(firm_store, "_write_private", refuse)
+    with caplog.at_level("WARNING", logger=firm_store.logger.name):
+        found = firm_store.check_sign_in("morgan", password)
+    assert found is not None and found[0] == "morgan"
+    assert "could not be written" in caplog.text
+    assert firm_store.check_sign_in("morgan", made_up.password()) is None
+    assert firm_store.check_sign_in("nobody", made_up.password()) is None
+    assert len(checks) == 3  # one check each, as ever
+
+
+def test_a_profile_that_cannot_be_opened_at_sign_in_is_the_ordinary_refusal(
+    firm_dir, clock, monkeypatch
+):
+    password = _firm()
+
+    def refuse():
+        raise PermissionError(13, "Access is denied")
+
+    monkeypatch.setattr(firm_store, "_read_file", refuse)
+    assert firm_store.check_sign_in("morgan", password) is None
+
+
+def test_the_move_into_place_is_tried_again_where_windows_refuses_it(
+    firm_dir, monkeypatch
+):
+    _firm()
+    # only Windows refuses the move while another process has the file open
+    expected = firm_store.WINDOWS_REPLACE_PAUSES if os.name == "nt" else ()
+    assert firm_store._REPLACE_PAUSES == expected
+    assert sum(firm_store.WINDOWS_REPLACE_PAUSES) == pytest.approx(1.0)
+    real = os.replace
+    refusals = []
+
+    def busy(src, dst):
+        if len(refusals) < 3:
+            refusals.append(1)
+            raise PermissionError(13, "Access is denied")
+        return real(src, dst)
+
+    pauses = []
+    monkeypatch.setattr(firm_store.os, "replace", busy)
+    monkeypatch.setattr(firm_store, "_pause", pauses.append)
+    # as on Windows, whatever this test runs on
+    monkeypatch.setattr(firm_store, "_REPLACE_PAUSES", (0.05, 0.1, 0.15, 0.2))
+    firm_store.add_person("morgan", "lee", "Lee", "bookkeeper")
+    assert firm_store.person("lee") is not None
+    assert pauses == [0.05, 0.1, 0.15]
+    # it gives up after about a second, with the refusal it was given
+
+    def busy_always(src, dst):
+        raise PermissionError(13, "Access is denied")
+
+    monkeypatch.setattr(firm_store.os, "replace", busy_always)
+    with pytest.raises(PermissionError):
+        firm_store.add_person("morgan", "kim", "Kim", "bookkeeper")
+    assert not list(firm_dir.glob(".firm.json.*.tmp"))
+
+
 def test_the_tenth_failure_locks_for_fifteen_minutes(firm_dir, clock):
     password = _firm()
     wrong = made_up.password()
@@ -256,7 +362,7 @@ def test_the_tenth_failure_locks_for_fifteen_minutes(firm_dir, clock):
         assert firm_store.check_sign_in("morgan", wrong) is None
     # nine failures: not locked, the right password still signs in
     assert firm_store.locked(firm_store.person("morgan")) is False
-    assert firm_store.person("morgan")["failed_attempts"] == 9
+    assert firm_store.person("morgan")["sign_in_tries"][""]["failed"] == 9
     assert firm_store.check_sign_in("morgan", password) is not None
 
     for _ in range(9):
@@ -273,7 +379,7 @@ def test_the_tenth_failure_locks_for_fifteen_minutes(firm_dir, clock):
     clock.at += 1
     assert firm_store.locked(firm_store.person("morgan")) is False
     assert firm_store.check_sign_in("morgan", password) is not None
-    assert firm_store.person("morgan")["locked_until"] is None
+    assert not firm_store.person("morgan").get("sign_in_tries")
 
 
 def test_attempts_while_locked_do_not_lengthen_the_lock(firm_dir, clock):
@@ -281,14 +387,74 @@ def test_attempts_while_locked_do_not_lengthen_the_lock(firm_dir, clock):
     wrong = made_up.password()
     for _ in range(10):
         firm_store.check_sign_in("morgan", wrong)
-    until = firm_store.person("morgan")["locked_until"]
+    until = firm_store.person("morgan")["sign_in_tries"][""]["locked_until"]
     clock.at += 60
     for _ in range(3):
         firm_store.check_sign_in("morgan", wrong)
-    assert firm_store.person("morgan")["locked_until"] == until
-    assert firm_store.person("morgan")["failed_attempts"] == 0
+    assert firm_store.person("morgan")["sign_in_tries"][""] == {
+        "failed": 0,
+        "locked_until": until,
+        "at": until - firm_store.LOCKOUT_SECONDS,
+    }
     clock.at = until
     assert firm_store.check_sign_in("morgan", password) is not None
+
+
+def test_the_lock_is_for_one_username_from_one_address(firm_dir, clock):
+    password = _firm()
+    wrong = made_up.password()
+    here, there = "192.0.2.10", "192.0.2.20"
+    for _ in range(10):
+        assert firm_store.check_sign_in("morgan", wrong, address=here) is None
+    # from the address the wrong passwords came from, the right one is refused
+    assert firm_store.check_sign_in("morgan", password, address=here) is None
+    assert firm_store.locked_at(firm_store.person("morgan"), here) is True
+    assert firm_store.locked_at(firm_store.person("morgan"), there) is False
+    # the person at another computer signs in
+    assert firm_store.check_sign_in("morgan", password, address=there) is not None
+    # which does not lift the lock where the wrong passwords came from
+    assert firm_store.check_sign_in("morgan", password, address=here) is None
+    # Firm Staff still says a sign-in of theirs is locked, and until when
+    shown = firm_store.people()[0]
+    assert shown["locked"] is True and shown["locked_until"]
+    clock.at += firm_store.LOCKOUT_SECONDS
+    assert firm_store.check_sign_in("morgan", password, address=here) is not None
+    assert firm_store.people()[0]["locked"] is False
+
+
+def test_a_sign_in_clears_the_count_of_its_own_address_only(firm_dir, clock):
+    password = _firm()
+    wrong = made_up.password()
+    here, there = "192.0.2.10", "192.0.2.20"
+    for _ in range(9):
+        firm_store.check_sign_in("morgan", wrong, address=here)
+    assert firm_store.check_sign_in("morgan", password, address=there) is not None
+    firm_store.check_sign_in("morgan", wrong, address=here)  # its tenth
+    assert firm_store.locked_at(firm_store.person("morgan"), here) is True
+
+
+def test_the_addresses_remembered_for_a_person_are_capped(firm_dir, clock):
+    password = _firm()
+    wrong = made_up.password()
+    extra = 5
+    for n in range(firm_store.TRIES_ADDRESSES_KEPT + extra):
+        clock.at += 1
+        firm_store.check_sign_in("morgan", wrong, address=f"198.51.100.{n}")
+    kept = firm_store.person("morgan")["sign_in_tries"]
+    assert len(kept) == firm_store.TRIES_ADDRESSES_KEPT
+    # the oldest went first
+    assert "198.51.100.0" not in kept and f"198.51.100.{extra}" in kept
+    # an address with nothing against it for fifteen minutes is forgotten
+    clock.at += firm_store.LOCKOUT_SECONDS
+    assert firm_store.check_sign_in("morgan", password, address="192.0.2.1")
+    assert not firm_store.person("morgan").get("sign_in_tries")
+
+
+def test_an_address_is_kept_short(firm_dir, clock):
+    _firm()
+    firm_store.check_sign_in("morgan", made_up.password(), address="a" * 300)
+    (key,) = firm_store.person("morgan")["sign_in_tries"]
+    assert len(key) <= 64
 
 
 def test_the_lock_is_one_persons(firm_dir, clock):

@@ -8,7 +8,7 @@
 #
 # With a firm profile the install keeps ONE directory outside every company
 # file: the firm's name and, for each person, the username, display name,
-# role, active flag, password hash and failed sign-in count. It is the
+# role, active flag, password hash and failed sign-in counts. It is the
 # authority for who the firm's staff are and for their password. A company
 # file keeps a `users` row per person with auth_source='firm' and no
 # password of its own (app/services/firm_users.py): that row says what the
@@ -27,6 +27,8 @@
 # Nothing here reads a request or a session: app/routes/firm.py does.
 # ============================================================================
 
+import hashlib
+import hmac
 import json
 import logging
 import os
@@ -50,10 +52,16 @@ AUDIT_FILE_NAME = "firm-audit.log"
 BACKUP_PREFIX = "firm-directory-"
 BACKUP_KEEP = 10
 
-# Ten wrong passwords lock that person's sign-in for fifteen minutes, on
-# top of the per-address limit the sign-in routes already have.
+# Ten wrong passwords from one address lock that person's sign-in from that
+# address for fifteen minutes, on top of the per-address limit the sign-in
+# routes already have. The count is kept per person and address, so wrong
+# passwords typed at one computer never keep the person out at another.
 LOCKOUT_FAILURES = 10
 LOCKOUT_SECONDS = 15 * 60
+# how many addresses are remembered for one person (the oldest goes first);
+# one with no lock and nothing wrong for fifteen minutes is forgotten
+TRIES_ADDRESSES_KEPT = 20
+_ADDRESS_MAX = 64
 
 MIN_PASSWORD_LEN = 8
 _USERNAME_RE = re.compile(r"[a-z0-9][a-z0-9._-]{2,49}")
@@ -126,11 +134,17 @@ def _read_file() -> dict | None:
     """The directory as it is on disk, or None when there is none. A file
     that cannot be read or is not a directory is NOT "no firm profile": it
     raises, so a damaged file never turns the install back into one whose
-    sign-in screen names every company."""
+    sign-in screen names every company.
+
+    A file of no length at all is none: ``create`` claims the name with an
+    empty file before it fills it, and an app stopped between the two
+    leaves one. Nothing was made, and no save ever writes an empty file."""
     target = path()
     try:
         text = target.read_text(encoding="utf-8")
     except FileNotFoundError:
+        return None
+    if text == "":
         return None
     try:
         data = json.loads(text)
@@ -201,6 +215,24 @@ def forget_cache() -> None:
         _cache.update(stamp=None, data=None)
 
 
+# Windows refuses to move a file over one another process has open, and the
+# desktop app runs a server per open company, each reading this directory.
+# The move is asked for again for about a second before it is given up.
+WINDOWS_REPLACE_PAUSES = (0.05, 0.1, 0.15, 0.2, 0.25, 0.25)
+_REPLACE_PAUSES = WINDOWS_REPLACE_PAUSES if os.name == "nt" else ()
+_pause = time.sleep
+
+
+def _move_into_place(tmp: Path, target: Path) -> None:
+    for wait in _REPLACE_PAUSES:
+        try:
+            os.replace(tmp, target)
+            return
+        except PermissionError:
+            _pause(wait)
+    os.replace(tmp, target)
+
+
 def _write_private(target: Path, text: str) -> None:
     """Write a file only this account can read, whole: made with mode 600
     from the start in the same folder, flushed to disk, then moved over the
@@ -213,7 +245,7 @@ def _write_private(target: Path, text: str) -> None:
             fh.write(text)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp, target)
+        _move_into_place(tmp, target)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -359,6 +391,11 @@ def _password_problem(password) -> str | None:
     return None
 
 
+def password_problem(password) -> str | None:
+    """Why this cannot be a firm person's password, or None."""
+    return _password_problem(password)
+
+
 def _new_person(display_name: str, role: str, password: str, must_change: bool) -> dict:
     from app.services.auth import hash_password
 
@@ -368,8 +405,6 @@ def _new_person(display_name: str, role: str, password: str, must_change: bool) 
         "is_active": True,
         "password_hash": hash_password(password),
         "must_change_password": bool(must_change),
-        "failed_attempts": 0,
-        "locked_until": None,
         "session_version": 0,
         "created_at": _now_iso(),
         "last_login_at": None,
@@ -379,7 +414,8 @@ def _new_person(display_name: str, role: str, password: str, must_change: bool) 
 def create(name: str, username: str, display_name: str, password: str) -> dict:
     """Make this install's firm profile: its name and the first person, who
     is the firm's administrator. Refused when there is one already (the
-    file is made exclusively, so of two at once only one is made)."""
+    file is made exclusively, so of two at once only one is made). An
+    empty file left by a create that never finished is not one."""
     if not supported():
         raise FirmError(NOT_SUPPORTED_MESSAGE)
     name = (name or "").strip()
@@ -401,14 +437,23 @@ def create(name: str, username: str, display_name: str, password: str) -> dict:
         "links": {},
     }
     target = path()
-    with _lock:
-        target.parent.mkdir(parents=True, exist_ok=True)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # under the lock every change holds, for the claim and the write both:
+    # an empty file seen from inside it is one nobody is filling
+    with _lock, _between_processes():
         try:
             # the claim: made exclusively, empty, then filled by a whole write
             fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         except FileExistsError:
-            raise FirmExists("This install already has a firm profile.") from None
-        os.close(fd)
+            try:
+                left_empty = target.stat().st_size == 0
+            except OSError:
+                left_empty = False
+            if not left_empty:
+                raise FirmExists("This install already has a firm profile.") from None
+            # left by an app that stopped before filling it: claimed over
+        else:
+            os.close(fd)
         try:
             _write_private(target, _dump(data))
         except BaseException:
@@ -447,30 +492,134 @@ def person(username: str) -> dict | None:
     return found if isinstance(found, dict) else None
 
 
+# A person's record keeps the wrong passwords per address they came from:
+#   "sign_in_tries": {address: {"failed": n, "locked_until": t or None,
+#                               "at": when the last one was}}
+TRIES_KEY = "sign_in_tries"
+
+
+def clean_address(address) -> str:
+    return address.strip()[:_ADDRESS_MAX] if isinstance(address, str) else ""
+
+
+def _tries(record: dict) -> dict:
+    """The record's tries, as stored (anything that is not one is dropped)."""
+    found = record.get(TRIES_KEY)
+    if not isinstance(found, dict):
+        return {}
+    return {a: e for a, e in found.items() if isinstance(e, dict)}
+
+
+def _locked_until(entry) -> float | None:
+    until = entry.get("locked_until") if isinstance(entry, dict) else None
+    return until if isinstance(until, (int, float)) else None
+
+
+def locked_at(record: dict, address: str, now: float | None = None) -> bool:
+    """Whether this person's sign-in from this address is locked."""
+    until = _locked_until(_tries(record).get(clean_address(address)))
+    return until is not None and (clock() if now is None else now) < until
+
+
+def _latest_lock(record: dict, now: float | None = None) -> float | None:
+    now = clock() if now is None else now
+    live = [
+        until
+        for until in map(_locked_until, _tries(record).values())
+        if until is not None and now < until
+    ]
+    return max(live) if live else None
+
+
 def locked(record: dict, now: float | None = None) -> bool:
-    until = record.get("locked_until")
-    if not isinstance(until, (int, float)):
-        return False
-    return (clock() if now is None else now) < until
+    """Whether this person's sign-in is locked from any address."""
+    return _latest_lock(record, now) is not None
+
+
+def _keep_tries(record: dict, tries: dict, at: float) -> None:
+    """Store the tries, small: without what has run out, and never more
+    addresses than are kept."""
+    live = {}
+    for address, entry in tries.items():
+        until = _locked_until(entry)
+        seen = entry.get("at")
+        seen = seen if isinstance(seen, (int, float)) else at
+        if (until is not None and at < until) or (
+            int(entry.get("failed") or 0) > 0 and at - seen < LOCKOUT_SECONDS
+        ):
+            live[address] = {
+                "failed": int(entry.get("failed") or 0),
+                "locked_until": until if until is not None and at < until else None,
+                "at": seen,
+            }
+    by_age = sorted(live, key=lambda a: live[a]["at"])
+    for address in by_age[: max(0, len(by_age) - TRIES_ADDRESSES_KEPT)]:
+        del live[address]
+    if live:
+        record[TRIES_KEY] = live
+    else:
+        record.pop(TRIES_KEY, None)
+    # what a record from before the count was kept per address carried
+    record.pop("failed_attempts", None)
+    record.pop("locked_until", None)
+
+
+def _note_wrong(record: dict, address: str, at: float) -> bool:
+    """Count one wrong try from this address; the tenth locks the person's
+    sign-in from it. True when this one locked it."""
+    tries = _tries(record)
+    entry = tries.get(address) or {}
+    failed = int(entry.get("failed") or 0) + 1
+    locks = failed >= LOCKOUT_FAILURES
+    tries[address] = {
+        "failed": 0 if locks else failed,
+        "locked_until": at + LOCKOUT_SECONDS if locks else None,
+        "at": at,
+    }
+    _keep_tries(record, tries, at)
+    return locks
+
+
+def _note_right(record: dict, address: str, at: float) -> None:
+    """A sign-in from this address clears what was counted against it
+    there, and nothing counted against it anywhere else."""
+    tries = _tries(record)
+    tries.pop(address, None)
+    _keep_tries(record, tries, at)
+
+
+def _forget_tries(record: dict) -> None:
+    record.pop(TRIES_KEY, None)
+    record.pop("failed_attempts", None)
+    record.pop("locked_until", None)
 
 
 def public_person(username: str, record: dict) -> dict:
-    """What a page is shown of a person: never the hash."""
-    until = record.get("locked_until")
+    """What a page is shown of a person: never the hash. ``locked`` is a
+    lock from any address; ``locked_until`` is when the last of them ends."""
+    until = _latest_lock(record)
     return {
         "username": username,
         "display_name": record.get("display_name") or "",
         "role": record.get("role") or "",
         "is_active": bool(record.get("is_active")),
         "must_change_password": bool(record.get("must_change_password")),
-        "locked": locked(record),
+        "locked": until is not None,
         "locked_until": (
             datetime.fromtimestamp(until, timezone.utc).isoformat(timespec="seconds")
-            if locked(record)
+            if until is not None
             else None
         ),
         "created_at": record.get("created_at"),
         "last_login_at": record.get("last_login_at"),
+        # an administrator's recovery codes: how many are unused, and when
+        # one was last used. Never the codes, which are not kept.
+        "recovery_codes_left": recovery_left(record),
+        "recovered_at": (
+            (_recovery(record) or {}).get("used_at")
+            if recovery_left(record) is not None
+            else None
+        ),
     }
 
 
@@ -570,11 +719,14 @@ def update_person(
             record["is_active"] = bool(is_active)
             ends = True
             if is_active:
-                # turned back on: the old lock and count do not carry over
-                record["failed_attempts"] = 0
-                record["locked_until"] = None
+                # turned back on: the old locks and counts do not carry over
+                _forget_tries(record)
         if ends:
             record["session_version"] = int(record.get("session_version") or 0) + 1
+            # the codes were that administrator's, as they were: a sign-in
+            # turned off or on, or a role changed, leaves none. An
+            # administrator is shown a new set at their next sign-in.
+            _void_recovery(record)
         return public_person(username, record)
 
     out = _change(work)
@@ -601,8 +753,10 @@ def reset_password(actor: str, username: str) -> dict:
             raise FirmError(NO_PERSON_MESSAGE)
         record["password_hash"] = hashed
         record["must_change_password"] = True
-        record["failed_attempts"] = 0
-        record["locked_until"] = None
+        # someone else set this password: the person's codes go with the
+        # old one, and a new set is shown when they choose their own
+        _void_recovery(record)
+        _forget_tries(record)
         record["session_version"] = int(record.get("session_version") or 0) + 1
         return public_person(username, record)
 
@@ -637,6 +791,21 @@ def set_own_password(username: str, new_password: str) -> int:
     return version
 
 
+def end_sessions(username: str) -> None:
+    """End every session this person has, in every company, at its next
+    request (they signed out). Nothing else about them changes, and the
+    firm's log has no line for it: nothing in the firm profile changed."""
+    username = clean_username(username)
+
+    def work(data):
+        record = data["people"].get(username)
+        if record is None:
+            raise FirmError(NO_PERSON_MESSAGE)
+        record["session_version"] = int(record.get("session_version") or 0) + 1
+
+    _change(work, keep_previous=False)
+
+
 def admin_usernames() -> list[str]:
     """The firm's active administrators, by username."""
     return [u for u, r in active_people() if r.get("role") == ROLE_ADMIN]
@@ -665,14 +834,235 @@ def reset_at_the_computer(username: str, new_password: str, how: str) -> int:
             raise FirmError(NO_PERSON_MESSAGE)
         record["password_hash"] = hashed
         record["must_change_password"] = False
-        record["failed_attempts"] = 0
-        record["locked_until"] = None
+        _forget_tries(record)
         record["session_version"] = int(record.get("session_version") or 0) + 1
         return record["session_version"]
 
     version = _change(work)
     audit("at the computer", "administrator password reset", username, {"how": how})
     return version
+
+
+# ---------------------------------------------------------------------------
+# Recovery codes: a firm administrator's own way back in
+# ---------------------------------------------------------------------------
+#
+# Ten codes, made and shown once to the administrator themselves. Each sets
+# a new password one time. The directory keeps only a keyed hash of each
+# (HMAC-SHA256 under a random key this firm profile keeps for nothing
+# else, over the username and the code): a code is 16 characters drawn
+# from 31 with the `secrets` module, about 79 bits, so a fast hash is
+# enough and nothing in the file lets a code be read back.
+
+RECOVERY_CODES = 10
+# no 0 or O, no 1, I or L
+RECOVERY_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+RECOVERY_GROUPS = 4
+RECOVERY_GROUP_LENGTH = 4
+RECOVERY_LOW = 3
+RECOVERY_KEY = "recovery"
+RECOVERY_SALT_KEY = "recovery_salt"
+_RECOVERY_LENGTH = RECOVERY_GROUPS * RECOVERY_GROUP_LENGTH
+
+
+def _new_recovery_code() -> str:
+    text = "".join(secrets.choice(RECOVERY_ALPHABET) for _ in range(_RECOVERY_LENGTH))
+    return "-".join(
+        text[at : at + RECOVERY_GROUP_LENGTH]
+        for at in range(0, _RECOVERY_LENGTH, RECOVERY_GROUP_LENGTH)
+    )
+
+
+def clean_recovery_code(typed) -> str:
+    """A typed code as it was made, without its hyphens: either case, with
+    or without hyphens or spaces. "" for anything that cannot be a code."""
+    if not isinstance(typed, str):
+        return ""
+    text = "".join(ch for ch in typed.upper() if ch not in "- \t")
+    if len(text) != _RECOVERY_LENGTH or any(ch not in RECOVERY_ALPHABET for ch in text):
+        return ""
+    return text
+
+
+def _recovery_salt(data: dict) -> bytes:
+    salt = data.get(RECOVERY_SALT_KEY)
+    if not isinstance(salt, str) or len(salt) != 64:
+        salt = secrets.token_hex(32)
+        data[RECOVERY_SALT_KEY] = salt
+    return bytes.fromhex(salt)
+
+
+def _recovery_hash(salt: bytes, username: str, code: str) -> str:
+    return hmac.new(
+        salt, f"{username}\0{code}".encode("utf-8"), hashlib.sha256
+    ).hexdigest()
+
+
+def _recovery(record) -> dict | None:
+    kept = record.get(RECOVERY_KEY) if isinstance(record, dict) else None
+    if not isinstance(kept, dict) or not isinstance(kept.get("hashes"), list):
+        return None
+    return kept
+
+
+def _is_active_admin(record) -> bool:
+    return (
+        isinstance(record, dict)
+        and bool(record.get("is_active"))
+        and record.get("role") == ROLE_ADMIN
+    )
+
+
+def recovery_left(record) -> int | None:
+    """How many of this administrator's codes are unused; None for a
+    person who has no set (nobody but an administrator has one)."""
+    kept = _recovery(record)
+    if kept is None or not _is_active_admin(record):
+        return None
+    return len(kept["hashes"])
+
+
+def recovery_owed(record) -> bool:
+    """Whether this person is to be shown a set of codes before they go
+    on: an administrator with a password of their own who has no set, or
+    was shown one and has not yet said they saved it."""
+    if not _is_active_admin(record) or record.get("must_change_password"):
+        return False
+    kept = _recovery(record)
+    return kept is None or not kept.get("saved")
+
+
+def _void_recovery(record: dict) -> None:
+    record.pop(RECOVERY_KEY, None)
+
+
+def make_recovery_codes(username: str, saved: bool = False) -> list[str]:
+    """A new set of codes for this administrator, returned this once; any
+    set they had stops working. ``saved`` is False for a set the person
+    still has to say they saved (they are shown a new one until they do)."""
+    username = clean_username(username)
+    codes = [_new_recovery_code() for _ in range(RECOVERY_CODES)]
+
+    def work(data):
+        record = data["people"].get(username)
+        if not _is_active_admin(record) or record.get("must_change_password"):
+            raise FirmError(NO_PERSON_MESSAGE)
+        salt = _recovery_salt(data)
+        record[RECOVERY_KEY] = {
+            "hashes": [
+                _recovery_hash(salt, username, clean_recovery_code(code))
+                for code in codes
+            ],
+            "made_at": _now_iso(),
+            "saved": bool(saved),
+            "used_at": None,
+        }
+
+    _change(work)
+    audit(username, "recovery codes made", username, {"made": RECOVERY_CODES})
+    return codes
+
+
+def recovery_codes_saved(username: str) -> None:
+    """The administrator says they have saved the set they were shown."""
+    username = clean_username(username)
+
+    def work(data):
+        record = data["people"].get(username)
+        kept = _recovery(record)
+        if kept is None or not _is_active_admin(record):
+            raise FirmError(NO_PERSON_MESSAGE)
+        kept["saved"] = True
+
+    _change(work, keep_previous=False)
+
+
+def recover(
+    username: str,
+    code: str,
+    new_password: str,
+    now: float | None = None,
+    address: str = "",
+) -> bool:
+    """Set a firm administrator's new password with one of their recovery
+    codes. True when it was done: the code is used up, their sessions end,
+    and locks from wrong passwords are lifted.
+
+    The new password is hashed, the typed code is compared with ten kept
+    hashes and the directory is written once whatever the outcome, so a
+    wrong code, a username that is not there, a person who is not an
+    administrator, a sign-in turned off and a locked one cannot be told
+    apart by the answer or by how long it took. A try that fails counts
+    against the person at the address it came from, with their wrong
+    passwords: the tenth locks their sign-in from there for fifteen
+    minutes, and while it is locked a right code is refused too."""
+    from app.services.auth import hash_password
+
+    if _password_problem(new_password):
+        raise FirmError(_password_problem(new_password))
+    hashed = hash_password(new_password)
+    username = clean_username(username)
+    address = clean_address(address)
+    typed = clean_recovery_code(code)
+    at = clock() if now is None else now
+    outcome: dict = {}
+
+    def work(data):
+        record = data["people"].get(username)
+        salt = _recovery_salt(data)
+        given = _recovery_hash(salt, username, typed or "-")
+        kept = _recovery(record) if _is_active_admin(record) else None
+        hashes = [h for h in (kept or {}).get("hashes", []) if isinstance(h, str)]
+        # always ten comparisons, each of the whole hash
+        slots = (hashes + [_NO_CODE] * RECOVERY_CODES)[:RECOVERY_CODES]
+        found = None
+        for slot in slots:
+            if hmac.compare_digest(slot, given):
+                found = slot
+        counted = (
+            isinstance(record, dict)
+            and bool(record.get("is_active"))
+            and not locked_at(record, address, at)
+        )
+        if found is not None and typed and counted and kept is not None:
+            kept["hashes"] = [h for h in kept["hashes"] if h != found]
+            kept["used_at"] = _now_iso()
+            record["password_hash"] = hashed
+            record["must_change_password"] = False
+            _forget_tries(record)
+            record["session_version"] = int(record.get("session_version") or 0) + 1
+            outcome["left"] = len(kept["hashes"])
+            return
+        if counted and _note_wrong(record, address, at):
+            outcome["locked"] = True
+
+    try:
+        _change(work)
+    except (FirmError, OSError):
+        # no directory, one that cannot be read, or one that could not be
+        # written just now: the ordinary refusal
+        logger.warning("the firm directory could not be written at a recovery")
+        return False
+    if outcome.get("locked"):
+        audit(
+            "system",
+            "sign-in locked",
+            username,
+            {"minutes": LOCKOUT_SECONDS // 60, "address": address},
+        )
+    if "left" not in outcome:
+        return False
+    audit(
+        username,
+        "recovered with a recovery code",
+        username,
+        {"left": outcome["left"], "address": address},
+    )
+    return True
+
+
+# a slot no typed code hashes to
+_NO_CODE = "0" * 64
 
 
 # ---------------------------------------------------------------------------
@@ -692,22 +1082,29 @@ def dummy_hash() -> str:
         return _dummy["hash"]
 
 
-def check_sign_in(username: str, password: str, now: float | None = None):
-    """(username, record) when the password is this active, unlocked
-    person's; else None. One argon2 check whatever the outcome, and one
-    write of the directory whatever the outcome, so an unknown username, a
-    sign-in turned off, a locked one and a wrong password cannot be told
-    apart by the answer or by how long it took.
+def check_sign_in(
+    username: str, password: str, now: float | None = None, address: str = ""
+):
+    """(username, record) when the password is this active person's and
+    their sign-in from ``address`` is not locked; else None. One argon2
+    check whatever the outcome, and one write of the directory whatever the
+    outcome, so an unknown username, a sign-in turned off, a locked one and
+    a wrong password cannot be told apart by the answer or by how long it
+    took.
 
-    A wrong password is counted; the tenth locks the person for fifteen
-    minutes. While locked nothing is counted and nothing signs in, the
-    right password included. A sign-in clears the count."""
+    A wrong password is counted against the person at the address it came
+    from (the one the rate limit goes by); the tenth locks their sign-in
+    from that address for fifteen minutes. While it is locked nothing from
+    there is counted and nothing from there signs in, the right password
+    included; the person signs in from any other address as ever. A sign-in
+    clears the count of its own address."""
     from app.services.auth import verify_password
 
     # made before anything is looked up: the first call after a start pays
     # for it whoever is asked for
     dummy = dummy_hash()
     username = clean_username(username)
+    address = clean_address(address)
     at = clock() if now is None else now
     outcome: dict = {}
 
@@ -716,24 +1113,19 @@ def check_sign_in(username: str, password: str, now: float | None = None):
         usable = (
             isinstance(record, dict)
             and bool(record.get("is_active"))
-            and not locked(record, at)
+            and not locked_at(record, address, at)
         )
         stored = record.get("password_hash") if usable else None
         matched = verify_password(password, stored or dummy) and usable
+        outcome["checked"] = True
         if not usable:
             return
-        until = record.get("locked_until")
-        if isinstance(until, (int, float)) and at >= until:
-            record["locked_until"] = None  # a lock that has run out
         if matched:
-            record["failed_attempts"] = 0
+            _note_right(record, address, at)
             record["last_login_at"] = _now_iso()
             outcome["record"] = dict(record)
             return
-        record["failed_attempts"] = int(record.get("failed_attempts") or 0) + 1
-        if record["failed_attempts"] >= LOCKOUT_FAILURES:
-            record["failed_attempts"] = 0
-            record["locked_until"] = at + LOCKOUT_SECONDS
+        if _note_wrong(record, address, at):
             outcome["locked"] = True
 
     try:
@@ -743,8 +1135,22 @@ def check_sign_in(username: str, password: str, now: float | None = None):
         # same refusal
         verify_password(password, dummy)
         return None
+    except OSError:
+        # The directory could not be read or written just now (on Windows,
+        # another process has it open and the move stayed refused). Never an
+        # error to the person signing in: a right password signs in with
+        # its count unwritten, anything else is the ordinary refusal.
+        logger.warning("the firm directory could not be written at a sign-in")
+        if not outcome.get("checked"):
+            verify_password(password, dummy)
+        outcome.pop("locked", None)
     if outcome.get("locked"):
-        audit("system", "sign-in locked", username, {"minutes": LOCKOUT_SECONDS // 60})
+        audit(
+            "system",
+            "sign-in locked",
+            username,
+            {"minutes": LOCKOUT_SECONDS // 60, "address": address},
+        )
     if "record" not in outcome:
         return None
     return username, outcome["record"]
@@ -857,9 +1263,9 @@ def remove_link(actor: str, filename: str) -> bool:
 # ---------------------------------------------------------------------------
 # Proving to be a company's administrator (bringing a company into the
 # firm): a firm administrator types a company's own administrator's username
-# and password. Ten attempts in a row that prove nothing lock that firm
-# administrator's proving for fifteen minutes, as ten wrong passwords lock a
-# sign-in.
+# and password. Ten attempts in a row with a password check that failed lock
+# that firm administrator's proving for fifteen minutes, as ten wrong
+# passwords lock a sign-in.
 # ---------------------------------------------------------------------------
 
 
@@ -871,8 +1277,9 @@ def proving_locked(username: str, now: float | None = None) -> bool:
 
 
 def note_proof(username: str, proved: bool) -> None:
-    """Count an attempt to prove: one that proved something clears the
-    count; the tenth in a row that proved nothing locks."""
+    """Count an attempt to prove: ``proved`` (every password it checked
+    was an administrator's) clears the count; the tenth in a row that was
+    not locks."""
     username = clean_username(username)
     locked_now = False
 
@@ -999,6 +1406,7 @@ def audit_lines(limit: int = 200) -> list[dict]:
 # What each sign-in changes in a person's record. A copy beside the backups
 # that differs from the directory only in these is as good as a new one.
 _SIGN_IN_COUNTERS = (
+    TRIES_KEY,
     "failed_attempts",
     "locked_until",
     "last_login_at",

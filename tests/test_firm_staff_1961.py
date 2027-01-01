@@ -39,6 +39,8 @@ STAFF_OPERATIONS = [
     ("PUT", "/api/auth/firm/staff/lee", {"role": "admin"}),
     ("POST", "/api/auth/firm/staff/lee/reset-password", None),
     ("GET", "/api/auth/firm/activity", None),
+    ("POST", "/api/auth/firm/recovery-codes", {}),
+    ("POST", "/api/auth/firm/recovery-codes/saved", None),
     ("GET", "/api/auth/firm/company-link", None),
     ("POST", "/api/auth/firm/company-link", None),
     ("DELETE", "/api/auth/firm/company-link", None),
@@ -158,6 +160,9 @@ def test_the_firm_administrator_lists_adds_changes_and_turns_off(install):
         "locked_until",
         "created_at",
         "last_login_at",
+        # an administrator's recovery codes: a count and a date, never a code
+        "recovery_codes_left",
+        "recovered_at",
     }
 
     r = morgan.post(
@@ -358,12 +363,35 @@ def test_a_companys_own_administrator_is_not_told_who_is_in_the_firm(install):
             403,
             {"detail": users_routes.FIRM_STAFF_ONLY},
         )
-    # their own company's people they do see, and may make a local user
-    # under a name the firm uses without being told so
+    # their own company's people they do see
     assert "lee" in [u["username"] for u in owner.get("/api/users").json()]
+    # A local user under a username the firm uses would keep that firm
+    # person from ever being added to this company: it is refused, in a
+    # sentence that does not say whose the name is.
     r = owner.post(
         "/api/users",
         json={"username": "kim", "password": made_up.password(), "role": "readonly"},
+    )
+    assert (r.status_code, r.json()) == (
+        409,
+        {"detail": users_routes.USERNAME_NOT_AVAILABLE},
+    )
+    assert "firm" not in users_routes.USERNAME_NOT_AVAILABLE.lower()
+    # an invitation makes a local user too, and is refused the same way
+    r = owner.post("/api/users/invite", json={"username": "kim", "role": "accountant"})
+    assert (r.status_code, r.json()) == (
+        409,
+        {"detail": users_routes.USERNAME_NOT_AVAILABLE},
+    )
+    assert "kim" not in [u[0] for u in firm_1961.users_of(install, install.files[0])]
+    # so the firm person can still be added to it
+    morgan = _in(install, "morgan")
+    r = morgan.post("/api/users/firm", json={"username": "kim"})
+    assert r.status_code == 201, r.text
+    # any other name is theirs to use
+    r = owner.post(
+        "/api/users",
+        json={"username": "casey", "password": made_up.password(), "role": "readonly"},
     )
     assert r.status_code == 201
 

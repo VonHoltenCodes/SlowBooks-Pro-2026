@@ -38,8 +38,9 @@ from app.routes import firm as firm_routes
 from app.routes.firm import _firm_admin, _no_token, _sentence
 from app.schemas.common import StrictModel
 from app.services import firm_companies, firm_conversion, firm_store, firm_users
+from app.services.audit import log_event
 from app.services.auth import sign_in_refusal
-from app.services.rate_limit import limiter
+from app.services.rate_limit import limiter, sign_in_address
 
 router = APIRouter(prefix="/api/auth/firm", tags=["firm"])
 logger = logging.getLogger(__name__)
@@ -65,6 +66,12 @@ EVERY_COMPANY = (
 )
 NAMES_SHOWN = 10
 OTHER_SIGN_INS = 10
+# the audit log of the company the person is signed in to
+AUDIT_TABLE = "firm_profile"
+AUDIT_WORDS = (
+    "Setting up a firm profile: other administrators' sign-ins were given, "
+    "and some were not an administrator's in any company."
+)
 
 
 def _not_every_company(names: list[str]) -> str:
@@ -221,7 +228,28 @@ def firm_convert(request: Request, payload: FirmConvert, db: Session = Depends(g
         # every company's decision, not one company's (see not_administered)
         sign_ins = [(user.username, payload.current_password)]
         sign_ins += [(o.username, o.password) for o in payload.also or []]
-        others = firm_conversion.not_administered(sign_ins)
+        nothing: list[int] = []
+        others = firm_conversion.not_administered(sign_ins, nothing)
+        # the person's own sign-in is the first; the rest were typed with it
+        guessed = [at for at in nothing if at > 0]
+        if guessed:
+            # a sign-in given here that is an administrator's in no company:
+            # a line in the log of the company this person is signed in to,
+            # with the counts and never what was typed
+            log_event(
+                db,
+                table_name=AUDIT_TABLE,
+                record_id=0,
+                action="CHECK",
+                new_values={
+                    "what": AUDIT_WORDS,
+                    "sign_ins_given": len(sign_ins) - 1,
+                    "proved_no_company": len(guessed),
+                },
+                source="admin",
+                username=user.username,
+            )
+            db.commit()
         if others:
             logger.warning(
                 "a firm profile was not set up: %d companies not proved", len(others)
@@ -292,7 +320,8 @@ def firm_companies_prove(request: Request, payload: Prove):
     one username and password, checked against each such company's own
     users. Each company answers for itself; a username that is not there, a
     user who is not an administrator and a wrong password are one answer.
-    Ten attempts in a row that prove nothing lock proving for 15 minutes.
+    An attempt that any company refuses is a failed one, and ten failed
+    attempts in a row lock proving for 15 minutes.
     Nothing is changed: the run's id is what bring-in takes, for 30
     minutes."""
     me = _firm_admin(request)
@@ -354,7 +383,13 @@ def firm_remove(request: Request, payload: RemoveFirm):
             raise HTTPException(status_code=400, detail=problem)
     if payload.check:
         return _started(lambda: firm_conversion.check_run(me, name))
-    if not payload.password or firm_store.check_sign_in(me, payload.password) is None:
+    if (
+        not payload.password
+        or firm_store.check_sign_in(
+            me, payload.password, address=sign_in_address(request)
+        )
+        is None
+    ):
         raise HTTPException(status_code=403, detail=WRONG_FIRM_PASSWORD)
     return _started(
         lambda: firm_conversion.remove_run(me, name, payload.admin_password)

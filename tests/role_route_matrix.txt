@@ -76,6 +76,9 @@ open  POST   /api/auth/firm/convert  [handler: session role]
 open  POST   /api/auth/firm/login
 open  GET    /api/auth/firm/offer
 open  POST   /api/auth/firm/password
+open  POST   /api/auth/firm/recover
+open  POST   /api/auth/firm/recovery-codes  [handler: is_admin]
+open  POST   /api/auth/firm/recovery-codes/saved  [handler: is_admin]
 open  GET    /api/auth/firm/remove
 open  POST   /api/auth/firm/remove
 open  GET    /api/auth/firm/reset-at-computer

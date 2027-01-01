@@ -36,3 +36,9 @@ limiter = Limiter(
     enabled=_enabled,
     **({"storage_uri": RATE_LIMIT_STORAGE_URI} if RATE_LIMIT_STORAGE_URI else {}),
 )
+
+
+def sign_in_address(request) -> str:
+    """The address a request's sign-in tries are counted against: the one
+    this limiter goes by, so the two agree about who is asking."""
+    return get_remote_address(request)

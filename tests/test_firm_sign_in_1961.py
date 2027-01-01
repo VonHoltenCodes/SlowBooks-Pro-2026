@@ -238,8 +238,8 @@ def test_wrong_password_unknown_person_off_and_locked_are_one_answer(install):
     firm_store.update_person("morgan", "kim", is_active=False)
     firm_store.add_person("morgan", "pat", "Pat", "readonly")
     for _ in range(firm_store.LOCKOUT_FAILURES):
-        firm_store.check_sign_in("pat", made_up.password())
-    assert firm_store.locked(firm_store.person("pat"))
+        firm_store.check_sign_in("pat", made_up.password(), address="testclient")
+    assert firm_store.locked_at(firm_store.person("pat"), "testclient")
     from app.services import auth as auth_service
 
     checks = []
@@ -551,7 +551,16 @@ def test_a_one_time_password_opens_nothing_until_it_is_replaced(install):
     assert r.status_code == 400
     new = made_up.password()
     r = client.post("/api/auth/firm/password", json={"new_password": new})
-    assert r.json() == {"status": "ok", "authenticated": True}
+    # kim is a firm administrator: their recovery codes come next, and the
+    # one company they have opens when they have said they saved them
+    assert r.json() == {
+        "status": "ok",
+        "authenticated": False,
+        "recovery_codes_owed": True,
+    }
+    assert client.get("/api/customers").status_code == 401
+    _codes, said = firm_1961.save_codes(client)
+    assert said == {"status": "ok", "authenticated": True}
     assert client.get("/api/customers").status_code == 200
     # the one-time password is spent
     r = TestClient(app).post(
@@ -668,3 +677,84 @@ def test_a_sign_in_left_at_the_company_list_ends_at_the_idle_limit(
     assert client.get("/api/auth/status").json() == NOTHING
     r = _enter(client, install.files[0])
     assert (r.status_code, r.json()) == (401, {"detail": "Not authenticated"})
+
+
+# ---- signing out ends the person's firm sign-in everywhere ----------------
+
+
+def _copy_of(client):
+    copy = TestClient(app)
+    for name, value in client.cookies.items():
+        copy.cookies.set(name, value)
+    return copy
+
+
+def test_signing_out_ends_a_copy_of_the_cookie_taken_before(install):
+    client, _ = _sign_in(install)
+    assert _enter(client, install.files[0]).status_code == 200
+    copy = _copy_of(client)
+    assert copy.get("/api/customers").status_code == 200
+
+    assert client.post("/api/auth/logout").status_code == 200
+
+    # the copy is in no company and can enter none
+    assert copy.get("/api/customers").status_code == 401
+    assert _enter(copy, install.files[1]).status_code in (401, 403)
+    assert copy.get("/api/customers").status_code == 401
+    assert _enter(copy, install.files[0]).status_code in (401, 403)
+    assert "signed_in" not in copy.get("/api/auth/status").json()["firm"]
+    # the person signs in again as ever
+    again, _ = _sign_in(install)
+    assert _enter(again, install.files[0]).status_code == 200
+
+
+def test_signing_out_at_the_list_of_companies_ends_a_copy_too(install):
+    client, _ = _sign_in(install)
+    copy = _copy_of(client)
+    assert client.post("/api/auth/logout").status_code == 200
+    assert _enter(copy, install.files[0]).status_code in (401, 403)
+    assert copy.get("/api/customers").status_code == 401
+
+
+def test_a_copy_that_has_ended_signs_only_itself_out(install):
+    client, _ = _sign_in(install)
+    old = _copy_of(client)
+    assert client.post("/api/auth/logout").status_code == 200
+    current, _ = _sign_in(install)
+    assert _enter(current, install.files[0]).status_code == 200
+    # the ended copy's own sign-out leaves the new sign-in alone
+    assert old.post("/api/auth/logout").status_code == 200
+    assert current.get("/api/customers").status_code == 200
+
+
+def test_signing_out_succeeds_when_the_firm_profile_cannot_be_written(
+    install, monkeypatch
+):
+    client, _ = _sign_in(install)
+
+    def refuse(*args, **kwargs):
+        raise OSError("the disk is full")
+
+    monkeypatch.setattr(firm_store, "_write_private", refuse)
+    assert client.post("/api/auth/logout").status_code == 200
+    assert "signed_in" not in client.get("/api/auth/status").json()["firm"]
+
+
+# ---- the lock is for one username from one address -------------------------
+
+
+def test_wrong_passwords_from_one_computer_do_not_lock_out_another(install):
+    here = TestClient(app, client=("192.0.2.10", 50000))
+    there = TestClient(app, client=("192.0.2.20", 50000))
+    right = {"username": "morgan", "password": install.passwords["morgan"]}
+    for _ in range(firm_store.LOCKOUT_FAILURES):
+        r = here.post(
+            "/api/auth/firm/login",
+            json={"username": "morgan", "password": made_up.password()},
+        )
+        assert r.status_code == 401
+    refused = here.post("/api/auth/firm/login", json=right)
+    assert (refused.status_code, refused.json()) == (401, r.json())
+    assert there.post("/api/auth/firm/login", json=right).status_code == 200
+    install.clock.at += firm_store.LOCKOUT_SECONDS
+    assert here.post("/api/auth/firm/login", json=right).status_code == 200
