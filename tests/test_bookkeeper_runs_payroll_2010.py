@@ -28,6 +28,7 @@ from app.routes.employees import _FULL_SSN_ADMIN_ONLY
 from app.routes.users import BOOKKEEPER_ONLY, NOT_YOUR_OWN
 from app.services import auth as auth_service
 from tests import made_up
+from tests.test_employee_full_ssn_1654 import _number
 from tests.test_labor_rate_readers_2341 import (  # noqa: F401  (books: a fixture)
     LAST,
     NAME,
@@ -183,7 +184,8 @@ def test_the_full_social_security_number_is_an_administrators_to_enter(
     people, seed_accounts
 ):
     api = people.boxed
-    number = "".join(secrets.choice("123456789") for _ in range(9))
+    # one the app takes: in the issued ranges, as the full-number tests make it
+    number, _formatted = _number()
     r = api.post("/api/employees", json={**EMPLOYEE, "ssn": number})
     assert r.status_code == 403 and r.json()["detail"] == _FULL_SSN_ADMIN_ONLY
     assert number not in r.text

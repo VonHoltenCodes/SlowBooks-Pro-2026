@@ -266,10 +266,10 @@ Roles are checked when a user or an API token is saved, so a sign-in can only
 carry some other role if the company file was edited by hand, or was last
 used by a newer version that has a role this one has not heard of. Such a
 sign-in is not treated as any role (#1935). The person can sign in, and sees
-one sentence: "This sign-in has a role this version of SlowBooks Pro does not
-know, so nothing opens for it. An administrator can set its role under
-Settings → Users." with **Sign out**. Every other request is refused with
-the same sentence. An API token with such a role is refused the same way,
+one sentence, that the sign-in has a role this version of SlowBooks Pro does
+not know, that nothing opens for it and that an administrator can set its
+role, with **Sign out**. Every other request is refused with the same
+sentence. An API token with such a role is refused the same way,
 whatever permissions it carries; revoke it and make a new one. To fix a
 sign-in, an administrator picks one of the four roles for it under Settings →
 Users and security → Users, or the newer version is installed.
