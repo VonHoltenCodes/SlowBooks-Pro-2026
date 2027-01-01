@@ -221,7 +221,8 @@ STAY = [
 # tortoises; the two that had three lines carry one list each
 TORTOISES = {
     "auth.js": (0, 1),
-    "companies.js": (4, 0),
+    # + Start from in the New Company dialog (#1961)
+    "companies.js": (5, 0),
     "payroll.js": (2, 0),
     # the two hints are the employee number's and the S corporation
     # shareholder mark's (#1729), on the form

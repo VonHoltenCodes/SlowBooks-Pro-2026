@@ -324,16 +324,31 @@ const CompaniesPage = {
         return `The name of this company's file on ${CompaniesPage._isDesktop() ? 'this computer' : 'the server'}: letters, numbers, hyphens and underscores, saved in lowercase. Leave it blank to use the company name.`;
     },
 
-    showCreate() {
+    // The companies this person may start a new one from (#1961): the one
+    // in hand and, on a server serving several, each other company they are
+    // an administrator of. None on a server that keeps databases.
+    _templates: [],
+
+    async showCreate() {
+        let templates = [];
+        try { templates = (await API.get('/companies/templates')) || []; } catch (e) { /* an older server, or not an administrator */ }
+        CompaniesPage._templates = Array.isArray(templates) ? templates : [];
+        const startFrom = CompaniesPage._templates.length ? `
+                    <div class="form-group full-width"><label for="new-company-template">Start from ${hint(`A new company normally starts with the standard chart of accounts for its type. Start it from one of your companies instead and it gets that company's chart of accounts (every balance zero), items, ${T('classes')}, payment terms, sales tax setup, document choices and feature switches. Nothing entered in that company is copied: no transactions, ${T('customers')}, vendors, employees or users, and no password, key or connection of any kind. You can start from a company you are an administrator of.`, 'Start from')}</label>
+                        <select id="new-company-template" name="template" onchange="CompaniesPage.templateChosen(this)">
+                            <option value="">The standard starter for the company type</option>
+                            ${CompaniesPage._templates.map(t => `<option value="${escapeHtml(t.file)}" data-type="${escapeHtml(t.company_type || 'business')}">${escapeHtml(t.name || t.file)}${t.current ? ' (this company)' : ''}</option>`).join('')}
+                        </select></div>` : '';
         openModal('New Company', `
             <form onsubmit="CompaniesPage.create(event)">
                 <div class="form-grid">
                     <div class="form-group"><label>Company Name *</label>
                         <input name="name" required></div>
                     <div class="form-group"><label for="new-company-type">Company Type</label>
-                        <select id="new-company-type" name="company_type">
+                        <select id="new-company-type" name="company_type" aria-describedby="new-company-type-note">
                             ${SettingsPage.companyTypeOptions('business')}
-                        </select></div>
+                        </select>
+                        <div id="new-company-type-note" style="font-size:11px; color:var(--text-muted); margin-top:4px;"></div></div>${startFrom}
                     <div class="form-group full-width"><label for="new-company-file">File name</label>
                         <input id="new-company-file" name="database_name" pattern="[A-Za-z0-9_\\-]+" title="Letters, numbers, hyphens and underscores only"
                             autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"
@@ -352,6 +367,24 @@ const CompaniesPage = {
             </form>`);
     },
 
+    // A company started from a template is of the template's type: the
+    // Company Type box shows it and stops taking a choice.
+    templateChosen(select) {
+        const form = select.form;
+        const type = form && form.querySelector('#new-company-type');
+        const note = form && form.querySelector('#new-company-type-note');
+        if (!type) return;
+        const chosen = select.selectedOptions[0];
+        if (select.value && chosen) {
+            type.value = chosen.dataset.type || 'business';
+            type.disabled = true;
+            if (note) note.textContent = 'The type of the company it starts from.';
+        } else {
+            type.disabled = false;
+            if (note) note.textContent = '';
+        }
+    },
+
     async create(e) {
         e.preventDefault();
         const form = e.target;
@@ -361,6 +394,10 @@ const CompaniesPage = {
         // then would not send (NEW-328, 2.33.3 gate). The file is lowercase.
         data.database_name = (data.database_name || '').trim().toLowerCase();
         if (!data.database_name) delete data.database_name;
+        // Start from (#1961): the type is the template's, so it is not sent
+        // (a disabled box sends nothing either way)
+        if (!data.template) delete data.template;
+        else delete data.company_type;
         // Building a company file (its tables and chart of accounts) takes a
         // few seconds, and the dialog used to sit unchanged until it was done
         // (explore 2.17.3, skytech M18). Say so, and take away a second click.

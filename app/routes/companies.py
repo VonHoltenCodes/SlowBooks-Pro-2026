@@ -4,14 +4,15 @@
 # ============================================================================
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import Field
 from sqlalchemy.orm import Session
 from app.schemas.common import StrictModel
 from typing import Optional
 
 from app.database import get_db
 from app.routes._roles import require_admin
+from app.services import company_template
 from app.services.company_service import (
-    create_company,
     create_sample_company,
     list_companies,
 )
@@ -29,6 +30,16 @@ class CompanyCreate(StrictModel):
     description: Optional[str] = None
     # business (the default) | nonprofit | construction
     company_type: Optional[str] = None
+    # Start from (#1961): the `file` of a company of this install that the
+    # person is an administrator of (GET /api/companies/templates lists
+    # them). Its chart of accounts, items, classes, terms, document choices
+    # and feature switches are copied; nothing entered in it is, and no
+    # secret. The new company is of the template's type.
+    template: Optional[str] = Field(None, max_length=80)
+    # The first month of the fiscal year, 1 to 12 (left out: January, or
+    # the template's), and the legal entity, as Settings, Company names it.
+    fiscal_year_start_month: Optional[int] = None
+    entity_type: Optional[str] = Field(None, max_length=40)
 
 
 @router.get("")
@@ -82,14 +93,151 @@ def _add_logos(companies: list[dict], db: Session) -> None:
             c["logo_url"] = company_logo.public_url(row, filename)
 
 
+def _signed_in_name(request: Request) -> str | None:
+    try:
+        return request.session.get("username") or None
+    except AssertionError:  # no SessionMiddleware (bare TestClient)
+        return None
+
+
+def _is_a_program(request: Request) -> bool:
+    return getattr(request.state, "token_principal", None) is not None
+
+
+def _admin_there(request: Request, filename: str) -> bool:
+    """Whether the person signed in is, right now, an administrator of
+    another company this server serves (#1961).
+
+    A user lives in a company file, so who someone is in another company is
+    known one way only: this sign-in's password was found to open it (the
+    same username and password are an active sign-in there, checked when
+    they signed in), and nothing about that sign-in has changed there since
+    (the fingerprint a switch checks, #358). Then the role that company
+    gives them is read from its own user row. Anything less is no."""
+    import app.database as db_module
+    from app.database import use_company
+    from app.models.users import ROLE_ADMIN
+    from app.routes.auth import _fingerprint, _user_who_may_open
+    from app.services import served_companies
+    from app.services.auth import restore_mark, restore_under_way
+
+    try:
+        session = request.session
+    except AssertionError:
+        return False
+    if session.get("authenticated") is not True:
+        return False
+    if session.get("must_change_password"):
+        return False
+    username = session.get("username") or ""
+    opens = session.get(served_companies.SESSION_OPENS_KEY) or []
+    fingerprints = session.get(served_companies.SESSION_OPENS_FP_KEY) or {}
+    if not username or filename not in opens or not fingerprints.get(filename):
+        return False
+    if not served_companies.enabled() or not served_companies.is_served(filename):
+        return False
+    try:
+        with use_company(filename):
+            if restore_under_way():
+                return False
+            other = db_module.SessionLocal()
+            try:
+                user = _user_who_may_open(other, username)
+                return bool(
+                    user is not None
+                    and not getattr(user, "must_change_password", False)
+                    and user.role == ROLE_ADMIN
+                    and _fingerprint(user.password_hash, restore_mark(other))
+                    == fingerprints[filename]
+                )
+            finally:
+                other.close()
+    except Exception:  # a company that cannot be opened now is not offered
+        return False
+
+
+def _read_from(request: Request, db: Session, company: dict):
+    """The template's setup, read from the company in hand or from another
+    one this server serves."""
+    import app.database as db_module
+    from app.database import use_company
+
+    if company["current"]:
+        return company_template.read_template(
+            db, name=company["name"], file=company["file"]
+        )
+    with use_company(company["file"]):
+        other = db_module.SessionLocal()
+        try:
+            return company_template.read_template(
+                other, name=company["name"], file=company["file"]
+            )
+        finally:
+            other.close()
+
+
+def _usable_templates(request: Request, db: Session) -> list[dict]:
+    """The companies this person may start a new company from: the one in
+    hand (the request is an administrator's there), and on a server serving
+    several, each other company they are an administrator of. Company files
+    only; an API token gets none."""
+    from app.services import company_service
+
+    if not company_service._is_sqlite() or _is_a_program(request):
+        return []
+    current = company_service._current_company_file()
+    out = []
+    for company in company_service.manifest_list_companies():
+        filename = company.get("file") or ""
+        if not filename or company.get("missing") or company.get("note"):
+            continue
+        here = filename == current
+        if here or _admin_there(request, filename):
+            out.append({"file": filename, "name": company["name"], "current": here})
+    return out
+
+
+def _template_for(request: Request, db: Session, wanted: str):
+    """The snapshot of the template named by its file, or a refusal."""
+    from app.services import company_service
+
+    if not company_service._is_sqlite():
+        raise HTTPException(status_code=400, detail=company_template.NOT_ON_DATABASES)
+    require_admin(request)
+    if _is_a_program(request):
+        raise HTTPException(status_code=403, detail="Admin role required")
+    listed = company_service.manifest_list_companies()
+    if not any(c.get("file") == wanted for c in listed):
+        raise HTTPException(status_code=400, detail=company_template.TEMPLATE_UNKNOWN)
+    usable = {c["file"]: c for c in _usable_templates(request, db)}
+    if wanted not in usable:
+        raise HTTPException(status_code=403, detail=company_template.TEMPLATE_NOT_YOURS)
+    try:
+        return _read_from(request, db, usable[wanted])
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("could not read template %s", wanted)
+        raise HTTPException(
+            status_code=400, detail=company_template.TEMPLATE_UNREADABLE
+        ) from None
+
+
 @router.post("", status_code=201)
-def new_company(data: CompanyCreate, db: Session = Depends(get_db)):
-    result = create_company(
+def new_company(data: CompanyCreate, request: Request, db: Session = Depends(get_db)):
+    template = None
+    if data.template:
+        template = _template_for(request, db, data.template)
+    result = company_template.make_company(
         db,
         data.name,
         data.database_name,
         data.description,
         company_type=data.company_type,
+        template=template,
+        fiscal_year_start_month=data.fiscal_year_start_month,
+        entity_type=data.entity_type,
+        username=_signed_in_name(request),
     )
     if not result.get("success"):
         raise HTTPException(
@@ -165,3 +313,54 @@ def reset_sandbox(data: SandboxReset, request: Request, db: Session = Depends(ge
             detail=result.get("error", "Failed to reset the sandbox"),
         )
     return result
+
+
+# ---------------------------------------------------------------------------
+# Companies from a template, and many from a spreadsheet (#1961, stage 3)
+# ---------------------------------------------------------------------------
+
+
+def _templates_with_setup(request: Request, db: Session) -> list[dict]:
+    """The usable templates, each with its company type and calendar (read
+    from the company itself). One that cannot be read now is left out."""
+    out = []
+    for company in _usable_templates(request, db):
+        try:
+            snap = _read_settings_of(request, db, company)
+        except Exception:
+            continue
+        out.append({**company, **snap})
+    return out
+
+
+def _read_settings_of(request: Request, db: Session, company: dict) -> dict:
+    import app.database as db_module
+    from app.database import use_company
+    from app.services.company_type import DEFAULT_COMPANY_TYPE, STORED_AS
+    from app.services.settings_service import get_setting_raw
+
+    def read(session):
+        stored = (get_setting_raw(session, "company_type") or "").strip()
+        return {
+            "company_type": STORED_AS.get(stored, stored) or DEFAULT_COMPANY_TYPE,
+            "fiscal_calendar": get_setting_raw(session, "fiscal_calendar") or "months",
+        }
+
+    if company["current"]:
+        return read(db)
+    with use_company(company["file"]):
+        other = db_module.SessionLocal()
+        try:
+            return read(other)
+        finally:
+            other.close()
+
+
+@router.get("/templates")
+def list_templates(request: Request, db: Session = Depends(get_db)):
+    """The companies the person signed in may start a new company from
+    (#1961): `file` is what POST /api/companies takes as `template`. An
+    administrator's, like + New Company. Empty where companies are kept as
+    PostgreSQL databases, and for an API token."""
+    require_admin(request)
+    return _templates_with_setup(request, db)
