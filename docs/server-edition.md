@@ -826,7 +826,7 @@ sign-in off or on, and resets a password.
   are in every company made after that either way.
 - **Companies…** beside a person lists every company with their role in it,
   changes one, and has **Add to Every Company** (with one role for all, or
-  the role they have in the firm) and **Remove from Every Company**. Each
+  the role they have in the firm) and **Take Out of Every Company**. Each
   company answers for itself: done, already so, or skipped with the reason
   (the company file is missing, it is encrypted and locked, it has not been
   opened in this version yet, one of its own users has that username, or it

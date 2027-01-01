@@ -339,6 +339,8 @@ NEVER_COPIED_TABLES = frozenset(
         "pay_stub_benefits",
         "pay_stub_certified_entries",
         "pay_stub_earnings",
+        "pay_stub_email_schedules",
+        "pay_stub_emails",
         "pay_stub_local_taxes",
         "pay_stub_union_funds",
         "pay_stub_union_steps",
@@ -670,6 +672,10 @@ COPIED_SETTINGS = frozenset(
         "auto_email_pause_reminders",
         "auto_email_pause_statements",
         "auto_email_pause_letters",
+        # emailed pay stubs (#1950): how many days before payday and the
+        # pause, not a schedule (those are a pay run's own, never copied)
+        "auto_email_pause_pay_stubs",
+        "pay_stub_email_days_before",
     }
 )
 
