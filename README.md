@@ -217,6 +217,7 @@ Full catalog in **[docs/features.md](docs/features.md)**. Highlights:
   types with burden, time posted at loaded rates, budget vs actual
 - **Receipt intake** — scan a photo or PDF into a Bill, Expense or Sales
   Receipt with the OCR built into macOS and Windows (Tesseract on Linux).
+  Open your scans from the corner message or the dashboard’s Receipts to Review list.
   The upload waits in the company file for up to 24 hours. If reading fails,
   try again or enter it by hand. See [receipt scanning](docs/design/receipt-intake.md)
   to change how many receipts the server reads at once.
