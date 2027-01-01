@@ -103,9 +103,11 @@ def test_try_a_sample_company_makes_henry_browns_books_in_a_file_of_their_own(
 
             from app.routes.reports.financial import trial_balance
 
+            # read through the end of the sample's year, whatever day the
+            # test runs on: its entries are dated through January 27
             tb = trial_balance(
                 start_date=None,
-                end_date=None,
+                end_date=date(date.today().year, 12, 31),
                 db=s,
                 exclude_adjusting=False,
                 basis="accrual",
