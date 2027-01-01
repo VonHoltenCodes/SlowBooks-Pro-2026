@@ -55,6 +55,24 @@ Details, known gaps and how to report a barrier:
 
 ## What's New
 
+**v2.35.0 release candidate 1 — a firm profile for a bookkeeping firm's
+staff, Serve this office from the app, automatic updates, and pay stubs by
+email.** A pre-release for trying the next version, published from the
+`release-candidate` branch as `v2.35.0-rc.1`; SlowBooks Pro's update check does
+not offer it, so try it on a copy or on the sample company. It carries
+everything in 2.34.5, and a company file it has opened does not open in 2.34.5
+again. A bookkeeping firm's staff sign in once and open every client company
+they are in, and a firm administrator has ten one-time recovery codes (#1961).
+A new company can start from one of your companies, and many can be made from
+one spreadsheet. On Windows, Settings sets the computer up to serve the office
+with no PowerShell. Automatic updates are off unless an administrator turns
+them on (#1991). A pay run emails each employee a pay stub locked with a
+password (#1950), the 2026 W-2 prints box 12 code TT (#1924), and a Bookkeeper
+can be given Can run payroll (#2010). Several receipts scan at once (#1952),
+and Reports has a combined Profit & Loss and Balance Sheet across company
+files (#1983). The notes are in
+[docs/release-notes/2.35.0-rc.1.md](docs/release-notes/2.35.0-rc.1.md).
+
 **v2.34.0 — one balance wherever you read it, draft
 invoices, Stripe Invoicing with Stripe Tax, refunds and returned checks, a
 Sales Tax page, Form 1099-MISC, employee timesheets, real estate, and a
