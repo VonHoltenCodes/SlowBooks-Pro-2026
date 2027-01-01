@@ -624,13 +624,18 @@ def render_acknowledgment(db, company: dict, customer, gift: dict) -> tuple[str,
 # card charge or an expense, the same entries Income by Customer counts as
 # the donor's money (NEW-272, NEW-274). Each is a gift only by the rule
 # below: an income credit that names the donor, more than zero, not void.
+# The year-end statement also takes the opposite line, money that went back
+# to the donor (a chargeback entered on the register, #1979), as a line
+# below zero, so its total is what the organization kept.
 GIFT_BANK_SOURCES = ("bank_entry", "deposit", "cc_charge", "expense")
 
 
-def gift_from_bank_line(db, line, txn=None) -> dict:
+def gift_from_bank_line(db, line, txn=None, *, returns=False) -> dict:
     """A gift booked on a deposit line (#606): an income credit on a
     register or bank-feed entry, or a Make Deposits line (NEW-274), that
-    names the donor."""
+    names the donor. With `returns`, a line that took money back out of
+    the income account is given too, at its amount below zero (#1979); an
+    acknowledgment never asks for one."""
     from app.models.accounts import Account, AccountType
     from app.models.transactions import Transaction
     from app.services.entry_text import BANK_ENTRY_HEADER
@@ -648,7 +653,7 @@ def gift_from_bank_line(db, line, txn=None) -> dict:
     if txn.id in voided_transaction_ids(db, [txn.id]):
         raise NotAGift("This deposit is void")
     amount = _q(Decimal(str(line.credit or 0)) - Decimal(str(line.debit or 0)))
-    if amount <= 0:
+    if amount == 0 or (amount < 0 and not returns):
         raise NotAGift("This line is not a gift booked on a deposit")
     memo = line.description or txn.description or ""
     return {
@@ -669,7 +674,8 @@ def gifts_from_bank_entries(db, customer_id: int, start, end) -> list[dict]:
     """Gifts booked straight to the bank (#606): the income lines of a
     register or bank-feed deposit, or of Make Deposits (NEW-274), that name
     this donor, so one deposit of two gifts counts once for each. A void
-    entry drops out."""
+    entry drops out. A line that took money back out (a chargeback) is here
+    below zero (#1979), as Contributions by Donor counts it."""
     from app.models.accounts import Account, AccountType
     from app.models.transactions import Transaction, TransactionLine
 
@@ -690,7 +696,7 @@ def gifts_from_bank_entries(db, customer_id: int, start, end) -> list[dict]:
     gifts = []
     for line, txn in rows:
         try:
-            gifts.append(gift_from_bank_line(db, line, txn))
+            gifts.append(gift_from_bank_line(db, line, txn, returns=True))
         except NotAGift:
             continue
     return gifts
@@ -775,7 +781,11 @@ def collect_gifts(db, customer_id: int, year: int) -> dict:
         # no more is deducted than was given (receipt_money already
         # shares a receipt's fair value out by the money that came in; this
         # holds the row rule for every kind of gift): the totals add up
-        fv = min(_q(Decimal(str(g["fair_value_amount"] or 0))), g["amount"])
+        # (and nothing is deducted from money that went back, #1979)
+        fv = max(
+            Decimal("0"),
+            min(_q(Decimal(str(g["fair_value_amount"] or 0))), g["amount"]),
+        )
         g["fair_value_amount"] = fv or None
         g["deductible"] = _q(g["amount"] - fv)
     in_kind = [
