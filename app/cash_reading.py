@@ -23,6 +23,7 @@ from sqlalchemy.engine import Engine
 log = logging.getLogger(__name__)
 
 LEDGER = "sbp_cash_ledger"
+LEDGER_PREFIX = "sbp_cash_"
 _TABLE = re.compile(r"\btransaction_lines\b")
 # what changes nothing the reading is worked out from
 _READS = re.compile(
@@ -33,14 +34,35 @@ _KEPT = "cash_reading"  # Connection.info: the temporary table that is current
 _NUMBER = "cash_reading_number"
 
 
-def _kept(conn, cursor) -> str:
+def _in_steps(own, name: str) -> None:
+    """Make the copy `name` on SQLite, a step at a time: the view read whole
+    is one statement too large for SQLite 3.54 (#1988; why, and the steps, at
+    db_definitions.cash_ledger_steps). What the steps before the last kept
+    goes once the copy is made."""
+    from app import db_definitions as defs
+
+    steps = defs.cash_ledger_steps(
+        "sqlite",
+        lambda view: name if view == LEDGER else f"{name}_{view[len(LEDGER_PREFIX):]}",
+    )
+    try:
+        for table, select in steps:
+            own.execute(f"CREATE TEMPORARY TABLE {table} AS {select}")
+    finally:
+        for table, _select in steps[:-1]:
+            try:
+                own.execute(f"DROP TABLE IF EXISTS temp.{table}")
+            except Exception:  # it goes with the connection
+                log.debug("a step of the cash reading could not be dropped")
+
+
+def _kept(conn, raw) -> str:
     """The name to read: this transaction's copy, made now when there is
-    none."""
+    none. `raw` is the driver's own connection."""
     name = conn.info.get(_KEPT)
     if name:
         return name
     postgresql = conn.dialect.name == "postgresql"
-    raw = cursor.connection
     if postgresql and getattr(raw, "autocommit", False):
         return LEDGER  # no transaction for a copy to last through
     number = conn.info.get(_NUMBER, 0) + 1
@@ -59,11 +81,22 @@ def _kept(conn, cursor) -> str:
                 own.execute(f"DROP TABLE IF EXISTS temp.sbp_cash_now_{number - 1}")
             except Exception:  # still being read; it goes with the connection
                 log.debug("an earlier copy of the cash reading is in use")
-            own.execute(f"CREATE TEMPORARY TABLE {name} AS SELECT * FROM {LEDGER}")
+            _in_steps(own, name)
     finally:
         own.close()
     conn.info[_KEPT] = name
     return name
+
+
+def ledger(db) -> str:
+    """The name SQL written by hand reads the cash ledger by, for the rest of
+    this transaction or until something is written: the view on PostgreSQL,
+    this transaction's copy of it on SQLite (which cannot read the view in
+    one statement on every version, #1988)."""
+    conn = db.connection()
+    if conn.dialect.name != "sqlite":
+        return LEDGER
+    return _kept(conn, conn.connection.dbapi_connection)
 
 
 def _forget(conn, *_args) -> None:
@@ -80,7 +113,7 @@ def register(option: str, cash: str) -> None:
             # only what reads: a statement that writes ledger lines is
             # never pointed at the reading, whatever options it carries
             if _ASKS.match(statement) and _TABLE.search(statement):
-                statement = _TABLE.sub(_kept(conn, cursor), statement)
+                statement = _TABLE.sub(_kept(conn, cursor.connection), statement)
         elif _KEPT in conn.info and not _READS.match(statement):
             _forget(conn)
         return statement, parameters

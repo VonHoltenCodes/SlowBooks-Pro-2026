@@ -590,15 +590,18 @@ def expected(db) -> dict[tuple, Decimal]:
 
 
 def defined(db) -> dict[tuple, Decimal]:
-    """What the view shows for the same entries, in the same terms."""
+    """What the view shows for the same entries, in the same terms, as
+    the app reads it (cash_reading.ledger: in steps on SQLite, #1988)."""
     from sqlalchemy import text
 
+    from app import cash_reading
     from app import db_definitions as defs
 
     columns = ", ".join(DIMENSIONS)
     rows = db.execute(
         text(
-            f"SELECT transaction_id, {columns}, credit - debit FROM sbp_cash_ledger l "
+            f"SELECT transaction_id, {columns}, credit - debit "
+            f"FROM {cash_reading.ledger(db)} l "
             f"WHERE id > {defs.LINE_ID_BASE} OR (basis = 'cash' AND EXISTS ("
             "SELECT 1 FROM transactions t WHERE t.id = l.transaction_id "
             "AND t.cash_lines_filed IS NOT NULL))"

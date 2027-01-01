@@ -217,6 +217,8 @@ the header and a tamper-evident audit hash in the footer. The SPA's
 |---------------|---------|
 | `POST /api/payroll/forms/w2/{emp_id}?year=YYYY` | W-2 boxes 1-6, boxes 15-17 per state (`states`) + employee/employer identifiers (JSON) |
 | `GET, POST /api/payroll/forms/w2/{emp_id}/pdf?year=YYYY` | W-2 PDF + `document_audits` row |
+| `GET /api/tax-forms/w2-box12?year=YYYY` | The W-2 box 12 amounts entered by hand for the year (#1924; code TT, qualified overtime, from 2026): `employees`, each with overtime hours on the year's processed paychecks or an amount entered (`overtime_hours`, `amounts` by code), and `notes`, a sentence for each with overtime hours and no TT amount |
+| `PUT /api/tax-forms/w2/{employee_id}/box12` | Enter, change or take away one: `{"year": 2026, "code": "TT", "amount": "139.13"}`. `amount` 0 says none of the overtime qualifies; null takes the entry away. 422 in a sentence for another code, a year before 2026 or an amount below zero |
 | `POST /api/payroll/forms/w3/{year}` | W-3 aggregate across all active employees (JSON) |
 | `GET, POST /api/payroll/forms/w3/{year}/pdf` | W-3 PDF |
 | `POST /api/payroll/forms/940/{year}` | Form 940 FUTA — first $7,000 per employee at 0.6% (6.0% less the full state credit). `total_payments` (line 3) is every payment, with what the company paid into employees' benefits (the employer side of every benefit code and union fund); `exempt_payments` is what FUTA does not tax, those amounts and the pay over $7,000 (the form's lines 4 and 5 together). `line_4_exempt_payments`, `line_5_over_wage_base` and `line_6_subtotal` are lines 4, 5 and 6 apart, and `line_4_boxes` lists the boxes to check, each with its amount and the payments it is for (see [Form 940, boxes 4a to 4e](#form-940-boxes-4a-to-4e)). `opening_payments_undivided` is the part of line 5 from opening balances already at the wage base. `box_2` is line 8, which is line 7 (`box_1`) times 0.006, rounded once (#1925); `futa_tax_accrued` is what the year's paychecks and opening balances accrued, each paycheck's tax rounded to the cent, which is the sum FUTA payable has and can be a few cents from line 8. When the company's state is a credit-reduction state for the year (Schedule A: California 1.2% and the U.S. Virgin Islands 4.5% for 2025; for 2026 California 1.5% and the Virgin Islands nothing, having repaid its advances before November 10, 2026, per the Department of Labor's final determination, #809), the form adds line 11 and line 12 for it (2.31.3); every employee's wages are treated as paid in the company's state. Each later year's row is added when the Department of Labor posts its final list in November (JSON); `credit_reduction` (line 11), `credit_reduction_state` and `credit_reduction_rate` are the same as `GET /api/tax-forms/940`'s, and read `0.00`, null and `0` for a state with no reduction that year (#810) |
@@ -235,6 +237,23 @@ the header and a tamper-evident audit hash in the footer. The SPA's
   response
 
 ---
+
+### W-2 box 12 code TT
+
+Code TT (#1924) is the year's qualified overtime, an amount
+entered for an employee and a year (`w2_box12_amounts`,
+`app/models/w2_box12.py`; `set_entered` in `app/services/w2_box12.py`),
+not a total of benefit lines: only the premium part of the overtime the
+Fair Labor Standards Act requires counts, and a pay stub's hours cannot
+say which part that is. `box12()` adds it to the benefit codes' totals,
+so it sorts with them (one-letter codes first, TT last) and a fifth item
+goes on an additional W-2 like any other. It is reported only: boxes 1, 3
+and 5 do not move, it marks nothing in box 13, and the W-3 has no total
+for it (W-3 box 12a is the deferral codes alone). A row at zero means
+none to report; no row means nobody has entered one, and
+`box12_overtime_notes` then names the employee when the year's processed
+stubs have overtime or double-time hours. Nothing is entered for a year
+before 2026. No electronic W-2 (EFW2) file is written by SlowBooks Pro.
 
 ### Form 940, boxes 4a to 4e
 

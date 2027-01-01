@@ -32,6 +32,15 @@ from tests.test_rbac_users import _login_as, _mk_user
 FIRST, LAST = "Zebulon", "Quillhaven"
 NAME = f"{FIRST} {LAST}"
 RATE = "37.13"
+_CLOCK_TIME = re.compile(r"\d{2}:\d{2}:\d{2}(\.\d+)?")
+
+
+def _rate_in(text):
+    """Whether the rate is in an answer. Times of day are taken out first: an
+    audit row stamped at 04:01:37.131474 holds the rate's digits by chance."""
+    return RATE in _CLOCK_TIME.sub("", text)
+
+
 AMOUNT = "297.04"  # 8 hours at the rate
 TOTAL = "356.45"  # with the 20% burden
 WITHOUT = [ROLE_BOOKKEEPER, ROLE_READONLY, ROLE_ACCOUNTANT]
@@ -226,7 +235,7 @@ def test_without_payroll_access_labor_reads_with_no_rate_and_no_name(
     for path, params in _ledger_reads(books):
         r = reader.get(path, params=params)
         assert r.status_code == 200, (path, r.text)
-        assert RATE not in r.text, path
+        assert not _rate_in(r.text), path
         assert LAST not in r.text, path
         assert "cost hrs @" not in r.text, path
     # the hours and the amount stay, and so do the job's totals
@@ -292,7 +301,7 @@ def test_search_does_not_find_labor_by_the_name_on_it(
     # the entry is still found by its own number, without the name
     found = reader.get("/api/search", params={"q": books["cost"]["number"]})
     hits = found.json().get("transactions")
-    assert hits and LAST not in found.text and RATE not in found.text
+    assert hits and LAST not in found.text and not _rate_in(found.text)
 
 
 def test_search_finds_it_for_an_administrator(client, db_session, books):
@@ -311,7 +320,7 @@ def test_the_audit_log_reads_labor_with_no_rate(client, db_session, books, role,
     reader = _reader(client, db_session, role, how)
     r = reader.get("/api/audit", params={"limit": 500})
     assert r.status_code == 200, r.text
-    assert RATE not in r.text
+    assert not _rate_in(r.text)
     by_table = {}
     for row in r.json():
         by_table.setdefault(row["table_name"], []).append(row)
@@ -374,7 +383,7 @@ def test_a_ticket_reads_labor_at_its_bill_rate_only(
     one = reader.get(f"/api/field-tickets/{books['ticket']['id']}")
     for r in (listed, one):
         assert r.status_code == 200, r.text
-        assert RATE not in r.text
+        assert not _rate_in(r.text)
     ticket = one.json()
     (line,) = ticket["lines"]
     assert line["cost_rate"] is None and line["cost_amount"] is None
@@ -403,12 +412,12 @@ def test_a_bookkeeper_makes_reads_edits_and_bills_a_ticket(
     # a blank bill rate would be worked out from the cost rate: it is asked for
     refused = keeper.post("/api/field-tickets", json={**body, "lines": [labor]})
     assert refused.status_code == 422, refused.text
-    assert "bill rate" in refused.json()["detail"] and RATE not in refused.text
+    assert "bill rate" in refused.json()["detail"] and not _rate_in(refused.text)
     made = keeper.post(
         "/api/field-tickets", json={**body, "lines": [{**labor, "bill_rate": 80}]}
     )
     assert made.status_code == 201, made.text
-    assert RATE not in made.text
+    assert not _rate_in(made.text)
     ticket = made.json()
     (line,) = ticket["lines"]
     assert line["cost_rate"] is None and line["cost_amount"] is None
@@ -423,14 +432,14 @@ def test_a_bookkeeper_makes_reads_edits_and_bills_a_ticket(
         json={"description": "Day two", "lines": [{**labor, "quantity": 4}]},
     )
     assert again.status_code == 200, again.text
-    assert RATE not in again.text
+    assert not _rate_in(again.text)
     (line,) = again.json()["lines"]
     assert line["bill_rate"] == 80 and line["bill_amount"] == 320
     db_session.expire_all()
     assert float(db_session.get(FieldTicketLine, line["id"]).cost_rate) == float(RATE)
 
     read = keeper.get(f"/api/field-tickets/{ticket['id']}")
-    assert read.status_code == 200 and RATE not in read.text
+    assert read.status_code == 200 and not _rate_in(read.text)
     signed = keeper.post(
         f"/api/field-tickets/{ticket['id']}/sign",
         json={"signed_by_name": "Pat Owner", "signed_at": "2026-11-05"},
@@ -438,7 +447,7 @@ def test_a_bookkeeper_makes_reads_edits_and_bills_a_ticket(
     assert signed.status_code == 200, signed.text
     billed = keeper.post("/api/field-tickets/bill", json={"ticket_ids": [ticket["id"]]})
     assert billed.status_code == 200, billed.text
-    assert billed.json()["total"] == 320 and RATE not in billed.text
+    assert billed.json()["total"] == 320 and not _rate_in(billed.text)
 
 
 def test_an_administrators_blank_rates_are_filled_in_as_before(client, books):

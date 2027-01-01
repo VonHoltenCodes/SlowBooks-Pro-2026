@@ -107,3 +107,111 @@ def test_api_route_auth_contract(unauthed_client, method, path):
         f"{method} {path} returned {resp.status_code} without a session — "
         f"expected 401. Route may be registered outside the auth middleware."
     )
+
+
+# The firm profile's routes (#1961) sit under /api/auth/, outside the gate,
+# so each checks the caller itself. Every one is listed here with what it
+# asks for; a new one fails until it is classified. None takes an API token
+# (tests/test_firm_staff_1961.py sends a real one to each), and on an
+# install with no firm profile all but the first-run pair are not there.
+_FIRM_ROUTES = {
+    ("GET", "/api/auth/firm/offer"): "first run: says only whether one is offered",
+    ("POST", "/api/auth/firm/setup"): "first run: a new install with no company set up",
+    ("POST", "/api/auth/firm/login"): "the sign-in itself",
+    ("POST", "/api/auth/firm/company-login"): "the sign-in itself",
+    ("POST", "/api/auth/firm/password"): "a signed-in firm person",
+    ("POST", "/api/auth/firm/company-setup"): "a signed-in firm administrator",
+    ("GET", "/api/auth/firm/staff"): "a signed-in firm administrator",
+    ("POST", "/api/auth/firm/staff"): "a signed-in firm administrator",
+    ("PUT", "/api/auth/firm/staff/{username}"): "a signed-in firm administrator",
+    (
+        "POST",
+        "/api/auth/firm/staff/{username}/reset-password",
+    ): "a signed-in firm administrator",
+    ("GET", "/api/auth/firm/activity"): "a signed-in firm administrator",
+    ("GET", "/api/auth/firm/company-link"): "a signed-in firm administrator",
+    ("POST", "/api/auth/firm/company-link"): "a signed-in firm administrator",
+    ("DELETE", "/api/auth/firm/company-link"): "a signed-in firm administrator",
+    (
+        "POST",
+        "/api/auth/firm/staff/{username}/companies",
+    ): "a signed-in firm administrator",
+    ("GET", "/api/auth/firm/runs/{run_id}"): "a signed-in firm administrator",
+    (
+        "PUT",
+        "/api/auth/firm/staff/{username}/companies/{file}",
+    ): "a signed-in firm administrator",
+    ("GET", "/api/auth/firm/reset-at-computer"): "the launcher, for its window",
+    ("POST", "/api/auth/firm/reset-at-computer"): "the launcher, for its window",
+    # an install that already has companies (stage 2)
+    ("GET", "/api/auth/firm/convert"): "an administrator signed in to a company",
+    ("POST", "/api/auth/firm/convert"): "an administrator signed in to a company",
+    ("POST", "/api/auth/firm/companies/survey"): "a signed-in firm administrator",
+    ("POST", "/api/auth/firm/companies/prove"): "a signed-in firm administrator",
+    ("POST", "/api/auth/firm/companies/bring-in"): "a signed-in firm administrator",
+    ("GET", "/api/auth/firm/remove"): "a signed-in firm administrator",
+    ("POST", "/api/auth/firm/remove"): "a signed-in firm administrator",
+}
+_FIRM_FIRST_RUN = {("GET", "/api/auth/firm/offer"), ("POST", "/api/auth/firm/setup")}
+
+
+def test_every_firm_route_is_classified():
+    found = {(m, p) for m, p in _api_routes() if p.startswith("/api/auth/firm")}
+    assert found == set(_FIRM_ROUTES)
+
+
+def _firm_body(path: str) -> dict:
+    """A well-formed body for the route, so the answer is the route's own
+    and not the validator's. The password is made up each run."""
+    from tests import made_up
+
+    word = made_up.password()
+    if path.endswith("/firm/setup"):
+        return {"firm_name": "A Firm", "username": "morgan", "password": word}
+    if path.endswith("/firm/login"):
+        return {"username": "morgan", "password": word}
+    if path.endswith("/firm/company-login"):
+        return {"link": word, "username": "morgan", "password": word}
+    if path.endswith("/firm/password"):
+        return {"new_password": word}
+    if path.endswith("/firm/company-setup"):
+        return {"company_name": "A Company"}
+    if path.endswith("/firm/staff"):
+        return {"username": "lee", "role": "readonly"}
+    if path.endswith("/companies"):
+        return {"action": "look"}
+    if path.endswith("/firm/convert"):
+        return {
+            "firm_name": "A Firm",
+            "username": "morgan",
+            "password": word,
+            "current_password": word,
+        }
+    if path.endswith("/firm/reset-at-computer"):
+        return {"new_password": word}
+    if path.endswith("/companies/prove"):
+        return {"username": "admin", "password": word}
+    if path.endswith("/companies/bring-in"):
+        return {"proof": "no-such-run", "companies": {}}
+    return {}
+
+
+@pytest.mark.parametrize("method,path", sorted(_FIRM_ROUTES))
+def test_firm_route_contract_without_a_firm_profile(unauthed_client, method, path):
+    """On an install with no firm profile: not there (404). The first-run
+    pair answers without making anything (this harness's database is not a
+    company file, so no firm profile is offered)."""
+    filled = _fill_params(path)
+    resp = unauthed_client.request(method, filled, json=_firm_body(path))
+    if (method, path) == ("GET", "/api/auth/firm/offer"):
+        assert (resp.status_code, resp.json()["offered"]) == (200, False)
+    elif (method, path) == ("POST", "/api/auth/firm/setup"):
+        assert resp.status_code == 409, resp.text
+    elif path == "/api/auth/firm/convert":
+        # where a firm profile is set up from: nobody is signed in
+        assert resp.status_code == 401, resp.text
+    else:
+        assert (resp.status_code, resp.json()) == (
+            404,
+            {"detail": "Not Found"},
+        ), f"{method} {path} answered {resp.status_code} with no firm profile"

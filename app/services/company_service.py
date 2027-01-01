@@ -392,37 +392,58 @@ def set_last_opened(filename: str) -> None:
     _write_manifest(manifest)
 
 
+def _alembic_config(url: str | None = None):
+    """Alembic's configuration for this build's migrations, pointed at the
+    database at ``url`` when one is given."""
+    from alembic.config import Config
+
+    root = Path(__file__).resolve().parent.parent.parent
+    cfg = Config(str(root / "alembic.ini"))
+    cfg.set_main_option("script_location", str(root / "migrations"))
+    if url:
+        # migrations/env.py gives this attribute precedence over the
+        # process's DATABASE_URL, so we can migrate a database other than
+        # the active one.
+        cfg.attributes["database_url"] = url
+    return cfg
+
+
+def _migrate_to_head(url: str) -> None:
+    """Run every migration on the database at ``url`` (`alembic upgrade
+    head`): the slow part of making a company."""
+    from alembic import command
+
+    command.upgrade(_alembic_config(url), "head")
+
+
 def _init_company_db(url: str, company_name: str | None = None) -> None:
     """Bring a brand-new company database to the current schema and seed it.
 
     Runs `alembic upgrade head` (so the file is version-stamped and future
     upgrades apply cleanly — deliberately NOT Base.metadata.create_all),
     then seeds the Chart of Accounts, matching what the Docker entrypoint
-    does on first run.
+    does on first run. A new company FILE of this install starts instead as
+    a copy of the blank file the install's first new company left, already
+    at head (app/services/blank_company.py), and is seeded the same; where
+    that cannot be done the migrations run as they always did.
 
     ``company_name`` — the name typed in the New Company dialog — is written
     into the new books, so first-run setup opens with it filled in rather
     than blank (explore 2.17.3, macbase1 F3), and the sign-in screen and
     status bar can name the company before anyone has signed in.
     """
-    from alembic import command
-    from alembic.config import Config
-
     # migrations/env.py imports app.database, which creates its engine at
     # import time from DATABASE_URL. In the launcher process that var may
     # be unset, and the Postgres fallback would try to import psycopg2 —
     # which the frozen desktop bundle deliberately doesn't ship. Make sure
     # a first import binds to this SQLite URL instead. (Migrations
-    # themselves use cfg.attributes below, which takes precedence.)
+    # themselves use cfg.attributes, which takes precedence.)
     os.environ.setdefault("DATABASE_URL", url)
 
-    root = Path(__file__).resolve().parent.parent.parent
-    cfg = Config(str(root / "alembic.ini"))
-    cfg.set_main_option("script_location", str(root / "migrations"))
-    # migrations/env.py gives this attribute precedence over the process's
-    # DATABASE_URL, so we can migrate a database other than the active one.
-    cfg.attributes["database_url"] = url
-    command.upgrade(cfg, "head")
+    from app.services import blank_company
+
+    if not blank_company.start(url):
+        _migrate_to_head(url)
 
     from app.models.accounts import Account, AccountType
     from app.models.settings import Settings
@@ -481,6 +502,28 @@ def _set_company_type(url: str, company_type: str | None) -> None:
             session.commit()
     finally:
         engine.dispose()
+
+
+def _seed_firm_staff(url: str) -> None:
+    """On an install with a firm profile (#1961), a new company starts with
+    the firm's staff and their roles: a users row for each, with no
+    password of its own, and the firm's id (app/services/firm_users.py).
+    Nothing on an install without one. A firm profile that cannot be read
+    raises, and the company is not made: a firm's company is never made
+    with no one in it."""
+    from app.services import firm_store, firm_users
+
+    directory = firm_store.load(assume_supported=True)
+    if directory is None:
+        return
+    engine = create_engine(url, hide_parameters=True)
+    try:
+        with Session(engine) as session:
+            firm_users.seed(session, directory)
+            session.commit()
+    finally:
+        engine.dispose()
+        firm_users.forget_grants()
 
 
 def manifest_create_company(
@@ -575,6 +618,7 @@ def manifest_create_company(
     try:
         _init_company_db(url, company_name=books_name or name)
         _set_company_type(url, company_type)
+        _seed_firm_staff(url)
     except Exception:
         logger.exception("Failed to create company database %s", filename)
         db_path.unlink(missing_ok=True)
@@ -835,11 +879,23 @@ def _free_database_name(db: Session, base: str, database: str) -> tuple[str, str
     return name, database_name
 
 
-def _unmake_company_file(filename: str, path: Path) -> None:
-    """Take back a new company file whose books could not be filled in."""
+def _unmake_company_file(filename: str, path: Path | None = None) -> None:
+    """Take back a new company file whose books could not be filled in.
+
+    The file is found from its own validated name in the companies folder,
+    never from a path handed in: what is removed is a company file of this
+    install and the two files SQLite keeps beside it, and nothing else."""
     _drop_manifest_entry(filename)
+    safe = safe_company_filename(filename)
+    if safe is None:
+        return
+    # normpath + startswith is the containment guard CodeQL recognizes for
+    # py/path-injection (as app.services.backup_service.restore_backup does)
+    root = os.path.normpath(str(companies_dir()))
     for suffix in ("", "-wal", "-shm"):
-        Path(str(path) + suffix).unlink(missing_ok=True)
+        candidate = os.path.normpath(os.path.join(root, safe + suffix))
+        if candidate.startswith(root + os.sep):
+            Path(candidate).unlink(missing_ok=True)
 
 
 def create_sample_company(db: Session) -> dict:

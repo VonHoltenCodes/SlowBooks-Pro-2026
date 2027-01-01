@@ -513,6 +513,19 @@ class PayrollOpeningInput(StrictModel):
     reason: Optional[str] = None
 
 
+class W2Box12AmountInput(StrictModel):
+    """A W-2 box 12 amount entered for an employee and a year (#1924).
+    `code` is TT, the year's qualified overtime: the premium part of the
+    overtime the Fair Labor Standards Act requires. `amount` null takes the
+    entry away; 0 says there is none to report."""
+
+    year: int = Field(ge=1900, le=9999)
+    code: str = "TT"
+    amount: Optional[WholeCents("The box 12 amount")] = Field(
+        default=None, ge=0, le=Decimal("9999999999.99")
+    )
+
+
 class BankAccountCreate(StrictModel):
     nickname: Optional[str] = None
     account_kind: str = "checking"

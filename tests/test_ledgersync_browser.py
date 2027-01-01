@@ -112,10 +112,18 @@ def test_connect_map_sync_and_disconnect_in_browser(
             )
             for secret in (SETUP_TOKEN, TOKEN):
                 assert secret not in page.content()
-            # syncing is Banking's
-            page.goto("http://testserver/#/banking")
+            # the first sync is offered where the account was chosen, and
+            # ends on Bank Accounts, where the line waits
             page.get_by_label("Import transactions posted since").fill("2026-08-01")
-            _sync_and_redraw(page, "LedgerSync: 1 new, 0 already imported, 0 matched")
+            page.get_by_role("button", name="Sync LedgerSync", exact=True).click()
+            page.get_by_text(
+                "LedgerSync: 1 new, 0 already imported, 0 matched."
+                " They are in To review on Bank Accounts",
+                exact=True,
+            ).wait_for()
+            page.wait_for_function("() => location.hash === '#/banking'")
+            page.locator("#ledgersync-balances").wait_for()
+            # every sync after is Banking's
             _sync_and_redraw(page, "LedgerSync: 0 new, 1 already imported, 0 matched")
             assert db_session.query(BankTransaction).count() == 1
             # only what imports is on Banking's card

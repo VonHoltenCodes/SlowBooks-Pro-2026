@@ -47,17 +47,18 @@ const TaxFormsPage = {
                 <div class="form-grid" role="group" aria-labelledby="taxforms-h-w-2-w-3">
                     <div class="form-group">
                         <label>Year</label>
-                        <input id="w2-year" type="number" value="${currentYear}" min="2000" max="2099" style="width:100px">
+                        <input id="w2-year" type="number" value="${currentYear}" min="2000" max="2099" style="width:100px" onchange="TaxFormsPage.loadEntered()">
                     </div>
                     <div class="form-group">
                         <label>Employee (for W-2)</label>
-                        <select id="w2-employee">${empOptions}</select>
+                        <select id="w2-employee" onchange="TaxFormsPage.loadEntered()">${empOptions}</select>
                     </div>
                 </div>
                 <div class="form-actions" style="margin-top:8px">
                     <button class="btn btn-primary" onclick="TaxFormsPage.generateW2()">Generate W-2</button>
                     <button class="btn btn-secondary" onclick="TaxFormsPage.generateW3()">Generate W-3 (All Employees)</button>
                 </div>
+                <div id="w2-box12-entered">${await TaxFormsPage._enteredHtml(currentYear, '')}</div>
             </div>
 
             <div class="card" style="margin-bottom:16px;padding:16px">
@@ -330,6 +331,72 @@ const TaxFormsPage = {
         const year = yearEl ? yearEl.value : '';
         if (!year) { toast('Please enter a year', 'error'); return; }
         _openForm(`/api/tax-forms/1096-misc/pdf?year=${encodeURIComponent(year)}`);
+    },
+
+    // Box 12 code TT, qualified overtime (#1924): new on the 2026 W-2. It is
+    // not a benefit line on a paycheck, so it is entered here for the
+    // employee and the year chosen above; the notes name each employee with
+    // overtime hours on the year's paychecks and no amount entered.
+    TT_FROM_YEAR: 2026,
+    TT_HINT: 'The year\'s qualified overtime pay, which the employee needs to claim the overtime deduction. Only the premium part of overtime that the Fair Labor Standards Act requires counts: the "half" of time-and-a-half, not the whole overtime pay, and not overtime paid only because of a state law, a union contract or company policy. SlowBooks Pro cannot tell that from the hours, so work out the figure and enter it. It prints in box 12 of the W-2 under code TT; boxes 1, 3 and 5 and the W-3 stay as they are. Enter 0 if none of the overtime qualifies; leave it blank to take the entry away.',
+
+    async _enteredHtml(year, empId) {
+        if (!(Number(year) >= TaxFormsPage.TT_FROM_YEAR)) return '';
+        let data;
+        try { data = await API.get(`/tax-forms/w2-box12?year=${encodeURIComponent(year)}`); } catch (_) { return ''; }
+        const notes = (data.notes || []).length
+            ? `<div class="card note--caution" role="note" style="padding:10px 12px;margin:12px 0 0">${data.notes.map(n => `<p style="margin:0">${escapeHtml(n)}</p>`).join('')}</div>`
+            : '';
+        const label = `Box 12 code TT: qualified overtime ${hint(escapeHtml(TaxFormsPage.TT_HINT), 'Box 12 code TT: qualified overtime')}`;
+        if (!empId) {
+            return `${notes}<p class="form-hint" style="margin:12px 0 0;font-size:12px;color:var(--text-muted);">${label} Choose an employee above to enter the amount for the year.</p>`;
+        }
+        const emp = (data.employees || []).find(e => String(e.employee_id) === String(empId));
+        const amount = emp && emp.amounts && emp.amounts.TT != null ? emp.amounts.TT : '';
+        const hours = emp ? Number(emp.overtime_hours) : 0;
+        const said = hours > 0
+            ? `${hours} overtime ${hours === 1 ? 'hour' : 'hours'} on the ${escapeHtml(String(data.year))} paychecks.`
+            : `No overtime hours on the ${escapeHtml(String(data.year))} paychecks.`;
+        return `${notes}
+            <form id="w2-box12-form" onsubmit="TaxFormsPage.saveEntered(event)" style="margin-top:12px" data-amount-form>
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="w2-box12-tt">${label}</label>
+                        <input id="w2-box12-tt" name="amount" type="number" class="money" step="any" value="${escapeHtml(String(amount))}" style="width:140px" aria-describedby="w2-box12-tt-said">
+                        <div id="w2-box12-tt-said" class="form-hint" style="font-size:12px;color:var(--text-muted);">${said}</div>
+                    </div>
+                </div>
+                <div class="form-actions" style="margin-top:8px">
+                    <button type="submit" class="btn btn-secondary">Save Box 12 Amount</button>
+                </div>
+            </form>`;
+    },
+
+    async loadEntered() {
+        const area = document.getElementById('w2-box12-entered');
+        const yearEl = document.getElementById('w2-year');
+        const empEl = document.getElementById('w2-employee');
+        if (!area || !yearEl) return;
+        area.innerHTML = await TaxFormsPage._enteredHtml(yearEl.value, empEl ? empEl.value : '');
+    },
+
+    async saveEntered(e) {
+        e.preventDefault();
+        const form = e.target;
+        const yearEl = document.getElementById('w2-year');
+        const empEl = document.getElementById('w2-employee');
+        const year = yearEl ? yearEl.value : '';
+        const empId = empEl ? empEl.value : '';
+        if (!year || !empId) { toast('Please choose a year and an employee', 'error'); return; }
+        const box = form.querySelector('[name="amount"]');
+        const typed = box ? String(box.value).trim() : '';
+        try {
+            await API.put(`/tax-forms/w2/${encodeURIComponent(empId)}/box12`, {
+                year: Number(year), code: 'TT', amount: typed === '' ? null : typed,
+            });
+            toast(typed === '' ? 'Box 12 code TT entry removed' : 'Box 12 code TT amount saved');
+            await TaxFormsPage.loadEntered();
+        } catch (err) { AmountProblem.show(form, err); toast(err.message, 'error'); }
     },
 
     async generateW2() {

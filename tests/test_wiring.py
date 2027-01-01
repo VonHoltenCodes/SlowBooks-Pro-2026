@@ -274,6 +274,10 @@ _INTENTIONAL_BACKEND_ONLY: set[tuple[str, str]] = {
     # window.pywebview.api.reset_admin_password.
     ("POST", "/api/auth/reset-at-computer"),
     ("GET", "/api/auth/reset-at-computer"),  # the names, asked the same way
+    # A firm administrator's forgotten password (#1961): sent by the
+    # launcher the same way; the page calls reset_firm_admin_password.
+    ("POST", "/api/auth/firm/reset-at-computer"),
+    ("GET", "/api/auth/firm/reset-at-computer"),
     # Switch company (#1401): the launcher asks the company's server, with
     # the same secret, to hold the AI assistant's calls before it stops it.
     ("POST", "/api/auth/window-closing"),

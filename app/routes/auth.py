@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db, use_company
 from app.models.auth import LoginAttempt
-from app.services import served_companies
+from app.services import firm_users, served_companies
 from app.services.auth import (
     IDLE_EXPIRED_MESSAGE,
     RESTORED_MESSAGE,
@@ -211,7 +211,12 @@ def auth_status(request: Request):
     the answer says so and still lists the companies this server serves,
     so the sign-in screen keeps its choice."""
     import app.database as db_module
+    from app.routes import firm
 
+    # With a firm profile (#1961) the sign-in asks who you are first: a
+    # caller who is not in a company is told nothing of any company, and
+    # no company file is opened to answer them.
+    of_a_firm = firm.on()
     try:
         if _a_program(request):
             # a program is told only of the company its own token opens,
@@ -222,15 +227,22 @@ def auth_status(request: Request):
             _principal, refused = api_token_refusal(request)
             if refused is not None:
                 return refused
+        elif of_a_firm and request.session.get("authenticated") is not True:
+            return firm.status_before_a_company(request)
         db = db_module.SessionLocal()
     except served_companies.CompanyUnavailable as exc:
+        if of_a_firm:
+            return firm.status_before_a_company(
+                request, served_companies.sentence_of(exc)
+            )
         return _status_while_company_unavailable(
             request, served_companies.sentence_of(exc)
         )
     try:
-        return _auth_status(request, db)
+        out = _auth_status(request, db)
     finally:
         db.close()
+    return firm.trim_status(request, out) if of_a_firm else out
 
 
 def _sign_in_logo_url(db: Session) -> str:
@@ -254,8 +266,12 @@ def _app_icon_urls(db: Session, signed_in: bool) -> dict:
     companies is told of the company the server was started for: that is
     what the public icon routes will actually serve them."""
     import app.database as db_module
+    from app.routes import firm
     from app.services import app_icon
 
+    if not signed_in and firm.on():
+        # a firm's install names no company before a sign-in (#1961)
+        return {}
     if not signed_in and served_companies.enabled():
         try:
             with use_company(None):
@@ -335,8 +351,13 @@ def company_logo_image(request: Request, file: Optional[str] = None):
     one the company's own settings name. A company file the server has not
     opened is never opened for it, so a locked one shows none."""
     import app.database as db_module
+    from app.routes import firm
     from app.services import company_logo, file_store
 
+    if firm.on() and not firm.may_see_logo(request, file):
+        # With a firm profile (#1961) a logo is shown to a signed-in person
+        # of that company only; everyone else gets the one 404.
+        return _no_company_logo()
     if file is not None:
         if not served_companies.enabled() or not served_companies.is_served(file):
             return _no_company_logo()
@@ -380,8 +401,12 @@ def _app_icon_target(request, file):
     refused case answers as a company that has not opted in: the stock
     manifest and the turtle."""
     import app.database as db_module
+    from app.routes import firm
 
     signed_in = request.session.get("authenticated") is True
+    if not signed_in and firm.on():
+        # a firm's install shows no company's icon before a sign-in (#1961)
+        return _NO_COMPANY
     target = db_module.served_company() if signed_in else None
     # Before a sign-in the request has no company of its own, and the sign-in
     # screen's addresses name the company the server was started for: that
@@ -847,12 +872,9 @@ def reset_at_computer(
     under one, else proven by being at the computer that holds the file.
     The administrator's other sessions end, the reset is in the audit log
     by how it was made, and the page signs in with the new password."""
-    import hmac
 
-    from app.models.users import User
-    from app.services import company_file, company_keyring
-    from app.services.audit import log_event
-    from app.services.auth import AUTH_PASSWORD_KEY, MIN_PASSWORD_LEN, hash_password
+    from app.services import company_file
+    from app.services.auth import MIN_PASSWORD_LEN
 
     if not _from_the_window(request):
         raise HTTPException(
@@ -874,13 +896,41 @@ def reset_at_computer(
             detail=f"Password must be at least {MIN_PASSWORD_LEN} characters",
         )
 
-    # How it is proven: the recovery key for a file encrypted under one (it
-    # must derive the key this server has the file open with), being at the
-    # computer for a file that is not encrypted at all.
+    how, key = _proof_at_the_computer(path, payload.recovery_key)
+
+    ensure_admin_user(db)  # a legacy book: its operator as the admin row
+    admins = _active_admins(db)
+    wanted = (payload.username or "").strip().lower()
+    if wanted:
+        user = next((u for u in admins if u.username == wanted), None)
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=NOT_AN_ADMIN_MESSAGE
+            )
+    elif len(admins) == 1:
+        user = admins[0]
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=CHOOSE_ADMIN_MESSAGE
+        )
+    return _finish_reset_at_computer(db, payload, path, user, how, key)
+
+
+def _proof_at_the_computer(path, recovery_key: str | None):
+    """How a reset from the desktop app's own window is proven, or the
+    refusal: the recovery key for a file encrypted under one (it must derive
+    the key this server has the file open with), being at the computer for
+    a file that is not encrypted at all. Returns (how, key); the key is the
+    file's, when the recovery key gave it. A company's administrator and a
+    firm's (#1961) are reset on the same proof."""
+    import hmac
+
+    from app.services import company_file, company_keyring
+
     key = None
     if company_keyring.exists(path):
         running = company_file.resolve_key()
-        typed = payload.recovery_key or ""
+        typed = recovery_key or ""
         if not typed.strip():
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -906,22 +956,14 @@ def reset_at_computer(
         )
     else:
         how = RESET_AT_COMPUTER
+    return how, key
 
-    ensure_admin_user(db)  # a legacy book: its operator as the admin row
-    admins = _active_admins(db)
-    wanted = (payload.username or "").strip().lower()
-    if wanted:
-        user = next((u for u in admins if u.username == wanted), None)
-        if user is None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST, detail=NOT_AN_ADMIN_MESSAGE
-            )
-    elif len(admins) == 1:
-        user = admins[0]
-    else:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail=CHOOSE_ADMIN_MESSAGE
-        )
+
+def _finish_reset_at_computer(db: Session, payload, path, user, how, key) -> dict:
+    from app.models.users import User
+    from app.services import company_keyring
+    from app.services.audit import log_event
+    from app.services.auth import AUTH_PASSWORD_KEY, hash_password
 
     db.info["acting_username"] = user.username
     new_hash = hash_password(payload.new_password)
@@ -1064,6 +1106,9 @@ def set_own_password(
     user = db.get(User, user_id) if user_id else None
     if user and user.auth_source == "oidc":
         raise HTTPException(403, "Password managed by your identity provider")
+    if user and user.auth_source == firm_users.FIRM:
+        # the firm's password, kept in the firm directory (#1961)
+        raise HTTPException(403, firm_users.OWN_PASSWORD_REFUSAL)
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -1145,34 +1190,13 @@ def _working_in_another_company() -> str | None:
     return None if here == served_companies.started_file() else here
 
 
-@router.post("/setup")
-def setup(
-    payload: SetupPayload,
-    request: Request,
-    db: Session = Depends(get_db),
-):
-    """First-run setup: store company/operator info and the operator password
-    in one transaction, then issue a session. Returns 409 if a password is
-    already set, and 503 while a backup of this company is being restored."""
-    if restore_under_way():
-        _wait_for_the_restore()
-    if password_is_set(db):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Password already set — use /login",
-        )
-    # The company this request works in: the cookie's choice, or the one a
-    # request with no sign-in names in its company header.
-    chosen = _working_in_another_company()
-    if chosen is not None and request.session.get(SET_UP_KEY) != chosen:
-        # Another company on this server with no password yet (#358): made
-        # under Companies, and set up by the administrator who opens it from
-        # there, not by whoever on the network picks it first.
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=NOT_SET_UP_MESSAGE,
-        )
-
+def save_setup_details(db: Session, payload) -> None:
+    """What first-run setup saves of the company itself (its name, its
+    contact lines, its legal entity, whether its chart is numbered), checked
+    the way Settings checks each. Nothing is committed: the caller's own
+    last write does that. Shared with a firm's first company
+    (POST /api/auth/firm/company-setup, #1961), which asks the same
+    questions without a password."""
     if payload.company_name:
         from app.services.company_service import (
             _current_company_file,
@@ -1246,6 +1270,56 @@ def setup(
 
             company_type.give(db, "nonprofit")
         apply_entity_equity(db, entity_info(get_all_settings(db)))
+
+
+@router.post("/setup")
+def setup(
+    payload: SetupPayload,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """First-run setup: store company/operator info and the operator password
+    in one transaction, then issue a session. Returns 409 if a password is
+    already set, and 503 while a backup of this company is being restored."""
+    from app.routes import firm
+
+    if firm.on():
+        # With a firm profile (#1961) a company is set up by a firm
+        # administrator who has signed in (POST /api/auth/firm/company-setup),
+        # never by whoever reaches it first. One answer, whatever the
+        # company's state.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=firm.LOCAL_SETUP_REFUSAL
+        )
+    if restore_under_way():
+        _wait_for_the_restore()
+    if password_is_set(db):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Password already set — use /login",
+        )
+    if firm_users.has_firm_rows(db):
+        # A company file made under a firm profile (#1961) and never set up:
+        # setup here would sign in as the file's first user row, a firm
+        # person's, and leave the file with an operator password nobody's
+        # row answers to. The firm's own install sets it up.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=firm_users.FIRM_FILE_SETUP_REFUSAL,
+        )
+    # The company this request works in: the cookie's choice, or the one a
+    # request with no sign-in names in its company header.
+    chosen = _working_in_another_company()
+    if chosen is not None and request.session.get(SET_UP_KEY) != chosen:
+        # Another company on this server with no password yet (#358): made
+        # under Companies, and set up by the administrator who opens it from
+        # there, not by whoever on the network picks it first.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=NOT_SET_UP_MESSAGE,
+        )
+
+    save_setup_details(db, payload)
 
     set_password(db, payload.password)
     # Materialize the operator as the admin user row right away (Server
@@ -1429,6 +1503,16 @@ def login(
     pacing requests under the rate limit still shows up in the audit log.
     Refused with 503 while a backup of this company is being restored.
     """
+    from app.routes import firm
+
+    if firm.on():
+        # With a firm profile (#1961) nobody signs in here: the firm's staff
+        # sign in at POST /api/auth/firm/login, and a company's own users by
+        # that company's direct sign-in code (.../firm/company-login). One
+        # answer, which says nothing of the company this request reached.
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail=firm.SIGN_IN_REFUSAL
+        )
     if restore_under_way():
         _wait_for_the_restore()
     if not password_is_set(db):
@@ -1712,7 +1796,15 @@ def choose_company(request: Request, payload: CompanyChoice):
     session moves there, signed in as the same username with the role that
     company gives it, and the company's own log records the sign-in.
     Otherwise the session is signed out and the sign-in screen asks for
-    that company's password, the username filled in."""
+    that company's password, the username filled in.
+
+    With a firm profile (#1961): only a firm person who has signed in, and
+    only into a company their row there grants; a caller who has not signed
+    in is refused (401) before the name is looked at."""
+    from app.routes import firm
+
+    if firm.on():
+        return firm.choose_company(request, payload.file)
     if not served_companies.enabled():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

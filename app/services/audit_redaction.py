@@ -49,6 +49,8 @@ HR_TABLES = frozenset(
         "payroll_opening_quarters",
         "payroll_opening_state_balances",
         "payroll_opening_benefits",
+        # a W-2 box 12 amount entered for an employee and a year (#1924)
+        "w2_box12_amounts",
         # what a stub paid by union wage row and fund, and by certified
         # payroll class; the plan credits and the reports themselves
         # (2.34.1: their rows hold rates and were left in the log)

@@ -140,6 +140,12 @@ def _maker_still_admin(db, created_by: str | None) -> bool:
 
         if not oidc.can_sign_in_here(user):
             return False
+    from app.services import firm_users
+
+    if user.auth_source == firm_users.FIRM and not firm_users.still_in_firm(db, user):
+        # a firm person (#1961) is an administrator here only while the firm
+        # directory still has them with their sign-in on
+        return False
     expires_on = getattr(user, "expires_on", None)
     return expires_on is None or date.today() <= expires_on
 

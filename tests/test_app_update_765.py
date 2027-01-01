@@ -193,6 +193,45 @@ def test_a_manifest_that_does_not_pass_is_refused(extra, check):
     assert refused.value.check == check
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        WIN_URL,
+        "https://dl.slowbookspro.com/releases/99.0.0/SlowBooksPro-Setup-x64.exe",
+        "https://dl.slowbookspro.com/releases/v99.0.0/SlowBooksPro-Setup-x64.exe",
+    ],
+)
+def test_an_address_in_the_published_versions_own_release(url):
+    assert app_update.release_refusal(url, "99.0.0") == ""
+    plan = app_update.plan_from(
+        _manifest(windows_installer_url=url), "windows", "2.33.0"
+    )
+    assert plan.url == url
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        # a release candidate is signed alike and carries the release's number
+        WIN_URL.replace("v99.0.0", "v99.0.0-rc.1"),
+        # another release, older or newer
+        WIN_URL.replace("v99.0.0", "v98.0.0"),
+        WIN_URL.replace("v99.0.0", "v99.0.1"),
+        WIN_URL.replace("v99.0.0", "v99.0.00"),
+        # the version's folder somewhere other than directly under the host's
+        f"{GH}/v98.0.0/v99.0.0/SlowBooksPro-Setup-x64.exe",
+        f"{GH}/v99.0.0/extra/SlowBooksPro-Setup-x64.exe",
+        "https://dl.slowbookspro.com/releases/SlowBooksPro-Setup-x64.exe",
+        "https://dl.slowbookspro.com/releases/2.34.0/SlowBooksPro-Setup-x64.exe",
+    ],
+)
+def test_an_address_in_another_release_is_refused(url):
+    assert app_update.release_refusal(url, "99.0.0") != ""
+    with pytest.raises(app_update.UpdateRefused) as refused:
+        app_update.plan_from(_manifest(windows_installer_url=url), "windows", "2.33.0")
+    assert refused.value.check == "address"
+
+
 def test_the_manifest_version_must_be_newer_than_the_running_one():
     with pytest.raises(app_update.UpdateRefused) as refused:
         app_update.plan_from(_manifest(), "windows", "99.0.0")

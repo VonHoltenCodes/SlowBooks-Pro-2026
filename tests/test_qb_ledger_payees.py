@@ -682,3 +682,90 @@ def test_the_migration_rewrites_and_its_downgrade_puts_the_keys_back(tmp_path):
     # and upgraded again, as the first upgrade left them
     command.upgrade(cfg, REVISION)
     assert stored_whole() == upgraded
+
+
+# ── a deposit of many receipts: each line says whose money it is (#1990) ──
+
+MANY_RECEIPTS = [
+    (
+        "Deposit",
+        "03/04/2024",
+        "",
+        [
+            # QuickBooks prints the deposit's own memo on a line with none
+            ("Operating Checking 4321", "", "Deposit", "450.00", ""),
+            ("Service Income", "Ann Lee", "Deposit", "", "100.00"),
+            ("Service Income", "Bo Chen", "Deposit", "", "150.00"),
+            ("Service Income", "Cy Diaz", "", "", "120.00"),
+            ("Service Income", "Dee Park", "Dee Park, March visit", "", "80.00"),
+        ],
+    ),
+]
+
+
+def test_a_deposit_of_many_receipts_names_each_line(client, db_session, seed_accounts):
+    """One deposit, four payers: the entry is named for the first of them,
+    and every line read "Deposit", so the lines could not be told apart on
+    the entry or the drill-down. Each line that has a
+    name in the file now carries it before its memo; a memo that already
+    names the payer is left as it is, and the bank line, with no name,
+    keeps its memo alone."""
+    _chart(db_session)
+    body = _upload(client, _report(MANY_RECEIPTS))
+    assert body["errors"] == [] and body["journals"] == 1, body
+    [deposit] = _imported(db_session)
+    assert deposit.description == "Ann Lee"
+    income = _account(db_session, "Service Income")
+    assert [ln.description for ln in deposit.lines] == [
+        "Deposit",
+        "Ann Lee: Deposit",
+        "Bo Chen: Deposit",
+        "Cy Diaz",
+        "Dee Park, March visit",
+    ]
+    # the entry's own page
+    shown = client.get(f"/api/journal/{deposit.id}").json()
+    assert [ln["description"] for ln in shown["lines"]] == [
+        "Deposit",
+        "Ann Lee: Deposit",
+        "Bo Chen: Deposit",
+        "Cy Diaz",
+        "Dee Park, March visit",
+    ]
+    # the drill-down on the income account: the Payee column is the entry's
+    # (its first name), the Memo column each line's own
+    drill = client.get(
+        "/api/reports/account-transactions", params={"account_id": income.id, **YEAR}
+    ).json()
+    assert [(e["payee"], e["description"]) for e in drill["entries"]] == [
+        ("Ann Lee", "Ann Lee: Deposit"),
+        ("Ann Lee", "Bo Chen: Deposit"),
+        ("Ann Lee", "Cy Diaz"),
+        ("Ann Lee", "Dee Park, March visit"),
+    ]
+    # the bank register's one line for the deposit reads as before
+    checking = _account(db_session, "Operating Checking 4321")
+    reg = client.get(
+        "/api/banking/check-register", params={"account_id": checking.id}
+    ).json()
+    assert [(e["payee"], e["description"]) for e in reg["entries"]] == [
+        ("Ann Lee", "Deposit")
+    ]
+    # a second upload still finds it: the lines' words are not its key
+    again = _upload(client, _report(MANY_RECEIPTS))
+    assert again["journals"] == 0 and again["duplicates_skipped"] == 1
+
+
+def test_an_entry_with_one_name_keeps_its_lines_as_they_were(
+    client, db_session, seed_accounts
+):
+    """The entry's payee already says whose every line is: a check's and a
+    one-payer deposit's lines keep the memo alone."""
+    _chart(db_session)
+    _upload(client, FIXTURE.read_bytes())
+    texts = {
+        (t.description, ln.description) for t in _imported(db_session) for ln in t.lines
+    }
+    assert ("Walk-in", "Deposit") in texts
+    assert ("Office Depot", "Paper") in texts
+    assert not any(text.startswith(f"{name}: ") for name, text in texts if name)

@@ -12,7 +12,7 @@ from tests.test_ocr import CANNED_RECEIPT_TEXT, _png_bytes
 def test_receipt_queue_migration(tmp_path):
     url = "sqlite:///" + (tmp_path / "receipts.db").as_posix()
     cfg = _cfg(url)
-    before = "a7d3f1c9e2b4"
+    before = "c9246e1f7a30"
     command.upgrade(cfg, before)
     engine = sa.create_engine(url)
     try:

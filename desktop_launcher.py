@@ -1092,6 +1092,19 @@ PICKER_HTML = """<!DOCTYPE html>
   #status { margin-top: 16px; font-size: 13px; color: #556; min-height: 18px; }
   #status.error { color: #c0392b; }
   .empty { color: #778; font-size: 13px; margin-bottom: 8px; }
+  .office { margin-top: 20px; background: #fff; border: 1px solid #d8dee4; border-radius: 8px;
+            padding: 14px 16px; font-size: 13px; line-height: 1.5; color: #1a2b3c; }
+  .office h2 { font-size: 15px; margin: 0 0 6px; }
+  .office ul { margin: 6px 0 10px 18px; padding: 0; }
+  .office li { margin-bottom: 4px; }
+  .office code { user-select: all; }
+  .office button { padding: 9px 14px; border: 0; border-radius: 6px; background: #2f6fed; color: #fff;
+                   font-size: 14px; font-weight: 600; cursor: pointer; }
+  .office button.alt { background: #e8ecf1; color: #1a2b3c; border: 1px solid #c6ccd4; }
+  .office button:disabled { opacity: .6; cursor: default; }
+  .office button:focus-visible { outline: 2px solid #a37a29; outline-offset: 2px; }
+  .office button.link { background: none; border: 0; padding: 0; color: #2f6fed; text-decoration: underline; cursor: pointer; font: inherit; border-radius: 0; }
+  .office [hidden] { display: none !important; }
   #unlock { margin-top: 16px; background: #fff; border: 1px solid #d8dee4; border-radius: 8px; padding: 16px; }
   #unlock h2 { font-size: 15px; margin: 0 0 4px; color: #1a2b3c; }
   #unlock p { font-size: 12px; color: #556; margin: 0 0 10px; line-height: 1.5; }
@@ -1114,6 +1127,34 @@ PICKER_HTML = """<!DOCTYPE html>
   <h1>@PRODUCT_NAME@</h1>
   <div class="sub">Choose a company to open, create a new one, or open a backup.</div>
   <div id="list"></div>
+  <!-- A first run with no company yet (#1961): "several people" is
+       answered here by Serve this office from this computer, through the
+       launcher's own office_serving_state / serve_office /
+       open_served_office. Every sentence shown is theirs. -->
+  <section class="office" id="office" hidden aria-labelledby="office-h">
+    <h2 id="office-h">Will several people work in these books?</h2>
+    <div>One computer can serve the books to the whole office: everyone else opens @PRODUCT_NAME@ in a browser, with a sign-in and a role of their own. Just you on this computer? Create your company below.</div>
+    <div id="office-refusal" hidden style="margin-top:8px;"><span id="office-refusal-text"></span>
+      <button type="button" class="link" id="office-guide">The Server Edition guide</button> has the steps.</div>
+    <div id="office-ask" hidden style="margin-top:10px;">
+      <button type="button" id="office-btn">Serve this office from this computer&hellip;</button>
+    </div>
+    <div id="office-sure" hidden style="margin-top:10px;">
+      <div>Here is what happens:</div>
+      <ul id="office-what"></ul>
+      <div id="office-warning" hidden style="margin-bottom:8px;"><strong id="office-warning-text"></strong></div>
+      <button type="button" class="alt" id="office-no">Cancel</button>
+      <button type="button" id="office-yes">Serve this office</button>
+    </div>
+    <div id="office-said" role="status" aria-live="polite" style="margin-top:8px;"></div>
+    <div id="office-done" hidden>
+      <div>Give the office this address; they open it in a browser:</div>
+      <ul id="office-addresses"></ul>
+      <div>On this computer, @PRODUCT_NAME@ is now in your browser at <code id="office-local"></code>. This window closes.</div>
+      <ul id="office-notes"></ul>
+      <button type="button" id="office-open" style="margin-top:8px;">Open @PRODUCT_NAME@ in my browser</button>
+    </div>
+  </section>
   <div class="newco">
     <input id="newname" placeholder="New company name (e.g. Acme Consulting)">
     <label for="newtype">Company Type</label>
@@ -1260,8 +1301,10 @@ async function refresh() {
   const list = document.getElementById('list');
   if (!info.companies.length) {
     list.innerHTML = '<div class="empty">No companies yet — create your first one below.</div>';
+    showOffice();
     return;
   }
+  document.getElementById('office').hidden = true;
   list.innerHTML = info.companies.map(function (c) {
     const last = c.file === info.last_opened ? ' <span class="open">last opened</span>' : '';
     const sample = c.sample ? ' <span class="open">sample</span>'
@@ -1308,6 +1351,91 @@ async function refresh() {
   autoOpenTried = true;
 }
 var autoOpenTried = false;
+// ----- a first run with no company: Serve this office from this computer -----
+var officeState = null;
+function officeLines(id, lines) {
+  var ul = document.getElementById(id);
+  ul.textContent = '';
+  (lines || []).forEach(function (line) {
+    var li = document.createElement('li');
+    var code = id === 'office-addresses' ? document.createElement('code') : null;
+    (code || li).textContent = line;
+    if (code) li.appendChild(code);
+    ul.appendChild(li);
+  });
+}
+function officeShow(which) {
+  ['office-refusal', 'office-ask', 'office-sure', 'office-done'].forEach(function (id) {
+    document.getElementById(id).hidden = id !== which;
+  });
+}
+async function showOffice() {
+  var box = document.getElementById('office');
+  var api = window.pywebview && window.pywebview.api;
+  if (!api || typeof api.office_serving_state !== 'function') { box.hidden = true; return; }
+  var st;
+  try { st = await api.office_serving_state(); } catch (e) { box.hidden = true; return; }
+  if (!st || st.served) { box.hidden = true; return; }
+  officeState = st;
+  document.getElementById('office-said').textContent = '';
+  // why not here (a Mac, Linux, a copy installed for one user), or that an
+  // administrator signs in first when this computer has company files
+  var refusal = st.refusal || (st.needs_sign_in ? st.sign_in_first : '');
+  if (refusal) {
+    document.getElementById('office-refusal-text').textContent = refusal;
+    officeShow('office-refusal');
+  } else {
+    officeShow('office-ask');
+  }
+  box.hidden = false;
+}
+document.getElementById('office-guide').onclick = function () {
+  var url = (officeState && officeState.guide) || '';
+  if (url) window.pywebview.api.open_external(url);
+};
+document.getElementById('office-btn').onclick = function () {
+  officeLines('office-what', officeState.what_will_happen);
+  document.getElementById('office-warning-text').textContent = officeState.warning || '';
+  document.getElementById('office-warning').hidden = !officeState.warning;
+  officeShow('office-sure');
+  document.getElementById('office-no').focus();
+};
+document.getElementById('office-no').onclick = function () {
+  officeShow('office-ask');
+  document.getElementById('office-btn').focus();
+};
+document.getElementById('office-yes').onclick = async function () {
+  var yes = document.getElementById('office-yes'), no = document.getElementById('office-no');
+  var said = document.getElementById('office-said');
+  yes.disabled = no.disabled = true;
+  setBusy(true);
+  said.textContent = 'Waiting for Windows…';
+  var result;
+  try { result = await window.pywebview.api.serve_office(''); } catch (e) { result = null; }
+  yes.disabled = no.disabled = false;
+  setBusy(false);
+  if (!result) {
+    said.textContent = '@PRODUCT_NAME@ did not get an answer. Nothing more was done.';
+    officeShow('office-ask');
+    return;
+  }
+  said.textContent = result.message || '';
+  if (result.state === 'serving') {
+    officeLines('office-addresses', result.addresses);
+    officeLines('office-notes', result.notes);
+    document.getElementById('office-local').textContent = result.local_address || '';
+    officeShow('office-done');
+    document.getElementById('office-open').focus();
+    return;
+  }
+  // declined, refused or failed: said above, and the way in is as it was
+  await showOffice();
+  said.textContent = result.message || '';
+};
+document.getElementById('office-open').onclick = async function () {
+  var out = await window.pywebview.api.open_served_office();
+  if (out && out.success === false) document.getElementById('office-said').textContent = out.error || '';
+};
 // a logo as the launcher reads it: a data: image of a logo's own types
 var LOGO_URI = new RegExp('^data:image/(png|jpeg|gif|webp|svg[+]xml);base64,[A-Za-z0-9+/=]+$');
 async function removeFromList(file, name) {
@@ -2021,6 +2149,207 @@ def window_title_for(company: str = "") -> str:
     return f"{name} — {WINDOW_TITLE}" if name else WINDOW_TITLE
 
 
+# ---------------------------------------------------------------------------
+# Serve this office from this computer (#1961, stage 4)
+#
+# The window's process is the one that asks Windows: it is in the person's
+# own session, where the permission prompt can show. What is decided, what
+# is asked and what each ending means are in app/services/office_serving.py;
+# the calls into Windows are in app/services/windows_elevation.py. Here is
+# only what the launcher knows (which copy is running, which server answers
+# on the port) and the page a serving computer's window opens on.
+# ---------------------------------------------------------------------------
+
+
+def _office_probe(port: int) -> str:
+    """What answers on this computer's port: "served" (a copy that serves
+    the office says so in /health), "other" (some SlowBooks Pro server, the
+    window's own included) or "none"."""
+    try:
+        # this computer only, never through a proxy the environment names
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"http://127.0.0.1:{int(port)}/health", timeout=2) as resp:
+            body = json.loads(resp.read(4096).decode("utf-8") or "{}")
+    except (OSError, ValueError):
+        return "none"
+    if isinstance(body, dict) and body.get("served") is True:
+        return "served"
+    return "other"
+
+
+def _this_computer():
+    """The copy that is running, for office_serving's checks."""
+    from app.services import office_serving
+
+    local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    return office_serving.Computer(
+        platform=sys.platform,
+        installed=FROZEN and _is_installed_copy(),
+        exe=Path(os.path.realpath(sys.executable)),
+        data_dir=get_data_dir(),
+        default_data_dir=Path(local) / "SlowBooksPro" / "data",
+        process_id=os.getpid(),
+    )
+
+
+def _windows_seam():
+    from app.services.windows_elevation import Windows
+
+    return Windows()
+
+
+def _office_addresses() -> list[str]:
+    """What the office types in a browser: this computer's name, then its
+    address on the network."""
+    from app.services import office_serving
+
+    found = _lan_addresses()
+    name = found[0] if found and not found[0][:1].isdigit() else ""
+    ips = [a for a in found if a[:1].isdigit()]
+    return office_serving.addresses(name, ips)
+
+
+def _serves_the_office() -> bool:
+    """This computer is serving the office now (Windows only: nowhere else
+    does the app set that up)."""
+    if sys.platform != "win32":
+        return False
+    from app.services import office_serving
+
+    return _office_probe(office_serving.SERVE_PORT) == "served"
+
+
+# What the window opens on when this computer serves the office: the books
+# in use are the server's, not this account's own copies, so the company
+# list is not shown. Two things to do: open the served copy in the browser,
+# or stop serving.
+OFFICE_HOST_HTML = """<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>@PRODUCT_NAME@</title>
+<style>
+  body { font-family: "Segoe UI", system-ui, sans-serif; background: #f4f6f8;
+         margin: 0; display: flex; justify-content: center; color: #1a2b3c; }
+  .wrap { max-width: 520px; width: 100%; padding: 40px 24px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: #556; font-size: 14px; margin-bottom: 20px; }
+  .card { background: #fff; border: 1px solid #d8dee4; border-radius: 8px;
+          padding: 16px; margin-bottom: 14px; font-size: 14px; line-height: 1.5; }
+  .card h2 { font-size: 15px; margin: 0 0 6px; }
+  .card ul { margin: 6px 0 10px 18px; padding: 0; }
+  .card li { margin-bottom: 4px; }
+  code { font-size: 14px; user-select: all; }
+  button { padding: 9px 14px; border: 0; border-radius: 6px; font-size: 14px;
+           font-weight: 600; cursor: pointer; }
+  button.primary { background: #2f6fed; color: #fff; }
+  button.plain { background: #e8ecf1; color: #1a2b3c; border: 1px solid #c6ccd4; }
+  button.danger { background: #b3261e; color: #fff; }
+  button:disabled { opacity: .6; cursor: default; }
+  button:focus-visible { outline: 2px solid #a37a29; outline-offset: 2px; }
+  #said { margin-top: 10px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>@PRODUCT_NAME@</h1>
+  <div class="sub" id="lead">This computer serves the office.</div>
+
+  <section class="card" id="open-card" aria-labelledby="open-h">
+    <h2 id="open-h">Work in the books</h2>
+    <div>On this computer, SlowBooks Pro is in your browser at <code id="local"></code>.
+      The office opens it from other computers at:</div>
+    <ul id="addresses"></ul>
+    <button type="button" class="primary" id="open-btn">Open SlowBooks Pro in my browser</button>
+  </section>
+
+  <section class="card" id="stop-card" aria-labelledby="stop-h">
+    <h2 id="stop-h">Stop serving the office</h2>
+    <ul id="stop-what"></ul>
+    <div id="stop-ask">
+      <button type="button" class="plain" id="stop-btn">Stop serving the office&hellip;</button>
+    </div>
+    <div id="stop-sure" hidden>
+      <div><strong>Stop serving the office from this computer?</strong> Everyone else should be out of the books first.</div>
+      <div style="margin-top:10px;">
+        <button type="button" class="plain" id="stop-no">Cancel</button>
+        <button type="button" class="danger" id="stop-yes">Stop serving the office</button>
+      </div>
+    </div>
+    <div id="said" role="status" aria-live="polite"></div>
+    <div id="after" hidden style="margin-top:10px;">
+      <button type="button" class="primary" id="list-btn">Open the company list</button>
+    </div>
+  </section>
+</main>
+<script>
+function put(id, text) { document.getElementById(id).textContent = text; }
+function items(id, lines) {
+  const ul = document.getElementById(id);
+  ul.textContent = '';
+  (lines || []).forEach(function (line) {
+    const li = document.createElement('li');
+    li.textContent = line;
+    ul.appendChild(li);
+  });
+}
+async function fill() {
+  const st = await window.pywebview.api.office_serving_state();
+  put('local', st.local_address);
+  items('addresses', st.addresses);
+  items('stop-what', st.what_stopping_does);
+}
+document.getElementById('open-btn').onclick = async function () {
+  const out = await window.pywebview.api.open_served_office();
+  if (out && out.success === false) put('said', out.error || '');
+};
+document.getElementById('stop-btn').onclick = function () {
+  document.getElementById('stop-ask').hidden = true;
+  document.getElementById('stop-sure').hidden = false;
+  document.getElementById('stop-no').focus();
+};
+document.getElementById('stop-no').onclick = function () {
+  document.getElementById('stop-sure').hidden = true;
+  document.getElementById('stop-ask').hidden = false;
+  document.getElementById('stop-btn').focus();
+};
+document.getElementById('stop-yes').onclick = async function () {
+  const yes = document.getElementById('stop-yes'), no = document.getElementById('stop-no');
+  yes.disabled = true; no.disabled = true;
+  put('said', 'Waiting for Windows\\u2026');
+  let out;
+  try {
+    out = await window.pywebview.api.stop_serving_office();
+  } catch (e) {
+    out = { state: 'failed', message: 'SlowBooks Pro did not get an answer. Nothing more was done.', notes: [] };
+  }
+  yes.disabled = false; no.disabled = false;
+  put('said', [out.message].concat(out.notes || []).join(' '));
+  if (out.state === 'stopped') {
+    put('lead', out.message);
+    document.getElementById('open-card').hidden = true;
+    document.getElementById('stop-sure').hidden = true;
+    document.getElementById('stop-what').hidden = true;
+    put('said', [out.message].concat(out.notes || []).concat([out.copies_note || '']).join(' '));
+    document.getElementById('after').hidden = false;
+    document.getElementById('list-btn').focus();
+  } else {
+    document.getElementById('stop-sure').hidden = true;
+    document.getElementById('stop-ask').hidden = false;
+  }
+};
+document.getElementById('list-btn').onclick = function () {
+  window.pywebview.api.show_picker();
+};
+if (window.pywebview && window.pywebview.api) fill();
+else window.addEventListener('pywebviewready', fill);
+</script>
+</body>
+</html>
+""".replace("@PRODUCT_NAME@", _html_escape(PRODUCT_NAME))
+
+
 class PickerApi:
     """js_api bridge, available as window.pywebview.api on both the company
     picker AND the main app window (the same Window object is reused --
@@ -2065,6 +2394,10 @@ class PickerApi:
         self._closing_stopper = ""
         self._closing_thread: threading.Thread | None = None
         self._closing_text = ""
+        # Serve this office from this computer (#1961): one at a time, and
+        # a ticket from the server is taken once.
+        self._office_lock = threading.Lock()
+        self._office_tickets: set[str] = set()
 
     def _prepare_server(self, recovery_key: str = "") -> None:
         """What the next server child is told about the window (#719)."""
@@ -2877,6 +3210,258 @@ class PickerApi:
             "username": out.get("username") or "",
             "multi_user": bool(out.get("multi_user")),
         }
+
+    def _firm_reset_call(self, method: str, body: dict | None):
+        """GET or POST /api/auth/firm/reset-at-computer on this computer's
+        own server, with this run's window secret and never through a proxy.
+        Returns (answer, error sentence)."""
+        from app.services import desktop_window
+
+        headers = {desktop_window.SECRET_HEADER: self._window_secret}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{self._port}/api/auth/firm/reset-at-computer",
+            data=data,
+            method=method,
+            headers=headers,
+        )
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        try:
+            with opener.open(request, timeout=60) as resp:
+                return json.loads(resp.read().decode("utf-8") or "{}"), ""
+        except urllib.error.HTTPError as exc:
+            try:
+                detail = json.loads(exc.read().decode("utf-8")).get("detail")
+            except Exception:
+                detail = None
+            if not isinstance(detail, str):
+                detail = "The new password could not be set."
+            return None, detail
+        except (OSError, ValueError):
+            return None, (
+                "The company is not open. Open it from the company list, then try again."
+            )
+
+    def reset_firm_admins(self) -> dict:
+        """The firm administrators whose password the window may set
+        (#1961), asked for with this run's window secret. Returns
+        {"success": True, "admins": [...]} or {"success": False}."""
+        out, _error = self._firm_reset_call("GET", None)
+        if out is None:
+            return {"success": False}
+        admins = out.get("admins")
+        return {
+            "success": True,
+            "admins": [str(a) for a in admins] if isinstance(admins, list) else [],
+        }
+
+    def reset_firm_admin_password(
+        self, username: str = "", new_password: str = ""
+    ) -> dict:
+        """The firm sign-in's "Set a new firm administrator password"
+        (#1961): sent from here with this run's window secret, and the
+        recovery key when the company was opened with one, as the company
+        administrator's reset is. Returns {"success": True, "username"} or
+        {"success": False, "error"}; the page then signs in itself."""
+        out, error = self._firm_reset_call(
+            "POST",
+            {
+                "username": str(username or "") or None,
+                "new_password": str(new_password or ""),
+                "recovery_key": self._recovery_key or None,
+            },
+        )
+        if out is None:
+            return {"success": False, "error": error}
+        return {"success": True, "username": out.get("username") or ""}
+
+    # -- Serve this office from this computer (#1961) -----------------------
+
+    def office_serving_state(self) -> dict:
+        """What this computer can do about serving the office, in words the
+        page shows as they are. ``refusal`` is "" when Serve can be started
+        here; ``needs_sign_in`` is True when this computer has company files,
+        so Serve has to be asked for by an administrator signed in to one
+        (serve_office then wants the server's ticket)."""
+        from app.services import office_serving
+
+        computer = _this_computer()
+        served = _serves_the_office()
+        refusal = ""
+        warning = ""
+        try:
+            if sys.platform != "win32":
+                refusal = office_serving.location_refusal(
+                    computer, None, office_serving.INSTALL_SCRIPT
+                )
+            elif served:
+                refusal = office_serving.ALREADY_SERVED
+            else:
+                windows = _windows_seam()
+                refusal = office_serving.start_refusal(computer, windows, _office_probe)
+                if not refusal and windows.served_before():
+                    warning = office_serving.SERVED_BEFORE_WARNING
+        except Exception as exc:
+            print(f"Serve the office: this computer could not be checked: {exc!r}")
+            refusal = office_serving.COULD_NOT_ASK
+        since = office_serving.served_since(computer.data_dir)
+        return {
+            "platform": sys.platform,
+            "served": served,
+            "refusal": refusal or "",
+            # said before the permission prompt, when Serve can be started
+            "warning": warning,
+            "needs_sign_in": office_serving.has_books(computer.data_dir),
+            "sign_in_first": office_serving.SIGN_IN_FIRST,
+            "what_will_happen": list(office_serving.WHAT_WILL_HAPPEN),
+            "what_stopping_does": list(office_serving.WHAT_STOPPING_DOES),
+            "addresses": _office_addresses(),
+            "local_address": office_serving.LOCAL_ADDRESS,
+            "guide": office_serving.GUIDE_URL,
+            "served_since": since,
+        }
+
+    def _take_office_ticket(self, ticket: str) -> bool:
+        """The server's word that an administrator signed in to the open
+        company asked for this: made with this run's window secret, two
+        minutes long, taken once."""
+        from app.services import office_serving
+
+        ticket = str(ticket or "")
+        if not office_serving.ticket_is_good(
+            ticket, office_serving.ACTION_SERVE, self._window_secret
+        ):
+            return False
+        with self._own_lock:
+            if ticket in self._office_tickets:
+                return False
+            self._office_tickets.add(ticket)
+        return True
+
+    def serve_office(self, ticket: str = "") -> dict:
+        """Serve this office from this computer: Windows asks for
+        permission, the shipped set-up script runs, and the answer says how
+        it ended ({"state": "serving" | "declined" | "refused" | "failed",
+        "message", "notes", "addresses", "local_address", "log", "guide",
+        "window_closed_company"}).
+
+        With company files on this computer the call needs the ticket that
+        POST /api/server-edition/office/serve gives an administrator signed
+        in at this window. With none (a first run, before any company
+        exists) there is nobody to sign in and nothing to copy, and the
+        call is allowed as it is: Windows' own prompt is the permission."""
+        from app.services import office_serving
+
+        computer = _this_computer()
+        if computer.platform != "win32":
+            return office_serving.refused(
+                office_serving.location_refusal(
+                    computer, None, office_serving.INSTALL_SCRIPT
+                )
+            )
+        if office_serving.has_books(computer.data_dir):
+            if not self._take_office_ticket(ticket):
+                return office_serving.refused(office_serving.SIGN_IN_FIRST)
+        if not self._office_lock.acquire(blocking=False):
+            return office_serving.refused(
+                "The set-up is already under way in this window."
+            )
+        try:
+            print("Serve the office: asking Windows for permission.")
+            try:
+                result = office_serving.start(
+                    computer, _windows_seam(), _office_probe, _office_addresses()
+                )
+            except Exception as exc:
+                print(f"Serve the office: could not be started: {exc!r}")
+                result = office_serving.refused(office_serving.COULD_NOT_ASK)
+            print(
+                f"Serve the office: {result['state']}"
+                f" (the set-up's exit code: {result.get('exit_code', 'none')};"
+                f" Windows' error: {result.get('windows_error', 'none')})."
+            )
+            # The script stops this window's own server before it copies the
+            # books. Say what is true of it now, whatever the ending was.
+            with self._own_lock:
+                proc = self._server
+            gone = proc is not None and proc.poll() is not None
+            if result["state"] == "serving":
+                office_serving.write_marker(computer.data_dir)
+                if proc is not None and not gone:
+                    stop_server(proc)  # it must not be worked in any more
+                    gone = True
+            if gone:
+                with self._own_lock:
+                    if self._server is proc:
+                        self._server = None
+                self._recovery_key = ""
+            result["window_closed_company"] = bool(gone or result["state"] == "serving")
+            return result
+        finally:
+            self._office_lock.release()
+
+    def stop_serving_office(self) -> dict:
+        """Stop serving the office from this computer, through the shipped
+        uninstall script. The served books are not this account's to read,
+        so nobody is signed in here: Windows' prompt, which only one of this
+        computer's administrators can answer, is the permission."""
+        from app.services import office_serving
+
+        computer = _this_computer()
+        if computer.platform != "win32":
+            return office_serving.refused(office_serving.NOT_SERVING)
+        if not self._office_lock.acquire(blocking=False):
+            return office_serving.refused("This is already under way in this window.")
+        try:
+            print("Stop serving the office: asking Windows for permission.")
+            try:
+                result = office_serving.stop(computer, _windows_seam(), _office_probe)
+            except Exception as exc:
+                print(f"Stop serving the office: could not be started: {exc!r}")
+                result = office_serving.refused(office_serving.COULD_NOT_ASK)
+            print(f"Stop serving the office: {result['state']}.")
+            since = office_serving.served_since(computer.data_dir)
+            result["copies_note"] = (
+                "The company list on this computer shows your own copies"
+                + (
+                    f", as they were on {since}."
+                    if since
+                    else ", as they were when serving started."
+                )
+            )
+            self._auto_open = False  # the list, not the last company's sign-in
+            return result
+        finally:
+            self._office_lock.release()
+
+    def open_served_office(self) -> dict:
+        """Open the served copy in this computer's browser, then close the
+        window when it was left with no books behind it (Serve just ran).
+        The address is this computer's own, fixed."""
+        import webbrowser
+
+        from app.services import office_serving
+
+        if not _serves_the_office():
+            return {"success": False, "error": office_serving.NOT_SERVING}
+        webbrowser.open(office_serving.LOCAL_ADDRESS)
+        window = self._window
+        with self._own_lock:
+            company_open = self._server is not None
+        if window is not None and not company_open:
+
+            def _close():
+                time.sleep(0.5)
+                try:
+                    window.destroy()
+                except Exception:
+                    pass  # the person closes it
+
+            threading.Thread(target=_close, daemon=True).start()
+        return {"success": True}
 
 
 # The lowest Microsoft Edge WebView2 runtime the app's window works on. Two
@@ -3891,9 +4476,18 @@ def run_window(port: int, log_fh=None) -> int:
         placement = _logical_screens(_windows_work_areas(screens), scale)
     geometry = restore_window_geometry(load_window_geometry(geometry_path), placement)
     api = PickerApi(port, log_fh)
+    # A computer that serves the office (#1961): the books in use are the
+    # server's, so the window opens on that, not on this account's copies.
+    first_page = PICKER_HTML
+    try:
+        if _serves_the_office():
+            first_page = OFFICE_HOST_HTML
+            print("This computer serves the office: the window says so.")
+    except Exception as exc:
+        print(f"Could not ask whether this computer serves the office: {exc!r}")
     api._window = webview.create_window(
         WINDOW_TITLE,
-        html=PICKER_HTML,
+        html=first_page,
         js_api=api,
         width=geometry["width"],
         height=geometry["height"],
@@ -5192,6 +5786,15 @@ def main() -> int:
     args = parser.parse_args()
     if args.data_dir:
         os.environ["SLOWBOOKS_DATA_DIR"] = str(Path(args.data_dir).resolve())
+    # The startup task the Server Edition install registers is the one run
+    # that serves the network from a data folder it is given (#1961): its
+    # server says so in /health, and the desktop app on the same computer
+    # then shows "this computer serves the office". A quick trial
+    # (--serve-lan alone, this account's own books) does not, and the name
+    # is never taken from the shell.
+    os.environ.pop("SLOWBOOKS_OFFICE_HOST", None)
+    if args.serve_lan and args.data_dir:
+        os.environ["SLOWBOOKS_OFFICE_HOST"] = "1"
 
     # A frozen console=False exe has no console at all — always behave as
     # --hidden there so output lands in launcher.log instead of vanishing.

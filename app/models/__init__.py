@@ -132,6 +132,9 @@ from app.models.payroll_opening import (  # noqa: F401 — registers the tables
     PayrollOpeningStateBalance,
 )
 
+# W-2 box 12 amounts entered by hand: code TT, qualified overtime (#1924)
+from app.models.w2_box12 import W2Box12Amount  # noqa: F401 — registers the table
+
 # Tier 3: HR onboarding
 from app.models.hr import OnboardingTask
 
