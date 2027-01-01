@@ -205,12 +205,23 @@ def test_on_or_off_must_be_a_plain_yes_or_no(tmp_path):
         auto_update.save_settings(tmp_path / "a.json", "true", 2, "pat", T0)
 
 
-@pytest.mark.skipif(os.name != "posix", reason="a link needs POSIX here")
+def _link(link, target, folder=False):
+    """A symbolic link, on Windows too: the build machines may make one.
+    A Windows account that may not (no Developer Mode, not elevated) has
+    nothing to test here, and says so."""
+    try:
+        link.symlink_to(target, target_is_directory=folder)
+    except OSError as refused:
+        if os.name != "nt":
+            raise
+        pytest.skip(f"this Windows account cannot make a link: {refused}")
+
+
 def test_a_settings_file_that_is_a_link_is_not_read(tmp_path):
     real = tmp_path / "elsewhere.json"
     real.write_text('{"enabled": true, "hour": 2}', encoding="utf-8")
     link = tmp_path / "auto-update.json"
-    link.symlink_to(real)
+    _link(link, real)
     assert auto_update.load_settings(link)["enabled"] is False
 
 
@@ -561,7 +572,6 @@ def test_a_verified_installer_is_kept_under_its_fixed_name(tmp_path):
     }
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIX permission bits")
 def test_the_staging_folder_and_file_are_this_accounts_only(tmp_path):
     stage = tmp_path / "updates"
     stage.mkdir(mode=0o777)
@@ -575,8 +585,11 @@ def test_the_staging_folder_and_file_are_this_accounts_only(tmp_path):
         fetch_file=steps.fetch_file,
         check=steps.check,
     )
-    assert (os.stat(stage).st_mode & 0o777) == 0o700
-    assert (os.stat(kept).st_mode & 0o777) == 0o600
+    assert Path(kept).is_file() and Path(kept).parent == stage
+    if os.name == "posix":
+        # Windows keeps access in the folder's list, not in mode bits
+        assert (os.stat(stage).st_mode & 0o777) == 0o700
+        assert (os.stat(kept).st_mode & 0o777) == 0o600
 
 
 @pytest.mark.parametrize(
@@ -623,12 +636,11 @@ def test_staging_replaces_what_was_staged_before(tmp_path):
     assert [p.name for p in stage.iterdir()] == ["SlowBooksPro-Setup-x64.exe"]
 
 
-@pytest.mark.skipif(os.name != "posix", reason="a link needs POSIX here")
 def test_a_staging_folder_that_is_a_link_is_refused(tmp_path):
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     stage = tmp_path / "updates"
-    stage.symlink_to(elsewhere, target_is_directory=True)
+    _link(stage, elsewhere, folder=True)
     steps = _Steps()
     with pytest.raises(app_update.UpdateRefused):
         auto_update.stage_installer(
@@ -712,14 +724,13 @@ def test_a_staged_file_of_another_size_is_refused_before_it_is_read(tmp_path):
     assert steps.checked == []
 
 
-@pytest.mark.skipif(os.name != "posix", reason="a link needs POSIX here")
 def test_a_staged_file_that_became_a_link_is_refused(tmp_path):
     stage, state = _staged(tmp_path)
     real = tmp_path / "real.exe"
     real.write_bytes(BYTES)
     staged = stage / "SlowBooksPro-Setup-x64.exe"
     staged.unlink()
-    staged.symlink_to(real)
+    _link(staged, real)
     steps = _Steps()
     with pytest.raises(app_update.UpdateRefused) as refused:
         auto_update.reverify_staged(
