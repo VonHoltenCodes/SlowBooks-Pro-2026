@@ -178,9 +178,8 @@ sample transactions to play with. Disconnect afterward to clear it.
   the address the connection already uses; your SimpleFIN credentials are
   never sent anywhere else. Wait a few minutes and sync again.
 - **"SimpleFIN answered "payment required" (HTTP 402)."** That is SimpleFIN's
-  answer, passed on. It does not always mean money is owed: SimpleFIN has
-  sent it by mistake during an outage of its own. Check your SimpleFIN
-  account, or ask SimpleFIN, then sync again.
+  answer, passed on. It does not always mean money is owed. Check your
+  SimpleFIN account, or ask SimpleFIN, then sync again.
 - **Other failures say what went wrong.** An answer SlowBooks Pro did not expect
   names its HTTP number; a bridge whose name cannot be looked up (DNS) and a
   security certificate that cannot be verified each have their own sentence.
