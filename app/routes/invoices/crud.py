@@ -4,13 +4,13 @@ from decimal import Decimal
 from types import SimpleNamespace
 from typing import Optional
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request, Response
 from app.services.record_version import SaveGuard
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy.exc import IntegrityError
 
-from app.services import whole_quantities
+from app.services import request_keys, whole_quantities
 from app.services.settings_service import default_sales_tax_rate
 from app.database import get_db
 from app.routes._helpers import (
@@ -77,7 +77,7 @@ from app.services.jobs_service import (
 )
 from app.services.job_costing import refuse_unknown_line_costs
 from app.services.terminology import document_reference, said, terms_from_db
-from app.services.audit import audited_bulk_delete
+from app.services.audit import _actor, audited_bulk_delete
 from app.services.stored_figures import settled
 
 
@@ -212,11 +212,41 @@ def _check_fair_value(fair_value_amount, total) -> None:
 
 
 @router.post("", response_model=InvoiceResponse, status_code=201)
-def create_invoice(data: InvoiceCreate, db: Session = Depends(get_db)):
-    return post_invoice(data, db)
+def create_invoice(
+    data: InvoiceCreate,
+    db: Session = Depends(get_db),
+    request: Request = None,
+    response: Response = None,
+):
+    """Make an invoice. An `Idempotency-Key` header makes the request safe to
+    send again, as it does a payment: the same key with the same body answers
+    with the first invoice (`X-Replayed: true`) and makes nothing more, and
+    the same key with another body is refused."""
+    # A program that works offline sends what it queued again after a dropped
+    # connection (#1985): the key names the intended invoice, reserved before
+    # anything is written and answered from then on. A caller inside the
+    # program (a sales receipt, a billed ticket) passes no request.
+    replay = request_keys.reserve(
+        db,
+        request,
+        "POST /api/invoices",
+        data.model_dump(),
+        _actor(db),
+        what="invoice",
+    )
+    if replay is not None and not isinstance(replay, request_keys.Reservation):
+        return replay
+    return post_invoice(data, db, keyed=replay, response=response)
 
 
-def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None):
+def post_invoice(
+    data: InvoiceCreate,
+    db: Session,
+    *,
+    number: str | None = None,
+    keyed=None,
+    response: Response | None = None,
+):
     """The one path an invoice is made by: the New Invoice form, the API,
     sales receipts, billed tickets and the CSV invoice import (#882), which
     gives `number`, the number the invoice already had in the program it
@@ -414,7 +444,9 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
     db.flush()
     pending_attachments.bind(db, pending, "invoice", invoice.id)
 
-    db.commit()
+    # the answer is built before the commit, so a request key keeps it in
+    # the same transaction as the invoice (#1985)
+    db.flush()
     db.refresh(invoice)
     resp = InvoiceResponse.model_validate(invoice)
     DocumentTerms(db, "invoice").fill(resp, invoice)
@@ -424,6 +456,8 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
     note_certificate(
         db, resp, customer, invoice.date, invoice.job_id, bool(invoice.tax_exempt)
     )
+    request_keys.finish(db, keyed, 201, resp.model_dump(mode="json"), response)
+    db.commit()
     return resp
 
 

@@ -165,8 +165,48 @@ def credit_memo_print_preview(cm_id: int, db: Session = Depends(get_db)):
     return HTMLResponse(content=html_str)
 
 
+def _keyed_body(data) -> dict:
+    """The body an Idempotency-Key is compared by: its values, so a quantity
+    of 1 and of 1.0 are the same request (quantities, rates and applied
+    amounts are floats here, whose defaults are written 1 and whose sent
+    values 1.0; as Decimals they read alike). Every number is read so, a
+    whole one included, since a default is a whole number as written."""
+
+    def values(value):
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return Decimal(str(value))
+        if isinstance(value, dict):
+            return {k: values(v) for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [values(v) for v in value]
+        return value
+
+    return values(data.model_dump())
+
+
 @router.post("", response_model=CreditMemoResponse, status_code=201)
-def create_credit_memo(data: CreditMemoCreate, db: Session = Depends(get_db)):
+def create_credit_memo(
+    data: CreditMemoCreate,
+    db: Session = Depends(get_db),
+    request: Request = None,
+    response: Response = None,
+):
+    """Make a credit memo. An `Idempotency-Key` header makes the request safe
+    to send again, as it does a payment: the same key with the same body
+    answers with the first credit memo (`X-Replayed: true`) and makes nothing
+    more, and the same key with another body is refused."""
+    # A program that works offline sends what it queued again after a dropped
+    # connection (#1985). A caller inside the program passes no request.
+    replay = request_keys.reserve(
+        db,
+        request,
+        "POST /api/credit-memos",
+        _keyed_body(data),
+        _actor(db),
+        what="credit memo",
+    )
+    if replay is not None and not isinstance(replay, request_keys.Reservation):
+        return replay
     check_closing_date(db, data.date)
 
     customer = db.query(Customer).filter(Customer.id == data.customer_id).first()
@@ -353,19 +393,41 @@ def create_credit_memo(data: CreditMemoCreate, db: Session = Depends(get_db)):
 
     post_return_for_credit_memo(db, cm, txn_date=data.date)
 
-    db.commit()
+    # the answer is built before the commit, so a request key keeps it in
+    # the same transaction as the credit memo (#1985)
+    db.flush()
     db.refresh(cm)
     resp = CreditMemoResponse.model_validate(cm)
     resp.customer_name = customer.name
     note_certificate(db, resp, customer, cm.date, cm.job_id, exempt)
+    request_keys.finish(db, replay, 201, resp.model_dump(mode="json"), response)
+    db.commit()
     return resp
 
 
 @router.post("/{cm_id}/apply")
 def apply_credit(
-    cm_id: int, data: CreditApplicationCreate, db: Session = Depends(get_db)
+    cm_id: int,
+    data: CreditApplicationCreate,
+    db: Session = Depends(get_db),
+    request: Request = None,
+    response: Response = None,
 ):
-    """Apply credit memo to an invoice."""
+    """Apply credit memo to an invoice. An `Idempotency-Key` header makes the
+    request safe to send again: the same key with the same body answers as
+    the first time (`X-Replayed: true`) and applies nothing more, and the
+    same key with another body is refused."""
+    # sent again after a dropped connection, the credit is applied once (#1985)
+    replay = request_keys.reserve(
+        db,
+        request,
+        f"POST /api/credit-memos/{cm_id}/apply",
+        _keyed_body(data),
+        _actor(db),
+        what="credit application",
+    )
+    if replay is not None and not isinstance(replay, request_keys.Reservation):
+        return replay
     # Lock both rows for the read-check-write. Two concurrent applies of the
     # same credit memo would otherwise both read the same balance_remaining
     # and both pass the check, double-spending the credit, and so would an
@@ -465,8 +527,10 @@ def apply_credit(
             status_code=400, detail=said("Amount exceeds {} balance", doc.lower())
         )
 
+    resp = {"message": f"Applied {data.amount} to invoice {invoice.invoice_number}"}
+    request_keys.finish(db, replay, 200, resp, response)
     db.commit()
-    return {"message": f"Applied {data.amount} to invoice {invoice.invoice_number}"}
+    return resp
 
 
 def _claim(db: Session, cm_id: int) -> None:
