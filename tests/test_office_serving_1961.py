@@ -96,8 +96,17 @@ PS = SYS32 + r"\WindowsPowerShell\v1.0\powershell.exe"
 class FakeWindows:
     """Stands in for windows_elevation.Windows."""
 
-    def __init__(self, outcome=("exited", 0), account="administrator", missing=()):
+    def __init__(
+        self,
+        outcome=("exited", 0),
+        account="administrator",
+        missing=(),
+        ran_script=True,
+    ):
         self.outcome = outcome
+        # the script makes the server's folder as it starts; ran_script=False
+        # is PowerShell ending without having run it
+        self.ran_script = ran_script
         self.account = account
         self.missing = set(missing)
         self.ran = []
@@ -124,6 +133,8 @@ class FakeWindows:
 
     def run_elevated(self, program, parameters, wait_seconds):
         self.ran.append((str(program), parameters, wait_seconds))
+        if self.ran_script and self.outcome[0] == "exited":
+            self.before = True
         return self.outcome
 
 
@@ -1353,3 +1364,55 @@ def test_try_again_and_the_copies_button(tmp_path, monkeypatch):
     assert api._auto_open is False
     # pressing it does not unmark the computer: the next start asks again
     assert serving.marked_as_serving(tmp_path) is True
+
+
+# ---------------------------------------------------------------------------
+# PowerShell ended without the set-up's script having run
+# ---------------------------------------------------------------------------
+
+
+def test_a_set_up_that_never_started_does_not_point_at_a_log_that_is_not_there(
+    tmp_path,
+):
+    # the folder the script makes first is not there afterwards, and the
+    # ending is none of the script's own: PowerShell did not run it
+    windows = FakeWindows(outcome=("exited", 1), ran_script=False)
+    out = serving.start(_computer(tmp_path), windows, _own_server, [])
+    assert out["state"] == "failed"
+    assert out["message"] == serving.NOT_STARTED
+    assert out["log"] == "" and serving.INSTALL_LOG not in out["message"]
+    assert "could not start" in out["message"]
+    assert "policy on this computer may be stopping PowerShell scripts" in (
+        out["message"]
+    )
+    assert out["window_closed_company"] is False
+    assert out["exit_code"] == 1
+
+
+def test_a_failure_of_the_scripts_own_still_names_the_log(tmp_path):
+    # the script ran: its folder is there afterwards
+    windows = FakeWindows(outcome=("exited", 1))
+    out = serving.start(_computer(tmp_path), windows, _own_server, [])
+    assert "policy" not in out["message"]
+    assert out["state"] == "failed" and out["log"] == serving.INSTALL_LOG
+    assert serving.INSTALL_LOG in out["message"]
+    assert "Nothing is deleted" in out["message"]
+
+
+def test_where_the_folder_was_there_before_the_message_covers_both(tmp_path):
+    # a computer that served before: whether the script ran cannot be told
+    # from the folder, so the message sends nobody to a log without saying
+    # it may not be this try's
+    windows = FakeWindows(outcome=("exited", 1), ran_script=False)
+    windows.before = True
+    out = serving.start(_computer(tmp_path), windows, _own_server, [])
+    assert out["state"] == "failed"
+    assert serving.INSTALL_LOG in out["message"]
+    assert "policy on this computer may be stopping PowerShell scripts" in (
+        out["message"]
+    )
+    # a failure the script names is its own sentence, as before
+    for code in (12, 13):
+        again = FakeWindows(outcome=("exited", code))
+        out = serving.start(_computer(tmp_path), again, _own_server, [])
+        assert "policy" not in out["message"], code

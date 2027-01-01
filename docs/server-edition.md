@@ -118,7 +118,10 @@ still open. If the script stops at a step, the dialog says which, the
 company that was open has been closed (open it again from the company
 list), and what the script wrote is in
 `C:\ProgramData\SlowBooksPro\serveredition-install.log`, which an
-administrator can read. The audit log has a line for the request
+administrator can read. If the set-up could not start at all, the dialog
+says so and names no log, because there is none: a policy on the computer
+(a Group Policy that stops PowerShell scripts, for example) may be the
+reason, and whoever looks after the computer can say. The audit log has a line for the request
 (`office_serving`, SERVE), written before the books are copied, so the
 served copy carries it.
 

@@ -24,6 +24,7 @@ const FirmStaff = {
     ],
 
     _firm: null,
+    _adding: false,
 
     show(status) {
         const firm = status && status.firm && typeof status.firm === 'object' ? status.firm : null;
@@ -57,7 +58,7 @@ const FirmStaff = {
                     </div>
                     <label style="display:flex; gap:8px; align-items:center; margin:0 0 10px; font-size:12px;">
                         <input type="checkbox" id="firm-new-every" checked> Add to every existing company, with that role</label>
-                    <button type="button" class="btn btn-primary" onclick="FirmStaff.add()">Add Person</button>
+                    <button type="button" class="btn btn-primary" id="firm-add-person" onclick="FirmStaff.add()">Add Person</button>
                     <button type="button" class="btn btn-secondary" onclick="FirmStaff.showLog()">Firm activity…</button>`;
     },
 
@@ -101,6 +102,12 @@ const FirmStaff = {
         const username = $('#firm-new-username').value.trim();
         const role = $('#firm-new-role').value;
         const every = $('#firm-new-every').checked;
+        // one request however often the button is pressed: it is off while
+        // the request is out
+        const btn = $('#firm-add-person');
+        if (FirmStaff._adding) return;
+        FirmStaff._adding = true;
+        if (btn) btn.disabled = true;
         let made;
         try {
             made = await API.post('/auth/firm/staff', {
@@ -109,7 +116,10 @@ const FirmStaff = {
                 role,
                 every_company: every,
             });
-        } catch (err) { toast(err.message, 'error'); return; }
+        } catch (err) { toast(err.message, 'error'); return; } finally {
+            FirmStaff._adding = false;
+            if (btn) btn.disabled = false;
+        }
         $('#firm-new-username').value = '';
         $('#firm-new-display').value = '';
         const note = made.run_refused

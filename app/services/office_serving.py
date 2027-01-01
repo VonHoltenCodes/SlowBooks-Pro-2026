@@ -453,6 +453,47 @@ def refused(message: str) -> dict:
     return _answer("refused", message)
 
 
+# PowerShell ended with none of the script's own endings, and the folder the
+# script makes as it starts is not there: the script never ran (a Group
+# Policy that stops PowerShell scripts does this), so there is no log.
+NOT_STARTED = (
+    "The set-up could not start, so nothing was changed. A policy on this "
+    "computer may be stopping PowerShell scripts: whoever looks after this "
+    "computer can say."
+)
+# The same ending on a computer that had served before: the folder was
+# there already, so whether the script ran cannot be told from here.
+_FAILED_OR_NOT_STARTED = (
+    "The set-up stopped before it finished. If it started, what it did and "
+    f"where it stopped is in {INSTALL_LOG}, which an administrator can "
+    "read. If that file is not there, or is from an earlier day, the set-up "
+    "could not start: a policy on this computer may be stopping PowerShell "
+    "scripts. Nothing is deleted by the set-up: your own copies of the "
+    "books are where they were."
+)
+_ENDINGS_OF_THE_SCRIPT = frozenset(
+    {0, KEPT_SERVER_BOOKS, PUBLIC_NETWORK, 6, 10, 11, 12, 13}
+)
+
+
+def not_started_result(exit_code: int, folder_before: bool, folder_after: bool):
+    """The answer when PowerShell's ending is none the script names and the
+    script may never have run; None when the ending is the script's own, or
+    its folder appeared (it ran, and its log has what happened)."""
+    if exit_code in _ENDINGS_OF_THE_SCRIPT:
+        return None
+    if not folder_after:
+        return _answer("failed", NOT_STARTED, log="", window_closed_company=False)
+    if folder_before:
+        return _answer(
+            "failed",
+            _FAILED_OR_NOT_STARTED,
+            log=INSTALL_LOG,
+            window_closed_company=True,
+        )
+    return None
+
+
 def install_result(exit_code: int, had_books: bool, office: list[str]) -> dict:
     """What the install script's exit code means, in words."""
     if exit_code in (0, KEPT_SERVER_BOOKS, PUBLIC_NETWORK, 6):
@@ -496,6 +537,7 @@ def start(computer: Computer, windows, probe, office: list[str]) -> dict:
     parameters = powershell_parameters(
         script_path(computer.exe, INSTALL_SCRIPT), computer.process_id
     )
+    folder_before = bool(windows.served_before())
     outcome, exit_code = windows.run_elevated(program, parameters, START_WAIT_SECONDS)
     if outcome == "declined":
         return _answer("declined", DECLINED)
@@ -505,7 +547,9 @@ def start(computer: Computer, windows, probe, office: list[str]) -> dict:
         )
     if outcome != "exited":
         return _answer("failed", COULD_NOT_ASK, windows_error=int(exit_code))
-    result = install_result(int(exit_code), had_books, office)
+    result = not_started_result(
+        int(exit_code), folder_before, bool(windows.served_before())
+    ) or install_result(int(exit_code), had_books, office)
     result["exit_code"] = int(exit_code)  # for the launcher's log
     return result
 
