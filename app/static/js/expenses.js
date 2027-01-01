@@ -15,7 +15,7 @@ const ExpensesPage = {
     async render() {
         const [expenses, intake] = await Promise.all([
             API.get('/expenses'),
-            API.get('/ocr/intake').catch(() => ({ count: 0, items: [], ttl_hours: 24 })),
+            API.get('/ocr/intake').catch(() => ({ count: 0, items: [], ttl_hours: 72 })),
         ]);
         const showReview = ScanHelper._panelOpen || (intake && intake.count > 0) || ScanHelper._localRows.length > 0;
         let html = `

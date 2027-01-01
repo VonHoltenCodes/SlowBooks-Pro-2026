@@ -34,9 +34,10 @@ logger = logging.getLogger(__name__)
 # `tesseract --list-langs` reports; never user input, so no injection surface.
 ALLOWED_LANGS = {"eng", "spa", "fra", "deu", "por", "ita", "nld"}
 
-# Intake bucket policy (spec §5.3): scans expire after 24h; hard caps protect
-# against a forgotten client filling the company's database.
-INTAKE_TTL_HOURS = 24
+# Intake bucket policy (spec §5.3): scans expire after 72h, so a receipt
+# scanned on a Friday evening is still there on Monday morning; hard caps
+# protect against a forgotten client filling the company's database.
+INTAKE_TTL_HOURS = 72
 INTAKE_MAX_FILES = 500
 INTAKE_MAX_BYTES = 1024**3  # 1 GB
 
@@ -823,7 +824,7 @@ def extract_receipt(text: str) -> dict:
 # Intake bucket — pending scans awaiting attachment to a saved document.
 # Each is a row of the company's own stored files (kind receipt_scan),
 # addressed by a random 32-hex id until it is attached. They expire after
-# 24h and are evicted oldest-first past 500 scans / 1 GB. They used to be
+# 72h and are evicted oldest-first past 500 scans / 1 GB. They used to be
 # files in an intake folder every company on a desktop install shared: every
 # company's dashboard listed every company's pending receipts, and a backup
 # carried none of them.
@@ -966,7 +967,7 @@ class IntakeFull(Exception):
 
 
 def sweep_intake(db, *, incoming=None) -> int:
-    """Expire >24h-old intakes, then enforce the count / byte caps. Returns
+    """Expire >72h-old intakes, then enforce the count / byte caps. Returns
     how many were removed. Opportunistic: called on each save. The caller
     commits (save_intake does)."""
     now = datetime.now(timezone.utc)

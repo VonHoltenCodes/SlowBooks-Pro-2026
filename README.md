@@ -220,7 +220,7 @@ Full catalog in **[docs/features.md](docs/features.md)**. Highlights:
   (Tesseract on Linux). Drop or choose receipts in **Receipts to Review** on
   the dashboard or from **Scan Receipts** on Expenses and Bills, and open
   ready scans from the list or the corner message.
-  The upload waits in the company file for up to 24 hours. If reading fails,
+  The upload waits in the company file for up to 72 hours. If reading fails,
   try again or enter it by hand. See [receipt scanning](docs/design/receipt-intake.md)
   to change how many receipts the server reads at once.
 - **Online payments** — [Stripe](docs/setup-stripe.md),
