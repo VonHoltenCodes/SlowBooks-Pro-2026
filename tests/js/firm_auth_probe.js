@@ -3,7 +3,8 @@
 // answer, and what a submit of that screen sends.
 //
 //   node tests/js/firm_auth_probe.js '{"statuses": [...], "search": "",
-//        "values": {"#auth-username": "lee"}, "answers": [{...}], "submit": true}'
+//        "values": {"#auth-username": "lee"}, "checked": ["#auth-clients-many"],
+//        "offer": {"offered": true}, "answers": [{...}], "submit": true}'
 //
 // `statuses` are answered in turn (the last one repeats); `answers` are the
 // POSTs' answers in turn ({"status": 401, "detail": "..."} is a refusal).
@@ -11,6 +12,8 @@ const fs = require('fs'), vm = require('vm');
 
 const scenario = JSON.parse(process.argv[2]);
 const values = scenario.values || {};
+// the boxes and radio buttons that are ticked
+const checked = scenario.checked || [];
 
 function esc(s) {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -37,6 +40,7 @@ function fakeEl(tag) {
       if (!stubs[sel]) {
         stubs[sel] = fakeEl('stub');
         if (sel in values) stubs[sel].value = values[sel];
+        if (checked.includes(sel)) stubs[sel].checked = true;
       }
       return stubs[sel];
     },
@@ -73,6 +77,11 @@ const ctx = {
     history: { state: null, replaceState() {} },
   },
   fetch: async (url, opts) => {
+    if (String(url).endsWith('/firm/offer')) {
+      // what GET /api/auth/firm/offer says; null is a server without it
+      if (!scenario.offer) return { ok: false, status: 404, json: async () => ({ detail: 'Not Found' }) };
+      return { ok: true, json: async () => scenario.offer };
+    }
     if (!opts || !opts.method) {
       const status = statuses.length > 1 ? statuses.shift() : statuses[0];
       return { ok: true, json: async () => status };

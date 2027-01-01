@@ -1,6 +1,11 @@
 # ============================================================================
 # SlowBooks Pro — the firm profile's sign-in (#1961)
 #
+#   GET  /api/auth/firm/offer          → whether first-run setup may offer
+#                                        a firm profile (a fresh install)
+#   POST /api/auth/firm/setup          → make the firm profile and its first
+#                                        person, the firm's administrator
+#   POST /api/auth/firm/company-setup  → set up the firm's first company
 #   POST /api/auth/firm/login          → who you are: one password, checked
 #                                        once, in the firm directory
 #   POST /api/auth/firm/password       → a firm person's own new password
@@ -358,6 +363,174 @@ def company_login(request: Request, payload: CompanyLogin):
 
 
 # ---------------------------------------------------------------------------
+# First run: the firm profile, then its first company
+# ---------------------------------------------------------------------------
+
+NOT_OFFERED = (
+    "A firm profile is made on a new install, before any company is set up. "
+    "This install already has a company."
+)
+FIRST_COMPANY_REFUSAL = "This company is already set up."
+
+
+def _started_company_unclaimed() -> bool:
+    try:
+        with use_company(None):
+            db = db_module.SessionLocal()
+            try:
+                return firm_users.unclaimed(db)
+            finally:
+                db.close()
+    except Exception:
+        return False
+
+
+def _started_company_name() -> str:
+    """The name the company this install started with was given when its
+    file was made (the desktop asks for one); "My Company" is nobody's."""
+    from app.services.company_service import current_manifest_name
+
+    try:
+        with use_company(None):
+            name = current_manifest_name() or ""
+    except Exception:
+        return ""
+    return "" if name == "My Company" else name
+
+
+def offered() -> bool:
+    """Whether first-run setup may offer a firm profile: an install that can
+    hold one (the desktop app, the Windows Server Edition), has none, and
+    has no company but the one it started with, which nobody has set up
+    and nothing is in. Stage 1 is for new installs."""
+    from app.services.company_service import manifest_list_companies
+
+    if not firm_store.supported() or firm_store.exists():
+        return False
+    try:
+        if len(manifest_list_companies()) > 1:
+            return False
+    except Exception:
+        return False
+    return _started_company_unclaimed()
+
+
+@router.get("/offer")
+def firm_offer(request: Request):
+    """Whether the first-run screen may offer a firm profile (true only on
+    a new install that can hold one), and whether this kind of install can
+    hold one at all. Says nothing else of the install."""
+    _no_token(request)
+    return {"offered": offered(), "supported": firm_store.supported()}
+
+
+class FirmSetup(StrictModel):
+    firm_name: str = Field(..., min_length=1, max_length=200)
+    username: str = Field(..., min_length=1, max_length=100)
+    display_name: Optional[str] = Field(None, max_length=200)
+    password: str = Field(..., min_length=1, max_length=512)
+
+
+@router.post("/setup")
+@limiter.limit("5/minute")
+def firm_setup(request: Request, payload: FirmSetup):
+    """First-run setup for a firm: make the firm profile (its name) and its
+    first person, who is the firm's administrator, and sign them in. Only
+    on a new install (GET /api/auth/firm/offer): 409 once the install has a
+    firm profile or a company. The first company is set up next
+    (POST /api/auth/firm/company-setup)."""
+    _no_token(request)
+    if not firm_store.supported():
+        raise HTTPException(status_code=409, detail=firm_store.NOT_SUPPORTED_MESSAGE)
+    if not offered():
+        raise HTTPException(status_code=409, detail=NOT_OFFERED)
+    try:
+        firm_store.create(
+            payload.firm_name,
+            payload.username,
+            payload.display_name or "",
+            payload.password,
+        )
+    except firm_store.FirmExists:
+        raise HTTPException(status_code=409, detail=NOT_OFFERED) from None
+    except firm_store.FirmError as exc:
+        raise HTTPException(status_code=400, detail=_sentence(exc)) from None
+    username = firm_store.clean_username(payload.username)
+    firm_store.audit(username, "firm profile made", username, {"role": "admin"})
+    record = firm_store.person(username) or {}
+    session = request.session
+    session.clear()
+    session[firm_users.SESSION_USER_KEY] = username
+    session[firm_users.SESSION_VERSION_KEY] = int(record.get("session_version") or 0)
+    session[firm_users.SESSION_FIRM_KEY] = firm_store.firm_id()
+    session["last_activity"] = int(time.time())
+    return {"status": "ok", "authenticated": False, "first_company": True}
+
+
+class FirstCompany(StrictModel):
+    """The firm's first company: what first-run setup asks of a company,
+    without a password (the firm's sign-in is the password)."""
+
+    company_name: str = Field(..., min_length=1, max_length=200)
+    company_email: Optional[str] = Field(None, max_length=200)
+    entity_type: Optional[str] = Field(None, max_length=30)
+    llc_tax_election: Optional[str] = Field(None, max_length=30)
+    use_account_numbers: Optional[str] = Field(None, max_length=5)
+
+
+def _first_company_waits(username: str | None) -> bool:
+    """Whether the company this install started with is still nobody's, and
+    this firm person is an administrator who may set it up."""
+    return bool(
+        username and firm_store.is_admin(username) and _started_company_unclaimed()
+    )
+
+
+@router.post("/company-setup")
+@limiter.limit("5/minute")
+def firm_company_setup(request: Request, payload: FirstCompany):
+    """Set up the company a new firm install started with: its name and the
+    few things first-run setup asks, the firm's staff put in it with their
+    roles, and the firm administrator who did it signed in to it. Only a
+    firm administrator, and only while that company is still nobody's."""
+    from app.routes.auth import save_setup_details
+    from app.services.company_service import sync_manifest_name
+
+    _firm_or_404()
+    _no_token(request)
+    session = request.session
+    username = firm_users.identity(session)
+    if username is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail=NOT_SIGNED_IN
+        )
+    if session.get(firm_users.SESSION_MUST_CHANGE_KEY):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=ONE_TIME_FIRST
+        )
+    if not firm_store.is_admin(username):
+        raise HTTPException(status_code=403, detail=FIRM_ADMIN_ONLY)
+    directory = firm_store.load()
+    with use_company(None):
+        db = db_module.SessionLocal()
+        try:
+            if not firm_users.unclaimed(db):
+                raise HTTPException(status_code=409, detail=FIRST_COMPANY_REFUSAL)
+            db.info["acting_username"] = username
+            save_setup_details(db, payload)
+            firm_users.seed(db, directory)
+            db.commit()
+            sync_manifest_name(payload.company_name)
+        finally:
+            db.close()
+    started = served_companies.started_file()
+    firm_store.audit(username, "first company set up", started or "", {})
+    if not enter_company(request, username, started):
+        raise HTTPException(status_code=409, detail=FIRST_COMPANY_REFUSAL)
+    return {"status": "ok", "authenticated": True}
+
+
+# ---------------------------------------------------------------------------
 # What the other sign-in routes ask (app/routes/auth.py, app/main.py)
 # ---------------------------------------------------------------------------
 
@@ -392,6 +565,10 @@ def status_before_a_company(request: Request, unavailable: str | None = None) ->
         must_change_password=must_change,
         companies=[] if must_change else firm_users.granted_companies(username),
     )
+    if not must_change and _first_company_waits(username):
+        # a new firm profile: its first company is still to be set up
+        firm["first_company"] = True
+        firm["first_company_name"] = _started_company_name()
     if unavailable:
         out["company_unavailable"] = unavailable
     return out

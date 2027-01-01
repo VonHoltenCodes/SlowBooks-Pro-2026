@@ -1157,53 +1157,13 @@ def _working_in_another_company() -> str | None:
     return None if here == served_companies.started_file() else here
 
 
-@router.post("/setup")
-def setup(
-    payload: SetupPayload,
-    request: Request,
-    db: Session = Depends(get_db),
-):
-    """First-run setup: store company/operator info and the operator password
-    in one transaction, then issue a session. Returns 409 if a password is
-    already set, and 503 while a backup of this company is being restored."""
-    from app.routes import firm
-
-    if firm.on():
-        # With a firm profile (#1961) a company is set up by a firm
-        # administrator who has signed in (POST /api/auth/firm/company-setup),
-        # never by whoever reaches it first. One answer, whatever the
-        # company's state.
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, detail=firm.LOCAL_SETUP_REFUSAL
-        )
-    if restore_under_way():
-        _wait_for_the_restore()
-    if password_is_set(db):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Password already set — use /login",
-        )
-    if firm_users.has_firm_rows(db):
-        # A company file made under a firm profile (#1961) and never set up:
-        # setup here would sign in as the file's first user row, a firm
-        # person's, and leave the file with an operator password nobody's
-        # row answers to. The firm's own install sets it up.
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=firm_users.FIRM_FILE_SETUP_REFUSAL,
-        )
-    # The company this request works in: the cookie's choice, or the one a
-    # request with no sign-in names in its company header.
-    chosen = _working_in_another_company()
-    if chosen is not None and request.session.get(SET_UP_KEY) != chosen:
-        # Another company on this server with no password yet (#358): made
-        # under Companies, and set up by the administrator who opens it from
-        # there, not by whoever on the network picks it first.
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=NOT_SET_UP_MESSAGE,
-        )
-
+def save_setup_details(db: Session, payload) -> None:
+    """What first-run setup saves of the company itself (its name, its
+    contact lines, its legal entity, whether its chart is numbered), checked
+    the way Settings checks each. Nothing is committed: the caller's own
+    last write does that. Shared with a firm's first company
+    (POST /api/auth/firm/company-setup, #1961), which asks the same
+    questions without a password."""
     if payload.company_name:
         from app.services.company_service import (
             _current_company_file,
@@ -1277,6 +1237,56 @@ def setup(
 
             company_type.give(db, "nonprofit")
         apply_entity_equity(db, entity_info(get_all_settings(db)))
+
+
+@router.post("/setup")
+def setup(
+    payload: SetupPayload,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """First-run setup: store company/operator info and the operator password
+    in one transaction, then issue a session. Returns 409 if a password is
+    already set, and 503 while a backup of this company is being restored."""
+    from app.routes import firm
+
+    if firm.on():
+        # With a firm profile (#1961) a company is set up by a firm
+        # administrator who has signed in (POST /api/auth/firm/company-setup),
+        # never by whoever reaches it first. One answer, whatever the
+        # company's state.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=firm.LOCAL_SETUP_REFUSAL
+        )
+    if restore_under_way():
+        _wait_for_the_restore()
+    if password_is_set(db):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Password already set — use /login",
+        )
+    if firm_users.has_firm_rows(db):
+        # A company file made under a firm profile (#1961) and never set up:
+        # setup here would sign in as the file's first user row, a firm
+        # person's, and leave the file with an operator password nobody's
+        # row answers to. The firm's own install sets it up.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=firm_users.FIRM_FILE_SETUP_REFUSAL,
+        )
+    # The company this request works in: the cookie's choice, or the one a
+    # request with no sign-in names in its company header.
+    chosen = _working_in_another_company()
+    if chosen is not None and request.session.get(SET_UP_KEY) != chosen:
+        # Another company on this server with no password yet (#358): made
+        # under Companies, and set up by the administrator who opens it from
+        # there, not by whoever on the network picks it first.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=NOT_SET_UP_MESSAGE,
+        )
+
+    save_setup_details(db, payload)
 
     set_password(db, payload.password)
     # Materialize the operator as the admin user row right away (Server

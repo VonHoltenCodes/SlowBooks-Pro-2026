@@ -103,6 +103,22 @@ def seed(db: Session, directory: dict) -> int:
     return made
 
 
+def unclaimed(db: Session) -> bool:
+    """A company file nobody has set up and nothing is in: no password, no
+    users, no firm's id, nothing posted. The one a fresh install starts
+    with; a new firm profile's first company is made of it."""
+    from app.models.transactions import Transaction
+    from app.models.users import User
+    from app.services.auth import password_is_set
+
+    return (
+        not password_is_set(db)
+        and company_firm_id(db) is None
+        and db.query(User.id).first() is None
+        and db.query(Transaction.id).first() is None
+    )
+
+
 def _not_ended(user) -> bool:
     expires_on = getattr(user, "expires_on", None)
     return expires_on is None or date.today() <= expires_on

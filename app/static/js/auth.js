@@ -1065,6 +1065,10 @@
     const FIRM_PASSWORD_URL = "/api/auth/firm/password";
     const FIRM_COMPANY_LOGIN_URL = "/api/auth/firm/company-login";
     const AUTH_LOGOUT_URL = "/api/auth/logout";
+    const FIRM_OFFER_URL = "/api/auth/firm/offer";
+    const FIRM_SETUP_URL = "/api/auth/firm/setup";
+    const FIRM_COMPANY_SETUP_URL = "/api/auth/firm/company-setup";
+    const SERVING_GUIDE_URL = "https://www.slowbookspro.com/docs/server-edition/";
 
     // What /api/auth/status said of the firm's sign-in, or null on an
     // install with no firm profile (where none of this is ever drawn).
@@ -1204,6 +1208,229 @@
         );
     }
 
+    // ----- first run: one business, or many clients? (#1961) ---------------
+    //
+    // On a new install that can hold a firm profile, first-run setup asks
+    // two questions before anything else. One business, just me: the setup
+    // it always was. Many clients: the firm profile and its first person,
+    // then the first company. Several people: how serving is set up today.
+
+    async function firmOffered() {
+        try {
+            const res = await fetch(FIRM_OFFER_URL, { credentials: "same-origin" });
+            if (!res.ok) return false;
+            const offer = await res.json();
+            return !!offer && offer.offered === true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function choiceHTML(name, legend, choices) {
+        return (
+            '<fieldset style="border:0;padding:0;margin:14px 0 0;">' +
+            '<legend style="font-size:14px;font-weight:600;color:#111;padding:0;margin:0 0 6px;">' + legend + "</legend>" +
+            choices.map(function (c, i) {
+                return (
+                    '<label style="display:flex;gap:8px;align-items:flex-start;margin:6px 0 0;font-size:13px;color:#333;line-height:1.5;">' +
+                    '<input type="radio" name="' + name + '" id="' + name + "-" + c[0] + '" value="' + c[0] + '"' +
+                    (i === 0 ? " checked" : "") + ' style="margin-top:3px;">' +
+                    "<span>" + c[1] + "</span></label>"
+                );
+            }).join("") +
+            "</fieldset>"
+        );
+    }
+
+    function firstRunFormHTML(title, inner, button) {
+        return (
+            '<form id="auth-form" ' +
+            'style="background:#fff;color:#111;padding:28px 28px 24px;border-radius:8px;' +
+            'min-width:380px;max-width:440px;width:100%;' +
+            'box-sizing:border-box;max-height:100%;overflow-y:auto;display:flex;flex-direction:column;' +
+            'box-shadow:0 20px 60px rgba(0,0,0,0.4);">' +
+            '<div id="auth-setup-fields" style="flex:0 1 auto;min-height:120px;overflow-y:auto;margin:0 -28px;padding:0 28px;">' +
+            '<h2 id="auth-title" style="margin:0 0 8px;font-size:22px;">' + title + "</h2>" +
+            inner +
+            "</div>" +
+            '<button type="submit" id="auth-submit" style="flex:none;margin-top:18px;' + primaryButtonStyle() + '">' + button + "</button>" +
+            '<div id="auth-error" role="alert" style="' + errorBoxStyle() + '"></div>' +
+            '<div id="auth-link-row" style="margin-top:12px;text-align:center;"></div>' +
+            "</form>"
+        );
+    }
+
+    function firstRunQuestionsHTML() {
+        return firstRunFormHTML(
+            "Set up SlowBooks Pro 2026",
+            '<p style="margin:0;color:#555;font-size:13px;line-height:1.5;">Two questions first, so setup asks only what fits.</p>' +
+            choiceHTML("auth-clients", "One business, or many clients?", [
+                ["one", "One business: these are my own books."],
+                ["many", "Many clients: a bookkeeping or accounting firm that keeps a set of books for each."],
+            ]) +
+            choiceHTML("auth-people", "Just me on this computer, or several people?", [
+                ["me", "Just me on this computer."],
+                ["several", "Several people."],
+            ]) +
+            '<p id="auth-serving-note" hidden style="' + noticeStyle() + 'margin:12px 0 0;">' +
+            "Several people work in the same books when this computer serves them to the office network, " +
+            "and each of them signs in from a browser. That is turned on after setup, on the computer that holds the books: " +
+            '<a href="' + SERVING_GUIDE_URL + '" target="_blank" rel="noopener">the Server Edition guide</a> has the steps. ' +
+            "Nothing is served until you turn it on there.</p>",
+            "Continue"
+        );
+    }
+
+    function firmProfileHTML() {
+        return firstRunFormHTML(
+            "Your firm",
+            '<p style="margin:0;color:#555;font-size:13px;line-height:1.5;">' +
+            "The firm profile holds your staff and their sign-ins, once, for every client's books on this install. " +
+            "You are its first person and its administrator.</p>" +
+            '<p id="auth-firm-own-books" style="' + noticeStyle() + 'margin:12px 0 0;">' +
+            "Your firm's own books are just one more company: add them whenever you like, the same way as a client's.</p>" +
+            field("firm_name", "Firm name", { required: true }) +
+            field("firm_display_name", "Your name", { required: true, autocomplete: "name" }) +
+            field("firm_username", "Username", {
+                required: true,
+                autocomplete: "username",
+                placeholder: "3-50 letters, digits, . _ -",
+            }) +
+            field("auth-password", "Password", {
+                type: "password",
+                required: true,
+                minlength: MIN_PASSWORD_LEN,
+                autocomplete: "new-password",
+                placeholder: MIN_PASSWORD_LEN + "+ characters",
+            }) +
+            field("auth-password-confirm", "Confirm password", {
+                type: "password",
+                required: true,
+                minlength: MIN_PASSWORD_LEN,
+                autocomplete: "new-password",
+            }),
+            "Create the firm profile"
+        );
+    }
+
+    function firstCompanyHTML() {
+        return firstRunFormHTML(
+            "The first company",
+            '<p style="margin:0;color:#555;font-size:13px;line-height:1.5;">' +
+            "A client's books, or the firm's own. Your staff are put in it with their roles; " +
+            "more companies are added under Companies, and the rest of this one's details under Settings.</p>" +
+            field("company_name", "Company name", {
+                required: true,
+                value: firm && firm.first_company_name ? firm.first_company_name : "",
+            }) +
+            field("company_email", "Company email", { type: "email" }) +
+            entityField() +
+            '<label style="display:flex;gap:8px;align-items:flex-start;margin:12px 0 0;font-size:13px;color:#333;line-height:1.5;">' +
+            '<input type="checkbox" id="use_account_numbers" checked style="margin-top:3px;">' +
+            '<span><strong>Use account numbers.</strong> Accounts read "6100 - Name" and list by number. ' +
+            'Untick it if the business does not number its accounts; you can change this under Settings.</span></label>',
+            "Set up & continue"
+        );
+    }
+
+    function firstRunShow(html) {
+        removeOverlay();
+        const overlay = buildShell(html);
+        document.body.appendChild(overlay);
+        paintStatusBar("setup");
+        if (window.SlowBooksBoot) window.SlowBooksBoot.drawn();
+        return overlay;
+    }
+
+    function renderFirstRunQuestions(onSuccess) {
+        const overlay = firstRunShow(firstRunQuestionsHTML());
+        const note = overlay.querySelector("#auth-serving-note");
+        const several = overlay.querySelector("#auth-people-several");
+        const me = overlay.querySelector("#auth-people-me");
+        const many = overlay.querySelector("#auth-clients-many");
+        const sync = function () { note.hidden = !several.checked; };
+        several.addEventListener("change", sync);
+        me.addEventListener("change", sync);
+        overlay.querySelector("#auth-clients-one").focus();
+        overlay.querySelector("#auth-form").addEventListener("submit", function (e) {
+            e.preventDefault();
+            if (many.checked) renderFirmProfile(onSuccess);
+            // one business: the setup it always was
+            else renderView("setup", onSuccess);
+        });
+    }
+
+    function renderFirmProfile(onSuccess) {
+        const overlay = firstRunShow(firmProfileHTML());
+        const errBox = overlay.querySelector("#auth-error");
+        const btn = overlay.querySelector("#auth-submit");
+        const pw = overlay.querySelector("#auth-password");
+        const pw2 = overlay.querySelector("#auth-password-confirm");
+        firmLinkRow(overlay, ['<button type="button" id="auth-firm-back" style="' + linkButtonStyle() + '">Back</button>']);
+        overlay.querySelector("#auth-firm-back").addEventListener("click", function () {
+            renderFirstRunQuestions(onSuccess);
+        });
+        overlay.querySelector("#firm_name").focus();
+        overlay.querySelector("#auth-form").addEventListener("submit", async function (e) {
+            e.preventDefault();
+            errBox.textContent = "";
+            if (pw.value.length < MIN_PASSWORD_LEN) {
+                errBox.textContent = "Password must be at least " + MIN_PASSWORD_LEN + " characters.";
+                return;
+            }
+            if (pw.value !== pw2.value) {
+                errBox.textContent = "Passwords do not match.";
+                return;
+            }
+            btn.disabled = true;
+            btn.textContent = "...";
+            try {
+                await postJSON(FIRM_SETUP_URL, {
+                    firm_name: overlay.querySelector("#firm_name").value.trim(),
+                    display_name: overlay.querySelector("#firm_display_name").value.trim(),
+                    username: overlay.querySelector("#firm_username").value.trim(),
+                    password: pw.value,
+                });
+                // the firm profile is made and this person signed in: the
+                // status now asks for the first company
+                removeOverlay();
+                promptAuth(onSuccess);
+            } catch (err) {
+                errBox.textContent = err.message;
+                btn.disabled = false;
+                btn.textContent = "Create the firm profile";
+            }
+        });
+    }
+
+    function renderFirstCompany(onSuccess) {
+        const overlay = firstRunShow(firstCompanyHTML());
+        const errBox = overlay.querySelector("#auth-error");
+        const btn = overlay.querySelector("#auth-submit");
+        firmLinkRow(overlay, ['<button type="button" id="auth-firm-sign-out" style="' + linkButtonStyle() + '">Sign out</button>']);
+        wireFirmSignOut(overlay, onSuccess);
+        overlay.querySelector("#company_name").focus();
+        overlay.querySelector("#auth-form").addEventListener("submit", async function (e) {
+            e.preventDefault();
+            errBox.textContent = "";
+            const body = { company_name: overlay.querySelector("#company_name").value.trim() };
+            const email = overlay.querySelector("#company_email").value.trim();
+            if (email) body.company_email = email;
+            Object.assign(body, entityPayload(overlay.querySelector("#entity_choice").value));
+            body.use_account_numbers = overlay.querySelector("#use_account_numbers").checked ? "true" : "false";
+            btn.disabled = true;
+            btn.textContent = "...";
+            try {
+                await postJSON(FIRM_COMPANY_SETUP_URL, body);
+                firmDone(onSuccess);
+            } catch (err) {
+                errBox.textContent = err.message;
+                btn.disabled = false;
+                btn.textContent = "Set up & continue";
+            }
+        });
+    }
+
     function firmDone(onSuccess) {
         removeOverlay();
         // a company's books, from their Home page
@@ -1230,6 +1457,11 @@
     // The three screens of a firm's sign-in, and the one a company's own
     // users get at that company's address.
     function renderFirm(onSuccess, asked) {
+        if (firm.signed_in === true && !firm.must_change_password && firm.first_company === true) {
+            // a new firm profile whose first company is still to be set up
+            renderFirstCompany(onSuccess);
+            return;
+        }
         removeOverlay();
         const code = companyCode();
         const signedIn = firm.signed_in === true;
@@ -1436,6 +1668,12 @@
                         const box = document.querySelector("#" + OVERLAY_ID + " #auth-error");
                         if (box) box.textContent = status.company_unavailable;
                     }
+                    return true;
+                }
+                if (status.setup_needed && status.has_data !== true && (await firmOffered())) {
+                    // a new install that can hold a firm profile (#1961):
+                    // one business, or many clients?
+                    renderFirstRunQuestions(onSuccess);
                     return true;
                 }
                 renderView(status.setup_needed ? "setup" : "login", onSuccess);
