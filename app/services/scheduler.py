@@ -34,7 +34,7 @@ from datetime import date, datetime
 
 from sqlalchemy.orm import Session
 
-from app.services import memorized_service, recurring_service
+from app.services import memorized_service, quiet_meter, recurring_service
 
 logger = logging.getLogger(__name__)
 
@@ -290,7 +290,10 @@ async def keep_entering(
     while True:
         day = today()
         if day != last_day:
-            ran = await to_thread(run_in_this_process, origin, today)
+            # in flight while it runs (#1991): a server that updates itself
+            # overnight does not stop in the middle of the day's entries
+            with quiet_meter.working():
+                ran = await to_thread(run_in_this_process, origin, today)
             if ran == WAITING_FOR_SIGN_IN:
                 if not told:
                     logger.info(

@@ -1059,6 +1059,7 @@ A----  POST   /api/switchboard/dismiss  [handler: session role]
 ABPCR  GET    /api/switchboard/status  [handler: session role]
 A----  POST   /api/switchboard/take-off  [handler: session role]
 ABPCR  GET    /api/system
+ABPCR  GET    /api/system/activity
 A----  POST   /api/system/app-update/cancel  [handler: is_admin]
 A----  POST   /api/system/app-update/start  [handler: is_admin]
 ABPCR  GET    /api/system/app-update/status  [handler: is_admin]

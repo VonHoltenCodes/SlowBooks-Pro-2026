@@ -479,7 +479,6 @@ class Nightly:
         self._manifest: dict | None = None
         self._manifest_night = ""
         self._manifest_failed_at: float | None = None
-        self._busy_night = ""
         self._backed_up: tuple = ()
         # "Not tonight", kept here as well as in the record: a record that
         # could not be saved must not make the next tick try again.
@@ -545,8 +544,10 @@ class Nightly:
         auto_update.note_night(state, night, busy=False)
 
     def _window_closed(self, state: dict) -> bool:
-        """The window ended on a night the server was never quiet in."""
-        night, self._busy_night = self._busy_night, ""
+        """The window ended on a night the server was never quiet in. The
+        night is read from the record, where it was written when it was
+        first noted, so a restart in between does not lose it."""
+        night, state["busy_night"] = str(state.get("busy_night") or ""), ""
         if not night or auto_update.night_done(state, night):
             return False
         if auto_update.note_night(state, night, busy=True):
@@ -625,6 +626,10 @@ class Nightly:
         if night is None:
             self._window_closed(state)
             return "outside"
+        if state.get("busy_night") not in ("", night):
+            # an earlier night's window ended with nobody here to see it
+            # (the server was down, or was started inside this window)
+            self._window_closed(state)
         if auto_update.night_done(state, night) or night == self._done_night:
             return "done"
         manifest = self._manifest_for(night)
@@ -667,7 +672,7 @@ class Nightly:
             self._said(state, plan.version, "download", "staged", plan.sha256)
         # staged and allowed: wait for a quiet server
         if not self._quiet():
-            self._busy_night = night
+            state["busy_night"] = night
             return "busy"
         try:
             self._folders()
@@ -716,7 +721,7 @@ class Nightly:
             self._backed_up = (night, plan.version)
         # the backups took a while: someone may have signed in since
         if not self._quiet():
-            self._busy_night = night
+            state["busy_night"] = night
             return "busy"
         # The record that an install is under way is on disk before the
         # task is started: the task stops this server within seconds. It is
@@ -756,7 +761,7 @@ class Nightly:
                 state, plan.version, night, "the update task could not be started"
             )
             return "handover-failed"
-        self._busy_night = ""
+        state["busy_night"] = ""
         auto_update.note_night(state, night, busy=False)
         self._said(state, plan.version, "install", "started", "handed to the task")
         return "handed-over"

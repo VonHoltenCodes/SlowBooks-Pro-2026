@@ -10,7 +10,7 @@ import asyncio
 import logging
 import os
 
-from app.services import scheduler
+from app.services import quiet_meter, scheduler
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +46,9 @@ def run_once() -> None:
 async def _keep_checking() -> None:
     await asyncio.sleep(FIRST_DELAY)
     while True:
-        await asyncio.to_thread(run_once)
+        # in flight while it runs (#1991): see quiet_meter.working
+        with quiet_meter.working():
+            await asyncio.to_thread(run_once)
         await asyncio.sleep(EVERY)
 
 

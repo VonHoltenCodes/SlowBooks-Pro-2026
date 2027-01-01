@@ -150,8 +150,11 @@ Audit Log. With it on:
 - In the 4 hours after the hour you choose (2 AM by the server's clock
   unless you change it), it downloads the installer and checks it the way
   **Update now** does, then waits until no request is in flight and nobody
-  signed in has done anything for 15 minutes. If the server is never quiet
-  in those hours, it tries the next night.
+  signed in has done anything for 15 minutes. Typing in a form counts, and
+  so does someone in the employee portal or on a customer pay page; the
+  server's own background work (the day's memorized transactions, say) is
+  waited for too. If the server is never quiet in those hours, it tries
+  the next night.
 - It makes a backup of every company (kept, marked `before-update`), copies
   the program folder, and hands over to a one-time Windows task that checks
   the installer once more, installs it, and waits for the server to answer

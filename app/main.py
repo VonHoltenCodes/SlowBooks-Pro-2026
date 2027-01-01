@@ -1714,6 +1714,9 @@ async def _require_session(request: Request, call_next):
         or path.startswith(_AUTH_EXEMPT_PREFIXES)
         or _AUTH_EXEMPT_RE.match(path)
     ):
+        # The quiet meter (#1991): the portal, the pay page and a print
+        # sheet are someone using this server, with no sign-in to say so.
+        _quiet_meter.touch_public(path)
         return await call_next(request)
     token_principal = None
     token_grant = False

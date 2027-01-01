@@ -296,6 +296,18 @@ def cancel_app_update(request: Request, db: Session = Depends(get_db)):
 # ---------------------------------------------------------------------------
 
 
+@router.get("/activity")
+def note_activity():
+    """Someone is at the screen. The page asks this, at most every five
+    minutes, while there is keyboard or pointer input and it is signed in:
+    typing in a form sends nothing else, and a server that updates itself
+    overnight waits until nobody has worked for a while (#1991). It reads
+    and changes nothing in the books; passing the sign-in check is the
+    whole of it. Asked with an API token it answers the same and counts for
+    nothing: a program is not someone at the screen."""
+    return {"noted": True}
+
+
 class AutoUpdateChoice(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

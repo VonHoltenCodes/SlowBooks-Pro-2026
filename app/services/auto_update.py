@@ -269,6 +269,9 @@ def new_state() -> dict:
         "staged": {},
         "night": "",
         "busy_nights": 0,
+        # a night the server has not been quiet in so far, written when it
+        # is first noted: counted when its window is over, restart or not
+        "busy_night": "",
         "pending": {},
         # the desktop app: the version and day a person said "not now" (or
         # was handed the disk image), and the disk image they were handed

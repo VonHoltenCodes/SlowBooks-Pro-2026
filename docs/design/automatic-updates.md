@@ -136,10 +136,23 @@ hours after the chosen hour, 2 AM by the server's clock unless changed):
    chains to a trusted root and is the publisher's) and, in place of Update
    now's "not older", requires the installer's own version to be the
    published one, then moves it into `updates\` under its fixed name.
-4. Waits until the server is **quiet**: no request in flight, and no
-   signed-in request for 15 minutes. Health checks, the update notice's own
-   polling and a token's reads do not count as activity; a token's writes
-   do. A server that just started counts from its start.
+4. Waits until the server is **quiet**: nothing in flight, and no activity
+   for 15 minutes. A server that just started counts from its start.
+   - *In flight:* every request being answered, and the server's own
+     background work while it runs (entering the day's memorized
+     transactions, the hourly check of Stripe invoices, the weekly refresh
+     of the email sign-in).
+   - *Activity:* a signed-in person's request; an API token's write (its
+     reads are a program polling, not someone working); a request to the
+     employee portal, the customer pay page or a print sheet, which carry
+     no sign-in; and a person typing or clicking in the app, which the
+     page reports with one small read (`GET /api/system/activity`) at most
+     every five minutes while the tab is showing and someone is signed in.
+     So a long form being filled in counts, though it sends nothing else;
+     the server can be up to five minutes short of the full 15 after the
+     last keystroke.
+   - *Neither:* health checks, the update notice's own polling, the
+     sign-in screen, the app's own files, and payment providers' webhooks.
 5. Checks the staged file again, every check, and refuses it if it is a
    link, has another size, or is not newer than the running version.
 6. Makes a backup of every company the way the backup at close does
@@ -158,7 +171,10 @@ hours after the chosen hour, 2 AM by the server's clock unless changed):
    `SlowBooksProUpdate` and starts it.
 
 If the server is never quiet inside the window, it tries the next night.
-After seven such nights in a row an administrator is told.
+After seven such nights in a row an administrator is told. A night is
+written to `update-state.json` as busy the first time the server is found
+busy in it, and counted when its window is over, whether the server was
+running then or was restarted (or down) in between.
 
 "Not tonight" is kept in the server's memory as well as in
 `update-state.json`. If the record cannot be written (a full disk, a file
@@ -336,8 +352,10 @@ check until the installer is running.
 **A hostile ordinary user of the computer.** They cannot write to the
 server's folder or the program folder, cannot register or change the task,
 and cannot change the choice (an administrator of a company, signed in).
-They can keep the server busy so that it is never quiet; after seven
-nights an administrator is told. On a desktop installed for everyone, the
+They can keep the server busy so that it is never quiet, and so can
+anyone who can reach the customer pay page or the employee portal, which
+count as activity and need no sign-in; after seven nights an administrator
+is told. On a desktop installed for everyone, the
 update still needs an administrator's approval at Windows' prompt.
 
 **A hostile administrator of one served company.** They can turn the

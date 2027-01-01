@@ -2,6 +2,38 @@
  * App shell — the left-panel Navigator (the icon sidebar everyone
  * remembers from QuickBooks) plus hash-based routing to each page.
  */
+
+// Someone is at the screen (#1991). A server that updates itself overnight
+// waits until nobody has worked for a while, and it knows of work only by
+// the requests it gets: typing in a long form sends none. So while a key
+// is pressed or the pointer is used, with this tab showing and someone
+// signed in, the page says so with one small read, at most every five
+// minutes. The read changes nothing; a failure is nobody's concern.
+const AtTheScreen = {
+    EVERY_MS: 5 * 60 * 1000,
+    on: false,
+    listening: false,
+    last: 0,
+    note() {
+        if (!AtTheScreen.on || document.visibilityState !== 'visible') return;
+        const now = Date.now();
+        if (now - AtTheScreen.last < AtTheScreen.EVERY_MS) return;
+        AtTheScreen.last = now;
+        try {
+            const asked = fetch('/api/system/activity', { credentials: 'same-origin' });
+            if (asked && asked.catch) asked.catch(() => {});
+        } catch (e) { /* nothing to do about it */ }
+    },
+    start() {
+        AtTheScreen.on = true;
+        if (AtTheScreen.listening) return;
+        AtTheScreen.listening = true;
+        document.addEventListener('keydown', AtTheScreen.note, { capture: true, passive: true });
+        document.addEventListener('pointerdown', AtTheScreen.note, { capture: true, passive: true });
+    },
+    stop() { AtTheScreen.on = false; },
+};
+
 const App = {
     routes: {
         '/':              { page: 'dashboard',       label: 'Dashboard',          render: () => DashboardPage.render() },
@@ -3985,6 +4017,10 @@ const App = {
                 App.canRunPayroll = !!(a.user && a.user.can_run_payroll);
                 App.multiUser = !!a.multi_user;
                 if (a.user) App.setRole(a.user.role, a.user.username);
+                // someone is signed in (or this company asks for no sign-in),
+                // and not held at the one-time password: their typing counts
+                if ((a.user || !a.multi_user) && !(a.user && a.user.must_change_password)) AtTheScreen.start();
+                else AtTheScreen.stop();
                 // the installed app's icon: the company logo's, or the turtle's (pwa.js)
                 if (window.SlowBooksAppIcon) window.SlowBooksAppIcon(a.app_manifest_url, a.app_touch_icon_url);
                 if (a.user && a.user.must_change_password) {
