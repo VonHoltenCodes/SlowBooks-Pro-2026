@@ -1,4 +1,12 @@
 {
+  "2.34.5": {
+    "title": "A gift that was charged back comes off the giving statement",
+    "items": [
+      "Nothing in your company file changes: 2.34.5 and 2.34.4 open the same files.",
+      "Nonprofits: a gift entered on the bank register and later charged back, entered as a line below zero naming the donor, now comes off the Year-End Giving Statement. The statement and Contributions by Donor agree.",
+      "A donor whose gifts for the year all went back is left out of the all-donors batch of statements."
+    ]
+  },
   "2.34.4": {
     "title": "Pennsylvania unemployment wages count Section 125 deductions, and New Mexico's 2027 wage base",
     "items": [
