@@ -139,6 +139,7 @@ from app.routes import auth as auth_routes
 from app.routes import oidc as oidc_routes
 
 # System info + update check (desktop installs)
+from app.routes import office_serving as office_serving_routes
 from app.routes import system as system_routes
 
 # In-app "Contact support": read-only diagnostics for the mailto form
@@ -1347,6 +1348,10 @@ _ADMIN_WRITE_PREFIXES = (
     # Update now (#765): downloading and opening an installer is an
     # administrator's (the route also refuses any API token).
     "/api/system/app-update",
+    # Serve this office from this computer (#1961): asking Windows to make
+    # this computer the office's server is an administrator's (the routes
+    # also refuse any API token).
+    "/api/server-edition",
 )
 # HR and payroll are admin functions, reads included: pay stubs, W-2s and
 # 941s, NACHA files, benefit elections, garnishments and onboarding
@@ -1773,6 +1778,16 @@ async def _require_session(request: Request, call_next):
                     "detail": "An API token cannot reach the AI assistant connection."
                 },
             )
+        # Serving the office from this computer (#1961) changes the computer,
+        # not the books: a signed-in administrator's, at the window, never a
+        # token's and so never the AI assistant's, whatever its role.
+        if path.startswith("/api/server-edition"):
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "detail": "An API token cannot serve the office or stop serving it."
+                },
+            )
         # A bank's statements and its check images show whole account and
         # routing numbers and signatures: a signed-in person's to open, never
         # a token's and so never the AI assistant's, whatever its role. The
@@ -2174,6 +2189,7 @@ app.include_router(company_file_routes.router)
 app.include_router(accountants_copy_routes.router)
 app.include_router(reclassify_routes.router)
 app.include_router(system_routes.router)
+app.include_router(office_serving_routes.router)
 app.include_router(support_routes.router)
 # Phase 6: Ambitious
 app.include_router(companies.router)
@@ -2412,6 +2428,15 @@ async def health_check():
     instance = os.environ.get("SLOWBOOKS_SERVER_INSTANCE")
     if instance:
         answer["instance"] = instance
+    # The copy the Server Edition install set up to serve the office says so
+    # (#1961): the desktop app on the same computer asks, to show "this
+    # computer serves the office" in place of its own copies of the books.
+    # The sidebar says Server Edition to anyone already.
+    if (
+        os.environ.get("SLOWBOOKS_SERVER_MODE") == "1"
+        and os.environ.get("SLOWBOOKS_OFFICE_HOST") == "1"
+    ):
+        answer["served"] = True
     return answer
 
 
