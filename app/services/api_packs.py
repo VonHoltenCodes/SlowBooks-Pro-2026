@@ -1304,7 +1304,8 @@ def described(p: Pack) -> dict:
 # file and an employee's bank accounts, papers and portal sign-in, the
 # installer, and the parts of the app that decide who may do what (tokens,
 # users, sign-in, companies, backups, imports, the AI assistant's
-# connection). A token is never an administrator's (Settings refuses to make
+# connection), and the combined reports, which read other company files
+# (#1983). A token is never an administrator's (Settings refuses to make
 # one), so most of these no token reaches today; the list keeps a pack from
 # holding one whatever a later role or permission allows.
 NEVER_IN_A_PACK = (
@@ -1316,4 +1317,5 @@ NEVER_IN_A_PACK = (
     r"^/api/system/app-update(/|$)",  # downloads and opens an installer
     r"^/api/(tokens|users|auth|companies|company-file)(/|$)",
     r"^/api/(backups|migration|switchboard)(/|$)",
+    r"^/api/reports/combined-",  # reads other company files (#1983)
 )

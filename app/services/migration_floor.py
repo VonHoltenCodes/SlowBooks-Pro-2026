@@ -94,6 +94,17 @@ def _known() -> frozenset[str]:
     )
 
 
+@lru_cache(maxsize=1)
+def heads() -> frozenset[str]:
+    """This build's migration head (one revision, in a set)."""
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    return frozenset(ScriptDirectory.from_config(cfg).get_heads())
+
+
 def is_at_or_past_floor(revision) -> bool:
     """True when a file at ``revision`` (one revision, or the rows of its
     ``alembic_version``) may be migrated and opened.

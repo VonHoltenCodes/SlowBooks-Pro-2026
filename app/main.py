@@ -1454,6 +1454,11 @@ def _role_allows(role: str, method: str, path: str) -> bool:
 # list them, download one. Restore is not here, and is refused to every
 # token before the role is asked.
 _TOKEN_BACKUP_DOWNLOAD_RE = _re.compile(r"^/api/backups/download/[^/]+$")
+COMBINED_REPORTS_PREFIX = "/api/reports/combined-"
+from app.services.combined_reports import (  # noqa: E402
+    NO_TOKENS as COMBINED_REPORTS_TOKEN_REFUSAL,
+)
+
 BANK_DOCUMENTS_PREFIX = "/api/ledgersync/documents"
 BANK_DOCUMENTS_TOKEN_REFUSAL = (
     "An API token cannot read bank statements or check images: they show "
@@ -1790,6 +1795,14 @@ async def _require_session(request: Request, call_next):
             return JSONResponse(
                 status_code=403,
                 content={"detail": BANK_DOCUMENTS_TOKEN_REFUSAL},
+            )
+        # A combined report (#1983) reads several company files: a signed-in
+        # person's, who is checked against each one. A token works in the
+        # one company it was made in, so it (and the AI assistant) gets none.
+        if path.startswith(COMBINED_REPORTS_PREFIX):
+            return JSONResponse(
+                status_code=403,
+                content={"detail": COMBINED_REPORTS_TOKEN_REFUSAL},
             )
         # Restoring a backup replaces the whole company: a signed-in
         # administrator's, never a token's, whatever its role (#434).
