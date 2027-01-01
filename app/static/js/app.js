@@ -796,8 +796,10 @@ const App = {
         if (!from || typeof history.back !== 'function') return false;
         const { route, param } = App.matchRoute(App.parseHash(doc).path);
         if (!route || !route.document || param === null) return false;
-        const behind = App.matchRoute(App.parseHash(from).path).route;
-        return !!behind && behind.page === 'reports';
+        // a report itself ('#/reports/aging?…'), not the Report Center: its
+        // cards open reports, so a document over it came by Find or an address
+        const behind = App.matchRoute(App.parseHash(from).path);
+        return !!behind.route && behind.route.page === 'reports' && behind.param !== null;
     },
     // The step back, once the close is seen to be a dismissal (Close, ×,
     // Escape) and not the app moving on: a void or a delete closes the

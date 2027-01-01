@@ -178,9 +178,7 @@ test('only a report behind a document makes Close a step back', () => {
     assert.equal(a.App.closesBack('#/customers/5'), true, "a customer's page is a document too");
     assert.equal(a.App.closesBack('#/journal'), false, 'a list is not a document');
     assert.equal(a.App.closesBack(DRILL), false, 'a report view is not a document');
-    from('#/reports');
-    assert.equal(a.App.closesBack('#/journal/42'), true, 'the Report Center is a report page');
-    for (const other of ['#/journal', '#/banking/3', '#/customers/5', '#/', null]) {
+    for (const other of ['#/reports', '#/journal', '#/banking/3', '#/customers/5', '#/', null]) {
         from(other);
         assert.equal(a.App.closesBack('#/journal/42'), false, String(other));
     }
