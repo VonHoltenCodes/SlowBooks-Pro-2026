@@ -82,6 +82,8 @@ const OWN = new Set(['api.js', 'auth.js', 'bootstrap.js', 'desktop_shim.js']);
 // sign-in box over the page by itself.
 const QUIET = [
     "/static/artists.json", "/api/preferences/", "/api/system'", "/api/auth/status", "/api/system/update-check",
+    // "someone is at the screen" (#1991), sent while a person types
+    "/api/system/activity",
 ];
 
 test('no page sends an upload or reads a file past the sign-in box', () => {
