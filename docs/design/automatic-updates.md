@@ -160,6 +160,14 @@ hours after the chosen hour, 2 AM by the server's clock unless changed):
 If the server is never quiet inside the window, it tries the next night.
 After seven such nights in a row an administrator is told.
 
+"Not tonight" is kept in the server's memory as well as in
+`update-state.json`. If the record cannot be written (a full disk, a file
+something else holds), what the tick did is not on disk, so the night is
+over for this server all the same: nothing is downloaded a second time
+that night, the Audit Log gets one line (`record`, `failed`), and the next
+night starts fresh. Nothing is ever handed to the task unless the record
+that an install is under way was written first.
+
 ### The task and the script
 
 The task runs as SYSTEM. Its whole command line is

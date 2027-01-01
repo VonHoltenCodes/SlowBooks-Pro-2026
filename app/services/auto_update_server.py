@@ -481,6 +481,10 @@ class Nightly:
         self._manifest_failed_at: float | None = None
         self._busy_night = ""
         self._backed_up: tuple = ()
+        # "Not tonight", kept here as well as in the record: a record that
+        # could not be saved must not make the next tick try again.
+        self._done_night = ""
+        self._unsaved_night = ""
 
     # -- small parts --------------------------------------------------------
 
@@ -584,16 +588,44 @@ class Nightly:
             try:
                 return self._tick(state, settings)
             finally:
+                if state.get("night"):
+                    self._done_night = state["night"]
                 # written only when something changed: most ticks change nothing
                 if json.dumps(state, sort_keys=True) != before:
-                    auto_update.save_state(self.places.state, state)
+                    try:
+                        auto_update.save_state(self.places.state, state)
+                    except OSError:
+                        logger.exception("The update's record could not be saved")
+                        self._unsaved(state, settings)
+
+    def _unsaved(self, state: dict, settings: dict) -> None:
+        """The record could not be written. What this tick did is not on
+        disk, so the next tick would do it again (download again, every
+        minute): the night is over for this server, in memory, and the
+        Audit Log gets one line for it."""
+        night = auto_update.window_night(self.local_clock(), settings["hour"])
+        night = night or str(state.get("night") or "")
+        if not night:
+            return
+        self._done_night = night
+        if self._unsaved_night == night:
+            return
+        self._unsaved_night = night
+        version = str((state.get("staged") or {}).get("version") or "")
+        self._said(
+            state,
+            version,
+            "record",
+            "failed",
+            "The update's record could not be saved; nothing more is tried tonight.",
+        )
 
     def _tick(self, state: dict, settings: dict) -> str:
         night = auto_update.window_night(self.local_clock(), settings["hour"])
         if night is None:
             self._window_closed(state)
             return "outside"
-        if auto_update.night_done(state, night):
+        if auto_update.night_done(state, night) or night == self._done_night:
             return "done"
         manifest = self._manifest_for(night)
         if manifest is None:
@@ -696,7 +728,23 @@ class Nightly:
             "started_at": auto_update._iso(handed),
             "night": night,
         }
-        auto_update.save_state(self.places.state, state)
+        try:
+            auto_update.save_state(self.places.state, state)
+        except OSError:
+            # no hand-over without its record on disk
+            logger.exception("The update's record could not be saved")
+            state["pending"] = {}
+            self._said(
+                state,
+                plan.version,
+                "handover",
+                "failed",
+                "The record of the install could not be saved.",
+            )
+            self._not_tonight(
+                state, plan.version, night, "the update's record could not be saved"
+            )
+            return "handover-failed"
         try:
             self.handoff(self.install, plan, now=handed, from_version=self.running)
         except Exception as exc:
