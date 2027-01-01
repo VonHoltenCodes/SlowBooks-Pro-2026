@@ -7,6 +7,8 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+- **SimpleFIN: a bridge that answers "not ready yet" is asked again (#1975).** SimpleFIN's bridge can answer a sync with a redirect that means "ask again", and a sync then stopped with "bridge is unavailable". SlowBooks Pro now follows up to three redirects, waiting a little between tries, and only to the address the connection already uses, over https; your SimpleFIN credentials are never sent anywhere else. If SimpleFIN is still not ready, the message says so. When SimpleFIN answers "payment required" (HTTP 402), the message says that, and to check your SimpleFIN account or ask SimpleFIN, since it does not always mean money is owed. An unexpected answer names its HTTP number, and a timeout, a name that cannot be looked up and a certificate that cannot be verified each have their own sentence.
+
 - **A receipt is kept while it waits to be read (#1952).** The form shows Waiting and Scanning. If the reader times out or the server stops during a scan, choose Try again or Enter it by hand without uploading the receipt again.
 
 - **Contact support: Reveal log file is offered only to an administrator (#1942).** In the installed app, the button and the request behind it now follow the same rule as the log lines in a support request: an administrator who is signed in. The other roles keep the note that an administrator can send the log. A company with no sign-in set up works as before.
