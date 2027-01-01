@@ -1359,6 +1359,16 @@ const SettingsPage = {
                     </div>
                 </div>
 
+                <div class="settings-section" data-group="payroll" data-feature="payroll"${SettingsPage._featureHidden(s, 'payroll')} id="settings-pay-runs" role="group" aria-labelledby="settings-h-pay-runs">
+                    <div class="settings-h-row"><h3 id="settings-h-pay-runs">Pay Runs</h3>${hintList('Pay Runs', [
+                        { name: 'Hours on a new pay run', id: 'settings-pay-run-hours-help', text: 'What each hourly employee’s Hours box starts at on a new pay run: 80 until it is changed. Left empty, the Hours box starts empty and each employee’s hours are typed; an employee left with no hours and no other pay is refused by name when the run is calculated. Hours from approved time entries are used instead when the pay run is told to use them.' },
+                    ])}</div>
+                    <div class="form-grid">
+                        <div class="form-group"><label for="settings-pay-run-hours">Hours on a new pay run</label>
+                            <input id="settings-pay-run-hours" name="pay_run_default_hours" type="number" min="0" max="744" step="any" aria-describedby="settings-pay-run-hours-help" value="${escapeHtml(s.pay_run_default_hours ?? '80')}"></div>
+                    </div>
+                </div>
+
                 <div class="settings-section" data-group="payroll" data-feature="payroll"${SettingsPage._featureHidden(s, 'payroll')} role="group" aria-labelledby="settings-h-direct-deposit">
                     <div class="settings-h-row"><h3 id="settings-h-direct-deposit">Direct Deposit (ACH)</h3>${hintList('Direct Deposit (ACH)', [
                         { id: 'settings-direct-deposit-help', text: `What the bank prints on its ACH origination agreement. With these saved, a processed

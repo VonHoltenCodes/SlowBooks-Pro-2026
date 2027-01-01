@@ -525,6 +525,10 @@ DEFAULT_SETTINGS = {
     # date a scheduled send goes (0 is the pay date itself).
     "auto_email_pause_pay_stubs": "false",
     "pay_stub_email_days_before": "1",
+    # Hours on a new pay run (#1966): what an hourly employee's Hours box
+    # starts at. "80" until it is set; "" (saved blank) starts the box empty,
+    # so each employee's hours are typed.
+    "pay_run_default_hours": "80",
     # Outbound email safe mode: when "true", every outgoing email (invoices,
     # statements, collection reminders, portal invites, test emails) is
     # redirected to email_safe_mode_redirect_to with CC/BCC stripped so
