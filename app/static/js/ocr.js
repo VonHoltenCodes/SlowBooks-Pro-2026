@@ -9,7 +9,7 @@
  *   3. Attach — after the document is saved, POST
  *      /api/ocr/intake/{id}/attach moves the stored scan into the
  *      attachments store (spec §6.5).
- *   4. Leaving the form hands the scan to the corner message. The upload stays for 24 hours.
+ *   4. Leaving the form hands the scan to the corner message. The upload stays for 72 hours.
  *
  * The scan row markup comes from scanRowHtml(); pages call wire() right
  * after openModal(). Only one modal is open at a time, so the intake id

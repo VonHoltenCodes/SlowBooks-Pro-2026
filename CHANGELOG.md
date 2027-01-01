@@ -12,6 +12,8 @@ on what the software does, not on what sprint shipped what.
 - **New invoices, credit memos and credit applications honor an `Idempotency-Key`, as payments do (#1985).** A program that works offline and sends what it queued again after a dropped connection makes each one once: the same key with the same request answers with the first record, and the same key with a different request is refused.
 - **Scan several receipts at once (#1952).** Drop or choose up to 50 receipts at a time from **Receipts to Review** on the dashboard or **Scan Receipts** on Expenses and Bills. Each receipt shows its own line (`Uploading`, `Waiting`, `Scanning`, `Ready`, or `Could not be read`), uploads pace themselves under the server limit, and ready receipts can be opened one at a time as an expense or bill or discarded.
 
+- **A scanned receipt waits 72 hours, not 24 (#1952).** A receipt scanned on a Friday evening was gone before Monday morning. A scan that has not been turned into an expense or a bill now stays in Receipts to Review for three days.
+
 - **Your receipt is ready (#1952).** Close the form while a receipt is being read and a message in the corner lets you open it when it is ready. Receipts to Review on the dashboard shows the state of each scan and lets you start an expense or bill. Only the person who uploaded a new receipt sees it.
 
 - **A receipt is kept while it waits to be read (#1952).** The form shows Waiting and Scanning. If the reader times out or the server stops during a scan, choose Try again or Enter it by hand without uploading the receipt again.
