@@ -29,6 +29,18 @@ Rules that hold everywhere:
 - **Stable releases and their patches only.** A version with anything after
   `x.y.z` (a release candidate, a beta) is never taken. A copy that is
   itself a release candidate takes the stable release it is a candidate for.
+- **The installer comes from the published version's own release, and is
+  that version.** An automatic update downloads only from
+  `github.com/VonHoltenCodes/SlowBooks-Pro-2026/releases/download/v<version>/`
+  (the folder is the published version's, exactly), follows a redirect only
+  to GitHub's storage for this repository's release files, and accepts the
+  installer only when its own version is the published one: not older and
+  not newer. `dl.slowbookspro.com`, where the release list itself is
+  published, is not a source for an automatic update. (**Update now**, which
+  a person starts and clicks through, still accepts
+  `dl.slowbookspro.com/releases/v<version>/` and an installer whose own
+  version is newer than the published number; it too is never redirected to
+  another release's file.)
 - **Three days.** Nothing is downloaded until three days after *this
   install* first saw the version. If the clock is set back so that the
   first sighting is in the future, the three days start again from now.
@@ -94,9 +106,9 @@ hours after the chosen hour, 2 AM by the server's clock unless changed):
    that is the night's answer.
 3. Downloads the installer and runs every check **Update now** runs
    (SHA-256 against the published one; a valid Authenticode signature that
-   chains to a trusted root and is the publisher's; the installer's own
-   version not older than the published one), then moves it into
-   `updates\` under its fixed name.
+   chains to a trusted root and is the publisher's) and, in place of Update
+   now's "not older", requires the installer's own version to be the
+   published one, then moves it into `updates\` under its fixed name.
 4. Waits until the server is **quiet**: no request in flight, and no
    signed-in request for 15 minutes. Health checks, the update notice's own
    polling and a token's reads do not count as activity; a token's writes
@@ -139,8 +151,7 @@ all-users uninstall key in the registry. Then:
 1. Opens the installer for reading with sharing that lets others only
    read, and keeps it open until the installer has exited. With the file
    held: the SHA-256, `Get-AuthenticodeSignature` is `Valid`, the signer's
-   subject is the publisher's, the product version is not older than the
-   plan's. Any failure: nothing is touched, the server keeps running.
+   subject is the publisher's, the product version is the plan's. Any failure: nothing is touched, the server keeps running.
 2. Ends the `SlowBooksProServer` task, waits for the program to stop
    (stopping what is left after two minutes), clears `migrated.log`, and
    copies the program folder to `updates\app-backup` with `robocopy /MIR`.
@@ -229,16 +240,25 @@ dragging it over is not a failure.
 
 **The release list's host is taken over.** The attacker can publish any
 version number, address and SHA-256. They cannot make this install run
-their file: the address must be one of this project's GitHub release
-assets for that same version or `dl.slowbookspro.com/releases/`, and,
-whatever the SHA-256 says, the file must carry a valid signature by the
-SlowBooks Pro publisher (Windows) or pass Gatekeeper as notarized with the
-publisher's Team ID (macOS). They can offer an *old, genuinely signed*
-installer under a new number: refused, because the installer's own version
-must not be older than the published one and the published one must be
-newer than the running one. They can withhold updates; the notice of a new
-version comes from the same list, so that is not new. The three-day wait
-gives time to pull a bad release before any install takes it.
+their file: whatever the SHA-256 says, the file must carry a valid
+signature by the SlowBooks Pro publisher (Windows) or pass Gatekeeper as
+notarized with the publisher's Team ID (macOS). They cannot make it run a
+*different, genuinely signed* installer either (an old one, a release
+candidate, a later version not yet released as stable): the address must
+be the published version's own GitHub release, the download is redirected
+only to GitHub's storage for this repository's release files, and the
+installer's own version must be the published one, which must be newer
+than the running one. The release list's host is not itself a source, so
+controlling it gives no place to put a file. They can withhold updates;
+the notice of a new version comes from the same list, so that is not new.
+The three-day wait gives time to pull a bad release before any install
+takes it.
+
+What the version number cannot do: a release candidate is stamped with the
+number of the release it is a candidate for (`2.35.0-rc.1` and `2.35.0`
+both read `2.35.0`), so the number alone does not tell them apart. The
+address does: a release candidate's files are in a folder named for the
+candidate (`v2.35.0-rc.1`), which is never the published version's folder.
 
 **The signing identity itself is stolen.** Out of scope: a file signed by
 the publisher is trusted, here as in **Update now** and as by Windows.

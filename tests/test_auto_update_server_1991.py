@@ -605,7 +605,7 @@ def test_every_check_is_made_before_the_installer_is_run():
         "Get-AuthenticodeSignature -LiteralPath $Installer",
         "SignatureStatus]::Valid",
         "Subject -cne $Signer",
-        "[version]$product -lt [version]$ToVersion",
+        "[version]$product -ne [version]$ToVersion",
     ]
     places = [body.index(part) for part in order]
     assert places == sorted(places)

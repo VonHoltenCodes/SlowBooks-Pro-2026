@@ -23,7 +23,7 @@
 #   1. checks the installer again, immediately before running it, holding
 #      the file open so it cannot be replaced in between: the SHA-256, a
 #      valid Authenticode signature, the publisher's subject, and a product
-#      version not older than the plan's
+#      version that is the plan's
 #   2. stops the server and copies the program folder to updates\app-backup
 #   3. runs the installer with no windows
 #   4. waits for the server to answer its health check on the new version
@@ -209,7 +209,7 @@ function Open-VerifiedInstaller([string]$Sha, [string]$ToVersion) {
     if ([string]$signature.SignerCertificate.Subject -cne $Signer) { return "the staged installer is not signed by the SlowBooks Pro publisher" }
     $product = ([string]$item.VersionInfo.ProductVersion).Trim()
     if ($product -cnotmatch $VersionPattern) { return "the staged installer's own version could not be read" }
-    if ([version]$product -lt [version]$ToVersion) { return "the staged installer is older than the published version" }
+    if ([version]$product -ne [version]$ToVersion) { return "the staged installer's own version is not the published version" }
     return ""
 }
 

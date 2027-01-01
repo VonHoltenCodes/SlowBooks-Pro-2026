@@ -335,8 +335,8 @@ def stable_plan(
     """What to download, by app_update.plan_from's own checks, for a stable
     release newer than the running version. The published version is three
     numbers and nothing else, and its installer sits in that version's own
-    release (app_update.release_refusal), so a release candidate is never
-    taken. A computer that is running a release candidate ("2.35.0-rc.1")
+    release on the release host (app_update.automatic_source_refusal), so
+    a release candidate is never taken. A computer that is running a release candidate ("2.35.0-rc.1")
     takes the release it is a candidate for, and nothing older."""
     match = _BASE.match(str(running or "").strip().lstrip("vV"))
     if not match:
@@ -345,7 +345,7 @@ def stable_plan(
         )
     base, rest = match.group(1), match.group(2)
     if not rest:
-        return app_update.plan_from(manifest, plat, base)
+        return app_update.plan_from(manifest, plat, base, automatic=True)
     published = str(manifest.get("version", "")).strip()
     if not app_update.is_version(published):
         raise app_update.UpdateRefused(
@@ -358,7 +358,7 @@ def stable_plan(
         )
     # not older than the release this copy is a candidate for: plan_from's
     # own "newer than" is asked against the release before it
-    return app_update.plan_from(manifest, plat, "0.0.0")
+    return app_update.plan_from(manifest, plat, "0.0.0", automatic=True)
 
 
 def takes(version: str, running: str = __version__) -> bool:
@@ -606,8 +606,8 @@ def stage_installer(
 
 def staged_plan(state: dict) -> app_update.Plan | None:
     """The plan the staged file was verified against, as kept, when every
-    part of it still reads as one (a version, a SHA-256, an address on the
-    list, in that version's own release)."""
+    part of it still reads as one (a version, a SHA-256, an address in
+    that version's own release on the release host)."""
     kept = state.get("staged") or {}
     version, sha = kept.get("version"), kept.get("sha256")
     plat, url = kept.get("plat"), kept.get("url")
@@ -617,11 +617,13 @@ def staged_plan(state: dict) -> app_update.Plan | None:
         return None
     if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha):
         return None
-    if app_update.address_refusal(url, plat) or app_update.release_refusal(
+    if app_update.address_refusal(url, plat) or app_update.automatic_source_refusal(
         url, version
     ):
         return None
-    return app_update.Plan(version=version, url=url, sha256=sha, plat=plat)
+    return app_update.Plan(
+        version=version, url=url, sha256=sha, plat=plat, automatic=True
+    )
 
 
 def reverify_staged(
