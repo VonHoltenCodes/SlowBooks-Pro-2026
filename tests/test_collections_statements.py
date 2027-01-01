@@ -233,7 +233,15 @@ def test_a_property_whose_tenants_owe_is_on_the_list(client, db_session):
 
 def test_a_statement_another_window_is_sending_is_left_to_it(client, db_session, mail):
     busy = _cust(db_session, "Busy")
-    _logged(db_session, busy, datetime.now(timezone.utc), status="sending")
+    # this month as the service counts it (the local date): late on a
+    # month's last evening, west of Greenwich, the UTC date is next month's
+    _logged(
+        db_session,
+        busy,
+        datetime.now(timezone.utc),
+        status="sending",
+        period=svc.period_of(_today()),
+    )
     got = _due(client)
     assert got["Busy"]["will_send"] is False
     assert got["Busy"]["reason"] == "being sent right now"
@@ -248,6 +256,7 @@ def test_a_stale_statement_claim_is_failed_and_sent_again(client, db_session, ma
         cust,
         datetime.now(timezone.utc) - svc.STALE_CLAIM - timedelta(minutes=1),
         status="sending",
+        period=svc.period_of(_today()),
     )
     r = client.post("/api/collections/statements/run", json={}).json()
     assert r["sent"] == 1 and len(mail) == 1
@@ -272,7 +281,12 @@ def test_run_claims_then_records_the_month_row(client, db_session, mail):
     from sqlalchemy.exc import IntegrityError
 
     with pytest.raises(IntegrityError):
-        _logged(db_session, cust, datetime.now(timezone.utc))
+        _logged(
+            db_session,
+            cust,
+            datetime.now(timezone.utc),
+            period=svc.period_of(_today()),
+        )
     db_session.rollback()
 
 
