@@ -502,6 +502,7 @@ def _seed_firm_staff(url: str) -> None:
             session.commit()
     finally:
         engine.dispose()
+        firm_users.forget_grants()
 
 
 def manifest_create_company(

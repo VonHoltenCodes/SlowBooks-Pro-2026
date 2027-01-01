@@ -63,6 +63,14 @@ def host(
     monkeypatch.setattr(firm_store, "clock", clock)
     firm_store.forget_cache()
     served_companies._manifest_cache.update(stamp=None, rows=[])
+    # The tests change a company's rows behind the server's back, so the
+    # list of companies a person is offered is asked for afresh each time;
+    # tests/test_firm_across_companies_1961.py pins what is kept and when
+    # it is dropped.
+    from app.services import firm_users
+
+    monkeypatch.setattr(firm_users, "GRANTS_KEPT_SECONDS", 0.0)
+    firm_users.forget_grants()
 
     passwords = {}
     if firm:

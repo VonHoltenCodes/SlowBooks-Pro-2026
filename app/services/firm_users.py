@@ -100,6 +100,7 @@ def seed(db: Session, directory: dict) -> int:
     # company never shows the first-run screen to whoever reaches it, and
     # nothing that checks "the company's password" can be satisfied.
     set_setting(db, AUTH_PASSWORD_KEY, NO_PASSWORD)
+    forget_grants()
     return made
 
 
@@ -205,11 +206,29 @@ def still_in_firm(db: Session, user) -> bool:
     return bool(record and record.get("is_active"))
 
 
-def granted_companies(username: str) -> list[dict]:
+# The list of companies a person is offered is asked for on every page load.
+# On a server serving a few hundred companies, asking each company each time
+# is seconds, so the answer is kept for a minute. It is a list to choose
+# from and nothing more: entering a company asks that company's own row
+# again (firm_row), and every request of a session is checked against its
+# row, so a list a minute old opens nothing. Every change this server makes
+# to a firm row, a sign-in and a new company drop what is kept.
+GRANTS_KEPT_SECONDS = 60.0
+_grants: dict = {}
+
+
+def forget_grants() -> None:
+    _grants.clear()
+
+
+def granted_companies(username: str, fresh: bool = False) -> list[dict]:
     """The companies on this install this person has an active row in:
     [{"file", "name"}], by name. On a server serving several, each served
     company is asked; elsewhere the one company this server has open. A
-    company that cannot be opened now is not offered."""
+    company that cannot be opened now is not offered. ``fresh`` asks every
+    company now (a sign-in does)."""
+    import time
+
     import app.database as db_module
     from app.database import use_company
     from app.services import served_companies
@@ -224,6 +243,16 @@ def granted_companies(username: str) -> list[dict]:
 
     def granted(filename) -> bool:
         try:
+            if filename is not None and not db_module.company_engine_is_open(filename):
+                # Not opened by this server yet: looked at for a moment, not
+                # opened for serving. A server just started would otherwise
+                # open every company of the firm (its start-up jobs and all)
+                # at the first sign-in: 18 seconds for 100 companies,
+                # measured, against 2.
+                from app.services import firm_companies
+
+                with firm_companies.opened(filename) as db:
+                    return firm_row(db, username, directory) is not None
             with use_company(filename):
                 db = db_module.SessionLocal()
                 try:
@@ -234,12 +263,26 @@ def granted_companies(username: str) -> list[dict]:
             return False
 
     if served_companies.enabled():
-        rows = [
-            {"file": r["file"], "name": r["name"] or r["file"].removesuffix(".db")}
-            for r in served_companies.listed()
-            if granted(r["file"])
-        ]
-        return by_name(rows)
+        listed = served_companies.listed()
+        mark = (directory.get("firm_id"), tuple((r["file"], r["name"]) for r in listed))
+        kept = _grants.get(username)
+        now = time.monotonic()
+        if (
+            not fresh
+            and kept is not None
+            and kept[1] == mark
+            and now - kept[0] < GRANTS_KEPT_SECONDS
+        ):
+            return [dict(r) for r in kept[2]]
+        rows = by_name(
+            [
+                {"file": r["file"], "name": r["name"] or r["file"].removesuffix(".db")}
+                for r in listed
+                if granted(r["file"])
+            ]
+        )
+        _grants[username] = (now, mark, [dict(r) for r in rows])
+        return rows
     started = served_companies.started_file()
     if started is None or not granted(None):
         return []

@@ -314,6 +314,179 @@ PEOPLE = [
 ]
 
 
+RUN_ADD = {
+    "id": "run-one",
+    "kind": "add",
+    "subject": "kim",
+    "state": "finished",
+    "total": 3,
+    "done": 3,
+    "counts": {"done": 1, "already": 1, "skipped": 1},
+    "results": [
+        {
+            "file": "a.db",
+            "name": "Alpha Hardware",
+            "outcome": "done",
+            "here": "in",
+            "role": "accountant",
+            "note": "Added.",
+        },
+        {
+            "file": "b.db",
+            "name": "Bravo Food Pantry",
+            "outcome": "already",
+            "here": "in",
+            "role": "readonly",
+        },
+        {
+            "file": "c.db",
+            "name": "Cedar Dental",
+            "outcome": "skipped",
+            "note": "The company file is missing from the company folder.",
+        },
+    ],
+}
+
+RUN_LOOK = {
+    "id": "run-look",
+    "kind": "look",
+    "subject": "lee",
+    "state": "finished",
+    "total": 3,
+    "done": 3,
+    "counts": {"done": 3, "already": 0, "skipped": 0},
+    "results": [
+        {
+            "file": "a.db",
+            "name": "Alpha Hardware",
+            "outcome": "done",
+            "here": "in",
+            "role": "bookkeeper",
+        },
+        {"file": "b.db", "name": "Bravo Food Pantry", "outcome": "done", "here": "out"},
+        {
+            "file": "c.db",
+            "name": "Cedar Dental",
+            "outcome": "done",
+            "here": "off",
+            "role": "readonly",
+        },
+    ],
+}
+
+
+def _firm_settings(browser, company, extra=None):
+    """Settings, Users and security, on an install with a firm profile, as
+    a firm administrator: the bakery's books with the firm's answers put in
+    front of them."""
+    page, handled = _open_at(browser, company, "#/settings", width=1280, height=900)
+
+    def status(route):
+        answer = company.get("/api/auth/status").json()
+        answer["firm"] = {
+            "staff": True,
+            "name": "Lantern Hill Bookkeeping",
+            "admin": True,
+        }
+        route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(answer)
+        )
+
+    page.route("**/api/auth/status", status)
+    page.route(
+        "**/api/auth/firm/staff",
+        _json(
+            {
+                "firm": "Lantern Hill Bookkeeping",
+                "you": "morgan",
+                "people": PEOPLE,
+                "log": "firm-audit.log",
+            }
+        ),
+    )
+    page.route("**/api/users/firm-staff", _json([]))
+    page.route("**/api/auth/firm/company-link", _json({"code": None, "path": None}))
+    for pattern, handler in (extra or {}).items():
+        page.route(pattern, handler)
+    page.click("#settings-tab-security")
+    page.evaluate("() => SettingsPage.loadUsers()")
+    page.wait_for_selector("#settings-firm-staff:not([hidden]) #firm-staff-list table")
+    settle(page, handled)
+    return page, handled
+
+
+def test_a_persons_companies_and_every_company_in_one_step(browser, company, books):
+    sent = []
+
+    def runs(route):
+        sent.append(("POST", json.loads(route.request.post_data)))
+        body = json.loads(route.request.post_data)
+        run = "run-look" if body["action"] == "look" else "run-one"
+        route.fulfill(
+            status=202, content_type="application/json", body=json.dumps({"run": run})
+        )
+
+    def one(route):
+        sent.append(
+            (
+                "PUT",
+                route.request.url.rsplit("/", 1)[1],
+                json.loads(route.request.post_data),
+            )
+        )
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "file": "b.db",
+                    "name": "Bravo Food Pantry",
+                    "outcome": "done",
+                    "here": "in",
+                    "role": "bookkeeper",
+                }
+            ),
+        )
+
+    page, _handled = _firm_settings(
+        browser,
+        company,
+        {
+            "**/api/auth/firm/staff/lee/companies": runs,
+            "**/api/auth/firm/staff/lee/companies/*": one,
+            "**/api/auth/firm/runs/run-look": _json(RUN_LOOK),
+            "**/api/auth/firm/runs/run-one": _json(dict(RUN_ADD, subject="lee")),
+        },
+    )
+    try:
+        page.locator("#firm-staff-list tbody tr").nth(0).get_by_text(
+            "Companies…"
+        ).click()
+        page.wait_for_selector("#firm-person-companies table")
+        rows = page.locator("#firm-person-companies tbody tr")
+        assert rows.count() == 3
+        assert rows.nth(0).locator("select").input_value() == "bookkeeper"
+        assert "Not in this company" in rows.nth(1).inner_text()
+        assert "Taken out of this company" in rows.nth(2).inner_text()
+        # one company: put in
+        rows.nth(1).get_by_text("Put In").click()
+        page.wait_for_function(
+            "() => document.querySelectorAll('#firm-person-companies select').length === 2"
+        )
+        assert sent[-1] == ("PUT", "b.db", {"is_active": True})
+        # every company: asked first, then each company's answer
+        page.select_option("#firm-every-role", "readonly")
+        page.get_by_text("Add to Every Company").click()
+        page.wait_for_selector(".choice-overlay")
+        assert "keeps the role it gave them" in page.inner_text(".choice-overlay")
+        page.locator(".choice-overlay button", has_text="OK").click()
+        page.wait_for_selector("#firm-run-counts")
+        assert ("POST", {"action": "add", "role": "readonly"}) in sent
+        assert page.locator("#firm-run-box tbody tr").count() == 3
+    finally:
+        page.close()
+
+
 def test_firm_staff_under_settings_lists_adds_and_shows_the_password_once(
     browser, company, books
 ):
@@ -338,6 +511,7 @@ def test_firm_staff_under_settings_lists_adds_and_shows_the_password_once(
             added.append(body)
             made = dict(PEOPLE[0], username=body["username"], display_name="Kim Osei")
             made["password"] = one_time
+            made["run"] = "run-one"
             return route.fulfill(
                 status=201, content_type="application/json", body=json.dumps(made)
             )
@@ -356,6 +530,7 @@ def test_firm_staff_under_settings_lists_adds_and_shows_the_password_once(
 
     page.route("**/api/auth/status", status)
     page.route("**/api/auth/firm/staff", staff)
+    page.route("**/api/auth/firm/runs/run-one", _json(RUN_ADD))
     page.route(
         "**/api/users/firm-staff",
         _json([{"username": "kim", "display_name": "Kim Osei", "role": "accountant"}]),
@@ -387,9 +562,26 @@ def test_firm_staff_under_settings_lists_adds_and_shows_the_password_once(
         page.select_option("#firm-new-role", "accountant")
         page.click("button:has-text('Add Person')")
         page.wait_for_selector("#firm-shown-password")
+        # the box "Add to every existing company" is ticked to begin with
         assert added == [
-            {"username": "kim", "display_name": "Kim Osei", "role": "accountant"}
+            {
+                "username": "kim",
+                "display_name": "Kim Osei",
+                "role": "accountant",
+                "every_company": True,
+            }
         ]
+        # each company's answer, what was skipped first and why
+        page.wait_for_selector("#firm-run-counts")
+        assert page.inner_text("#firm-run-counts").startswith(
+            "Added to 1, already in 1, skipped 1, of 3 companies."
+        )
+        rows = page.locator("#firm-run-box tbody tr").all_inner_texts()
+        assert rows[0].split("\t") == [
+            "Cedar Dental",
+            "Skipped. The company file is missing from the company folder.",
+        ]
+        assert "Already in this company, as readonly" in rows[2]
         assert page.inner_text("#firm-shown-password") == one_time
         assert page.inner_text("#firm-shown-username") == "kim"
         assert page.input_value("#firm-new-username") == ""

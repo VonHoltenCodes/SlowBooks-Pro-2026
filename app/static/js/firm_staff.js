@@ -37,6 +37,30 @@ const FirmStaff = {
 
     // ---- Firm Staff: the firm's people --------------------------------
 
+    // The list and the form under it: in Settings, and on the firm's own
+    // page, which a firm administrator reaches with no company open.
+    formHtml() {
+        return `
+                    <div id="firm-staff-list" style="margin-bottom:12px;"></div>
+                    <div class="form-grid" style="align-items:end;">
+                        <div class="form-group"><label for="firm-new-username">Username</label>
+                            <input id="firm-new-username" autocomplete="off"></div>
+                        <div class="form-group"><label for="firm-new-display">Display name</label>
+                            <input id="firm-new-display" autocomplete="off"></div>
+                        <div class="form-group"><label for="firm-new-role">Role</label>
+                            <select id="firm-new-role" data-no-search>
+                                <option value="bookkeeper">Bookkeeper — daily books, no admin</option>
+                                <option value="accountant">Accountant — reads everything, posts journal entries</option>
+                                <option value="readonly">Read-only — reports and lookups</option>
+                                <option value="admin">Admin — everything, and the firm's staff</option>
+                            </select></div>
+                    </div>
+                    <label style="display:flex; gap:8px; align-items:center; margin:0 0 10px; font-size:12px;">
+                        <input type="checkbox" id="firm-new-every" checked> Add to every existing company, with that role</label>
+                    <button type="button" class="btn btn-primary" onclick="FirmStaff.add()">Add Person</button>
+                    <button type="button" class="btn btn-secondary" onclick="FirmStaff.showLog()">Firm activity…</button>`;
+    },
+
     async load() {
         const section = $('#settings-firm-staff');
         if (!section) return;
@@ -59,6 +83,7 @@ const FirmStaff = {
                         ? `<button type="button" class="btn btn-sm btn-secondary" onclick="FirmStaff.turnOff('${name}')">Deactivate</button>`
                         : `<button type="button" class="btn btn-sm btn-secondary" onclick="FirmStaff.update('${name}', {is_active: true})">Reactivate</button>`}
                         <button type="button" class="btn btn-sm btn-secondary" onclick="FirmStaff.reset('${name}')">Reset password</button>
+                        <button type="button" class="btn btn-sm btn-secondary" onclick="FirmStaff.showCompanies('${name}')">Companies…</button>
                     </td>
                 </tr>`;
             }).join('');
@@ -67,36 +92,39 @@ const FirmStaff = {
                 <div class="table-container"><table>
                 <thead><tr><th scope="col">Username</th><th scope="col">Name</th><th scope="col">Role in the firm</th><th scope="col">Last sign-in</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${rows}</tbody></table></div>`;
-            SettingsPage._showSection(section, true);
+            if (section.dataset.group) SettingsPage._showSection(section, true);
+            else section.hidden = false;
         } catch (e) { /* not a firm administrator: the section stays hidden */ }
     },
 
     async add() {
         const username = $('#firm-new-username').value.trim();
         const role = $('#firm-new-role').value;
-        const here = $('#firm-new-here').checked;
+        const every = $('#firm-new-every').checked;
         let made;
         try {
             made = await API.post('/auth/firm/staff', {
                 username,
                 display_name: $('#firm-new-display').value.trim(),
                 role,
+                every_company: every,
             });
         } catch (err) { toast(err.message, 'error'); return; }
         $('#firm-new-username').value = '';
         $('#firm-new-display').value = '';
-        let note = '';
-        if (here) {
-            try {
-                await API.post('/users/firm', { username: made.username, role });
-            } catch (err) {
-                note = 'They were added to the firm, but not to this company: ' + err.message;
-            }
-        }
-        FirmStaff.showOneTime('Send this to ' + (made.display_name || made.username), made, note ||
-            (here ? 'They are in this company now, and in every company made from now on. ' : 'They are in every company made from now on. ') +
-            'An administrator of any other company adds them there, under Users.');
-        SettingsPage.loadUsers();
+        const note = made.run_refused
+            ? 'They were added to the firm, but not to the companies: ' + made.run_refused + ' Use Companies… beside their name.'
+            : every
+            ? 'They are being added to every company the firm has; each company answers below. They are in every company made from now on too.'
+            : 'They are in every company made from now on. Companies… beside their name puts them in the ones the firm already has.';
+        FirmStaff.showOneTime('Send this to ' + (made.display_name || made.username), made, note, made.run || null);
+        FirmStaff.refreshUsers();
+    },
+
+    // The Users list of the company behind, when there is one.
+    refreshUsers() {
+        if (document.getElementById('settings-users-list') && window.SettingsPage) SettingsPage.loadUsers();
+        else FirmStaff.load();
     },
 
     async update(username, patch) {
@@ -120,13 +148,13 @@ const FirmStaff = {
         if (!sure) return;
         try {
             const made = await API.post(`/auth/firm/staff/${encodeURIComponent(username)}/reset-password`, {});
-            FirmStaff.showOneTime('New password for ' + username, made, '');
+            FirmStaff.showOneTime('New password for ' + username, made, '', null);
             FirmStaff.load();
         } catch (err) { toast(err.message, 'error'); }
     },
 
     // A one-time password, shown once: each line copies on its own.
-    showOneTime(title, made, note) {
+    showOneTime(title, made, note, run) {
         const address = location.origin + '/';
         FirmStaff._shown = { address, username: made.username, password: made.password };
         openModal(title, `
@@ -137,9 +165,189 @@ const FirmStaff = {
                 ${copyLineHtml('firm-shown-password', 'One-time password', made.password, "FirmStaff.copy('password')")}
             </div>
             ${note ? `<p id="firm-shown-note" style="font-size:12px; margin-bottom:10px;">${escapeHtml(note)}</p>` : ''}
+            ${run ? '<div id="firm-run-box" role="status" aria-live="polite" style="margin-bottom:10px;"></div>' : ''}
             <div class="form-actions">
                 <button type="button" class="btn btn-primary" onclick="closeModal()">Done</button>
-            </div>`);
+            </div>`, run ? { wide: true } : undefined);
+        if (run) FirmStaff.watchRun(run, null);
+    },
+
+    // ---- one person across the firm's companies ------------------------
+
+    ROLE_NAMES: { admin: 'admin', bookkeeper: 'bookkeeper', accountant: 'accountant', readonly: 'readonly' },
+
+    // What a company answered, in words, by the kind of run.
+    answerText(kind, r) {
+        const role = r.role ? FirmStaff.ROLE_NAMES[r.role] || r.role : '';
+        if (r.outcome === 'skipped') return 'Skipped. ' + (r.note || '');
+        if (kind === 'add') {
+            return r.outcome === 'already'
+                ? 'Already in this company' + (role ? ', as ' + role : '') + '. Nothing changed.'
+                : (r.note || 'Added.') + (role ? ' Role: ' + role + '.' : '');
+        }
+        if (kind === 'remove') {
+            return r.outcome === 'already' ? 'Was not in this company. Nothing changed.' : 'Taken out.';
+        }
+        return r.note || '';
+    },
+
+    countsText(kind, out) {
+        const c = out.counts || {};
+        const done = kind === 'remove' ? 'Taken out of ' : 'Added to ';
+        const already = kind === 'remove' ? 'was not in ' : 'already in ';
+        return `${done}${c.done || 0}, ${already}${c.already || 0}, skipped ${c.skipped || 0}, of ${out.total} ` +
+            (out.total === 1 ? 'company' : 'companies') + '.';
+    },
+
+    runHtml(out) {
+        if (out.state !== 'finished') {
+            return `<p style="font-size:12px;">Working: ${out.done} of ${out.total} companies…</p>`;
+        }
+        // what was skipped first: it is what still needs someone
+        const order = { skipped: 0, done: 1, already: 2 };
+        const rows = out.results.slice().sort((a, b) => order[a.outcome] - order[b.outcome]).map(r => `<tr>
+            <td>${escapeHtml(r.name)}</td>
+            <td>${escapeHtml(FirmStaff.answerText(out.kind, r))}</td>
+        </tr>`).join('');
+        return `
+            <p id="firm-run-counts" style="font-size:12px; margin-bottom:6px;"><strong>${escapeHtml(FirmStaff.countsText(out.kind, out))}</strong>
+            ${out.counts.skipped ? ' Running it again is safe: a company already done says so.' : ''}</p>
+            <div class="table-container" style="max-height:40vh; overflow:auto;"><table>
+            <thead><tr><th scope="col">Company</th><th scope="col">Result</th></tr></thead>
+            <tbody>${rows || '<tr><td colspan="2">The firm has no companies yet.</td></tr>'}</tbody></table></div>`;
+    },
+
+    // Ask how far a run is until it has finished, drawing it in the run's
+    // box while the box is on the page. ``then(out)`` once at the end.
+    async watchRun(run, then) {
+        for (;;) {
+            let out;
+            try {
+                out = await API.get(`/auth/firm/runs/${encodeURIComponent(run)}`);
+            } catch (err) {
+                const gone = $('#firm-run-box');
+                if (gone) gone.textContent = err.message;
+                return;
+            }
+            const box = $('#firm-run-box');
+            if (!box && !then) return;  // the dialog was closed: the run goes on by itself
+            if (box) box.innerHTML = FirmStaff.runHtml(out);
+            if (out.state === 'finished') {
+                if (then) then(out);
+                return;
+            }
+            await new Promise(resolve => setTimeout(resolve, 700));
+        }
+    },
+
+    async startRun(username, body) {
+        try {
+            return (await API.post(`/auth/firm/staff/${encodeURIComponent(username)}/companies`, body)).run;
+        } catch (err) { toast(err.message, 'error'); return null; }
+    },
+
+    // The companies one person is in, and their role in each.
+    async showCompanies(username) {
+        FirmStaff._person = { username, results: [] };
+        openModal('Companies of ' + username, `
+            <p style="font-size:12px; color:var(--text-muted); margin-bottom:8px;">The companies of the firm, and whether ${escapeHtml(username)} is in each. A role here is their role in that company alone.</p>
+            <div id="firm-person-companies" role="status" aria-live="polite"><p style="font-size:12px;">Looking…</p></div>
+            <div class="form-grid" style="align-items:end; margin-top:10px;">
+                <div class="form-group"><label for="firm-every-role">Role for every company</label>
+                    <select id="firm-every-role" data-no-search>
+                        <option value="">The role they have in the firm</option>
+                        ${FirmStaff.ROLES.map(r => `<option value="${r[0]}">${r[1]}</option>`).join('')}
+                    </select></div>
+                <div class="form-group"><button type="button" class="btn btn-secondary" onclick="FirmStaff.everyCompany('add')">Add to Every Company</button></div>
+                <div class="form-group"><button type="button" class="btn btn-secondary" onclick="FirmStaff.everyCompany('remove')">Take Out of Every Company</button></div>
+            </div>
+            <div id="firm-run-box" role="status" aria-live="polite" style="margin-top:8px;"></div>
+            <div class="form-actions">
+                <button type="button" class="btn btn-primary" onclick="closeModal()">Close</button>
+            </div>`, { wide: true });
+        FirmStaff.lookAgain();
+    },
+
+    async lookAgain() {
+        const person = FirmStaff._person;
+        if (!person) return;
+        const run = await FirmStaff.startRun(person.username, { action: 'look' });
+        if (!run) return;
+        for (;;) {
+            let out;
+            try {
+                out = await API.get(`/auth/firm/runs/${encodeURIComponent(run)}`);
+            } catch (err) { return; }
+            const box = $('#firm-person-companies');
+            if (!box || FirmStaff._person !== person) return;
+            if (out.state === 'finished') {
+                person.results = out.results;
+                FirmStaff.drawCompanies();
+                return;
+            }
+            box.innerHTML = `<p style="font-size:12px;">Looking: ${out.done} of ${out.total} companies…</p>`;
+            await new Promise(resolve => setTimeout(resolve, 700));
+        }
+    },
+
+    drawCompanies() {
+        const person = FirmStaff._person;
+        const box = $('#firm-person-companies');
+        if (!person || !box) return;
+        const name = escapeHtml(person.username);
+        const rows = person.results.map((r, i) => {
+            let state;
+            let action = '';
+            if (r.outcome === 'skipped') {
+                state = escapeHtml(r.note || 'Skipped.');
+            } else if (r.here === 'in') {
+                state = `In, as <select data-no-search aria-label="Role of ${name} in ${escapeHtml(r.name)}" onchange="FirmStaff.changeOne(${i}, {role: this.value})">
+                    ${FirmStaff.ROLES.map(x => `<option value="${x[0]}" ${r.role === x[0] ? 'selected' : ''}>${x[1]}</option>`).join('')}</select>`;
+                action = `<button type="button" class="btn btn-sm btn-secondary" onclick="FirmStaff.changeOne(${i}, {is_active: false})">Take Out</button>`;
+            } else if (r.here === 'off') {
+                state = 'Taken out of this company';
+                action = `<button type="button" class="btn btn-sm btn-secondary" onclick="FirmStaff.changeOne(${i}, {is_active: true})">Put Back In</button>`;
+            } else if (r.here === 'local') {
+                state = "One of the company's own users has this username";
+            } else {
+                state = 'Not in this company';
+                action = `<button type="button" class="btn btn-sm btn-secondary" onclick="FirmStaff.changeOne(${i}, {is_active: true})">Put In</button>`;
+            }
+            return `<tr><td>${escapeHtml(r.name)}</td><td>${state}</td><td class="actions">${action}</td></tr>`;
+        }).join('');
+        box.innerHTML = `
+            <div class="table-container" style="max-height:40vh; overflow:auto;"><table>
+            <thead><tr><th scope="col">Company</th><th scope="col">${name} there</th><th scope="col" class="actions">Actions</th></tr></thead>
+            <tbody>${rows || '<tr><td colspan="3">The firm has no companies yet.</td></tr>'}</tbody></table></div>`;
+    },
+
+    async changeOne(index, patch) {
+        const person = FirmStaff._person;
+        const was = person && person.results[index];
+        if (!was) return;
+        try {
+            const r = await API.put(`/auth/firm/staff/${encodeURIComponent(person.username)}/companies/${encodeURIComponent(was.file)}`, patch);
+            if (r.outcome === 'skipped') toast(r.note || 'Nothing was changed there.', 'error');
+            else person.results[index] = Object.assign({}, was, r);
+        } catch (err) { toast(err.message, 'error'); }
+        FirmStaff.drawCompanies();
+    },
+
+    async everyCompany(action) {
+        const person = FirmStaff._person;
+        if (!person) return;
+        const name = person.username;
+        const sure = await askConfirm(action === 'add'
+            ? `Add ${name} to every company the firm has? A company they are already in keeps the role it gave them.`
+            : `Take ${name} out of every company the firm has? Anything they have open there stops at their next click. Their firm sign-in stays on; they are still in the firm.`,
+            { danger: action === 'remove' });
+        if (!sure) return;
+        const body = { action };
+        const role = $('#firm-every-role');
+        if (action === 'add' && role && role.value) body.role = role.value;
+        const run = await FirmStaff.startRun(name, body);
+        if (!run) return;
+        FirmStaff.watchRun(run, () => { FirmStaff.lookAgain(); FirmStaff.refreshUsers(); });
     },
 
     async copy(which) {

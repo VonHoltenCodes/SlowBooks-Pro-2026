@@ -132,6 +132,15 @@ _FIRM_ROUTES = {
     ("GET", "/api/auth/firm/company-link"): "a signed-in firm administrator",
     ("POST", "/api/auth/firm/company-link"): "a signed-in firm administrator",
     ("DELETE", "/api/auth/firm/company-link"): "a signed-in firm administrator",
+    (
+        "POST",
+        "/api/auth/firm/staff/{username}/companies",
+    ): "a signed-in firm administrator",
+    ("GET", "/api/auth/firm/runs/{run_id}"): "a signed-in firm administrator",
+    (
+        "PUT",
+        "/api/auth/firm/staff/{username}/companies/{file}",
+    ): "a signed-in firm administrator",
 }
 _FIRM_FIRST_RUN = {("GET", "/api/auth/firm/offer"), ("POST", "/api/auth/firm/setup")}
 
@@ -159,6 +168,8 @@ def _firm_body(path: str) -> dict:
         return {"company_name": "A Company"}
     if path.endswith("/firm/staff"):
         return {"username": "lee", "role": "readonly"}
+    if path.endswith("/companies"):
+        return {"action": "look"}
     return {}
 
 

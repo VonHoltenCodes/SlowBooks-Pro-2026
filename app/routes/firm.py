@@ -160,7 +160,7 @@ def _open_first_company(request: Request, username: str, remembered) -> dict:
     """After the sign-in: straight into the company this browser was last
     in, or the only one the person has; otherwise the list to choose from.
     Only the companies this person has an active row in are ever named."""
-    granted = firm_users.granted_companies(username)
+    granted = firm_users.granted_companies(username, fresh=True)
     files = [c["file"] for c in granted]
     pick = remembered if remembered in files else None
     if pick is None and len(files) == 1:
@@ -448,20 +448,31 @@ class StaffCreate(StrictModel):
     username: str = Field(..., min_length=1, max_length=100)
     display_name: str = Field("", max_length=200)
     role: str = Field(..., max_length=30)
+    # put them in every company the firm has, with this role, as a run
+    every_company: bool = False
 
 
 @router.post("/staff", status_code=201)
 def firm_staff_add(request: Request, payload: StaffCreate):
     """Add a person to the firm. The answer carries a one-time password,
     shown once; the person replaces it at their first sign-in. They are in
-    every company made from now on, with this role; an administrator of a
-    company that already exists adds them to it under Settings, Users."""
+    every company made from now on, with this role. With `every_company`
+    they are put in every company the firm already has too: the answer's
+    `run` is that run's id (GET /api/auth/firm/runs/{id}), or `run_refused`
+    says why it was not started (the person is added all the same)."""
     me = _firm_admin(request)
     made = _changed(
         lambda: firm_store.add_person(
             me, payload.username, payload.display_name, payload.role
         )
     )
+    if payload.every_company:
+        from app.routes.firm_companies import start_person_run
+
+        try:
+            made["run"] = start_person_run(me, made["username"], "add", None)
+        except HTTPException as exc:
+            made["run_refused"] = exc.detail
     return made
 
 
