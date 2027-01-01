@@ -289,10 +289,11 @@ test('the Settings page draws one box per area, ticked while it shows', () => {
     assert.match(est, / checked /);
     assert.match(est, /disabled/);
     assert.doesNotMatch(con.match(/<input type="checkbox" id="feature-budgets"[^>]*>/)[0], /disabled/);
-    // the payroll sections of Settings go with Payroll & HR
+    // the payroll sections of Settings go with Payroll & HR (Pay Stub
+    // Emails is the fourth, #1950)
     assert.equal(SettingsPage._featureHidden({ feature_payroll: 'false' }, 'payroll'), ' hidden');
     assert.equal(SettingsPage._featureHidden({}, 'payroll'), '');
-    assert.equal((settings.match(/data-feature="payroll"\$\{SettingsPage\._featureHidden\(s, 'payroll'\)\}/g) || []).length, 3);
+    assert.equal((settings.match(/data-feature="payroll"\$\{SettingsPage\._featureHidden\(s, 'payroll'\)\}/g) || []).length, 4);
 });
 
 // ---- Online Payments and Email Reminders (#1648) ---------------------------

@@ -51,7 +51,7 @@ from app.schemas.payroll import (
     BankAccountResponse,
     YTDResponse,
 )
-from app.services import employee_number, employee_ssn, file_store
+from app.services import employee_number, employee_ssn, file_store, stub_password
 from app.services.encryption import encrypt
 from app.services.nacha_export import (
     next_split_priority,
@@ -100,6 +100,8 @@ router = APIRouter(prefix="/api/employees", tags=["employees"])
 _EMPLOYEE_PRIVATE_DEFAULTS = {
     "ssn_last_four": None,
     "has_full_ssn": False,
+    "stub_password_mode": "default",
+    "has_stub_password": False,
     "pay_rate": 0,
     "cost_rate": None,
     "burden_pct": None,
@@ -224,6 +226,47 @@ def _guard_last_four(fields: dict, emp: Employee | None, full) -> None:
             ),
         )
 
+
+def _take_stub_password(request: Request, fields: dict):
+    """Pull the pay stub password rule and password (#1950) out of a create
+    or update body: (mode or None, password, whether a password was sent).
+
+    Both are an administrator's, signed in. An API token sets neither,
+    whatever its grants: a token that could switch an employee back to the
+    usual rule, or set a password it knows, could open that employee's
+    emailed stubs. The value is checked by app.services.stub_password and
+    never repeated in a refusal."""
+    sent_mode = "stub_password_mode" in fields
+    sent_password = "stub_password" in fields
+    mode = fields.pop("stub_password_mode", None)
+    password = fields.pop("stub_password", None)
+    if not (sent_mode or sent_password):
+        return None, None, False
+    if mode is None and not password:
+        return None, None, False  # nothing to change
+    if getattr(getattr(request, "state", None), "token_principal", None):
+        raise HTTPException(status_code=403, detail=_TOKEN_STUB_PASSWORD_REFUSAL)
+    if not is_admin(request):
+        raise HTTPException(status_code=403, detail="Admin role required")
+    if mode is not None and mode not in stub_password.MODES:
+        raise HTTPException(status_code=400, detail=stub_password.MODE_INVALID)
+    return mode, password, sent_password
+
+
+def _apply_stub_password(emp: Employee, taken) -> None:
+    mode, password, given = taken
+    if mode is None and not given:
+        return
+    try:
+        stub_password.apply(emp, mode, password, password_given=given)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+_TOKEN_STUB_PASSWORD_REFUSAL = (
+    "An API token cannot set an employee's pay stub password or its rule: "
+    "that is done by an administrator signed in to SlowBooks Pro."
+)
 
 # no "ssn" in the body: leave the stored full number as it is
 _ABSENT = object()
@@ -401,10 +444,12 @@ def _not_a_determination(db: Session, local_id) -> None:
 def create_employee(
     request: Request, data: EmployeeCreate, db: Session = Depends(get_db)
 ):
-    fields = data.model_dump(exclude={"ssn"})
-    if "ssn" in data.model_fields_set:
-        fields["ssn"] = data.ssn
+    fields = data.model_dump(exclude={"ssn", "stub_password_mode", "stub_password"})
+    for name in ("ssn", "stub_password_mode", "stub_password"):
+        if name in data.model_fields_set:
+            fields[name] = getattr(data, name)
     full = _take_full_ssn(request, fields)
+    stub_rule = _take_stub_password(request, fields)
     fields = _clean_employee_fields(fields)
     _check_number_free(db, fields)
     _check_union_home(db, fields)
@@ -412,6 +457,7 @@ def create_employee(
     emp = Employee(**fields)
     if full is not _ABSENT:
         employee_ssn.store(emp, full)
+    _apply_stub_password(emp, stub_rule)
     # Every new hire gets a self-service portal token and an onboarding checklist.
     _mint_portal_token(emp)
     db.add(emp)
@@ -433,7 +479,9 @@ def update_employee(
     emp = db.query(Employee).filter(Employee.id == emp_id).first()
     if not emp:
         raise HTTPException(status_code=404, detail="Employee not found")
-    update_data = reject_null_updates(Employee, data.model_dump(exclude_unset=True))
+    update_data = data.model_dump(exclude_unset=True)
+    stub_rule = _take_stub_password(request, update_data)
+    update_data = reject_null_updates(Employee, update_data)
     full = _take_full_ssn(request, update_data)
     _guard_last_four(update_data, emp, full)
     _check_union_home(db, update_data, emp)
@@ -444,6 +492,7 @@ def update_employee(
         setattr(emp, key, val)
     if full is not _ABSENT:
         employee_ssn.store(emp, full)
+    _apply_stub_password(emp, stub_rule)
     _commit_employee(db, update_data)
     db.refresh(emp)
     return emp

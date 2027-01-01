@@ -4481,6 +4481,31 @@ def run_smoke_test(port: int = 3999) -> int:
         print("smoke: FAIL WeasyPrint did not produce a PDF")
         return 1
 
+    # Emailed pay stubs (#1950) lock a PDF with AES-256 through pypdf, which
+    # is imported lazily (app/services/pdf_lock.py) and takes its AES from
+    # the cryptography package. Without that pypdf imports fine and fails
+    # only when asked to encrypt, so prove the whole path in the bundle:
+    # lock the page just rendered and open it again.
+    print("smoke: locking the PDF with AES-256 and opening it again...")
+    import io
+    import secrets
+
+    from app.services import pdf_lock
+
+    word = secrets.token_urlsafe(12)
+    try:
+        locked = pdf_lock.lock_pdf(pdf, word)
+        import pypdf
+
+        reader = pypdf.PdfReader(io.BytesIO(locked))
+        opened = reader.is_encrypted and reader.decrypt(word) and len(reader.pages)
+    except Exception as exc:
+        print(f"smoke: FAIL the PDF lock is not in the bundle ({type(exc).__name__})")
+        return 1
+    if not opened:
+        print("smoke: FAIL the locked PDF did not open with its password")
+        return 1
+
     # The platform-native OCR engine rides in the frozen bundle as hidden
     # imports (pyobjc Vision / winrt). Nothing else in this smoke test
     # touches OCR, so prove the bridge survived freezing here — on macOS

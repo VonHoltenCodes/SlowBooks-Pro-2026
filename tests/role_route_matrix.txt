@@ -729,12 +729,18 @@ A-P--  GET    /api/payroll/opening-ytd/template
 A-P--  GET    /api/payroll/register
 A-P--  GET    /api/payroll/register/csv
 A-P--  GET    /api/payroll/states
+A----  GET    /api/payroll/stub-emails  [handler: require_admin]
+A----  POST   /api/payroll/stub-emails/run-due  [handler: require_admin]
 A-P--  DELETE /api/payroll/{run_id}
 A-P--  GET    /api/payroll/{run_id}
 A----  GET    /api/payroll/{run_id}/nacha
 A----  POST   /api/payroll/{run_id}/nacha
 A-P--  GET    /api/payroll/{run_id}/paystub/{stub_id}
 A-P--  POST   /api/payroll/{run_id}/process
+A----  GET    /api/payroll/{run_id}/stub-emails  [handler: require_admin]
+A----  DELETE /api/payroll/{run_id}/stub-emails/schedule  [handler: require_admin]
+A----  PUT    /api/payroll/{run_id}/stub-emails/schedule  [handler: require_admin]
+A----  POST   /api/payroll/{run_id}/stub-emails/send  [handler: reads_mail_server_words, require_admin]
 A-P--  POST   /api/payroll/{run_id}/void
 ABPCR  DELETE /api/preferences/{key}
 ABPCR  GET    /api/preferences/{key}

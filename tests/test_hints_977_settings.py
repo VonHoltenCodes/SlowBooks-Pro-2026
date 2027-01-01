@@ -587,8 +587,8 @@ def test_one_tortoise_per_section_and_none_per_row():
     )
     for group, count in p.list_buttons.items():
         assert count <= sections.count(group), group
-    # the densest tab: four sections, four tortoises
-    assert p.list_buttons["payroll"] == 4
+    # the densest tab: five sections (Pay Stub Emails, #1950), five tortoises
+    assert p.list_buttons["payroll"] == 5
     # Company Information, Features (#1320), Company Logo, App icon, Closing
     # Date, Reports (#1630)
     assert p.list_buttons["company"] == 6

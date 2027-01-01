@@ -115,6 +115,13 @@ hiddenimports = (
         # The .xlsx reader behind the QuickBooks Online export import, imported
         # lazily in app/routes/migration.py.
         "openpyxl",
+        # The PDF lock behind emailed pay stubs (#1950), imported lazily in
+        # app/services/pdf_lock.py. Pure Python; its AES comes from the
+        # cryptography package, through a provider module pypdf picks with
+        # a try/except that would otherwise fall back, without a word, to
+        # one that cannot encrypt. The smoke test locks and reopens a PDF.
+        "pypdf",
+        "pypdf._crypt_providers._cryptography",
         "sqlalchemy.dialects.sqlite",
         # WeasyPrint is imported lazily since #121 (so the suite runs on a
         # machine without the native stack). PyInstaller's scanner does walk
