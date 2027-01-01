@@ -202,7 +202,7 @@ STAY = [
         "<strong>Disclaimer:</strong> This is a worksheet for preparing a tax return.",
     ),
     ("nonprofit.js", "Pick a rule to preview what would move."),
-    ("dashboard.js", "Nothing waiting. Scan a receipt from a Bill or Expense form."),
+    ("ocr.js", "Nothing waiting. Drop receipts here or choose files to scan."),
     (
         "support.js",
         "Support emails, including any logs you attach, are stored in our private project tracker (Basecamp).",

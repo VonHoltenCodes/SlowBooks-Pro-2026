@@ -351,6 +351,29 @@ def _receipt(db, intake_id):
     return row
 
 
+@router.get("/intake")
+def list_intakes(db: Session = Depends(get_db)):
+    """Unexpired pending receipt scans visible to the signed-in user."""
+    entries = ocr_service.list_intake(db)
+    return {
+        "count": len(entries),
+        "items": [
+            {
+                "intake_id": e["intake_id"],
+                "filename": e["original_filename"],
+                "state": e["state"],
+                "merchant": e["merchant"],
+                "created_at": e["created_at"],
+                "expires_in_hours": round(
+                    ocr_service.INTAKE_TTL_HOURS - e["age_hours"], 1
+                ),
+            }
+            for e in entries
+        ],
+        "ttl_hours": ocr_service.INTAKE_TTL_HOURS,
+    }
+
+
 @router.get("/intake/{intake_id}")
 def scan_status(
     intake_id: str, background: BackgroundTasks, db: Session = Depends(get_db)

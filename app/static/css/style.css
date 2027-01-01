@@ -3777,6 +3777,68 @@ tr.clickable { cursor: pointer; }
     color: var(--qb-blue);
 }
 
+.receipt-dropzone {
+    border: 2px dashed var(--input-border);
+    border-radius: 6px;
+    padding: 12px 14px;
+    margin-bottom: 10px;
+    background: #fafbfc;
+    cursor: pointer;
+    transition: border-color 0.15s, background-color 0.15s;
+}
+
+.receipt-dropzone:hover,
+.receipt-dropzone.dragover {
+    border-color: var(--qb-blue);
+    background: #f0f4fa;
+}
+
+.receipt-dropzone.is-disabled {
+    cursor: default;
+    opacity: 0.7;
+}
+
+.receipt-dropzone__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.receipt-dropzone__hint {
+    font-size: 11px;
+    color: var(--gray-500);
+    margin-top: 4px;
+}
+
+.receipt-dropzone__disabled {
+    font-size: 11px;
+    color: var(--gray-600);
+    margin-top: 4px;
+}
+
+.receipt-batch-progress {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--gray-700);
+    margin-bottom: 6px;
+}
+
+.receipt-review-list {
+    font-size: 12px;
+    margin: 6px 0 0;
+    padding-left: 16px;
+    max-height: 22rem;
+    overflow: auto;
+}
+
+.receipt-review-list li {
+    margin-bottom: 4px;
+}
+
 /* The per-line Class box on every form (Nonprofit.classCellHtml): the bill
    form's cell squeezed it to 73 px, so "North LLC" read "North LL"; the
    journal form's was 124 (2.23.1 gate, NEW-99). */
