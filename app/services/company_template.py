@@ -393,6 +393,7 @@ NEVER_COPIED_TABLES = frozenset(
         "vendor_credit_lines",
         "vendor_credits",
         "vendors",
+        "w2_box12_amounts",
         "wip_entry_locks",
     }
 )
@@ -583,6 +584,9 @@ NEVER_COPIED_SETTINGS = frozenset(
         "operator_email",
         # sign-in and the session
         "auth_password_hash",
+        # which firm profile the company belongs to: the new company gets
+        # its own when it is made (firm_users.seed), never the template's
+        "firm_id",
         "session_secret",
         "company_session_id",
         "sign_in_restore_mark",
