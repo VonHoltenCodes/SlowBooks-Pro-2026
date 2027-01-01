@@ -941,7 +941,8 @@ jobs:
           # 669 with the PostgreSQL step of
           # test_migration_w2_box12_amounts_1924.py and the test of
           # test_w2_box12_tt_1924.py that makes the W-2 and W-3 PDFs (#1924)
-          MAX_SKIPS: "669"
+          # 670 with the browser module test_browser_firm_1961.py (#1961)
+          MAX_SKIPS: "670"
         run: |
           total=0
           for f in shards/*/skips.txt; do
