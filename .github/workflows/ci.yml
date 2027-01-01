@@ -954,7 +954,9 @@ jobs:
           # (#1991)
           # 678 with the PostgreSQL step of
           # test_migration_next_check_number_1911.py (#1911)
-          MAX_SKIPS: "678"
+          # 679 with the PostgreSQL step of
+          # test_migration_item_custom_fields_2015.py (#2015)
+          MAX_SKIPS: "679"
         run: |
           total=0
           for f in shards/*/skips.txt; do

@@ -42,6 +42,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from app.services import company_service
+from app.services import item_custom_fields as _item_custom_fields
 from app.services.terminology import said
 
 logger = logging.getLogger(__name__)
@@ -124,6 +125,12 @@ COPIED_TABLES: dict[str, TableCopy] = {
             "reorder_point",
             "asset_account_id",
             "cost_category_id",
+            # the company's own fields on an item (#2015): a bin, a shelf
+            "custom1",
+            "custom2",
+            "custom3",
+            "custom4",
+            "custom5",
         ),
         fresh=("quantity_on_hand", "avg_cost", "stripe_product_id", *_STAMPS),
     ),
@@ -649,6 +656,8 @@ COPIED_SETTINGS = frozenset(
         "allow_fractional_quantities",
         "new_items_allow_fractional_quantities",
         "program_payment_holds",
+        # the names of the items' custom fields and where they print (#2015)
+        *_item_custom_fields.SETTING_DEFAULTS,
         # feature switches
         "feature_estimates",
         "feature_purchase_orders",

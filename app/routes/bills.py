@@ -173,10 +173,18 @@ def _bill_html(db: Session, bill_id: int) -> tuple[Bill, str]:
         document_discount_taken,
     )
 
+    from app.services import item_custom_fields
+
+    settings = get_all_settings(db)
     return bill, _render(
         "bill_pdf.html",
-        get_all_settings(db),
+        settings,
         bill=bill,
+        # the item's Code and custom fields that print under a line (#2015):
+        # empty unless a box is ticked in Settings
+        line_item_fields=item_custom_fields.line_item_fields(
+            settings, "bill", bill.lines
+        ),
         discount_line=document_discount_line(bill),
         # the discount already taken, shown in place of the offer (#664)
         discount_taken=document_discount_taken(db, bill),

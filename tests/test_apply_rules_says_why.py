@@ -183,7 +183,8 @@ def test_the_counts_stay_with_the_account_the_run_was_on(
 def test_the_message_says_why_nothing_changed():
     """BankRulesPage.applyMessage and whyUnchanged, run as written."""
     node = shutil.which("node")
-    assert node, "node is needed for this test"
+    if not node:
+        pytest.skip("node is not installed")
     js = (ROOT / "app/static/js/bank_rules.js").read_text(encoding="utf-8")
     start = js.index("    lineCount(n)")
     end = js.index("\n    },\n", js.index("    applyMessage(")) + len("\n    },\n")

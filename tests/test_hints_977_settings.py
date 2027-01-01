@@ -526,6 +526,13 @@ FIELDS = {
     "settings-check-micr-amount": "settings-check-micr-amount-help",
     "settings-check-bank-details": "settings-check-bank-details-help",
     "settings-deposit-slip-stock": "settings-deposit-slip-stock-help",
+    # an item's custom fields (#2015): a name, and where it and the Code print
+    "item_custom1_name": "item-custom-name-help",
+    "item_custom5_name": "item-custom-name-help",
+    "item_custom1_print_po": "item-custom-print-po-help",
+    "item_custom5_print_bill": "item-custom-print-bill-help",
+    "item_code_print_po": "item-custom-print-po-help",
+    "item_code_print_bill": "item-custom-print-bill-help",
 }
 
 

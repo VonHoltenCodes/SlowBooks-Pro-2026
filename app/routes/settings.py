@@ -27,6 +27,7 @@ from app.services import bank_check_details
 from app.services import check_memo as _check_memo
 from app.services import email_oauth
 from app.services import features as _features
+from app.services import item_custom_fields as _item_fields
 from app.services import statements_pack as _statements_pack
 from app.services.company_type import COMPANY_TYPES
 from app.services.nacha_export import validate_routing_number
@@ -146,6 +147,8 @@ ENUM_SETTINGS = {
     "inventory_refuse_oversell": frozenset({"true", "false"}),
     "allow_fractional_quantities": frozenset({"true", "false"}),
     "new_items_allow_fractional_quantities": frozenset({"true", "false"}),
+    # What prints under a purchase order's or bill's lines (#2015).
+    **{key: frozenset({"true", "false"}) for key in _item_fields.PRINT_SETTINGS},
     # SlowBooks Pro puts a Sub's bill on payment hold from the paperwork
     # facts (#1569, app/services/program_holds.py); off, it only suggests.
     "program_payment_holds": frozenset({"true", "false"}),

@@ -61,6 +61,8 @@ EXPECTED = {
         "settings-h-cost-codes",
         "settings-h-trade-packages",
         "settings-h-equipment",
+        # an item's custom fields and where they print (#2015)
+        "settings-h-item-custom-fields",
     ],
     "connections": [
         "settings-h-deposits",
@@ -125,7 +127,7 @@ def test_the_groups_are_the_nine_in_order_with_their_names():
 def test_every_section_carries_a_known_group():
     known = {key for key, _ in _groups()}
     tags = _section_tags()
-    assert len(tags) == 52  # every section of the page, the conditional ones too
+    assert len(tags) == 53  # every section of the page, the conditional ones too
     missing = [t for t in tags if 'data-group="' not in t]
     assert missing == [], "a section with no data-group: " + "; ".join(missing)
     unknown = [
