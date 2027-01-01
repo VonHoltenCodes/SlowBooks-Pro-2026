@@ -108,6 +108,7 @@ const API = {
                 throw err;
             }
             const out = await res.json();
+            if (path === '/auth/logout' || path === '/auth/company') API.sessionEnded = true;
             if (API.changesBooks(method, path, body, readOnly)) API.changed(path);
             return out;
         }
