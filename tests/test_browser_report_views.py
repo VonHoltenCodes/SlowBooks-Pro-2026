@@ -332,15 +332,14 @@ def test_browser_back_from_an_open_report_closes_it(browser, company, books):
         page.get_by_text("P&L by Class", exact=True).click(timeout=5000)
         # by its title: the card opens on this year to date, and the books
         # are dated in 2026, so the grid may have nothing to show
-        page.wait_for_function(f"({TITLE})() === 'P&L by Class'")
-        assert page.evaluate(MODAL_SHOWN)
+        page.wait_for_function(f"({MODAL_SHOWN})() && ({TITLE})() === 'P&L by Class'")
 
         # and Forward brings the report back, from its entry
         page.go_back()
         page.wait_for_function(f"!({MODAL_SHOWN})()")
         page.go_forward()
-        page.wait_for_function(f"({TITLE})() === 'P&L by Class'")
-        assert page.evaluate(MODAL_SHOWN)
+        page.wait_for_function(f"({MODAL_SHOWN})()")
+        assert page.evaluate(TITLE) == "P&L by Class"
     finally:
         page.close()
 
@@ -539,7 +538,8 @@ def test_object_prototype_names_are_not_registered_views(browser, company, books
 
 def test_a_date_in_the_address_that_is_not_one_is_said_so(browser, company, books):
     # the start falls back to this year's first day, so the end is in this year
-    end = f"{dt.date.today().year}-09-30"
+    year = dt.date.today().year
+    end = f"{year}-09-30"
     page, handled = _open_at(
         browser, company, f"#/reports/profit-loss?start_date=garbage&end_date={end}"
     )
@@ -598,22 +598,22 @@ def test_a_date_in_the_address_that_is_not_one_is_said_so(browser, company, book
     page, handled = _open_at(
         browser,
         company,
-        "#/reports/profit-loss?start_date=2026-02-30&end_date=2026-08-31",
+        f"#/reports/profit-loss?start_date={year}-02-30&end_date={year}-08-31",
     )
     try:
         page.wait_for_selector("#report-content table")
         assert (
-            "start_date in the address is not a date (2026-02-30) — ignored"
+            f"start_date in the address is not a date ({year}-02-30) — ignored"
             in _toasts(page)
         )
         assert "end_date" not in _toasts(page)
         assert _hash(page) == (
-            f"#/reports/profit-loss?start_date={dt.date.today().year}-01-01&end_date=2026-08-31"
+            f"#/reports/profit-loss?start_date={year}-01-01&end_date={year}-08-31"
         )
         assert page.evaluate(PERIOD) == {
             "period": "custom",
-            "start": f"{dt.date.today().year}-01-01",
-            "end": "2026-08-31",
+            "start": f"{year}-01-01",
+            "end": f"{year}-08-31",
         }
         # the reader itself: a day a month does not have, a leap day in a
         # year without one, a month nobody has — none is a date; a real
