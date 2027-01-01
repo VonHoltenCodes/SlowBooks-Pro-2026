@@ -1,4 +1,16 @@
 {
+  "2.34.6": {
+    "title": "A firm profile and Serve this office from the app, W-2 box 12 code TT, and a cash-basis fix",
+    "items": [
+      "Make a backup before you update: a company file 2.34.6 has opened does not open in 2.34.5 again.",
+      "Bookkeeping firms: a firm profile gives each person one username and password for every client company. A new install asks for it at setup; an install that already has companies sets it up in Settings, Users and security.",
+      "A new company can start from one of your companies (its accounts, items and setup, nothing entered), and many companies can be made from one spreadsheet.",
+      "Windows: Serve this office from this computer is now in Settings, Users and security. No PowerShell window.",
+      "W-2 for 2026: enter qualified overtime on Payroll & HR, Tax Forms, and it prints in box 12 with code TT.",
+      "Cash-basis reports and deleting an unused account no longer stop with \"VIEWs and/or subqueries nested too deep\".",
+      "Close on a document opened from a report goes back to the report."
+    ]
+  },
   "2.34.5": {
     "title": "A gift that was charged back comes off the giving statement",
     "items": [
