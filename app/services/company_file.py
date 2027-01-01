@@ -392,15 +392,17 @@ def sqlite_module():
     return _sqlcipher() or sqlite3
 
 
-def readonly_uri(resolved) -> str:
+def readonly_uri(resolved, *, immutable: bool = True) -> str:
     """The SQLite URI that opens a file read-only, as it lies. A Windows
     network path (\\\\server\\share\\...) is written with an empty
     authority, ``file:////server/share/...``: SQLite refuses a URI that
-    names a host."""
+    names a host. ``immutable=False`` is for a file someone may be working
+    in now (#1983): still read-only, but it takes a reader's lock and reads
+    what has been written since the last checkpoint, as any reader does."""
     uri = resolved.as_uri()
     if uri.startswith("file://") and not uri.startswith("file:///"):
         uri = "file:////" + uri[len("file://") :]
-    return uri + "?mode=ro&immutable=1"
+    return uri + ("?mode=ro&immutable=1" if immutable else "?mode=ro")
 
 
 def connect_raw(path: Path, key: bytes | None = None, *, readonly: bool = False):

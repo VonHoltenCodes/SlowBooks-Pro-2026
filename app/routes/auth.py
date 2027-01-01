@@ -1455,6 +1455,8 @@ def login(
             served_companies.current_file(),
             db,
         )
+    else:
+        _remember_same_sign_ins(request.session, user, payload.password, db)
     return {"status": "ok", "authenticated": True}
 
 
@@ -1532,6 +1534,70 @@ def _other_companies_opened_by(username: str, password: str, here: str) -> dict:
             # a company that cannot be opened now is simply not offered
             logger.warning("could not check sign-in for %s", company["file"])
     return found
+
+
+def _remember_same_sign_ins(session, user, password: str, db: Session) -> None:
+    """On an install that keeps several company files and opens one at a
+    time (the desktop apps), the other files where this username, with this
+    password, is an active sign-in (#1983): the same fact _remember_opened
+    keeps on a server that serves several, so a combined report can ask the
+    one question of both (same_sign_in_there). The other files are opened to
+    read and nothing else: none is migrated, repaired or signed in to."""
+    from app.services import company_reading, company_service
+    from app.services.auth import verify_password
+
+    username = getattr(user, "username", None)
+    if not username or not company_service._is_sqlite():
+        return
+    here = served_companies.current_file()
+    others = [c["file"] for c in served_companies.listed() if c["file"] != here]
+    if not here or not others:
+        return
+    opened = {here: _fingerprint(user.password_hash, restore_mark(db))}
+    for filename in others:
+        try:
+            with company_reading.read_only(filename) as other:
+                there = _user_who_may_open(other, username)
+                if there is not None and verify_password(password, there.password_hash):
+                    opened[filename] = _fingerprint(
+                        there.password_hash, restore_mark(other)
+                    )
+        except Exception:
+            # a company that cannot be read now is simply not remembered
+            logger.warning("could not check sign-in for %s", filename)
+    session[served_companies.SESSION_OPENS_KEY] = list(opened)
+    session[served_companies.SESSION_OPENS_FP_KEY] = opened
+
+
+def same_sign_in_there(session, db: Session, target: str):
+    """The person behind this session as they are in another company now
+    (``db`` is a session on that company, ``target`` its file): the user
+    row, or None. The one test of whether a sign-in opens another company
+    without its password being asked for (#358), which a switch to it and a
+    report that reads it (#1983) both put: the sign-in's password opened
+    that company too, and the person there is still active, has no one-time
+    password to replace, and has the same password as at the sign-in (a
+    reset there since, or a backup restored there, asks for it)."""
+    username = session.get("username") or ""
+    opens = session.get(served_companies.SESSION_OPENS_KEY) or []
+    fingerprints = session.get(served_companies.SESSION_OPENS_FP_KEY) or {}
+    if (
+        session.get("authenticated") is not True
+        or session.get("must_change_password")
+        or not username
+        or target not in opens
+        or not isinstance(fingerprints, dict)
+    ):
+        return None
+    user = _user_who_may_open(db, username)
+    if (
+        user is None
+        or getattr(user, "must_change_password", False)
+        or _fingerprint(user.password_hash, restore_mark(db))
+        != fingerprints.get(target)
+    ):
+        return None
+    return user
 
 
 @router.post("/logout")
@@ -1690,16 +1756,11 @@ def choose_company(request: Request, payload: CompanyChoice):
                 _wait_for_the_restore()
             db = db_module.SessionLocal()
             try:
-                user = _user_who_may_open(db, username)
                 # the person as they are there now: still active, no
                 # one-time password to replace, and the same password as
                 # at the sign-in (a reset there since asks for it)
-                if (
-                    user is not None
-                    and not getattr(user, "must_change_password", False)
-                    and _fingerprint(user.password_hash, restore_mark(db))
-                    == fingerprints.get(target)
-                ):
+                user = same_sign_in_there(session, db, target)
+                if user is not None:
                     from datetime import datetime, timezone
 
                     db.info["acting_username"] = user.username

@@ -15,6 +15,7 @@ from app.routes.reports import job_costs  # noqa: F401  registers routes (#1206)
 from app.routes.reports import pending_change_orders  # noqa: F401  (#1570)
 from app.routes.reports import equipment  # noqa: F401  (#1568)
 from app.routes.reports import brokerage  # noqa: F401  (#1696)
+from app.routes.reports import combined  # noqa: F401  (#1983)
 
 # A Print page beside every report PDF (#683): registered last, once every
 # module above has added its routes.

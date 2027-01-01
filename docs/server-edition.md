@@ -456,6 +456,13 @@ and two people can work in two companies at the same time.
   token whose name starts with "AI assistant" (the AI assistant connection's
   own, or one made for SlowBooks Switchboard): it stops working when the
   administrator who made it is no longer an administrator of that company.
+- **Combined reports.** Reports → Combined Profit and Loss and Combined Balance
+  Sheet put the companies side by side, a column for each and a Total column,
+  for the same dates and basis. A person sees only the companies their sign-in
+  opens (the ones the company switch opens with a click), each with the role
+  that company gives them. The other company files are only read. Amounts
+  between the companies are not eliminated, and the report says so. An API
+  token or an AI assistant cannot run them.
 - **Starting the server** brings every company in the list up to this version
   before it serves any of them. A company that cannot be brought up (a failed
   migration, or a file encrypted under its own recovery key, which only opens

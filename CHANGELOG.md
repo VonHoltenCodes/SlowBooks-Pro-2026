@@ -7,6 +7,8 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+- **Combined Profit and Loss and Combined Balance Sheet across company files (#1983).** Reports has two new statements for a person who keeps several companies in one install: a column for each company and a Total column, for the same dates and the same basis. Each column is that company's own statement. Accounts line up by number and name, and an account only some companies have is a row of its own. Amounts between the companies are not eliminated, and the report says so on the screen, the PDF and the CSV. Only the companies you can open with the sign-in you used are offered. The other company files are only read, never changed. In the desktop apps and Server Edition; a Docker or PostgreSQL server serves one company and does not offer them.
+
 - **A receipt is kept while it waits to be read (#1952).** The form shows Waiting and Scanning. If the reader times out or the server stops during a scan, choose Try again or Enter it by hand without uploading the receipt again.
 
 - **Contact support: Reveal log file is offered only to an administrator (#1942).** In the installed app, the button and the request behind it now follow the same rule as the log lines in a support request: an administrator who is signed in. The other roles keep the note that an administrator can send the log. A company with no sign-in set up works as before.

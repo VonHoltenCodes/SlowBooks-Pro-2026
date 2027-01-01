@@ -82,6 +82,14 @@ TITLES = {
 }
 
 
+# The combined reports (#1983) read several company files, which the one
+# company these tests run in does not have: their print pages are proven
+# beside their PDFs in tests/test_combined_reports_1983.py.
+SEVERAL_COMPANIES = {
+    "/api/reports/combined-profit-loss/print",
+    "/api/reports/combined-balance-sheet/print",
+}
+
 # The construction reports that read only an as-of date, and answer 409 to a
 # company that is not in construction mode.
 AS_OF_ONLY = {
@@ -166,7 +174,7 @@ def _as(client, role):
 
 
 def test_every_report_pdf_route_has_a_print_route_beside_it():
-    assert set(reports.PRINT_ROUTES) | {RECON} == set(TITLES)
+    assert set(reports.PRINT_ROUTES) | {RECON} == set(TITLES) | SEVERAL_COMPANIES
 
 
 def test_each_print_page_is_the_pdfs_html_with_the_print_script(client, urls, rendered):
