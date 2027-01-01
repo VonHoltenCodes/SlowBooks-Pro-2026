@@ -160,7 +160,7 @@ def _open_first_company(request: Request, username: str, remembered) -> dict:
     """After the sign-in: straight into the company this browser was last
     in, or the only one the person has; otherwise the list to choose from.
     Only the companies this person has an active row in are ever named."""
-    granted = firm_users.granted_companies(username, fresh=True)
+    granted = firm_users.granted_companies(username)
     files = [c["file"] for c in granted]
     pick = remembered if remembered in files else None
     if pick is None and len(files) == 1:

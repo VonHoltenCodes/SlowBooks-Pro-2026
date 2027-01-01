@@ -432,38 +432,76 @@ def test_the_desktop_app_reaches_the_companies_it_does_not_have_open(
             firm_companies.forget_runs()
 
 
-def test_the_list_of_companies_offered_is_kept_a_minute_and_dropped_on_a_change(
-    install, monkeypatch
-):
-    """Asking every company on every page load is seconds for a firm with
-    hundreds. The list is only what is offered: a company is entered by its
-    own row, asked then."""
+def test_what_each_company_says_is_kept_until_its_file_changes(install, monkeypatch):
+    """Opening every company at every sign-in and page load is seconds for a
+    firm with hundreds, so what each company says is kept while its file is
+    as it was. The list is only what is offered: a company is entered by
+    its own row, asked then."""
+    from contextlib import contextmanager
+
     from app.services import firm_users
 
-    monkeypatch.setattr(firm_users, "GRANTS_KEPT_SECONDS", 60.0)
-    lee = _signed_in(install, "lee")
+    monkeypatch.setattr(firm_users, "GRANTS_KEPT_SECONDS", 900.0)
+    firm_users.forget_grants()
+    read = []
+    really = firm_companies.opened
+
+    @contextmanager
+    def counted(filename):
+        read.append(filename)
+        with really(filename) as db:
+            yield db
+
+    monkeypatch.setattr(firm_companies, "opened", counted)
 
     def names(client):
         firm = client.get("/api/auth/status").json()["firm"]
         return [c["name"] for c in firm["companies"]]
 
+    def reads():
+        got = sorted(read)
+        read.clear()
+        return got
+
+    lee = _signed_in(install, "lee")
     assert names(lee) == list(THREE)
-    # behind the server's back: the list kept is still shown...
+    assert reads() == sorted(install.files)
+    # again, another sign-in, and another person: no company is opened
+    assert names(lee) == list(THREE)
+    assert names(_signed_in(install, "lee")) == list(THREE)
+    morgan = _signed_in(install)
+    assert names(morgan) == list(THREE)
+    assert reads() == []
+    # a company changed behind the server's back is read again, alone
     with firm_1961.company(install, install.files[1]) as db:
         db.query(User).filter_by(username="lee").one().is_active = False
         db.commit()
-    assert names(lee) == list(THREE)
-    # ...and opens nothing
-    r = lee.post("/api/auth/company", json={"file": install.files[1]})
-    assert r.status_code == 404
-    # a sign-in asks every company afresh
-    assert names(_signed_in(install, "lee")) == ["Alpha Hardware", "Cedar Dental"]
-    # and a change the server makes drops what is kept, for everyone
-    morgan = _signed_in(install)
     assert names(lee) == ["Alpha Hardware", "Cedar Dental"]
+    assert reads() == [install.files[1]]
+    assert (
+        lee.post("/api/auth/company", json={"file": install.files[1]}).status_code
+        == 404
+    )
+    # a change the server makes drops what is kept, for everyone
     r = morgan.put(
         f"/api/auth/firm/staff/lee/companies/{install.files[2]}",
         json={"is_active": False},
     )
     assert r.json()["outcome"] == "done"
+    read.clear()
     assert names(lee) == ["Alpha Hardware"]
+    assert reads() == sorted(install.files)
+    # nothing is kept past its time, whatever the files say
+    monkeypatch.setattr(firm_users, "GRANTS_KEPT_SECONDS", 0.0)
+    assert names(lee) == ["Alpha Hardware"]
+    assert reads() == sorted(install.files)
+    # a row past its end date is not offered, from what is kept too
+    monkeypatch.setattr(firm_users, "GRANTS_KEPT_SECONDS", 900.0)
+    import datetime
+
+    with firm_1961.company(install, install.files[0]) as db:
+        row = db.query(User).filter_by(username="lee").one()
+        row.expires_on = datetime.date(2000, 1, 1)
+        db.commit()
+    assert names(lee) == []
+    assert names(lee) == []
