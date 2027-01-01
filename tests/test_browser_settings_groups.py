@@ -691,6 +691,7 @@ def test_a_new_token_can_be_limited_to_a_pack(browser, company, books):
             "Progress billing and change orders pack",
             "Field time pack",
             "Subcontractor compliance pack",
+            "Route sales pack",
         ]
         page.check("#token-new-backups")
         before = page.evaluate(PACK_FORM)

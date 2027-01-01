@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session
 
 from app.models.accounts import Account, AccountType
 from app.models.cost_codes import CostCode
-from app.services import labor_text
+from app.services import imported_pay, labor_text
 from app.services.account_tree import forms_cycle
 from app.services.terminology import said, terms_from_db
 from app.models.estimates import Estimate
@@ -2196,8 +2196,8 @@ def job_cost_tree(
                     "source_id": txn.source_id,
                     "doc_label": doc_label_for(txn, labels),
                     "reference": txn.reference or "",
-                    "description": labor_text.for_reader(
-                        db, ln.description or txn.description or ""
+                    "description": imported_pay.for_reader(
+                        db, txn, ln.description or txn.description or ""
                     ),
                     "account_name": acct.name,
                     "kind": kind,

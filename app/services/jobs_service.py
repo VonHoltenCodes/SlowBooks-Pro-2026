@@ -16,7 +16,7 @@ from app.models.accounts import Account, AccountType
 from app.models.contacts import Customer
 from app.models.jobs import Job
 from app.models.transactions import Transaction, TransactionLine
-from app.services import cash_basis, labor_text
+from app.services import cash_basis, imported_pay
 from app.services.terminology import Terms, said, terms_from_db
 
 NO_JOB_LABEL = "No job"
@@ -682,8 +682,8 @@ def job_transactions(
                 "source_id": txn.source_id,
                 "doc_label": doc_label_for(txn, labels),
                 "reference": txn.reference,
-                "description": labor_text.for_reader(
-                    db, line.description or txn.description or ""
+                "description": imported_pay.for_reader(
+                    db, txn, line.description or txn.description or ""
                 ),
                 "account_id": acct.id,
                 "account_name": acct.name,

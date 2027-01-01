@@ -310,6 +310,7 @@ def _test_template_context(template_type: str, company_settings: dict, terms) ->
     """Fake data for a Send Test render (#1655), with every documented name
     present so a template can be seen in an inbox without creating a real
     invoice, estimate or gift first. The company itself is the real one."""
+    from app.services.contacts import SAMPLE_CONTACT_VARIABLES
     from app.services.donor_documents import irs_statement
     from app.services.email_service import customer_facing_company
 
@@ -375,6 +376,8 @@ def _test_template_context(template_type: str, company_settings: dict, terms) ->
         "est": fake_estimate,
         "customer": fake_customer,
         "customer_name": "Test Customer",
+        # the customer's contacts by name (#1959)
+        **SAMPLE_CONTACT_VARIABLES,
         "donor": fake_donor,
         "donor_name": "Test Donor",
         "gift": gift,
