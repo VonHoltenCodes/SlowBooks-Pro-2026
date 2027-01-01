@@ -5,7 +5,7 @@
 The form posts to `/api/ocr/receipt?queued=true`. The server saves the upload
 in the company file before answering. The form checks the returned intake
 once a second until it is read. Closing the form leaves the receipt in the
-company file for up to 24 hours. A waiting receipt resumes on the next check
+company file for up to 72 hours. A waiting receipt resumes on the next check
 after a restart. For an interrupted read, choose **Try again** or **Enter it
 by hand**. The original single-request API still returns the fields.
 

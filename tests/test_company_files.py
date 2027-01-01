@@ -557,11 +557,11 @@ def test_each_company_reviews_only_its_own_scanned_receipts(
     assert client.get(path).status_code == 404
 
 
-def test_intake_list_returns_own_scans_with_merchant_and_respects_24h_ttl(
+def test_intake_list_returns_own_scans_with_merchant_and_respects_72h_ttl(
     client, companies, monkeypatch
 ):
     """GET /api/ocr/intake lists only the caller's unexpired scans with state,
-    merchant, and the 24-hour TTL."""
+    merchant, and the 72-hour TTL."""
     from datetime import datetime, timedelta, timezone
 
     from app.models.stored_files import StoredFile
@@ -571,7 +571,7 @@ def test_intake_list_returns_own_scans_with_merchant_and_respects_24h_ttl(
     res = client.get("/api/ocr/intake")
     assert res.status_code == 200, res.text
     body = res.json()
-    assert body["ttl_hours"] == 24
+    assert body["ttl_hours"] == 72
     assert body["count"] == 1
     item = body["items"][0]
     assert item["intake_id"] == key
@@ -579,10 +579,18 @@ def test_intake_list_returns_own_scans_with_merchant_and_respects_24h_ttl(
     assert item["state"] == "read"
     assert item["merchant"] == "ACME OFFICE SUPPLY"
 
-    # A scan older than 24 hours drops off the list.
+    # A scan from the evening three days ago is still listed (a Friday
+    # receipt on Monday morning); one older than 72 hours drops off.
     with companies.a.Session() as db:
         row = db.query(StoredFile).filter(StoredFile.token == key).one()
-        row.created_at = datetime.now(timezone.utc) - timedelta(hours=25)
+        row.created_at = datetime.now(timezone.utc) - timedelta(hours=63)
+        db.commit()
+    assert [i["intake_id"] for i in client.get("/api/ocr/intake").json()["items"]] == [
+        key
+    ]
+    with companies.a.Session() as db:
+        row = db.query(StoredFile).filter(StoredFile.token == key).one()
+        row.created_at = datetime.now(timezone.utc) - timedelta(hours=73)
         db.commit()
     assert client.get("/api/ocr/intake").json()["items"] == []
 
