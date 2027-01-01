@@ -604,6 +604,7 @@ COPIED_SETTINGS = frozenset(
         "deposit_account_ids",
         "default_pay_from_account_id",
         "customer_deposit_account_ids",
+        "inventory_adjustment_account_id",  # #1918
         "payroll_net_pay_account_id",
         "payroll_wages_account_id",
         "payroll_employer_tax_account_id",
