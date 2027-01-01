@@ -318,6 +318,8 @@ def test_signing_in_lists_only_the_persons_companies(install):
         "username": "lee",
         "display_name": "Lee",
         "role": "bookkeeper",
+        # the box on this company's own row for the person (#2010)
+        "can_run_payroll": False,
         "must_change_password": False,
     }
     assert status["firm"] == {
