@@ -76,6 +76,14 @@ class Item(Versioned, Base):
     # for a company that keeps its items at Stripe.
     stripe_tax_code = Column(String(20), nullable=True)
     stripe_product_id = Column(String(100), nullable=True)
+    # The company's own fields (#2015): plain text, up to 200 characters
+    # each, named in Settings (a bin, a shelf). The keys stay custom1 to
+    # custom5 whatever the company calls them: services/item_custom_fields.py.
+    custom1 = Column(String(200), nullable=True)
+    custom2 = Column(String(200), nullable=True)
+    custom3 = Column(String(200), nullable=True)
+    custom4 = Column(String(200), nullable=True)
+    custom5 = Column(String(200), nullable=True)
     is_active = Column(Boolean, default=True)
     # A discount or concession item (#639): a line on it may carry a
     # negative price, which comes off the item's income account. The item a

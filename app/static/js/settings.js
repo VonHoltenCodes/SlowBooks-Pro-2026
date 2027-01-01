@@ -1907,6 +1907,8 @@ const SettingsPage = {
                     <div id="equipment-list"></div>
                 </div>
 
+                ${SettingsPage._itemCustomFieldsHtml(s)}
+
                 <div class="settings-section" data-group="payroll" role="group" aria-labelledby="settings-h-check-printing">
                     <div class="settings-h-row"><h3 id="settings-h-check-printing">Check Printing</h3>${hintList('Check Printing', [
                         { name: 'Check Stock', id: 'settings-check-stock-help', text: 'Pre-printed stock already carries the "Pay to the order of", memo and signature lines. Choose it to print only the values — payee, amount, amount in words, date and memo — in their places, with no labels, lines or borders. The two stubs are unchanged either way.' },
@@ -6680,6 +6682,40 @@ SettingsPage.loadBankFeeds = async function () {
         }
     }
 };
+
+// Item Custom Fields (#2015): up to five fields of the company's own on
+// every item, named here, and whether each (and the item's Code) prints
+// under the lines of a purchase order and of a bill. Every box starts
+// unticked, and both documents print as they always have until one is
+// ticked. The fields are ordinary fields of the Settings form, so Save
+// Settings saves them and the form's own rule keeps them an administrator's.
+SettingsPage._itemCustomFieldsHtml = function (s) {
+    const box = (key, doc, what, where) => {
+        const name = `item_${key}_print_${doc}`;
+        return `<td style="text-align:center;"><input type="checkbox" id="item-${key}-print-${doc}" name="${name}" value="true" data-bool aria-label="Print ${what} on ${where}" aria-describedby="item-custom-print-${doc}-help" style="width:auto;" ${s[name] === 'true' ? 'checked' : ''}></td>`;
+    };
+    const row = (key, first, what) => `<tr>${first}${box(key, 'po', what, 'purchase orders')}${box(key, 'bill', what, 'bills')}</tr>`;
+    const fields = [1, 2, 3, 4, 5].map(n => row(`custom${n}`,
+        `<td><label for="item-custom${n}-name">Field ${n}</label></td>
+                                <td><input id="item-custom${n}-name" name="item_custom${n}_name" maxlength="40" aria-describedby="item-custom-name-help" placeholder="Not in use" value="${escapeHtml(s[`item_custom${n}_name`] || '')}" style="width:220px;"></td>`,
+        `custom field ${n}`)).join('');
+    return `<div class="settings-section" data-group="lists" id="settings-item-custom-fields" role="group" aria-labelledby="settings-h-item-custom-fields">
+                    <div class="settings-h-row"><h3 id="settings-h-item-custom-fields">Item Custom Fields</h3>${hintList('Item Custom Fields', [
+                        { id: 'settings-item-custom-fields-help', text: 'Up to five fields of your own on every item, such as a warehouse bin or a shelf. Each holds up to 200 characters of text and is filled in on the item. The items export and import carry them as Custom 1 to Custom 5.' },
+                        { name: 'Field name', id: 'item-custom-name-help', text: 'What the field is called on the item form and on paper, up to 40 characters, such as Bin. A field with no name is not in use: it is not on the item form and prints nowhere. Taking a name away hides the field and keeps what was typed in it.' },
+                        { name: 'Print on purchase orders', id: 'item-custom-print-po-help', text: "Ticked, the value prints in small type under the description of each purchase order line that has an item, such as Bin: A-14-3. A line with no item, or an item with nothing in the field, prints nothing extra. Unticked, as every box starts, purchase orders print exactly as they always have." },
+                        { name: 'Print on bills', id: 'item-custom-print-bill-help', text: 'The same for a printed bill. Unticked, as every box starts, bills print exactly as they always have.' },
+                    ])}</div>
+                    <table class="data-table" id="item-custom-fields-table" style="font-size:12px; width:auto;" aria-describedby="settings-item-custom-fields-help">
+                        <thead><tr><th scope="col">Field</th><th scope="col">Name</th><th scope="col">Print on purchase orders</th><th scope="col">Print on bills</th></tr></thead>
+                        <tbody>
+                            ${row('code', '<td>Code</td><td>The item\'s Code</td>', "the item's Code")}
+                            ${fields}
+                        </tbody>
+                    </table>
+                </div>`;
+};
+
 
 // --- The groups (#720) ----------------------------------------------------
 // One group of sections at a time, chosen from the list down the left, as

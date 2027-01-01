@@ -213,9 +213,16 @@ def export_vendors(db: Session) -> str:
 
 
 def export_items(db: Session) -> str:
+    from app.services import item_custom_fields
+
     items = db.query(Item).filter(Item.is_active).all()
     output = io.StringIO()
     writer = _SafeWriter(output)
+    # The custom fields the company uses (#2015), one column each, headed
+    # Custom 1 to Custom 5 whatever the company calls them, so the import
+    # reads the file back after a field is renamed. A company that names no
+    # field gets the file it always got.
+    custom = list(item_custom_fields.names_from_db(db))
     # Code after Name (#445), as the item form shows it; Negative Price is
     # the item's "Discount or concession" flag (#639)
     writer.writerow(
@@ -229,6 +236,7 @@ def export_items(db: Session) -> str:
             "Cost",
             "Taxable",
             "Negative Price",
+            *(item_custom_fields.csv_heading(key) for key in custom),
         ]
     )
     for i in items:
@@ -243,6 +251,7 @@ def export_items(db: Session) -> str:
                 _rate_text(i.cost or 0),
                 i.is_taxable,
                 bool(i.allows_negative_price),
+                *(getattr(i, key) or "" for key in custom),
             ]
         )
     return output.getvalue()

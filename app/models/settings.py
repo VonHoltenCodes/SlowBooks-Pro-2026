@@ -5,6 +5,9 @@
 from sqlalchemy import Column, Integer, String, Text, DateTime, func
 
 from app.database import Base
+from app.services.item_custom_fields import (
+    SETTING_DEFAULTS as ITEM_CUSTOM_FIELD_SETTINGS,
+)
 from app.services.statements_pack import PACK_SETTINGS
 
 
@@ -394,6 +397,13 @@ DEFAULT_SETTINGS = {
     # services/whole_quantities.py.
     "allow_fractional_quantities": "true",
     "new_items_allow_fractional_quantities": "true",
+    # Custom fields on items (#2015, services/item_custom_fields.py): the
+    # name of each of the five fields (item_custom1_name ...; "" is a field
+    # not in use), and for each field and for the item's Code whether it
+    # prints under the lines of a purchase order (item_custom1_print_po,
+    # item_code_print_po) and of a bill (..._print_bill). All "false": both
+    # documents print exactly as they did before the fields existed.
+    **ITEM_CUSTOM_FIELD_SETTINGS,
     # Payment holds from the paperwork (#1569): "true" lets SlowBooks Pro put
     # a Sub's open bill on payment hold when its certificate of insurance has
     # expired, its W-9 is not on file, or an earlier paid bill of the job has

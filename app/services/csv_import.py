@@ -76,6 +76,17 @@ ITEM_COLUMNS: dict[str, tuple[str, ...]] = {
     "Income Account": ("Income Account Number", "Account"),
     "Negative Price": (),
 }
+# The company's own fields on an item (#2015), by their stable headings, as
+# the export writes them for the fields in use. Kept apart from the columns
+# above, which are the blank template's; the import also reads a column
+# headed with the name the company gave the field ("Bin").
+ITEM_CUSTOM_COLUMNS: dict[str, tuple[str, ...]] = {
+    "Custom 1": ("Custom Field 1",),
+    "Custom 2": ("Custom Field 2",),
+    "Custom 3": ("Custom Field 3",),
+    "Custom 4": ("Custom Field 4",),
+    "Custom 5": ("Custom Field 5",),
+}
 CUSTOMER_COLUMNS: dict[str, tuple[str, ...]] = {
     # Donor: a nonprofit's list, as its screens name customers
     "Name": ("Customer Name", "Customer", "Donor Name", "Donor", "Display Name"),
@@ -149,7 +160,8 @@ def _no_name_column(fieldnames, columns: dict) -> str:
 _READS = {
     "customers": "Name, Company, Email, Phone, Address, City, State, ZIP, Terms",
     "vendors": "Name, Company, Email, Phone, Address, City, State, ZIP, Terms",
-    "items": "Name, Code, Type, Description, Rate, Cost, Income Account, Negative Price",
+    "items": "Name, Code, Type, Description, Rate, Cost, Income Account, "
+    "Negative Price, Custom 1 to Custom 5",
 }
 _ENTITY = {
     "customers": "Customers",
@@ -179,7 +191,9 @@ def _layouts() -> dict[str, set[str]]:
     return {
         "customers": contacts,
         "vendors": contacts,
-        "items": _column_keys(ITEM_COLUMNS) | {"id", "taxable"},
+        "items": _column_keys(ITEM_COLUMNS)
+        | _column_keys(ITEM_CUSTOM_COLUMNS)
+        | {"id", "taxable"},
         "accounts": {_header_key(h) for h in _HEADER_ALIASES},
         "invoices": {_header_key(h) for h in COLUMN_NAMES},
     }
@@ -519,7 +533,21 @@ def import_items(db: Session, csv_text: str) -> dict:
     problem = layout_problem(db, reader.fieldnames, "items")
     if problem:
         return {"created": 0, "skipped": 0, "errors": [problem]}
-    headers = _match_headers(reader.fieldnames, ITEM_COLUMNS)
+    # The custom fields (#2015): a column headed Custom 1 to Custom 5, or
+    # with the name the company gave the field. The columns the import
+    # always read come first, so a field named "Cost" takes nothing from
+    # the Cost column.
+    from app.services import item_custom_fields
+
+    field_names = item_custom_fields.names_from_db(db)
+    columns = {**ITEM_COLUMNS, **ITEM_CUSTOM_COLUMNS}
+    custom_columns = {}
+    for key in item_custom_fields.KEYS:
+        heading = item_custom_fields.csv_heading(key)
+        custom_columns[heading] = key
+        if key in field_names:
+            columns[heading] = (*columns[heading], field_names[key])
+    headers = _match_headers(reader.fieldnames, columns)
     if "Name" not in headers:
         return {
             "created": 0,
@@ -598,6 +626,22 @@ def import_items(db: Session, csv_text: str) -> dict:
                     "without a code."
                 )
                 code = None
+            # The custom fields: one too long is refused, as the item form
+            # refuses it, rather than cut short without a word.
+            custom = {}
+            for heading, key in custom_columns.items():
+                value = _cell(row, heading)
+                if value is None:
+                    continue
+                problem = item_custom_fields.value_problem(key, value)
+                if problem:
+                    break
+                custom[key] = value
+            else:
+                problem = None
+            if problem:
+                errors.append(f"Row {i}: {problem} {name} was not imported.")
+                continue
             db.add(
                 Item(
                     name=name,
@@ -612,6 +656,7 @@ def import_items(db: Session, csv_text: str) -> dict:
                     .lower()
                     in yes,
                     allows_fractional_quantity=new_items_fractional,
+                    **custom,
                 )
             )
             taken.add(item_name_key(name))

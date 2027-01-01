@@ -33,6 +33,28 @@ const ItemsPage = {
         const s = (typeof App !== 'undefined' && App && App.settings) || {};
         return s.new_items_allow_fractional_quantities !== 'false';
     },
+    // The company's own fields on an item (#2015): the ones it has named in
+    // Settings (item_custom1_name ... item_custom5_name), in order. A field
+    // with no name is not in use and shows nowhere.
+    customFields() {
+        const s = (typeof App !== 'undefined' && App && App.settings) || {};
+        return [1, 2, 3, 4, 5]
+            .map(n => ({ key: `custom${n}`, name: String(s[`item_custom${n}_name`] || '').trim() }))
+            .filter(f => f.name);
+    },
+    // The group of the form that holds them: a labeled text box for each
+    // field in use, and nothing at all when the company uses none.
+    customFieldsHtml(item) {
+        const fields = ItemsPage.customFields();
+        if (!fields.length) return '';
+        return `<fieldset id="item-custom-fields" style="margin-top:16px; padding:10px 14px; border:1px solid var(--panel-border); border-radius:4px;">
+                    <legend style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; color:var(--text-muted); padding:0 6px;">Custom fields</legend>
+                    <div class="form-grid">
+                        ${fields.map(f => `<div class="form-group"><label for="item-${f.key}">${escapeHtml(f.name)}</label>
+                            <input id="item-${f.key}" name="${f.key}" maxlength="200" value="${escapeHtml((item && item[f.key]) || '')}"></div>`).join('')}
+                    </div>
+                </fieldset>`;
+    },
     isWhole(value) {
         const n = Number(value || 0);
         return !Number.isFinite(n) || Math.abs(n - Math.round(n)) < 1e-9;
@@ -66,7 +88,9 @@ const ItemsPage = {
 
     _matches(item, query) {
         const q = (query || '').trim().toLowerCase();
-        return !q || `${item.name || ''} ${item.code || ''}`.toLowerCase().includes(q);
+        // name or code, and what is in a custom field the company uses (#2015)
+        const custom = ItemsPage.customFields().map(f => item[f.key] || '').join(' ');
+        return !q || `${item.name || ''} ${item.code || ''} ${custom}`.toLowerCase().includes(q);
     },
 
     filter(query) {
@@ -282,6 +306,8 @@ const ItemsPage = {
                         Active ${hint('An inactive item stays on the documents that use it but is left out of every item picker.', 'Active')}</label></div>` : ''}
                 </div>
 
+                ${ItemsPage.customFieldsHtml(item)}
+
                 <fieldset id="inv-fieldset" style="margin-top:16px; padding:10px 14px; border:1px solid var(--panel-border); border-radius:4px; ${trackable ? '' : 'display:none;'}">
                     <legend style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; color:var(--text-muted); padding:0 6px;">Inventory Tracking</legend>
                     <div class="form-group">
@@ -380,6 +406,11 @@ const ItemsPage = {
         // only when the form asked (Stripe Invoicing on), so a save never clears them
         if (form.stripe_tax_code) data.stripe_tax_code = form.stripe_tax_code.value;
         if (form.stripe_product_id) data.stripe_product_id = form.stripe_product_id.value;
+        // the company's own fields (#2015), only the ones the form shows; a
+        // blank box clears the value
+        for (const f of ItemsPage.customFields()) {
+            if (form[f.key]) data[f.key] = form[f.key].value.trim() || null;
+        }
         // sent only where the form asks for it (#1206)
         if (form.cost_category_id) data.cost_category_id = form.cost_category_id.value ? parseInt(form.cost_category_id.value) : null;
         // Active/inactive is an edit (a new item is active).

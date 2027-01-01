@@ -305,6 +305,9 @@ def _dress_template(data, filename, users):
                     quantity_on_hand=Decimal("7"),
                     avg_cost=Decimal("3.25"),
                     stripe_product_id="prod_" + made_up.password(),
+                    # the company's own fields on an item (#2015)
+                    custom1="A-14-3",
+                    custom4="Top shelf",
                 )
             )
             db.add(TxnClass(name="Tax Season", donor_name="A Person"))
@@ -348,6 +351,10 @@ def _dress_template(data, filename, users):
                 "developer_sandbox": "1",
                 "statements_pack_firm_name": "Example Firm CPAs",
                 "default_deposit_account_id": str(fees.id),
+                # an item's custom fields and where they print (#2015)
+                "item_custom1_name": "Bin",
+                "item_custom1_print_po": "true",
+                "item_code_print_bill": "true",
             }.items():
                 set_setting(db, key, value)
             if users:
@@ -520,6 +527,15 @@ def test_the_new_company_gets_the_templates_setup(install):
     assert Decimal(str(rate)) == Decimal("450")
     assert Decimal(str(on_hand)) == 0 and Decimal(str(avg_cost)) == 0
     assert product is None
+    # the item's custom fields come with it (#2015), and so do their names
+    # and the choice of where each prints
+    assert _rows(
+        data, new, "SELECT custom1, custom2, custom3, custom4, custom5 FROM items"
+    ) == [("A-14-3", None, None, "Top shelf", None)]
+    assert _setting(data, new, "item_custom1_name") == "Bin"
+    assert _setting(data, new, "item_custom1_print_po") == "true"
+    assert _setting(data, new, "item_code_print_bill") == "true"
+    assert _setting(data, new, "item_custom1_print_bill") in (None, "false")
 
     classes = dict(_rows(data, new, "SELECT name, donor_name FROM classes"))
     assert classes["Tax Season"] is None

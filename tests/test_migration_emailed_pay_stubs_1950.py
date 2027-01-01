@@ -92,12 +92,13 @@ def _row(db, columns="first_name, ssn_last_four"):
         con.close()
 
 
-def test_the_migration_is_the_single_head():
+def test_the_migration_follows_the_one_before_and_there_is_one_head():
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(_cfg("sqlite://"))
     assert script.get_revision(REVISION).down_revision == PREV
-    assert script.get_heads() == [REVISION]
+    # later migrations follow this one (#2015's is the next)
+    assert len(script.get_heads()) == 1
 
 
 def test_upgrade_adds_the_columns_and_tables_and_keeps_the_employee(tmp_path):

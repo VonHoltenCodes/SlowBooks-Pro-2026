@@ -15,6 +15,7 @@ from app.models.settings import Settings, DEFAULT_SETTINGS
 from cryptography.fernet import InvalidToken
 
 from app.services.crypto import decrypt_value, encrypt_value, is_encrypted, is_readable
+from app.services import item_custom_fields as _item_custom_fields
 from app.services import statements_pack as _statements_pack
 from app.services.terminology import said
 
@@ -1115,6 +1116,12 @@ def clean_setting_value(key: str, value) -> str:
                 "restricted key (sk_ or rk_) goes in the Secret Key box."
             )
         return text
+    if key in _item_custom_fields.NAME_SETTINGS:
+        # an item custom field's name (#2015): trimmed, 40 characters at most
+        try:
+            return _item_custom_fields.clean_name(key, value)
+        except ValueError as exc:
+            raise SettingValueError(str(exc)) from None
     if key == "deposit_account_ids":
         return _clean_deposit_account_ids(value, text)
     if key == "customer_deposit_account_ids":

@@ -2633,9 +2633,14 @@ const App = {
         },
         items: {
             template: 'items-template.csv',
-            columns: 'Name (or Item, Item Name), Code, Type (service, product, material or labor), Description, '
+            // the custom fields the company uses (#2015) follow, each by its
+            // stable heading and the company's own name for it; a company
+            // that names none reads the line it always read
+            columns: () => 'Name (or Item, Item Name), Code, Type (service, product, material or labor), Description, '
                 + 'Rate (or Price, Sales Price), Cost (or Unit Cost), Income Account (number or name; blank is 4000), ' // literal face: the file's column heading
-                + 'Negative Price (yes for a discount item)',
+                + 'Negative Price (yes for a discount item)'
+                + (typeof ItemsPage === 'undefined' ? [] : ItemsPage.customFields())
+                    .map(f => `, Custom ${f.key.slice(-1)} (or ${f.name})`).join(''),
         },
         accounts: {
             template: 'chart-of-accounts-template.csv',
