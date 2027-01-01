@@ -935,6 +935,7 @@ def list_intake(db) -> list[dict]:
             {
                 "intake_id": row.token,
                 "original_filename": row.original_name or "",
+                "state": row.scan_state,
                 "created_at": _aware(row.created_at).isoformat(timespec="seconds"),
                 "age_hours": age_h,
             }
