@@ -866,6 +866,20 @@ def launch(path: Path, plat: str) -> None:
         raise UpdateRefused("launch", "The installer could not be opened.") from None
 
 
+def start_installer(path: Path, arguments: tuple[str, ...]) -> subprocess.Popen:
+    """Start the verified Windows installer with a fixed list of switches
+    (automatic updates, #1991: auto_update_desktop.installer_arguments). No
+    shell; the caller waits for it."""
+    flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | NEW_PROCESS_GROUP
+    return subprocess.Popen(
+        [str(path), *arguments],
+        cwd=str(path.parent),
+        env=_installer_env(),
+        close_fds=True,
+        creationflags=flags,
+    )
+
+
 # ---------------------------------------------------------------------------
 # One update at a time
 # ---------------------------------------------------------------------------

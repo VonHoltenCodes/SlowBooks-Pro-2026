@@ -166,7 +166,15 @@ def test_the_server_task_is_started_again_only_by_an_all_users_install():
     assert "IsAdminInstallMode" in check and "ServerTaskExists" in check, check
     # and the desktop window still is not offered on a Server Edition host
     launch = [e for e in entries if e.get("Filename") == r"{app}\SlowBooksPro.exe"]
-    assert len(launch) == 1 and launch[0]["Check"] == "not ServerTaskExists", launch
+    # ... by the finish page's launch box, or by the entry an update the app
+    # installed by itself asks for with /RELAUNCH (#1991)
+    assert [e["Check"] for e in launch] == [
+        "not ServerTaskExists",
+        "WantsRelaunch and not ServerTaskExists",
+    ], launch
+    assert "skipifsilent" in launch[0]["Flags"]
+    # started as the person, never as the administrator who approved it
+    assert launch[1]["Flags"].split() == ["nowait", "runasoriginaluser"]
 
 
 def test_a_per_user_run_over_an_all_users_copy_stops_and_says_why():

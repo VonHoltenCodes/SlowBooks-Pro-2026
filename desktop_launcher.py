@@ -3054,6 +3054,52 @@ def _ask_yes_no(message: str, title: str = PRODUCT_NAME) -> bool:
         return False
 
 
+def _automatic_update(when: str) -> bool:
+    """Install updates automatically (#1991), the desktop app's part, run
+    with no server running: ``when`` is "start" or "close". Everything it
+    decides is in app/services/auto_update_desktop.py (Closed); this hands
+    it the computer. True when the installer was started: it replaces this
+    program, so the launcher exits without opening a window. Never raises,
+    and never keeps the app from opening or closing."""
+    if not FROZEN or sys.platform not in ("win32", "darwin"):
+        return False
+    try:
+        from datetime import timezone
+
+        from app.services import app_update, auto_update_desktop, auto_update_host
+
+        win = None
+        if sys.platform == "win32":
+            from app.services import auto_update_windows as win
+        install = auto_update_host.detect(
+            platform=sys.platform,
+            frozen=True,
+            desktop=True,
+            server_mode=False,
+            exe_dir=Path(sys.executable).resolve().parent,
+            win=win,
+        )
+        if not install.offered:
+            return False
+        closed = auto_update_desktop.Closed(
+            install,
+            clock=lambda: datetime.now(timezone.utc),
+            backups=auto_update_desktop.backup_listed_companies,
+            start_installer=app_update.start_installer,
+            hold=win.hold_open if win is not None else None,
+            ask=_ask_yes_no,
+            open_image=lambda path: app_update.launch(path, "macos"),
+            tell=lambda text: _show_error_box(text, error=False),
+        )
+        word = closed.run(when)
+        if word not in ("off", "nothing"):
+            print(f"INFO: automatic update at {when}: {word}")
+        return word == "installing"
+    except Exception as exc:
+        print(f"WARNING: the automatic update step failed: {exc!r}")
+        return False
+
+
 def _hold_until_dismissed(message: str, title: str = PRODUCT_NAME) -> None:
     """Block on a native OK box (Windows); elsewhere, wait for Ctrl+C."""
     if sys.platform == "win32":
@@ -5257,7 +5303,14 @@ def main() -> int:
             return run_headless(port, bind_host=args.bind or "0.0.0.0")
         if args.no_window:
             return run_headless(port)
-        return run_window(port, log_fh)
+        # Install updates automatically (#1991; off unless an administrator
+        # turned it on): with no server running, before the window opens
+        # (an update a close missed) and after it has closed.
+        if _automatic_update("start"):
+            return 0
+        code = run_window(port, log_fh)
+        _automatic_update("close")
+        return code
     except Exception:
         if not hidden:
             raise  # unchanged behavior: let the traceback print normally

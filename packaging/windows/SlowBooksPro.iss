@@ -136,6 +136,12 @@ Filename: "{sys}\schtasks.exe"; Parameters: "/Run /TN SlowBooksProServer"; \
   Check: IsAdminInstallMode and ServerTaskExists; Flags: runhidden waituntilterminated
 Filename: "{app}\SlowBooksPro.exe"; Description: "Launch {#ProductName}"; Flags: nowait postinstall skipifsilent; \
   Check: not ServerTaskExists
+; An update the desktop app installed by itself as it was being opened
+; (Settings > Users and security > Updates, off by default; #1991) passes
+; /RELAUNCH: the silent install then opens the app the person asked for, as
+; that person and never as the administrator who approved the install.
+Filename: "{app}\SlowBooksPro.exe"; Flags: nowait runasoriginaluser; \
+  Check: WantsRelaunch and not ServerTaskExists
 
 [Code]
 // The WebView2 runtime the app's window needs: MIN_WEBVIEW2 in
@@ -169,6 +175,17 @@ begin
       '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
   end;
   Result := ServerTaskFound;
+end;
+
+// Whether this run was started with /RELAUNCH (see [Run]).
+function WantsRelaunch(): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/RELAUNCH') = 0 then
+      Result := True;
 end;
 
 // A Server Edition host being installed for all users. The WebView2 runtime

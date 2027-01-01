@@ -251,6 +251,10 @@ def new_state() -> dict:
         "night": "",
         "busy_nights": 0,
         "pending": {},
+        # the desktop app: the version and day a person said "not now" (or
+        # was handed the disk image), and the disk image they were handed
+        "declined": "",
+        "offered": {},
         "last_result": {},
         "notice": {},
         "attempts": [],

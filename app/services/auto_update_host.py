@@ -198,9 +198,10 @@ def how_it_works(install: Install, hour: int = auto_update.DEFAULT_HOUR) -> str:
         return (
             f"With Yes, {days} days after SlowBooks Pro first sees a new version "
             "it downloads the disk image in the background and checks it the "
-            "way Update now does. When you next close or open SlowBooks Pro it "
-            "opens the disk image in the Finder and asks you to drag SlowBooks "
-            "Pro to Applications. Nothing is replaced without you."
+            "way Update now does. When you next close SlowBooks Pro it makes "
+            "a copy of every company file, opens the disk image in the Finder "
+            "and asks you to drag SlowBooks Pro to Applications. Nothing is "
+            "replaced without you."
         )
     return install.reason
 

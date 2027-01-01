@@ -462,3 +462,57 @@ def run_update_task() -> None:
     code = _schtasks(["/Run", "/TN", UPDATE_TASK])
     if code != 0:
         raise OSError(f"Windows did not start the update task (schtasks {code})")
+
+
+# ---------------------------------------------------------------------------
+# The staged installer, held so it cannot be replaced
+# ---------------------------------------------------------------------------
+
+
+class _Held:
+    def __init__(self, handle):
+        self._handle = handle
+
+    def close(self) -> None:
+        if self._handle is not None:
+            import ctypes
+
+            ctypes.windll.kernel32.CloseHandle(self._handle)
+            self._handle = None
+
+
+def hold_open(path: Path) -> _Held:
+    """Open ``path`` for reading and let others only read it: until close()
+    nothing can write to it, rename it, replace it or delete it. The checks
+    and the installer's own start both only read, so they go through.
+    Raises OSError when the file cannot be held (a link is refused)."""
+    import ctypes
+    from ctypes import wintypes
+
+    GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING = 0x80000000, 0x1, 3
+    FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
+    if is_reparse_point(path):
+        raise OSError("the staged installer is a link")
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    handle = kernel32.CreateFileW(
+        str(path),
+        GENERIC_READ,
+        FILE_SHARE_READ,
+        None,
+        OPEN_EXISTING,
+        FILE_FLAG_OPEN_REPARSE_POINT,
+        None,
+    )
+    if handle is None or handle == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    return _Held(handle)

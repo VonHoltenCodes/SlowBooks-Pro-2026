@@ -722,6 +722,10 @@ async def lifespan(app: FastAPI):
         from app.services import auto_update_server as _auto_update_server
 
         _auto_update_server.start()
+        # the desktop app: how the last install ended, and the next download
+        from app.services import auto_update_desktop as _auto_update_desktop
+
+        _auto_update_desktop.start()
     except Exception as exc:
         _start_up_failure("automatic updates", exc)
     try:
