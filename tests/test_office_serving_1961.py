@@ -915,6 +915,8 @@ def test_stop_from_the_window(bridge):
     assert out["state"] == "stopped"
     assert "as they were on 2027-01-04" in out["copies_note"]
     assert bridge.windows.ran[0][1].endswith("-FromApp -KeepProcessId 4242")
+    # this computer is no longer marked as serving: the next start is the list
+    assert serving.marked_as_serving(bridge.state["computer"].data_dir) is False
 
 
 def test_opening_the_served_copy_opens_this_computers_own_address(bridge, monkeypatch):
@@ -1221,3 +1223,133 @@ def test_program_files_is_asked_of_windows(monkeypatch):
     with pytest.raises(OSError):
         windows.program_files()
     assert windows.served_before() is False
+
+
+# ---------------------------------------------------------------------------
+# A serving computer whose served books do not answer
+# ---------------------------------------------------------------------------
+
+
+def test_the_note_says_whether_this_computer_still_serves(tmp_path):
+    assert serving.marked_as_serving(tmp_path) is False
+    serving.write_marker(tmp_path, datetime(2027, 1, 4, 9, 30))
+    assert serving.marked_as_serving(tmp_path) is True
+    serving.mark_stopped(tmp_path, datetime(2027, 2, 1, 8, 0))
+    assert serving.marked_as_serving(tmp_path) is False
+    # the day serving started is still known, for what the list says
+    assert serving.served_since(tmp_path) == "2027-01-04"
+    # served again: marked again, from the new day
+    serving.write_marker(tmp_path, datetime(2027, 3, 1, 8, 0))
+    assert serving.marked_as_serving(tmp_path) is True
+    assert serving.served_since(tmp_path) == "2027-03-01"
+    # a note that cannot be read marks nothing, and stopping with none is quiet
+    (tmp_path / serving.MARKER_NAME).write_text("{", encoding="utf-8")
+    assert serving.marked_as_serving(tmp_path) is False
+    (tmp_path / serving.MARKER_NAME).unlink()
+    serving.mark_stopped(tmp_path)
+    assert not (tmp_path / serving.MARKER_NAME).exists()
+
+
+@pytest.mark.parametrize(
+    "platform, answer, marked, page",
+    [
+        ("win32", "served", True, "office"),
+        ("win32", "served", False, "office"),
+        # marked as serving and the served books do not say so: never the
+        # company list, whatever does or does not answer on the port
+        ("win32", "none", True, "waiting"),
+        ("win32", "other", True, "waiting"),
+        ("win32", "none", False, "companies"),
+        ("win32", "other", False, "companies"),
+        ("darwin", "none", True, "companies"),
+        ("linux", "served", True, "companies"),
+    ],
+)
+def test_which_page_the_window_opens_on(platform, answer, marked, page):
+    assert serving.first_page(platform, answer, marked) == page
+
+
+def test_the_launcher_asks_the_note_and_the_port(tmp_path, monkeypatch):
+    monkeypatch.setattr(dl.sys, "platform", "win32")
+    monkeypatch.setattr(dl, "get_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(dl, "_office_probe", lambda port: "none")
+    assert dl._first_page_kind() == "companies"
+    serving.write_marker(tmp_path, datetime(2027, 1, 4))
+    assert dl._first_page_kind() == "waiting"
+    monkeypatch.setattr(dl, "_office_probe", lambda port: "served")
+    assert dl._first_page_kind() == "office"
+    monkeypatch.setattr(dl, "_office_probe", lambda port: "none")
+    serving.mark_stopped(tmp_path)
+    assert dl._first_page_kind() == "companies"
+
+
+def test_the_window_never_opens_the_last_company_while_the_office_does_not_answer():
+    source = (ROOT / "desktop_launcher.py").read_text(encoding="utf-8")
+    run = source[source.index("def run_window(") :]
+    chosen = run[run.index("first_page = PICKER_HTML") : run.index("html=first_page")]
+    assert 'kind == "waiting"' in chosen
+    waiting = chosen[chosen.index('kind == "waiting"') :]
+    assert "first_page = OFFICE_WAITING_HTML" in waiting
+    assert "api._auto_open = False" in waiting
+    assert "first_page = OFFICE_HOST_HTML" in chosen
+
+
+def test_the_waiting_page_says_whose_books_are_whose():
+    page = dl.OFFICE_WAITING_HTML
+    assert "This computer serves the office&rsquo;s books." in page
+    assert "They are not answering yet." in page
+    assert "may still be starting after a restart" in page
+    assert ">Try again</button>" in page
+    assert "Open the copies on this computer as they were" in page
+    assert "They are not the office&rsquo;s books" in page
+    for call in ("office_waiting_state()", "office_try_again()", "open_own_copies()"):
+        assert f"window.pywebview.api.{call}" in page
+    assert "list_companies" not in page
+    assert page.count("<script>") == 1 and page.count("</script>") == 1
+
+
+def test_the_waiting_pages_script_parses(tmp_path):
+    page = dl.OFFICE_WAITING_HTML
+    script = page[page.index("<script>") + len("<script>") : page.index("</script>")]
+    path = tmp_path / "waiting.js"
+    path.write_text(script, encoding="utf-8")
+    subprocess.run(["node", "--check", str(path)], check=True)
+
+
+class _Loaded:
+    def __init__(self):
+        self.pages = []
+
+    def load_html(self, html):
+        self.pages.append(html)
+
+    def set_title(self, title):
+        pass
+
+
+def test_try_again_and_the_copies_button(tmp_path, monkeypatch):
+    monkeypatch.setattr(dl.sys, "platform", "win32")
+    monkeypatch.setattr(dl, "get_data_dir", lambda: tmp_path)
+    serving.write_marker(tmp_path, datetime(2027, 1, 4))
+    api = dl.PickerApi(0)
+    api._window = _Loaded()
+    monkeypatch.setattr(dl, "_office_probe", lambda port: "none")
+    assert api.office_waiting_state() == {"served_since": "2027-01-04"}
+    assert api.office_try_again() == {"served": False}
+    assert api._window.pages == []
+    monkeypatch.setattr(dl, "_office_probe", lambda port: "served")
+    assert api.office_try_again() == {"served": True}
+    assert api._window.pages == [dl.OFFICE_HOST_HTML]
+    # the copies: the list, by the person's own press, opening nothing itself
+    api._auto_open = True
+    assert api.open_own_copies() == {"success": True}
+    import time
+
+    for _ in range(500):  # the list is loaded a moment after the answer
+        if len(api._window.pages) == 2:
+            break
+        time.sleep(0.01)
+    assert api._window.pages[1] == dl.PICKER_HTML
+    assert api._auto_open is False
+    # pressing it does not unmark the computer: the next start asks again
+    assert serving.marked_as_serving(tmp_path) is True

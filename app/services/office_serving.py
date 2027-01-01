@@ -547,14 +547,67 @@ def write_marker(data_dir: Path, when: datetime | None = None) -> None:
         pass  # a note only
 
 
+def _marker(data_dir: Path) -> dict | None:
+    try:
+        data = json.loads((data_dir / MARKER_NAME).read_text(encoding="utf-8"))
+        datetime.fromisoformat(str(data["since"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return data
+
+
+def mark_stopped(data_dir: Path, when: datetime | None = None) -> None:
+    """Serving was stopped from this window: the note keeps the day it
+    started (the company list says it) and says it has ended."""
+    data = _marker(data_dir)
+    if data is None:
+        return
+    moment = (when or datetime.now()).replace(microsecond=0)
+    data["stopped"] = moment.isoformat()
+    try:
+        (data_dir / MARKER_NAME).write_text(json.dumps(data), encoding="utf-8")
+    except OSError:
+        pass  # a note only
+
+
+def marked_as_serving(data_dir: Path) -> bool:
+    """Whether this copy's note says its books were handed to the server
+    and serving has not been stopped from this window since."""
+    data = _marker(data_dir)
+    return data is not None and not data.get("stopped")
+
+
 def served_since(data_dir: Path) -> str:
     """The day this copy's books were handed to the server ("2027-01-04"),
     or "" when there is no note or it cannot be read."""
-    try:
-        data = json.loads((data_dir / MARKER_NAME).read_text(encoding="utf-8"))
-        return datetime.fromisoformat(str(data["since"])).date().isoformat()
-    except (OSError, ValueError, KeyError, TypeError):
+    data = _marker(data_dir)
+    if data is None:
         return ""
+    return datetime.fromisoformat(str(data["since"])).date().isoformat()
+
+
+# --- the page the desktop window opens on ------------------------------------
+
+PAGE_OFFICE = "office"
+PAGE_WAITING = "waiting"
+PAGE_COMPANIES = "companies"
+
+
+def first_page(platform: str, answer: str, marked: bool) -> str:
+    """Which page the desktop window opens on. ``answer`` is what the port
+    said ("served", "other" or "none"); ``marked`` is this copy's note that
+    its books were handed to the server.
+
+    A computer that serves the office shows that. One that is marked as
+    serving while the served books do not say so (they may still be
+    starting after a restart) says that, and never opens this account's
+    own copies by itself: those are as they were the day serving started,
+    and are not the office's books."""
+    if platform != "win32":
+        return PAGE_COMPANIES
+    if answer == "served":
+        return PAGE_OFFICE
+    return PAGE_WAITING if marked else PAGE_COMPANIES
 
 
 # --- what the server says ----------------------------------------------------

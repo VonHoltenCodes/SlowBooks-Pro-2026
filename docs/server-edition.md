@@ -132,6 +132,16 @@ the address, **Open SlowBooks Pro in my browser** and **Stop serving the
 office**, in place of the company list (whose copies are no longer the ones
 in use).
 
+**When the served books do not answer**, for example in the first minute
+after the PC restarts, the desktop shortcut opens a page that says this
+computer serves the office's books and they are not answering yet, with
+**Try again**. It never opens your own copies by itself. The same page has
+**Open the copies on this computer as they were on** the day serving
+started, for when you mean to: those are not the office's books, and
+nothing entered in them reaches the office. If serving was stopped by hand
+with the uninstall script, and not with **Stop serving the office** in the
+app, this page keeps showing; that button is the way to the company list.
+
 **Stop serving the office** is the undo: on the PC that serves, open
 SlowBooks Pro from the Start menu and choose it. Windows asks for
 permission once and the uninstall script below runs. Other computers can no
