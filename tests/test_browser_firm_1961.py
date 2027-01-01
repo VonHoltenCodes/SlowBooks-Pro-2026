@@ -674,6 +674,76 @@ def test_setting_a_firm_profile_up_says_what_changes_before_it_asks(
         page.close()
 
 
+def test_on_a_server_the_form_takes_other_administrators_sign_ins(
+    browser, company, books
+):
+    """Where several companies are served, setting a firm profile up takes
+    an administrator's sign-in for every company: the form says so and has
+    rows for the others', and a row left half filled is not sent."""
+    page, handled = _open_at(browser, company, "#/settings", width=1280, height=900)
+    sent = []
+    rule = "It takes an administrator's sign-in for every company."
+    refusal = "Nothing was changed. No administrator's sign-in given here opens: Bravo."
+
+    def convert(route):
+        if route.request.method == "GET":
+            return _json(dict(CONVERT, every_company=rule))(route)
+        sent.append(json.loads(route.request.post_data))
+        return _json({"detail": refusal}, status=403)(route)
+
+    page.route("**/api/auth/firm/convert", convert)
+    try:
+        page.click("#settings-tab-security")
+        page.evaluate("() => SettingsPage.loadUsers()")
+        page.wait_for_selector(
+            "#settings-firm-profile:not([hidden]) #firm-convert-start"
+        )
+        settle(page, handled)
+        page.click("#firm-convert-start")
+        page.wait_for_selector("#firm-convert-also")
+        assert rule in page.inner_text("#firm-convert-also")
+        assert page.locator(".firm-convert-also-row").count() == 0
+        page.click("#firm-convert-also-add")
+        page.click("#firm-convert-also-add")
+        assert page.locator(".firm-convert-also-row").count() == 2
+        # each box has a label of its own, and a new row takes the keyboard
+        assert page.evaluate("() => document.activeElement.id") == (
+            "firm-convert-also-u2"
+        )
+        assert page.locator('label[for="firm-convert-also-p1"]').inner_text() == (
+            "Their password (1)"
+        )
+        firm_word, current, other = (
+            made_up.password(),
+            made_up.password(),
+            made_up.password(),
+        )
+        page.fill("#firm-convert-name", "Lantern Hill Bookkeeping")
+        page.fill("#firm-convert-username", "morgan")
+        page.fill("#firm-convert-password", firm_word)
+        page.fill("#firm-convert-password2", firm_word)
+        page.fill("#firm-convert-current", current)
+        page.fill("#firm-convert-also-u1", " bravo-admin ")
+        page.fill("#firm-convert-also-p1", other)
+        # the second row has a name and no password: it is left out
+        page.fill("#firm-convert-also-u2", "charlie-admin")
+        page.click("#firm-convert-go")
+        page.wait_for_function(
+            "() => document.getElementById('firm-convert-error').textContent.includes('Bravo')"
+        )
+        assert [body["also"] for body in sent] == [
+            [{"username": "bravo-admin", "password": other}]
+        ]
+        assert page.inner_text("#firm-convert-error") == refusal
+        # no more than ten rows, and the button goes when they are there
+        for _ in range(8):
+            page.click("#firm-convert-also-add")
+        assert page.locator(".firm-convert-also-row").count() == 10
+        assert not page.is_visible("#firm-convert-also-add")
+    finally:
+        page.close()
+
+
 SURVEY = {
     "id": "run-survey",
     "kind": "survey",
