@@ -835,7 +835,13 @@ uncategorised and is categorised in the review queue.
    Over the API, `POST /api/bank-rules/apply?bank_account_id=` runs on one
    bank or card account (left out, on all of them) and answers with
    `matched`, `total_unmatched` and `accounts` (`[{bank_account_id, name,
-   changed}]`).
+   changed}]`). When a run changes nothing, the message says why: no rule
+   is active, no line matches a rule, or the lines the rules match were
+   left as they are because they already have the rule's category, their
+   category was picked by hand (a rule never replaces one), or the rule
+   they follow sets no category. The answer carries the counts:
+   `active_rules`, `rules_matched`, `already_set`, `kept_by_hand` and
+   `without_category`.
 3. **Auto-match**: the line looks for the one ledger line on the account with
    its amount on its side within ±5 days; a check number narrows to entries
    carrying it as reference. Exactly one nearest candidate → linked and the
