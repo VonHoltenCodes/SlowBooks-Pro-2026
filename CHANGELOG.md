@@ -8,6 +8,7 @@ on what the software does, not on what sprint shipped what.
 ### Unreleased
 
 - **Update now takes an installer only from the published version's own release.** The download's address has to sit in the release it names, as every published one does. The signature, the publisher and the version were already checked and still are.
+- **"Warn when a transaction is saved without a class": no question when every line has a class.** A split register entry and Make Deposits' other lines asked "No class is chosen" whenever the class at the top was blank, even with a class on each line. They now go by the lines, as a bill does: a line with no class, or a fee with none, is still asked about, and so is a deposit that takes payments. What was posted was right either way, so nothing in the books changes.
 
 ### v2.34.5 — A gift that was charged back comes off the giving statement
 

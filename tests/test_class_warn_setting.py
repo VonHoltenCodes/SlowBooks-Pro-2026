@@ -38,7 +38,7 @@ FORMS = {
     "estimates.js": "ClassWarn.ok(form)",
     "recurring.js": "ClassWarn.ok(form)",
     "in_kind.js": "ClassWarn.ok(form)",
-    "banking.js": "ClassWarn.ok(form)",
+    "banking.js": "ClassWarn.ok(form, BankingPage._splitsOpen() ? BankingPage._splitClassLines : null)",
     "deposits.js": "ClassWarn.okValue($('#deposit-class').value)",
 }
 
