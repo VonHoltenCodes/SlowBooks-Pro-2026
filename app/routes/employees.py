@@ -34,7 +34,7 @@ from app.models.bank_accounts import (
     DepositType,
 )
 from app.models.payroll import Employee
-from app.routes._roles import may_run_payroll, require_admin
+from app.routes._roles import is_admin, may_run_payroll, require_admin
 from app.routes.attachments import (
     _sanitize_filename,
     ALLOWED_EXTENSIONS,
@@ -172,17 +172,18 @@ def _take_full_ssn(request: Request, fields: dict):
     """Pull the full Social Security number (#1654) out of a create or
     update body: absent, or the value to save ("" or None clears it).
 
-    Saving or clearing it is a payroll role's: an administrator signed in.
-    An API token never writes it, whatever its grants, the way no token
-    reaches an employee's bank accounts. The value is checked here and never
-    repeated in a refusal."""
+    Saving or clearing it is an administrator's, signed in. An API token
+    never writes it, whatever its grants, the way no token reaches an
+    employee's bank accounts; nor does a Bookkeeper's sign-in with Can run
+    payroll (#2010), which reaches what such a token reaches. The value is
+    checked here and never repeated in a refusal."""
     if "ssn" not in fields:
         return _ABSENT
     raw = fields.pop("ssn")
     if getattr(getattr(request, "state", None), "token_principal", None):
         raise HTTPException(status_code=403, detail=_TOKEN_SSN_REFUSAL)
-    if not may_run_payroll(request):
-        raise HTTPException(status_code=403, detail="Admin role required")
+    if not is_admin(request):
+        raise HTTPException(status_code=403, detail=_FULL_SSN_ADMIN_ONLY)
     if raw is not None and not isinstance(raw, str):
         raise HTTPException(status_code=400, detail=employee_ssn.INVALID_MESSAGE)
     if raw and raw.strip():
@@ -226,6 +227,10 @@ def _guard_last_four(fields: dict, emp: Employee | None, full) -> None:
 
 # no "ssn" in the body: leave the stored full number as it is
 _ABSENT = object()
+_FULL_SSN_ADMIN_ONLY = (
+    "The full Social Security number is an administrator's to enter or "
+    "clear. Enter the last four, and ask an administrator to add the rest."
+)
 _TOKEN_SSN_REFUSAL = (
     "An API token cannot save or clear a full Social Security number: it is "
     "entered by an administrator signed in to SlowBooks Pro. Send the last "

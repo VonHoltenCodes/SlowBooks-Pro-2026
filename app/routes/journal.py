@@ -16,7 +16,7 @@ from app.database import get_db
 from app.models.transactions import BASIS_BOTH, Transaction
 from app.models.accounts import Account
 from app.models.qbo_mapping import QBOMapping
-from app.models.users import ROLE_ACCOUNTANT
+from app.models.users import ROLE_ACCOUNTANT, is_known_role
 from app.routes._roles import current_role
 from app.schemas.journal import (
     JournalEntryCreate,
@@ -140,6 +140,9 @@ def _je_editable(txn, voided: bool, role: str = None) -> bool:
     # edit them (#340, #388): the middleware refuses the PUT, so the GET and
     # the register say so too, and no Edit is offered.
     if role == ROLE_ACCOUNTANT:
+        return False
+    # ... and a role this version does not know edits nothing (#1935)
+    if role is not None and not is_known_role(role):
         return False
     return (txn.source_type or "") in _EDITABLE_SOURCES and not voided
 

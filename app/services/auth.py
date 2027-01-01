@@ -326,6 +326,11 @@ def authenticate(db: Session, password: str, username: str | None = None):
 
 SESSION_USER_ID_KEY = "user_id"
 SESSION_VERSION_KEY = "session_version"
+# Can run payroll (#2010): the session's copy of the box on its user's row,
+# written each time the row is re-read (check_session_user), so ticking or
+# clearing it reaches a sign-in on its next request. The gate believes it
+# only on a request whose row it has just read.
+SESSION_PAYROLL_KEY = "can_run_payroll"
 
 
 def check_session_user(session: dict):
@@ -401,6 +406,8 @@ def _check_against_the_books(session: dict):
         # the row, so the adopted session is caught from then on.
         if stored is not None and stored != user.session_version:
             return ("revoked", None, None)
+        # the box rides with the role, from the same row (#2010)
+        session[SESSION_PAYROLL_KEY] = user.runs_payroll
         return ("ok", user.role, user.session_version)
     finally:
         db.close()

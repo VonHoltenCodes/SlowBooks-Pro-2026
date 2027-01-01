@@ -132,7 +132,7 @@ const FastRack = {
         { id: 'new_deal', label: 'New Deal', kind: 'action', target: 'BrokeragePage.showDealForm', open: () => BrokeragePage.showDealForm(), write: true, admin: true, realEstate: true },
         { id: 'new_lease', label: 'New Lease', kind: 'action', target: 'LeasesPage.showForm', open: () => LeasesPage.showForm(), write: true, realEstate: true },
         { id: 'new_time_entry', label: 'New Time Entry', kind: 'action', target: 'TimeEntriesPage.showForm', open: () => TimeEntriesPage.showForm(), write: true },
-        { id: 'new_employee', label: 'New Employee', kind: 'action', target: 'EmployeesPage.showForm', open: () => EmployeesPage.showForm(), write: true, admin: true },
+        { id: 'new_employee', label: 'New Employee', kind: 'action', target: 'EmployeesPage.showForm', open: () => EmployeesPage.showForm(), write: true, payroll: true },
         { id: 'new_reseller_permit', label: 'New Reseller Permit', kind: 'action', target: 'ResellerPermitsPage.showForm', open: () => ResellerPermitsPage.showForm(), write: true },
     ],
 
@@ -159,7 +159,8 @@ const FastRack = {
         if (app) {
             if (item.write && app.isLocked() && !(item.accountant && app.isAccountant() && !app.isReadOnly())) return false;
             if (item.admin && !app.isAdmin()) return false;
-            if (item.page && (app.ADMIN_ONLY_PAGES || []).includes(item.page) && !app.isAdmin()) return false;
+            if (item.payroll && !app.mayRunPayroll()) return false;
+            if (item.page && app.pageClosed(item.page)) return false;
             if (item.page && (app.NOT_FOR_READONLY_PAGES || []).includes(item.page) && app.isReadOnly()) return false;
             // an area the company turned off (#1320): its pages and its new-document forms
             if (typeof app.featureOff === 'function'
