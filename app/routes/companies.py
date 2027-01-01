@@ -39,6 +39,12 @@ def get_companies(request: Request, db: Session = Depends(get_db)):
         # of that company alone, never the names of the others this install
         # keeps.
         return [c for c in companies if c.get("is_current")]
+    from app.routes import firm
+
+    if firm.on():
+        # a firm's install (#1961): the companies this person's rows grant,
+        # never the firm's whole client list
+        companies = firm.companies_for(request, companies)
     _add_logos(companies, db)
     return companies
 
@@ -82,8 +88,19 @@ def _add_logos(companies: list[dict], db: Session) -> None:
             c["logo_url"] = company_logo.public_url(row, filename)
 
 
+def _firm_admin_on_a_firms_install(request: Request) -> None:
+    """On an install with a firm profile (#1961) a company is added by a
+    firm administrator: it starts with the firm's staff in it. Nothing is
+    asked on any other install."""
+    from app.routes import firm
+
+    if firm.on():
+        firm.require_firm_admin_here(request)
+
+
 @router.post("", status_code=201)
-def new_company(data: CompanyCreate, db: Session = Depends(get_db)):
+def new_company(data: CompanyCreate, request: Request, db: Session = Depends(get_db)):
+    _firm_admin_on_a_firms_install(request)
     result = create_company(
         db,
         data.name,
@@ -104,6 +121,7 @@ def new_sample_company(request: Request, db: Session = Depends(get_db)):
     Publication 583, in a company file of its own. An administrator's, like
     + New Company; the company this request works in is not touched."""
     require_admin(request)
+    _firm_admin_on_a_firms_install(request)
     result = create_sample_company(db)
     if not result.get("success"):
         raise HTTPException(
@@ -135,6 +153,7 @@ def new_sandbox_company(
     "construction" makes a Construction company with two jobs. Each is a
     company of its own, and both can be kept at once."""
     require_admin(request)
+    _firm_admin_on_a_firms_install(request)
     result = create_sandbox_company(db, data.kind if data else None)
     if not result.get("success"):
         raise HTTPException(
@@ -158,6 +177,7 @@ def reset_sandbox(data: SandboxReset, request: Request, db: Session = Depends(ge
     entered in it is gone, its sign-ins and API tokens included. A company
     that is not a sandbox is refused, and so is the one that is open."""
     require_admin(request)
+    _firm_admin_on_a_firms_install(request)
     result = reset_sandbox_company(db, data.company, data.kind)
     if not result.get("success"):
         raise HTTPException(

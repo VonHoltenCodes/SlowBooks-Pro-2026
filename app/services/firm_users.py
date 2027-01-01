@@ -26,6 +26,7 @@ FIRM = "firm"
 # What a row with no password of its own carries, as single sign-on rows do.
 NO_PASSWORD = "!"
 FIRM_ID_SETTING = "firm_id"
+AUTH_PASSWORD_KEY = "auth_password_hash"
 
 PASSWORD_REFUSAL = (
     "This person signs in with the firm's sign-in. A firm administrator "
@@ -94,6 +95,11 @@ def seed(db: Session, directory: dict) -> int:
         )
         made += 1
     set_setting(db, FIRM_ID_SETTING, directory["firm_id"])
+    # The company has no password of its own to set up: what stands where
+    # an operator's password would is the value no password matches, so the
+    # company never shows the first-run screen to whoever reaches it, and
+    # nothing that checks "the company's password" can be satisfied.
+    set_setting(db, AUTH_PASSWORD_KEY, NO_PASSWORD)
     return made
 
 
@@ -133,12 +139,19 @@ SESSION_MUST_CHANGE_KEY = "firm_must_change"
 def identity(session) -> str | None:
     """The firm person a session is signed in as, when that sign-in is
     still good against the directory as it is now: the same firm profile,
-    the person in it with their sign-in on, and nothing that ends sessions
-    (turned off, role changed, password set) since. Else None."""
+    the person in it with their sign-in on, nothing that ends sessions
+    (turned off, role changed, password set) since, and not idle past the
+    limit. Else None."""
     if not isinstance(session, dict):
         return None
     username = session.get(SESSION_USER_KEY)
     if not username or not isinstance(username, str):
+        return None
+    from app.services.auth import idle_too_long
+
+    if idle_too_long(session):
+        # left at the list of companies past the idle limit: the same end
+        # as a session left idle inside one
         return None
     try:
         directory = firm_store.load()

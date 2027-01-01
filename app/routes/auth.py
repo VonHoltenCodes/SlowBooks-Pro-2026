@@ -210,7 +210,12 @@ def auth_status(request: Request):
     the answer says so and still lists the companies this server serves,
     so the sign-in screen keeps its choice."""
     import app.database as db_module
+    from app.routes import firm
 
+    # With a firm profile (#1961) the sign-in asks who you are first: a
+    # caller who is not in a company is told nothing of any company, and
+    # no company file is opened to answer them.
+    of_a_firm = firm.on()
     try:
         if _a_program(request):
             # a program is told only of the company its own token opens,
@@ -221,15 +226,22 @@ def auth_status(request: Request):
             _principal, refused = api_token_refusal(request)
             if refused is not None:
                 return refused
+        elif of_a_firm and request.session.get("authenticated") is not True:
+            return firm.status_before_a_company(request)
         db = db_module.SessionLocal()
     except served_companies.CompanyUnavailable as exc:
+        if of_a_firm:
+            return firm.status_before_a_company(
+                request, served_companies.sentence_of(exc)
+            )
         return _status_while_company_unavailable(
             request, served_companies.sentence_of(exc)
         )
     try:
-        return _auth_status(request, db)
+        out = _auth_status(request, db)
     finally:
         db.close()
+    return firm.trim_status(request, out) if of_a_firm else out
 
 
 def _sign_in_logo_url(db: Session) -> str:
@@ -253,8 +265,12 @@ def _app_icon_urls(db: Session, signed_in: bool) -> dict:
     companies is told of the company the server was started for: that is
     what the public icon routes will actually serve them."""
     import app.database as db_module
+    from app.routes import firm
     from app.services import app_icon
 
+    if not signed_in and firm.on():
+        # a firm's install names no company before a sign-in (#1961)
+        return {}
     if not signed_in and served_companies.enabled():
         try:
             with use_company(None):
@@ -334,8 +350,13 @@ def company_logo_image(request: Request, file: Optional[str] = None):
     one the company's own settings name. A company file the server has not
     opened is never opened for it, so a locked one shows none."""
     import app.database as db_module
+    from app.routes import firm
     from app.services import company_logo, file_store
 
+    if firm.on() and not firm.may_see_logo(request, file):
+        # With a firm profile (#1961) a logo is shown to a signed-in person
+        # of that company only; everyone else gets the one 404.
+        return _no_company_logo()
     if file is not None:
         if not served_companies.enabled() or not served_companies.is_served(file):
             return _no_company_logo()
@@ -379,8 +400,12 @@ def _app_icon_target(request, file):
     refused case answers as a company that has not opted in: the stock
     manifest and the turtle."""
     import app.database as db_module
+    from app.routes import firm
 
     signed_in = request.session.get("authenticated") is True
+    if not signed_in and firm.on():
+        # a firm's install shows no company's icon before a sign-in (#1961)
+        return _NO_COMPANY
     target = db_module.served_company() if signed_in else None
     # Before a sign-in the request has no company of its own, and the sign-in
     # screen's addresses name the company the server was started for: that
@@ -1141,6 +1166,16 @@ def setup(
     """First-run setup: store company/operator info and the operator password
     in one transaction, then issue a session. Returns 409 if a password is
     already set, and 503 while a backup of this company is being restored."""
+    from app.routes import firm
+
+    if firm.on():
+        # With a firm profile (#1961) a company is set up by a firm
+        # administrator who has signed in (POST /api/auth/firm/company-setup),
+        # never by whoever reaches it first. One answer, whatever the
+        # company's state.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=firm.LOCAL_SETUP_REFUSAL
+        )
     if restore_under_way():
         _wait_for_the_restore()
     if password_is_set(db):
@@ -1423,6 +1458,16 @@ def login(
     pacing requests under the rate limit still shows up in the audit log.
     Refused with 503 while a backup of this company is being restored.
     """
+    from app.routes import firm
+
+    if firm.on():
+        # With a firm profile (#1961) nobody signs in here: the firm's staff
+        # sign in at POST /api/auth/firm/login, and a company's own users by
+        # that company's direct sign-in code (.../firm/company-login). One
+        # answer, which says nothing of the company this request reached.
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail=firm.SIGN_IN_REFUSAL
+        )
     if restore_under_way():
         _wait_for_the_restore()
     if not password_is_set(db):
@@ -1640,7 +1685,15 @@ def choose_company(request: Request, payload: CompanyChoice):
     session moves there, signed in as the same username with the role that
     company gives it, and the company's own log records the sign-in.
     Otherwise the session is signed out and the sign-in screen asks for
-    that company's password, the username filled in."""
+    that company's password, the username filled in.
+
+    With a firm profile (#1961): only a firm person who has signed in, and
+    only into a company their row there grants; a caller who has not signed
+    in is refused (401) before the name is looked at."""
+    from app.routes import firm
+
+    if firm.on():
+        return firm.choose_company(request, payload.file)
     if not served_companies.enabled():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

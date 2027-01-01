@@ -778,6 +778,22 @@ def audit_lines(limit: int = 200) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 
+# What each sign-in changes in a person's record. A copy beside the backups
+# that differs from the directory only in these is as good as a new one.
+_SIGN_IN_COUNTERS = ("failed_attempts", "locked_until", "last_login_at")
+
+
+def _what_a_copy_is_for(text: str):
+    try:
+        data = json.loads(text)
+        for record in data["people"].values():
+            for key in _SIGN_IN_COUNTERS:
+                record.pop(key, None)
+        return data
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return text
+
+
 def copy_to_backups(folder: Path | None = None) -> Path | None:
     """Put a dated copy of the directory in the backups folder, as private
     as the backups are, when it differs from the newest copy there; the
@@ -799,7 +815,8 @@ def copy_to_backups(folder: Path | None = None) -> Path | None:
         copies = sorted(folder.glob(BACKUP_PREFIX + "*.json"))
         if copies:
             try:
-                if copies[-1].read_text(encoding="utf-8") == text:
+                newest = copies[-1].read_text(encoding="utf-8")
+                if _what_a_copy_is_for(newest) == _what_a_copy_is_for(text):
                     return None
             except OSError:
                 pass

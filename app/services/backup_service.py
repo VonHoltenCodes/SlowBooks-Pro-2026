@@ -228,6 +228,13 @@ def _create_sqlite_backup(
     )
     db.add(backup)
     db.commit()
+    # An install with a firm profile (#1961) keeps a dated copy of the firm
+    # directory beside its companies' backups, so whatever carries the
+    # backups off this computer carries the firm's sign-ins too. Nothing on
+    # an install without one, and never a reason for a backup to fail.
+    from app.services import firm_store
+
+    firm_store.copy_to_backups(BACKUP_DIR)
 
     return {"success": True, "filename": filename, "file_size": file_size}
 
