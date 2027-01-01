@@ -190,3 +190,49 @@ def test_the_launcher_sends_it_with_the_secret_and_the_page_never_does():
     page = (root / "app/static/js/auth.js").read_text(encoding="utf-8")
     assert "api.reset_firm_admin_password(" in page
     assert "reset-at-computer" not in page
+
+
+# ---- a firm profile that cannot be read ------------------------------------
+
+
+def _damage():
+    firm_store.path().write_text("{not json", encoding="utf-8")
+    firm_store.forget_cache()
+
+
+def test_the_windows_status_still_answers_when_the_profile_cannot_be_read(window):
+    _damage()
+    client = TestClient(app, client=("127.0.0.1", 40000))
+    r = client.get("/api/auth/status")
+    assert r.status_code == 200, r.text
+    # still a firm's sign-in, with no company's own sign-in offered
+    assert r.json()["firm"] == {"sign_in": True}
+    assert firm_routes.own_sign_in_here(_request_from_the_window()) is None
+
+
+def _request_from_the_window():
+    from starlette.requests import Request
+
+    return Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/api/auth/status",
+            "headers": [],
+            "client": ("127.0.0.1", 40000),
+            "session": {},
+        }
+    )
+
+
+def test_the_reset_says_so_when_the_profile_cannot_be_read(window):
+    launcher = _launcher(window)
+    _damage()
+    damaged = {"detail": firm_store.DAMAGED_MESSAGE}
+    r = launcher.get(URL)
+    assert (r.status_code, r.json()) == (409, damaged)
+    r = launcher.post(URL, json={"new_password": made_up.password()})
+    assert (r.status_code, r.json()) == (409, damaged)
+    # and only the window is told even that
+    r = TestClient(app, client=("127.0.0.1", 40000)).get(URL)
+    assert (r.status_code, r.json()["detail"]) == (403, auth_routes.WINDOW_ONLY_MESSAGE)

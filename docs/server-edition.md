@@ -126,7 +126,10 @@ still open. If the script stops at a step, the dialog says which, the
 company that was open has been closed (open it again from the company
 list), and what the script wrote is in
 `C:\ProgramData\SlowBooksPro\serveredition-install.log`, which an
-administrator can read. The audit log has a line for the request
+administrator can read. If the set-up could not start at all, the dialog
+says so and names no log, because there is none: a policy on the computer
+(a Group Policy that stops PowerShell scripts, for example) may be the
+reason, and whoever looks after the computer can say. The audit log has a line for the request
 (`office_serving`, SERVE), written before the books are copied, so the
 served copy carries it.
 
@@ -139,6 +142,16 @@ not copied over them.
 the address, **Open SlowBooks Pro in my browser** and **Stop serving the
 office**, in place of the company list (whose copies are no longer the ones
 in use).
+
+**When the served books do not answer**, for example in the first minute
+after the PC restarts, the desktop shortcut opens a page that says this
+computer serves the office's books and they are not answering yet, with
+**Try again**. It never opens your own copies by itself. The same page has
+**Open the copies on this computer as they were on** the day serving
+started, for when you mean to: those are not the office's books, and
+nothing entered in them reaches the office. If serving was stopped by hand
+with the uninstall script, and not with **Stop serving the office** in the
+app, this page keeps showing; that button is the way to the company list.
 
 **Stop serving the office** is the undo: on the PC that serves, open
 SlowBooks Pro from the Start menu and choose it. Windows asks for
@@ -173,8 +186,11 @@ The script:
   **Keep that `.env` with your backups**: without it a restored company
   cannot decrypt its payroll bank numbers or stored credentials;
 - copies your desktop books the first time, if the server has none yet:
-  the company files, manifest, backups and `.env` from
-  `%LOCALAPPDATA%\SlowBooksPro`. Your desktop copies are left untouched.
+  the company files, manifest, backups, `.env` and, when there is one, the
+  firm profile (`firm.json` and the firm's log) from
+  `%LOCALAPPDATA%\SlowBooksPro`, so the firm's people sign in to the served
+  copy with the usernames and passwords they have. Your desktop copies are
+  left untouched.
   (An install made with a version before 2.31.3 kept the books one folder
   up and the keys at `C:\ProgramData\.env`; the script moves them into
   place once, and says so);
@@ -674,13 +690,18 @@ and two people can work in two companies at the same time.
   way keeps one company as its standard and chooses it under **Start from** in
   the + New Company dialog. The new company gets that company's chart of
   accounts (every balance zero), items, classes, payment terms, sales tax
-  setup, document choices and templates, and feature switches. It gets
+  setup, document choices and templates, and feature switches. **Its
+  document wording comes too**: invoice notes and footers, statement and
+  giving-statement wording, and email templates. Check that wording for the
+  new company, since it was written for another. It gets
   nothing that was entered there, no user, and no password, key or connection
   of any kind; its name is the one you type. **Start from** lists the company
   you are in and every other company where your sign-in (the same username
   and password) is an administrator. A company where you have another
   password, or are not an administrator, is not listed: open it and make the
-  new company from there. The new company's audit log names the template.
+  new company from there. The new company's audit log says it was started
+  from another company and what was copied, without naming that company;
+  on an install with a firm profile, the firm's log names both.
   With a company chosen, two check boxes appear, both off until you tick
   them:
   - **Bring its bank rules.** Each rule comes with its patterns, amounts,
@@ -790,22 +811,77 @@ have a sign-in in, picks one, and switches between them from the topbar with
 no second password. A company they are not in is answered exactly like one
 that does not exist.
 
-- **Ten wrong passwords in a row lock that username for 15 minutes**, on top
-  of the limit on attempts from one address. A locked username, an unknown
-  one and a wrong password all get the same answer: "Incorrect username or
-  password".
+- **Ten wrong passwords in a row from one computer lock that username at
+  that computer for 15 minutes**, on top of the limit on attempts from one
+  address. The person can still sign in at another computer, so nobody can
+  keep someone out by typing wrong passwords for them. (Computers that reach
+  the server through one shared address, such as a reverse proxy that does
+  not pass the caller's address on, count as one.) A locked username, an
+  unknown one and a wrong password all get the same answer: "Incorrect
+  username or password". Firm Staff shows a person whose sign-in is locked
+  at some computer, and until when.
 - A sign-in that sits at the company list ends after the same idle time as
   any other sign-in.
 - **Forgot your password?** A firm administrator resets it (below). A firm
-  administrator who has forgotten their own sets a new one in the SlowBooks
-  Pro window on the computer that holds the books: **Forgot your password?**,
-  then **Set a new firm administrator password**. It is offered in that
-  window only, never in a browser or on a server that serves the office, and
-  asks for the recovery key first when the open company file is encrypted
-  under one. Their other sign-ins end, and the firm's log records it.
+  administrator who has forgotten their own has two ways back:
+  - **Use a recovery code**, anywhere the sign-in page opens: in a browser
+    on the network, and on a computer that serves the office. **Forgot your
+    password?**, then **Use a recovery code**: the username, one of their
+    ten recovery codes, and a new password twice. The code is used up, their
+    other sign-ins end, and the firm's log records it. See "Recovery codes"
+    below.
+  - In the SlowBooks Pro window on the computer that holds the books:
+    **Forgot your password?**, then **Set a new firm administrator
+    password**. It is offered in that window only, never in a browser or on
+    a server that serves the office, and asks for the recovery key first
+    when the open company file is encrypted under one. Their other sign-ins
+    end, and the firm's log records it.
 - A firm administrator reaches **Firm Staff** and the firm's companies from
   the list of companies too, with no company open: **Firm staff and
   companies**.
+
+**Recovery codes.** Every firm administrator has ten recovery codes, so one
+who forgets their password is not locked out of a server nobody sits at.
+
+- The codes are **shown once**, to the administrator themselves, right
+  after they have chosen their own password: when the firm profile is made
+  at first-run setup, when it is set up on an install that already has
+  companies, when a new firm administrator replaces their one-time password,
+  and at the next sign-in of a person whose role was changed to
+  administrator. The page has **Copy** and **Print**. Nothing opens until
+  the person ticks **I have saved these codes**. A page closed before the
+  tick shows a new set the next time, and the set not saved stops working.
+- **Each code works one time.** It sets a new password under **Forgot your
+  password?** → **Use a recovery code**. It can be typed with or without the
+  hyphens, in capitals or not. The letters O, I and L and the digits 0 and 1
+  are never in a code.
+- They are never shown again and never sent anywhere. The firm profile keeps
+  a scrambled form of each that a code cannot be read back from, so nobody,
+  the firm's other administrators and SlowBooks Pro support included, can
+  look them up. **Without the codes and without another firm administrator
+  there is no way back in** on a server; on a desktop install the reset in
+  the SlowBooks Pro window (above) still works.
+- A wrong code gets one answer, "That username and recovery code did not
+  work", whatever was wrong: the code, the username, a person who is not a
+  firm administrator, a sign-in that is off or one that is locked. Wrong
+  codes count with wrong passwords toward the same lock: ten in a row from
+  one computer lock that username at that computer for 15 minutes.
+- Firm Staff shows a firm administrator how many of their own codes are
+  left, and says so at the top, and on the list of companies, when **three
+  or fewer** are left.
+- **New recovery codes…** in Firm Staff makes a new set for the person
+  signed in, after their current password: the old codes stop working and
+  the new ten are shown once. Use it when the sheet is lost or most codes
+  are used. It is not a way back for someone who cannot sign in.
+- When another firm administrator **resets** a person's password, turns
+  their sign-in **off**, or changes their **role**, that person's codes stop
+  working. If they are a firm administrator afterwards, they are shown a new
+  set when they next choose their own password or sign in.
+- A recovery code sets the firm password and nothing else. It is not a
+  company's **recovery key** and opens no encrypted company file: a company
+  file encrypted under its own recovery key still asks for that key, as
+  before. A firm person's password never opened such a file.
+- An API token cannot use a code, make a set, or read a count.
 
 **Firm Staff** (Settings → Users and security → Firm Staff, for a firm
 administrator) lists the firm's people, adds one, changes a role, turns a
@@ -824,6 +900,9 @@ sign-in off or on, and resets a password.
 - **A new person is added to every company the firm has**, with the role
   chosen for them, unless **Add to every existing company** is cleared. They
   are in every company made after that either way.
+- Beside a firm administrator who has used one of their recovery codes,
+  Firm Staff reads "recovered with a recovery code on" the date, and how
+  many they have left. Every firm administrator sees that line.
 - **Companies…** beside a person lists every company with their role in it,
   changes one, and has **Add to Every Company** (with one role for all, or
   the role they have in the firm) and **Take Out of Every Company**. Each
@@ -870,7 +949,11 @@ screen says what changes before it asks, and it is worth reading twice:
   password you type; for any other company, **Add another administrator's
   sign-in** takes that company's administrator's username and password (up
   to ten). If a company is left unproved, the screen names it and nothing
-  is changed. A company nobody has set up yet needs no sign-in.
+  is changed. A company nobody has set up yet needs no sign-in. When a
+  sign-in added there is not an administrator's in any company, the Audit
+  Log of the company you are signed in to gets a line (`firm_profile`,
+  CHECK) with how many were given and how many opened nothing, never what
+  was typed.
 
 - **The sign-in page changes for everyone at once.** It asks for a firm
   username and password and names no company. The next time anyone else
@@ -895,8 +978,10 @@ own administrators: type that company's administrator username and password
 and choose **Check**. It is checked against each company that is not in the
 firm, so one sign-in used in several companies proves them all; a company it
 does not open is left exactly as it is. Nobody gains a company they could not
-already open. Ten checks in a row that prove nothing lock checking for 15
-minutes. Then, for each company proved:
+already open. A check that any company refuses counts as a failed one, and
+ten failed checks in a row lock checking for 15 minutes; a company nobody has
+set up needs no check and does not count either way. Then, for each company
+proved:
 
 - a backup of the company is made first (it is among the company's backups,
   named `…-before-firm.db`), and a copy of the firm profile is put beside

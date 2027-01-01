@@ -111,6 +111,8 @@ def test_many_clients_makes_the_firm_and_then_the_first_company(fresh):
         "companies": [],
         # Firm Staff is reached from the list of companies too
         "admin": True,
+        # the firm's administrator is shown their recovery codes first
+        "recovery_codes_owed": True,
         "first_company": True,
         "first_company_name": "",
     }
@@ -118,6 +120,28 @@ def test_many_clients_makes_the_firm_and_then_the_first_company(fresh):
     assert client.get("/api/customers").status_code == 401
     other = TestClient(app).get("/api/auth/status").json()
     assert other["firm"] == {"sign_in": True} and other["company_name"] == ""
+
+    # The recovery codes come before the first company: it cannot be set
+    # up until they have been shown and the person has said they saved them.
+    body = {"company_name": "Cedar Bend Bakery"}
+    refused = (403, {"detail": firm_routes.RECOVERY_CODES_FIRST})
+    r = client.post("/api/auth/firm/company-setup", json=body)
+    assert (r.status_code, r.json()) == refused
+    shown = client.post("/api/auth/firm/recovery-codes", json={})
+    assert shown.status_code == 200 and len(shown.json()["codes"]) == 10
+    r = client.post("/api/auth/firm/company-setup", json=body)
+    assert (r.status_code, r.json()) == refused  # shown, not yet saved
+    assert firm_1961.users_of(fresh, fresh.files[0]) == []
+    said = client.post("/api/auth/firm/recovery-codes/saved")
+    assert (said.status_code, said.json()) == (
+        200,
+        {"status": "ok", "authenticated": False, "first_company": True},
+    )
+    status = client.get("/api/auth/status").json()["firm"]
+    assert "recovery_codes_owed" not in status
+    assert status["first_company"] is True and status["recovery_codes_left"] == 10
+    for code in shown.json()["codes"]:
+        assert code not in path.read_text(encoding="utf-8")
 
     r = client.post(
         "/api/auth/firm/company-setup",
@@ -132,7 +156,12 @@ def test_many_clients_makes_the_firm_and_then_the_first_company(fresh):
     assert status["authenticated"] is True and status["setup_needed"] is False
     assert status["company_name"] == "Cedar Bend Bakery"
     assert status["user"]["username"] == "morgan" and status["user"]["role"] == "admin"
-    assert status["firm"] == {"staff": True, "name": firm_1961.FIRM_NAME, "admin": True}
+    assert status["firm"] == {
+        "staff": True,
+        "name": firm_1961.FIRM_NAME,
+        "admin": True,
+        "recovery_codes_left": 10,
+    }
     assert firm_1961.users_of(fresh, fresh.files[0]) == [
         ("morgan", "firm", "admin", True, "!")
     ]
@@ -201,6 +230,7 @@ def test_the_first_company_is_a_firm_administrators_to_set_up(fresh):
     admin = TestClient(app)
     password = made_up.password()
     admin.post("/api/auth/firm/setup", json=_firm(password))
+    firm_1961.save_codes(admin)
     r = TestClient(app).post("/api/auth/firm/company-setup", json=body)
     assert (r.status_code, r.json()) == (401, {"detail": "Not authenticated"})
     added = firm_store.add_person("morgan", "lee", "Lee", "bookkeeper")

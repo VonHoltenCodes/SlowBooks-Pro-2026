@@ -166,6 +166,65 @@ def test_on_a_server_it_takes_an_administrators_sign_in_for_every_company(plain)
     assert firm_store.exists()
 
 
+def _setup_lines(install, filename):
+    with firm_1961.company(install, filename) as db:
+        return [
+            (a.action, a.username, a.source, a.new_values)
+            for a in db.query(AuditLog)
+            .filter_by(table_name=routes.AUDIT_TABLE)
+            .order_by(AuditLog.id)
+        ]
+
+
+def test_sign_ins_that_prove_no_company_are_written_to_the_audit_log(plain):
+    alpha, bravo, _cedar = plain.files
+    # nothing given: nothing to record
+    _client, r = _convert(plain, also=[])
+    assert r.status_code == 403
+    assert _setup_lines(plain, alpha) == []
+
+    guesses = [made_up.password() for _ in range(3)]
+    _client, r = _convert(
+        plain, also=[{"username": "admin", "password": word} for word in guesses]
+    )
+    assert r.status_code == 403 and "Bravo Food Pantry" in r.json()["detail"]
+    (line,) = _setup_lines(plain, alpha)
+    assert line[:3] == ("CHECK", "admin", "admin")
+    assert line[3] == {
+        "what": routes.AUDIT_WORDS,
+        "sign_ins_given": 3,
+        "proved_no_company": 3,
+    }
+    # never a password, and never the usernames that were tried
+    with firm_1961.company(plain, alpha) as db:
+        everything = " ".join(
+            str((a.old_values, a.new_values, a.changed_fields))
+            for a in db.query(AuditLog)
+        )
+    assert not any(word in everything for word in guesses)
+    assert plain.admins[alpha][1] not in everything
+    # the other companies' logs say nothing of it
+    assert _setup_lines(plain, bravo) == []
+
+    # one wrong and the right one: the profile is made, and the line is
+    # written all the same
+    also = [{"username": "admin", "password": made_up.password()}]
+    also += _other_sign_ins(plain, alpha)
+    _client, r = _convert(plain, also=also)
+    assert r.status_code == 201, r.text
+    assert _setup_lines(plain, alpha)[1][3] == {
+        "what": routes.AUDIT_WORDS,
+        "sign_ins_given": 2,
+        "proved_no_company": 1,
+    }
+
+
+def test_sign_ins_that_all_prove_a_company_write_no_line(plain):
+    _client, r = _convert(plain)
+    assert r.status_code == 201, r.text
+    assert _setup_lines(plain, plain.files[0]) == []
+
+
 def test_the_refusal_names_at_most_ten_companies():
     names = [f"Company {n}" for n in range(1, 14)]
     said = routes._not_every_company(names)
@@ -508,6 +567,56 @@ def test_ten_attempts_that_prove_nothing_lock_proving(plain):
     assert "proving locked" in [line["action"] for line in firm_store.audit_lines()]
 
 
+def _prove(client, username, password, **more):
+    return client.post(
+        "/api/auth/firm/companies/prove",
+        json={"username": username, "password": password, **more},
+    )
+
+
+def test_a_company_nobody_has_set_up_does_not_clear_the_count(plain):
+    # Cedar is nobody's yet: it needs no proof, and it is no proof either
+    morgan, r = _convert(plain)
+    assert r.status_code == 201
+    for _ in range(10):
+        out = _run(morgan, _prove(morgan, "admin", made_up.password()))
+        assert {r["outcome"] for r in out["results"]} == {"skipped", "done"}
+    r = _prove(morgan, "admin", made_up.password())
+    assert (r.status_code, r.json()["detail"]) == (429, firm_conversion.PROVING_LOCKED)
+
+
+def test_a_run_with_a_failed_check_counts_whatever_else_it_proved(plain):
+    alpha, bravo, _cedar = plain.files
+    morgan, r = _convert(plain)
+    assert r.status_code == 201
+    for _ in range(5):
+        # a guess at Bravo's administrator, then Alpha's own administrator's
+        # sign-in against every company: Alpha is proved, Bravo is not
+        _run(morgan, _prove(morgan, "admin", made_up.password(), files=[bravo]))
+        out = _run(morgan, _prove(morgan, "admin", plain.admins[alpha][1]))
+        assert _by_file(out)[alpha]["outcome"] == "done"
+        assert _by_file(out)[bravo]["outcome"] == "skipped"
+    r = _prove(morgan, "admin", plain.admins[alpha][1], files=[alpha])
+    assert (r.status_code, r.json()["detail"]) == (429, firm_conversion.PROVING_LOCKED)
+
+
+def test_a_run_that_proved_every_company_it_checked_clears_the_count(plain):
+    alpha, _bravo, cedar = plain.files
+    morgan, r = _convert(plain)
+    assert r.status_code == 201
+    for _ in range(9):
+        _run(morgan, _prove(morgan, "admin", made_up.password(), files=[alpha]))
+    assert firm_store.person("morgan")["proofs_failed"] == 9
+    # a run that checked no password changes nothing
+    _run(morgan, _prove(morgan, "admin", made_up.password(), files=[cedar]))
+    assert firm_store.person("morgan")["proofs_failed"] == 9
+    _run(morgan, _prove(morgan, "admin", plain.admins[alpha][1], files=[alpha]))
+    assert firm_store.person("morgan")["proofs_failed"] == 0
+    # and the company nobody has set up can still be brought in without one
+    proof = _run(morgan, _prove(morgan, "admin", made_up.password(), files=[cedar]))
+    assert firm_conversion.proved_files("morgan", proof["id"]) == {cedar}
+
+
 def test_a_proof_is_good_for_thirty_minutes(plain, monkeypatch):
     alpha = plain.files[0]
     morgan, r = _convert(plain)
@@ -757,3 +866,35 @@ def test_a_server_never_signs_a_companys_user_in_without_its_address(plain):
         json={"username": "admin", "password": plain.admins[alpha][1]},
     )
     assert r.status_code == 401
+
+
+def test_the_person_who_sets_it_up_is_shown_their_recovery_codes_next(plain):
+    from app.routes import firm as firm_routes
+
+    client, r = _convert(plain)
+    assert r.status_code == 201, r.text
+    firm = client.get("/api/auth/status").json()["firm"]
+    assert firm["signed_in"] is True and firm["recovery_codes_owed"] is True
+    # nothing goes on until they are shown and said to be saved
+    r = client.post("/api/auth/company", json={"file": plain.files[0]})
+    assert (r.status_code, r.json()) == (
+        403,
+        {"detail": firm_routes.RECOVERY_CODES_FIRST},
+    )
+    r = TestClient(app).post(
+        "/api/auth/firm/login",
+        json={"username": "morgan", "password": plain.passwords["morgan"]},
+    )
+    assert r.json()["recovery_codes_owed"] is True
+    shown = client.post("/api/auth/firm/recovery-codes", json={})
+    assert shown.status_code == 200 and len(shown.json()["codes"]) == 10
+    assert client.get("/api/auth/status").json()["firm"]["recovery_codes_owed"] is True
+    said = client.post("/api/auth/firm/recovery-codes/saved")
+    assert (said.status_code, said.json()) == (
+        200,
+        {"status": "ok", "authenticated": False, "companies": []},
+    )
+    firm = client.get("/api/auth/status").json()["firm"]
+    assert "recovery_codes_owed" not in firm and firm["recovery_codes_left"] == 10
+    kept = (plain.dir / "firm.json").read_text(encoding="utf-8")
+    assert all(code not in kept for code in shown.json()["codes"])

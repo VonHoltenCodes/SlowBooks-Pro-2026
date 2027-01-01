@@ -24,6 +24,7 @@ const FirmStaff = {
     ],
 
     _firm: null,
+    _adding: false,
 
     show(status) {
         const firm = status && status.firm && typeof status.firm === 'object' ? status.firm : null;
@@ -57,8 +58,9 @@ const FirmStaff = {
                     </div>
                     <label style="display:flex; gap:8px; align-items:center; margin:0 0 10px; font-size:12px;">
                         <input type="checkbox" id="firm-new-every" checked> Add to every existing company, with that role</label>
-                    <button type="button" class="btn btn-primary" onclick="FirmStaff.add()">Add Person</button>
-                    <button type="button" class="btn btn-secondary" onclick="FirmStaff.showLog()">Firm activity…</button>`;
+                    <button type="button" class="btn btn-primary" id="firm-add-person" onclick="FirmStaff.add()">Add Person</button>
+                    <button type="button" class="btn btn-secondary" onclick="FirmStaff.showLog()">Firm activity…</button>
+                    <button type="button" class="btn btn-secondary" id="firm-new-codes" onclick="FirmStaff.newCodes()">New recovery codes…</button>`;
     },
 
     async load() {
@@ -70,8 +72,10 @@ const FirmStaff = {
                 const name = escapeHtml(p.username);
                 const notes = [];
                 if (p.must_change_password) notes.push('one-time password, not yet replaced');
-                if (p.locked) notes.push('locked after ten wrong passwords until ' + escapeHtml(formatDateTime(p.locked_until)));
+                if (p.locked) notes.push('locked at one computer after ten wrong passwords there, until ' + escapeHtml(formatDateTime(p.locked_until)));
                 if (!p.is_active) notes.push('sign-in off');
+                const codes = FirmStaff.codesNote(p, p.username === data.you);
+                if (codes) notes.push(escapeHtml(codes));
                 return `<tr>
                     <td>${name}${p.username === data.you ? ' <span style="color:var(--text-muted);">(you)</span>' : ''}</td>
                     <td>${escapeHtml(p.display_name)}</td>
@@ -87,8 +91,11 @@ const FirmStaff = {
                     </td>
                 </tr>`;
             }).join('');
+            const mine = data.people.find(p => p.username === data.you);
+            const low = FirmStaff.codesLow(mine);
             $('#firm-staff-list').innerHTML = `
                 <p style="font-size:12px; color:var(--text-muted); margin:0 0 8px;">${escapeHtml(data.firm)}</p>
+                ${low ? `<p id="firm-codes-low" role="status" style="font-size:12px; margin:0 0 8px; padding:8px 10px; border:1px solid var(--warning, #b58900); border-radius:4px;">${escapeHtml(low)}</p>` : ''}
                 <div class="table-container"><table>
                 <thead><tr><th scope="col">Username</th><th scope="col">Name</th><th scope="col">Role in the firm</th><th scope="col">Last sign-in</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${rows}</tbody></table></div>`;
@@ -101,6 +108,12 @@ const FirmStaff = {
         const username = $('#firm-new-username').value.trim();
         const role = $('#firm-new-role').value;
         const every = $('#firm-new-every').checked;
+        // one request however often the button is pressed: it is off while
+        // the request is out
+        const btn = $('#firm-add-person');
+        if (FirmStaff._adding) return;
+        FirmStaff._adding = true;
+        if (btn) btn.disabled = true;
         let made;
         try {
             made = await API.post('/auth/firm/staff', {
@@ -109,7 +122,10 @@ const FirmStaff = {
                 role,
                 every_company: every,
             });
-        } catch (err) { toast(err.message, 'error'); return; }
+        } catch (err) { toast(err.message, 'error'); return; } finally {
+            FirmStaff._adding = false;
+            if (btn) btn.disabled = false;
+        }
         $('#firm-new-username').value = '';
         $('#firm-new-display').value = '';
         const note = made.run_refused
@@ -151,6 +167,68 @@ const FirmStaff = {
             FirmStaff.showOneTime('New password for ' + username, made, '', null);
             FirmStaff.load();
         } catch (err) { toast(err.message, 'error'); }
+    },
+
+    // ---- a firm administrator's recovery codes -------------------------
+
+    // What Firm Staff says of a person's codes: that one was used, to every
+    // firm administrator; how many are left, to the person themselves.
+    codesNote(p, own) {
+        const left = p.recovery_codes_left;
+        if (typeof left !== 'number') return '';
+        if (p.recovered_at) return `recovered with a recovery code on ${formatDate(p.recovered_at)}; ${left} left`;
+        return own ? `${left} recovery codes left` : '';
+    },
+
+    codesLow(mine) {
+        const auth = window.SlowbooksAuth && window.SlowbooksAuth.recoveryCodes;
+        if (!mine || !auth) return '';
+        return auth.lowText(mine.recovery_codes_left).replace('under Firm Staff', 'with New recovery codes… below');
+    },
+
+    // A new set for the person signed in, after their current password:
+    // the old codes stop working and the new ten are shown once.
+    newCodes() {
+        openModal('New recovery codes', `
+            <form id="firm-codes-form" onsubmit="FirmStaff.makeCodes(event)">
+                <p style="font-size:12px; margin-bottom:10px;">Your recovery codes set a new password if you forget yours. Making a new set stops the old codes working; use this if the sheet is lost or most of the codes are used. The new ten are shown once.</p>
+                <div class="form-group"><label for="firm-codes-password">Your current password, to confirm it is you</label>
+                    <input id="firm-codes-password" type="password" required autocomplete="current-password"></div>
+                <div id="firm-codes-error" role="alert" style="color:var(--danger, #b00020); font-size:12px; min-height:16px;"></div>
+                <div class="form-actions">
+                    <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary" id="firm-codes-go">Make new codes</button>
+                </div>
+            </form>`);
+    },
+
+    async makeCodes(e) {
+        if (e) e.preventDefault();
+        const btn = $('#firm-codes-go');
+        const err = $('#firm-codes-error');
+        if (btn.disabled) return;
+        btn.disabled = true;
+        err.textContent = '';
+        let made;
+        try {
+            made = await API.post('/auth/firm/recovery-codes', { current_password: $('#firm-codes-password').value });
+        } catch (error) {
+            err.textContent = error.message;
+            btn.disabled = false;
+            return;
+        }
+        FirmStaff.showCodes(made.codes);
+    },
+
+    showCodes(codes) {
+        const sheet = window.SlowbooksAuth.recoveryCodes;
+        openModal('Your new recovery codes', `<div id="firm-codes-shown">${sheet.html(codes)}</div>`);
+        sheet.wire($('#firm-codes-shown'), codes, (FirmStaff._firm && FirmStaff._firm.name) || '', async () => {
+            // nothing of the codes stays in the closed dialog
+            $('#firm-codes-shown').innerHTML = '';
+            closeModal();
+            FirmStaff.load();
+        });
     },
 
     // A one-time password, shown once: each line copies on its own.

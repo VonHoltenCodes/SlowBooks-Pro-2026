@@ -5236,3 +5236,22 @@ select {
 .rent-roll tr.rr-total td { font-weight: 700; border-top: 1px solid var(--panel-border); }
 .rent-roll tfoot tr.rr-total td { border-top: 2px solid var(--qb-navy); color: var(--qb-navy); }
 .lease-hint, .rr-step { font-size: 10px; color: var(--text-muted); }
+
+/* A firm administrator's recovery codes (#1961), printed: the sheet auth.js
+   puts on the page is all that prints while its class is on <html>, and it
+   is never on the screen. */
+#recovery-codes-print { display: none; }
+@media print {
+    html.printing-recovery-codes body > *:not(#recovery-codes-print) { display: none !important; }
+    html.printing-recovery-codes #recovery-codes-print {
+        display: block;
+        color: #000;
+        background: #fff;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        font-size: 12pt;
+        line-height: 1.5;
+        padding: 0.5in;
+    }
+    html.printing-recovery-codes #recovery-codes-print h1 { font-size: 16pt; margin: 0 0 8pt; }
+    html.printing-recovery-codes #recovery-codes-print ol { font-family: monospace; font-size: 14pt; line-height: 1.9; }
+}

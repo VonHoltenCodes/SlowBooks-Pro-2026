@@ -2219,16 +2219,8 @@ def _serves_the_office() -> bool:
     return _office_probe(office_serving.SERVE_PORT) == "served"
 
 
-# What the window opens on when this computer serves the office: the books
-# in use are the server's, not this account's own copies, so the company
-# list is not shown. Two things to do: open the served copy in the browser,
-# or stop serving.
-OFFICE_HOST_HTML = """<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<title>@PRODUCT_NAME@</title>
-<style>
+# The look of the launcher's two pages about serving the office.
+_OFFICE_PAGE_STYLE = """<style>
   body { font-family: "Segoe UI", system-ui, sans-serif; background: #f4f6f8;
          margin: 0; display: flex; justify-content: center; color: #1a2b3c; }
   .wrap { max-width: 520px; width: 100%; padding: 40px 24px; }
@@ -2249,7 +2241,18 @@ OFFICE_HOST_HTML = """<!DOCTYPE html>
   button:focus-visible { outline: 2px solid #a37a29; outline-offset: 2px; }
   #said { margin-top: 10px; }
   [hidden] { display: none !important; }
-</style>
+</style>"""
+
+# What the window opens on when this computer serves the office: the books
+# in use are the server's, not this account's own copies, so the company
+# list is not shown. Two things to do: open the served copy in the browser,
+# or stop serving.
+OFFICE_HOST_HTML = """<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>@PRODUCT_NAME@</title>
+@STYLE@
 </head>
 <body>
 <main class="wrap">
@@ -2347,7 +2350,98 @@ else window.addEventListener('pywebviewready', fill);
 </script>
 </body>
 </html>
-""".replace("@PRODUCT_NAME@", _html_escape(PRODUCT_NAME))
+""".replace("@STYLE@", _OFFICE_PAGE_STYLE).replace(
+    "@PRODUCT_NAME@", _html_escape(PRODUCT_NAME)
+)
+
+
+def _first_page_kind() -> str:
+    """Which page the window opens on: the served office's, the one that
+    says the served books are not answering yet, or the company list
+    (office_serving.first_page decides)."""
+    from app.services import office_serving
+
+    if sys.platform != "win32":
+        return office_serving.PAGE_COMPANIES
+    return office_serving.first_page(
+        sys.platform,
+        _office_probe(office_serving.SERVE_PORT),
+        office_serving.marked_as_serving(get_data_dir()),
+    )
+
+
+# What the window opens on when this computer is marked as serving the
+# office and the served books do not answer (the server may still be
+# starting after a restart). The company list is not shown and nothing is
+# opened by itself: this account's own copies are as they were the day
+# serving started, and work entered in them is not in the office's books.
+OFFICE_WAITING_HTML = """<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>@PRODUCT_NAME@</title>
+@STYLE@
+</head>
+<body>
+<main class="wrap">
+  <h1>@PRODUCT_NAME@</h1>
+  <div class="sub">This computer serves the office&rsquo;s books.</div>
+
+  <section class="card" aria-labelledby="wait-h">
+    <h2 id="wait-h">The office&rsquo;s books are not answering yet</h2>
+    <div>This computer serves the office&rsquo;s books. They are not answering yet.
+      They may still be starting after a restart. Wait a minute, then try again.</div>
+    <div style="margin-top:10px;">
+      <button type="button" class="primary" id="again-btn">Try again</button>
+    </div>
+    <div id="said" role="status" aria-live="polite"></div>
+  </section>
+
+  <section class="card" aria-labelledby="copies-h">
+    <h2 id="copies-h">The copies on this computer</h2>
+    <div>This computer also has your own copies of the books, <span id="as-of">as they were when serving started</span>.
+      They are not the office&rsquo;s books: nothing entered since then is in them,
+      and nothing you enter in them reaches the office.</div>
+    <div style="margin-top:10px;">
+      <button type="button" class="plain" id="copies-btn">Open the copies on this computer as they were when serving started</button>
+    </div>
+  </section>
+</main>
+<script>
+function put(id, text) { document.getElementById(id).textContent = text; }
+async function fill() {
+  const st = await window.pywebview.api.office_waiting_state();
+  if (st && st.served_since) {
+    put('as-of', 'as they were on ' + st.served_since);
+    put('copies-btn', 'Open the copies on this computer as they were on ' + st.served_since);
+  }
+  document.getElementById('again-btn').focus();
+}
+document.getElementById('again-btn').onclick = async function () {
+  const btn = document.getElementById('again-btn');
+  btn.disabled = true;
+  put('said', 'Asking\\u2026');
+  let out;
+  try {
+    out = await window.pywebview.api.office_try_again();
+  } catch (e) {
+    out = { served: false };
+  }
+  if (out && out.served) return;  // the office's page is on its way
+  btn.disabled = false;
+  put('said', 'Still no answer. If this computer was just restarted, give it another minute.');
+};
+document.getElementById('copies-btn').onclick = function () {
+  window.pywebview.api.open_own_copies();
+};
+if (window.pywebview && window.pywebview.api) fill();
+else window.addEventListener('pywebviewready', fill);
+</script>
+</body>
+</html>
+""".replace("@STYLE@", _OFFICE_PAGE_STYLE).replace(
+    "@PRODUCT_NAME@", _html_escape(PRODUCT_NAME)
+)
 
 
 class PickerApi:
@@ -3423,6 +3517,8 @@ class PickerApi:
                 print(f"Stop serving the office: could not be started: {exc!r}")
                 result = office_serving.refused(office_serving.COULD_NOT_ASK)
             print(f"Stop serving the office: {result['state']}.")
+            if result["state"] == "stopped":
+                office_serving.mark_stopped(computer.data_dir)
             since = office_serving.served_since(computer.data_dir)
             result["copies_note"] = (
                 "The company list on this computer shows your own copies"
@@ -3436,6 +3532,32 @@ class PickerApi:
             return result
         finally:
             self._office_lock.release()
+
+    def office_waiting_state(self) -> dict:
+        """For the page a serving computer opens on while the served books
+        do not answer: the day serving started, or ""."""
+        from app.services import office_serving
+
+        return {"served_since": office_serving.served_since(get_data_dir())}
+
+    def office_try_again(self) -> dict:
+        """Ask the served books again; when they answer, the window goes to
+        the serving computer's own page."""
+        served = _serves_the_office()
+        window = self._window
+        if served and window is not None:
+            try:
+                window.load_html(OFFICE_HOST_HTML)
+            except Exception:
+                return {"served": False}
+        return {"served": served}
+
+    def open_own_copies(self) -> dict:
+        """The company list of this account's own copies, on the person's
+        own press from the page that says whose books they are. Nothing is
+        opened by itself, and the computer stays marked as serving: the
+        next start asks the served books again."""
+        return self.show_picker()
 
     def open_served_office(self) -> dict:
         """Open the served copy in this computer's browser, then close the
@@ -4480,9 +4602,16 @@ def run_window(port: int, log_fh=None) -> int:
     # server's, so the window opens on that, not on this account's copies.
     first_page = PICKER_HTML
     try:
-        if _serves_the_office():
+        kind = _first_page_kind()
+        if kind == "office":
             first_page = OFFICE_HOST_HTML
             print("This computer serves the office: the window says so.")
+        elif kind == "waiting":
+            # marked as serving and the served books do not answer: say so,
+            # and open none of this account's own copies by itself
+            first_page = OFFICE_WAITING_HTML
+            api._auto_open = False
+            print("This computer serves the office, which is not answering yet.")
     except Exception as exc:
         print(f"Could not ask whether this computer serves the office: {exc!r}")
     api._window = webview.create_window(

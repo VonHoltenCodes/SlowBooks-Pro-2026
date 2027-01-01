@@ -608,7 +608,7 @@ def test_nothing_entered_and_no_secret_or_identity_comes_along(install):
     assert _rows(data, install.template, "SELECT COUNT(*) FROM customers") == [(1,)]
 
 
-def test_the_new_companys_audit_log_names_the_template(install):
+def test_the_new_companys_audit_log_does_not_name_the_other_company(install):
     client = install.sign_in("pat", install.password)
     new = _make(client, name="Juniper Row Bakery", template=install.template).json()[
         "file"
@@ -622,9 +622,12 @@ def test_the_new_companys_audit_log_names_the_template(install):
     table, action, values, username = rows[0]
     values = json.loads(values) if isinstance(values, str) else values
     assert (table, action, username) == ("company", "INSERT", "pat")
-    assert values["started_from"] == "Firm Standard"
-    assert values["template_file"] == install.template
-    assert "accounts" in values["copied"]
+    # that it was started from another company, and the counts: the other
+    # company is a different client's, and is not named in this one's log
+    assert values["started_from"] == "another company"
+    assert "template_file" not in values
+    assert "accounts" in values["copied"] and values["settings_copied"] > 0
+    assert "Firm Standard" not in str(rows) and install.template not in str(rows)
 
 
 def test_a_first_month_and_entity_typed_for_the_company_are_saved(install):
@@ -1228,7 +1231,7 @@ def test_both_chosen_and_the_audit_log_carries_the_counts(install):
     rows = _rows(install.data, made["file"], "SELECT new_values FROM audit_log")
     assert len(rows) == 1
     values = json.loads(rows[0][0]) if isinstance(rows[0][0], str) else rows[0][0]
-    assert values["started_from"] == "Firm Standard"
+    assert values["started_from"] == "another company"
     assert (values["bank_rules_copied"], values["bank_rules_left_out"]) == (4, 5)
     assert values["memorized_journal_entries_copied"] == 1
     assert values["memorized_bills_left_out"] == 1

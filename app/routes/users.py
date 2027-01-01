@@ -183,10 +183,19 @@ def create_user(payload: UserCreate, request: Request, db: Session = Depends(get
         raise HTTPException(status_code=400, detail=READONLY_ONLY)
     if payload.allow_payroll and payload.role != ROLE_BOOKKEEPER:
         raise HTTPException(status_code=400, detail=BOOKKEEPER_ONLY)
-    if _firm_person_asking(request) and firm_store.person(username) is not None:
-        # told to the firm's own staff only: a company's own administrator
-        # is not told who is in the firm
-        raise HTTPException(status_code=409, detail=FIRM_USERNAME_TAKEN)
+    if _a_firm_persons_username(username):
+        # A local user under a firm person's username would keep that
+        # person from ever being added to this company. The firm's own
+        # staff are told why; a company's own administrator is told only
+        # that the name cannot be used, not who is in the firm.
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                FIRM_USERNAME_TAKEN
+                if _firm_person_asking(request)
+                else USERNAME_NOT_AVAILABLE
+            ),
+        )
     user = User(
         username=username,
         display_name=payload.display_name.strip() or username.title(),
@@ -217,6 +226,16 @@ FIRM_USERNAME_TAKEN = (
 NOT_A_FIRM_COMPANY = "This company does not belong to a firm profile on this install."
 FIRM_STAFF_ONLY = "Only the firm's own staff add firm staff to a company."
 NOT_IN_THE_FIRM = "No such person in the firm, or their sign-in is off."
+
+
+USERNAME_NOT_AVAILABLE = "That username cannot be used in this company. Choose another."
+
+
+def _a_firm_persons_username(username: str) -> bool:
+    try:
+        return firm_store.person(username) is not None
+    except firm_store.FirmError:
+        return False  # a firm profile that cannot be read refuses nothing here
 
 
 def _firm_person_asking(request: Request) -> str | None:
@@ -425,6 +444,16 @@ def invite_user(
         )
     if db.query(User).filter(User.username == username).first():
         raise HTTPException(status_code=409, detail="Username already exists")
+    if _a_firm_persons_username(username):
+        # as in create_user: never a local user under a firm person's name
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                FIRM_USERNAME_TAKEN
+                if _firm_person_asking(request)
+                else USERNAME_NOT_AVAILABLE
+            ),
+        )
     one_time = one_time_password()
     user = User(
         username=username,

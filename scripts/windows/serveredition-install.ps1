@@ -128,7 +128,9 @@ $KeptServerBooks = $false
 # a later run finds nothing to move.
 if ((Test-HasBooks $DataDir) -and -not (Test-HasBooks $ServerData)) {
     Write-Host ">> Moving the books from $DataDir into $ServerData"
-    foreach ($name in "companies", "uploads", "backups", "companies.json", "connect-urls.txt", "launcher.log") {
+    # (The firm profile's three files too: a server updated in place, still
+    # on the old layout, may have had one set up before this script ran again.)
+    foreach ($name in "companies", "uploads", "backups", "companies.json", "firm.json", "firm.json.bak", "firm-audit.log", "connect-urls.txt", "launcher.log") {
         $src = Join-Path $DataDir $name
         if (Test-Path $src) {
             Move-Item $src -Destination $ServerData -Force
@@ -153,15 +155,51 @@ if ((Test-HasBooks $DataDir) -and -not (Test-HasBooks $ServerData)) {
 # Bring existing desktop-mode books along (docs promised this; the script
 # previously only created an empty folder, #65, and then looked one folder
 # too high, so it copied nothing). Copies the company files, the manifest,
-# the .env (without it, payroll bank numbers and stored credentials cannot
-# be decrypted), uploads and backups - not the webview cache or logs. Only
-# runs when the server has no company files yet, so it can never clobber
-# an active server's books.
+# the firm profile when there is one, the .env (without it, payroll bank
+# numbers and stored credentials cannot be decrypted), uploads and backups -
+# not the webview cache or logs. Only runs when the server has no company
+# files yet, so it can never clobber an active server's books.
+#
+# Everything the app keeps in the desktop data folder, and where it goes.
+# A new file there is added to one of these two lists.
+#
+# Goes to the server (the books, and what opens them or signs people in):
+#   companies\          the company files (and anything beside them)
+#   companies.json      the list of companies
+#   *.db                company files from before the companies\ folder
+#   uploads\, backups\  attachments, and the backups with their copies of
+#                       the firm profile
+#   firm.json           the firm profile: the firm's people, their password
+#                       hashes and each company's sign-in address. Without
+#                       it the served copy has no firm sign-in, and a
+#                       company made under the firm has nobody who can
+#                       sign in
+#   firm.json.bak       the firm profile as it was before its last change
+#   firm-audit.log      the firm's own log of those changes
+#   ..\.env             the keys (beside the data folder)
+#
+# Stays on the desktop (this Windows account's own, or made again there):
+#   .firm.lock, app.lock, claude-relay.lock, claude-relay.line,
+#   claude-relay.open.*        locks; they hold nothing
+#   firm-removed-*.json        a firm profile that was removed and set aside;
+#                              nothing signs in with it
+#   *.db.keyring (data root)   a company under a recovery key; the app does
+#                              not serve those, and a server cannot open one
+#   claude-relay*.json         this desktop's own link to an AI assistant;
+#                              the server is connected from its own Settings
+#   local-templates\           document layouts the server would run as
+#                              SYSTEM, from a folder an ordinary account can
+#                              write to; an administrator puts them on the
+#                              server by hand
+#   office-serving.json        the desktop's note that this PC serves
+#   startup-progress.json, text-size.json, window-geometry.json,
+#   webview\, viewer\, Reports\  the window's own state and saved files
+#   launcher.log, connect-urls.txt  the server writes its own
 $DesktopHome = Join-Path $env:LOCALAPPDATA "SlowBooksPro"
 $DesktopData = Join-Path $DesktopHome "data"
 if (-not (Test-HasBooks $ServerData) -and (Test-HasBooks $DesktopData)) {
     Write-Host ">> Copying your desktop books from $DesktopData"
-    foreach ($name in "companies", "uploads", "backups", "companies.json") {
+    foreach ($name in "companies", "uploads", "backups", "companies.json", "firm.json", "firm.json.bak", "firm-audit.log") {
         $src = Join-Path $DesktopData $name
         if (Test-Path $src) {
             Copy-Item $src -Destination $ServerData -Recurse -Force

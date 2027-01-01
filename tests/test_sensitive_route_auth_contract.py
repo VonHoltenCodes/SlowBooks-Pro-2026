@@ -120,6 +120,15 @@ _FIRM_ROUTES = {
     ("POST", "/api/auth/firm/login"): "the sign-in itself",
     ("POST", "/api/auth/firm/company-login"): "the sign-in itself",
     ("POST", "/api/auth/firm/password"): "a signed-in firm person",
+    # a firm administrator's recovery codes: using one is for somebody who
+    # cannot sign in, so it is public like the sign-in (the code is the
+    # proof); the set itself is the signed-in administrator's own
+    ("POST", "/api/auth/firm/recover"): "the sign-in itself",
+    ("POST", "/api/auth/firm/recovery-codes"): "a signed-in firm administrator",
+    (
+        "POST",
+        "/api/auth/firm/recovery-codes/saved",
+    ): "a signed-in firm administrator",
     ("POST", "/api/auth/firm/company-setup"): "a signed-in firm administrator",
     ("GET", "/api/auth/firm/staff"): "a signed-in firm administrator",
     ("POST", "/api/auth/firm/staff"): "a signed-in firm administrator",
@@ -174,6 +183,8 @@ def _firm_body(path: str) -> dict:
         return {"link": word, "username": "morgan", "password": word}
     if path.endswith("/firm/password"):
         return {"new_password": word}
+    if path.endswith("/firm/recover"):
+        return {"username": "morgan", "code": word, "new_password": word}
     if path.endswith("/firm/company-setup"):
         return {"company_name": "A Company"}
     if path.endswith("/firm/staff"):
