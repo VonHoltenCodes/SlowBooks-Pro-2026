@@ -125,20 +125,27 @@ def test_what_creating_refuses(firm_dir, name, username, short):
     assert firm_store.exists() is False
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Windows keeps access in the folder's list")
+def _owner_only(path):
+    """The file is there, and off Windows its mode is the owner's alone.
+    Windows keeps access in the folder's list (the Server Edition install
+    script sets it on the data folder), so there the file being written
+    where it belongs is what this can say."""
+    assert path.is_file() and not path.is_symlink(), path
+    if os.name != "nt":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600, path
+
+
 def test_the_file_is_readable_by_its_owner_only(firm_dir):
     _firm()
     target = firm_dir / "firm.json"
-    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    _owner_only(target)
     # and stays so through a change, which writes a new file over it
     firm_store.add_person("morgan", "lee", "Lee", "bookkeeper")
-    assert stat.S_IMODE(target.stat().st_mode) == 0o600
-    previous = firm_dir / "firm.json.bak"
-    assert stat.S_IMODE(previous.stat().st_mode) == 0o600
-    assert stat.S_IMODE((firm_dir / "firm-audit.log").stat().st_mode) == 0o600
+    _owner_only(target)
+    _owner_only(firm_dir / "firm.json.bak")
+    _owner_only(firm_dir / "firm-audit.log")
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Windows keeps access in the folder's list")
 def test_the_file_is_private_whatever_the_umask(firm_dir):
     old = os.umask(0)
     try:
@@ -147,7 +154,7 @@ def test_the_file_is_private_whatever_the_umask(firm_dir):
     finally:
         os.umask(old)
     for name in ("firm.json", "firm.json.bak", "firm-audit.log"):
-        assert stat.S_IMODE((firm_dir / name).stat().st_mode) == 0o600, name
+        _owner_only(firm_dir / name)
 
 
 def test_a_write_leaves_no_temporary_file_and_is_whole(firm_dir):
