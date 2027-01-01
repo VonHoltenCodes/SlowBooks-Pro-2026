@@ -543,6 +543,8 @@ const BillsPage = {
             id ? API.get(`/bills/${id}`) : Promise.resolve(null),
         ]);
         if (bill && bill.status === 'void') { toast('A voided bill cannot be edited', 'error'); return; }
+        // the version the form was opened with: a save after someone else changed it is refused (#1949)
+        BillsPage._openedVersion = (bill && bill.version) || null;
         // A bill the QuickBooks Online A/P carry-over made has no posting of
         // its own, so its lines and amount stay as they came (#713); its edit
         // form shows them locked and says why (#1458).
@@ -1093,7 +1095,7 @@ const BillsPage = {
                 lines,
             };
             if (id) {
-                const saved = await API.put(`/bills/${id}`, body);
+                const saved = await API.put(`/bills/${id}`, body, { version: BillsPage._openedVersion });
                 toastPosted('Bill updated');
                 // stock already sold that the edit took below zero (W-67): posted, and said
                 for (const w of (saved && saved.warnings) || []) toast(w, 'warning');
@@ -1113,7 +1115,7 @@ const BillsPage = {
                 BillsPage._startDate = body.date || null;
                 await BillsPage.showForm();
             } else App.navigate('#/bills');
-        } catch (err) { AmountProblem.show(form, err); toast(err.message, 'error'); }
+        } catch (err) { if (err.alreadySaid) return; AmountProblem.show(form, err); toast(err.message, 'error'); }
     },
 
     async void(id) {

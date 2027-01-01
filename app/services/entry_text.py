@@ -13,7 +13,7 @@ journal entry, a transfer) has an empty header: it reads as its memo too.
 
 from sqlalchemy.orm import object_session
 
-from app.services import labor_text
+from app.services import imported_pay
 
 BANK_ENTRY_HEADER = "Bank entry"
 QB_LEDGER_SOURCE = "qb_ledger_import"
@@ -35,14 +35,15 @@ def header_text(txn, line_text: str | None = None) -> str:
     line carrying text stands in (a whole entry, as the journal shows it).
 
     A reader without payroll access is given it without an employee's name
-    beside labor or time-off dollars (labor_text, 2.34.1).
+    beside labor or time-off dollars (labor_text, 2.34.1), and an imported
+    paycheck without the employee's name (imported_pay, #1934).
     """
     text = _header_text(txn, line_text)
     try:
         db = object_session(txn)
     except Exception:
         db = None  # not a stored entry: nothing to ask
-    return labor_text.for_reader(db, text)
+    return imported_pay.for_reader(db, txn, text)
 
 
 def _header_text(txn, line_text: str | None = None) -> str:

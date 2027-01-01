@@ -186,7 +186,8 @@ def _link_hashes() -> frozenset:
 
 def resolve(bearer: str) -> dict | None:
     """Bearer secret → {"label", "role", "allow_backups", "allow_payroll",
-    "allow_imports", "allow_tax_forms", "pack", "link", "ends_with_maker"} for an
+    "allow_imports", "allow_tax_forms", "hide_donor_identity", "pack", "link",
+    "ends_with_maker"} for an
     active token ("pack": the key of the API pack it is limited to, or None);
     {"revoked": True, "label"} for one an administrator turned off (so the
     401 can say so, #434); {"maker_gone": True, "label"} for an AI
@@ -244,6 +245,7 @@ def resolve(bearer: str) -> dict | None:
             "allow_payroll": bool(row.allow_payroll),
             "allow_imports": bool(row.allow_imports),
             "allow_tax_forms": bool(row.allow_tax_forms),
+            "hide_donor_identity": bool(row.hide_donor_identity),
             "pack": row.pack,
             "link": link,
             "ends_with_maker": ends_with_maker,

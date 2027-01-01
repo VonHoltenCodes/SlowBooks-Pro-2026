@@ -21,6 +21,10 @@ const ReportsPage = {
         'profit-loss-class':    { label: () => T('Profit & Loss'),      open: (p) => ReportsPage.profitLossOfClass(p.class_id, null, p, p.from || null), keep: ['class_id'] },
         'profit-loss-unclassified': { label: () => `${T('P&L')} Unclassified`, open: (p) => ReportsPage.profitLossUnclassified(p) },
         'profit-loss-by-job':   { label: () => `${T('P&L')} by ${T('Job')}`, open: (p) => ReportsPage.profitLossByJob(p) },
+        // Combined reports (#1983): a column for each company file this
+        // install keeps; offered only where there are several
+        'combined-profit-loss': { label: () => `Combined ${T('Profit & Loss')}`, open: (p) => ReportsPage.combinedProfitLoss(p) },
+        'combined-balance-sheet': { label: () => `Combined ${T('Balance Sheet')}`, open: (p) => ReportsPage.combinedBalanceSheet(p), asOf: true },
         'account-transactions': { label: 'Drill-down',         open: (p) => (p.section || p.family)
             ? ReportsPage.openSetDrillDown({ section: p.section, family: p.family }, null, p.start_date, p.end_date, p.class_id || null, null, p.from || null, { job_id: p.job_id, period: p.period || null, exclude_adjusting: p.exclude_adjusting, basis: p.basis || '' })
             : (ReportsPage._addrBasis = p.basis || '', ReportsPage.openDrillDown(p.account_id, null, p.start_date, p.end_date, p.class_id || null, null, p.from || null, { job_id: p.job_id, period: p.period || null })) },
@@ -386,6 +390,12 @@ const ReportsPage = {
             }
         } catch (e) { /* render anyway */ }
 
+        // Combined reports (#1983): whether this install keeps several
+        // company files, and the ones this sign-in opens. A failed read is
+        // no card.
+        ReportsPage._combined = null;
+        try { ReportsPage._combined = await API.get('/reports/combined-companies'); } catch (e) { /* no cards */ }
+
         // The starred cards (#395, #794): the preference report_center_pins,
         // read beside the saved reports. Never set is the company's starting
         // stars (_defaultPins); an empty list is none; a failed read is none.
@@ -472,6 +482,14 @@ const ReportsPage = {
             card('1099-summary', '1099 Summary', 'Vendor payments for 1099 filing'),
             card('budget-vs-actual', 'Budget vs Actual', 'Monthly budget variance analysis'),
         ];
+        // Combined reports (#1983), where this install keeps several company
+        // files; a server that serves one company has no card for them.
+        if (ReportsPage._combined && ReportsPage._combined.available) {
+            cards.push(
+                card('combined-profit-loss', `Combined ${T('Profit & Loss')}`, Terms.text('Each company\'s Profit & Loss side by side, with a total. Amounts between the companies are not eliminated')),
+                card('combined-balance-sheet', `Combined ${T('Balance Sheet')}`, Terms.text('Each company\'s Balance Sheet side by side, with a total. Amounts between the companies are not eliminated')),
+            );
+        }
         // The job reports are construction-only cards (a Business or
         // Nonprofit company never sees them). Mirrors the nonprofit swap above.
         if (Terms.isConstruction()) {
@@ -535,6 +553,7 @@ const ReportsPage = {
         'profit-loss': 'statements', 'profit-loss-detail': 'statements',
         'profit-loss-by-class': 'statements', 'profit-loss-unclassified': 'statements',
         'profit-loss-by-job': 'statements', 'balance-sheet': 'statements',
+        'combined-profit-loss': 'statements', 'combined-balance-sheet': 'statements',
         'cash-flow': 'statements', 'financial-statements': 'statements',
         'statement-of-activities': 'statements', 'statement-of-financial-position': 'statements',
         'fund-balances': 'statements', 'functional-expenses': 'statements',
@@ -4226,6 +4245,101 @@ ReportsPage.profitLossByClass = async function (prefill) {
                     ? `ReportsPage.openSetDrillDown(${args({ section: ReportsPage._GRID_TOTAL_SETS[key] }, null, range.start, range.end, null, null, 'profit-loss-by-class')})` : null,
             })}`;
     }, "Dates", false, { reportType: 'profit_loss_by_class', view: 'profit-loss-by-class', params, prefill, toolbar, wide: true, afterRender: (_c, first) => { ReportsPage._gridFit(); if (first && prefill && prefill.jump) ReportsPage.gridJumpTo(prefill.jump); } });
+};
+
+// ---------------------------------------------------------------------------
+// Combined Profit & Loss and Combined Balance Sheet (#1983): a column for
+// each company file this install keeps and a Total column. Each column is
+// that company's own statement for the same dates and basis; the server
+// lines the accounts up by number and name and hands the rows down ready
+// to draw. Nothing between the companies is eliminated, and the report
+// says so. Only the companies this sign-in opens are offered; the server
+// checks every one named.
+// ---------------------------------------------------------------------------
+ReportsPage._combined = null;
+
+ReportsPage._combinedChooser = function (offered, params) {
+    const chosen = new Set(String(params.companies || '').split(',').filter(Boolean));
+    const picks = offered.companies.map(c => `<label><input type="checkbox" name="company_pick" value="${escapeHtml(c.file)}" ${!chosen.size || chosen.has(c.file) ? 'checked' : ''}> ${escapeHtml(c.name)}${c.current ? ' <span style="color:var(--text-muted)">(this company)</span>' : ''}</label>`).join('');
+    return `
+        <div class="form-group full-width">
+            <div class="grid-step__buttons">
+                <button type="button" class="btn btn-sm btn-secondary" id="grid-choose-btn" aria-expanded="false" aria-controls="grid-chooser" onclick="ReportsPage.toggleChooser()">Choose companies…</button>
+                <span id="grid-choice" class="grid-live">${chosen.size ? `${chosen.size} chosen` : ''}</span>
+            </div>
+            <fieldset id="grid-chooser" class="grid-chooser" hidden>
+                <legend>Companies to show</legend>
+                <div class="grid-chooser__list">${picks}</div>
+                <div class="grid-chooser__actions">
+                    <button type="button" class="btn btn-sm btn-primary" onclick="ReportsPage.applyChooser('companies')">Apply</button>
+                    <button type="button" class="btn btn-sm btn-secondary" onclick="ReportsPage.checkAll(true)">All</button>
+                    <button type="button" class="btn btn-sm btn-secondary" onclick="ReportsPage.checkAll(false)">None</button>
+                </div>
+            </fieldset>
+        </div>`;
+};
+
+// The rows as the server lined them up: a blank cell where a company has
+// no such account, never a zero.
+ReportsPage._combinedTable = function (data) {
+    const cols = data.companies;
+    const empties = '<td></td>'.repeat(cols.length + 1);
+    const money = (a) => (a === null || a === undefined ? '' : formatCurrency(a));
+    const subtotal = 'font-weight:600; background:var(--gray-50);';
+    let inGroup = false;
+    const body = data.rows.map(r => {
+        const words = escapeHtml(r.label);
+        const cells = () => r.amounts.map(a => `<td class="amount">${money(a)}</td>`).join('') + `<td class="amount">${money(r.total)}</td>`;
+        if (r.kind === 'section') { inGroup = false; return `<tr class="grid-section"><th scope="row">${words}</th>${empties}</tr>`; }
+        if (r.kind === 'group') { inGroup = true; return `<tr class="bs-group"><th scope="row" style="padding-left:16px; font-weight:600;">${words}</th>${empties}</tr>`; }
+        if (r.kind === 'account') return `<tr><th scope="row" style="padding-left:${inGroup ? 36 : 24}px;">${words}</th>${cells()}</tr>`;
+        if (r.kind === 'group-total') return `<tr style="font-weight:600;"><th scope="row" style="padding-left:16px;">${words}</th>${cells()}</tr>`;
+        const style = r.kind === 'grand-total' ? 'font-weight:700; background:var(--primary-light);' : subtotal;
+        return `<tr style="${style}"><th scope="row">${words}</th>${cells()}</tr>`;
+    }).join('');
+    return `
+        <div class="table-container table-container--scroll grid-scroll" id="grid-scroll" tabindex="0" role="region" aria-label="${escapeHtml(data.title)}">
+            <table class="pivot-grid">
+                <thead><tr><th scope="col">Account</th>${cols.map(c => `<th scope="col" class="amount">${escapeHtml(c.name)}</th>`).join('')}<th scope="col" class="amount">Total</th></tr></thead>
+                <tbody>${body}</tbody>
+            </table>
+        </div>`;
+};
+
+ReportsPage._combinedReport = async function (name, title, asOf, prefill) {
+    let offered = ReportsPage._combined;
+    if (!offered) {
+        try { offered = ReportsPage._combined = await API.get('/reports/combined-companies'); } catch (e) { offered = null; }
+    }
+    if (!offered || !offered.available) {
+        toast((offered && offered.sentence) || `${title} is not available here.`, 'error');
+        return;
+    }
+    const params = {};
+    if (prefill && prefill.companies) params.companies = String(prefill.companies);
+    if (prefill && ['cash', 'accrual'].includes(prefill.basis)) params.basis = prefill.basis;
+    const toolbar = ReportsPage._combinedChooser(offered, params)
+        + ReportsPage._basisSelect('report-basis-select', params.basis || '', "ReportsPage.setParam('basis', this.value)", true);
+    await ReportsPage.openPeriodModal(title, ReportsPage.defaultPeriod(), async (_period, range, p) => {
+        const dates = asOf ? `as_of_date=${range.as_of_date}` : `start_date=${range.start}&end_date=${range.end}`;
+        const qs = `${dates}${p.companies ? `&companies=${encodeURIComponent(p.companies)}` : ''}${ReportsPage._basisQs(p)}`;
+        const data = await API.get(`/reports/combined-${name}?${qs}`);
+        const when = asOf ? `As of ${formatDate(data.as_of_date)}` : `${escapeHtml(data.start_date)} — ${escapeHtml(data.end_date)}`;
+        const notes = [...data.left_out.map(c => `Left out: ${c.name}. ${c.reason}`), ...data.notes]
+            .map(n => `<p class="basis-note" style="margin-bottom:8px; font-size:12px; color:var(--gray-600);">${escapeHtml(n)}</p>`).join('');
+        return `${ReportsPage._exportButtons(`combined-${name}`, qs)}
+            <p style="margin-bottom:8px; color:var(--gray-500);">${when}${ReportsPage._basisWords(data)} &middot; <strong id="combined-not-eliminated">${escapeHtml(data.not_eliminated)}</strong></p>
+            ${notes}
+            ${ReportsPage._combinedTable(data)}`;
+    }, asOf ? "As Of" : "Dates", asOf, { view: 'combined-' + name, params, prefill, toolbar, wide: true, afterRender: () => ReportsPage._gridFit() });
+};
+
+ReportsPage.combinedProfitLoss = function (prefill) {
+    return ReportsPage._combinedReport('profit-loss', `Combined ${T('Profit & Loss')}`, false, prefill);
+};
+
+ReportsPage.combinedBalanceSheet = function (prefill) {
+    return ReportsPage._combinedReport('balance-sheet', `Combined ${T('Balance Sheet')}`, true, prefill);
 };
 
 // P&L by Job (R13, #242): the same grid with a column per job and "No job"

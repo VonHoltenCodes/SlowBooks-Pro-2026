@@ -160,8 +160,8 @@ def test_keep_the_number_sends_the_keep_flag():
 
 def test_no_put_or_post_passes_a_bare_query():
     """Every API.put / API.post call that passes a third argument passes
-    options ({ query: ... }, { readOnly: ... }) or nothing, never the query
-    object itself, which _qs would drop."""
+    options ({ query: ... }, { readOnly: ... }, { version: ... }) or nothing,
+    never the query object itself, which _qs would drop."""
     bad = []
     for path in sorted((ROOT / "app/static/js").rglob("*.js")):
         src = path.read_text(encoding="utf-8")
@@ -186,6 +186,9 @@ def test_no_put_or_post_passes_a_bare_query():
             if third in ("null", "undefined") or "query" in third:
                 continue
             if "readOnly" in third:
+                continue
+            # the version an edit form was opened at (#1949) is an option too
+            if re.fullmatch(r"\{\s*version:\s*[\w.]+\s*\}", third):
                 continue
             line = src[: m.start()].count("\n") + 1
             bad.append(f"{path.relative_to(ROOT)}:{line}: {third}")

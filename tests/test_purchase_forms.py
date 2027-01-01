@@ -403,5 +403,5 @@ def test_the_bill_form_fills_from_the_bill_and_saves_with_put():
     ):
         assert field in row, field
     save = _method(js, "async save(e, id = null)")
-    assert "API.put(`/bills/${id}`, body)" in save
+    assert "API.put(`/bills/${id}`, body, " in save
     assert save.index("BillsPage.recalc() <= 0") < save.index("API.put(")

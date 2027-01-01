@@ -253,7 +253,7 @@ def test_every_zero_total_form_sends_through_the_question():
     save = save[: save.index("    async creditLimitOk(")]
     assert "SalesLines.sendAllowingZero(flags =>" in save
     assert "const body = { ...data, ...flags };" in save
-    assert "API.put(`/invoices/${id}`, body)" in save
+    assert "API.put(`/invoices/${id}`, body, " in save
     assert "API.post('/invoices', body)" in save
     assert "if (!saved) return;" in save
 

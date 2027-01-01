@@ -18,6 +18,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from sqlalchemy import select
+
 REDACTED = "***"
 
 # Tables whose rows are HR's and payroll's, an administrator's to read: the
@@ -352,7 +354,47 @@ def row_for_reader(session, row) -> None:
 
     if not withheld_from(session):
         return
+    word = _imported_pay_word(session, row)
     for column in ("old_values", "new_values"):
         values = row.__dict__.get(column)
         if isinstance(values, dict):
-            set_committed_value(row, column, without_labor_pay(row.table_name, values))
+            values = without_labor_pay(row.table_name, values)
+            if word:
+                if values.get("description"):
+                    values["description"] = word
+                # the import's own key for the entry ends in the name
+                if values.get("source_ref"):
+                    values["source_ref"] = None
+            set_committed_value(row, column, values)
+
+
+def _imported_pay_word(session, row) -> str:
+    """What stands in for the name on an audit row of an imported paycheck
+    or of one of its lines (#1934, app.services.imported_pay); "" for any
+    other row. The entry is asked for by id, because a change's snapshot
+    holds only the fields that moved."""
+    if row.table_name not in ("transactions", "transaction_lines"):
+        return ""
+    from app.services import imported_pay
+
+    txn_id = row.record_id
+    if row.table_name == "transaction_lines":
+        txn_id = None
+        for column in ("new_values", "old_values"):
+            values = row.__dict__.get(column)
+            if isinstance(values, dict) and values.get("transaction_id"):
+                txn_id = values["transaction_id"]
+                break
+        if txn_id is None:
+            from app.models.transactions import TransactionLine
+
+            txn_id = (
+                session.connection()
+                .execute(
+                    select(TransactionLine.transaction_id).where(
+                        TransactionLine.id == row.record_id
+                    )
+                )
+                .scalar()
+            )
+    return imported_pay.words_by_id(session).get(txn_id, "")

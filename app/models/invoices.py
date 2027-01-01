@@ -29,6 +29,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import relationship
 
 from app.database import Base
+from app.models.versioned import Versioned
 from app.models.column_types import DocumentTaxRate
 
 
@@ -59,7 +60,7 @@ def _new_pay_token(context):
     return str(uuid.uuid4())
 
 
-class Invoice(Base):
+class Invoice(Versioned, Base):
     __tablename__ = "invoices"
 
     id = Column(Integer, primary_key=True, index=True)

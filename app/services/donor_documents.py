@@ -593,6 +593,7 @@ def render_acknowledgment(db, company: dict, customer, gift: dict) -> tuple[str,
         template_env,
     )
 
+    from app.services.contacts import contact_variables
     from app.services.template_values import customer_values
 
     context = {
@@ -600,6 +601,8 @@ def render_acknowledgment(db, company: dict, customer, gift: dict) -> tuple[str,
         "donor": customer_values(customer),
         "donor_name": customer.name,
         "customer_name": customer.name,
+        # the donor's contacts by name (#1959)
+        **contact_variables(customer),
         # GHSA-c3v4-f43f-4wqm — see settings_service.redact_secrets; the
         # display name in company_name too, so a template saved before the
         # setting says the trade name (#679)

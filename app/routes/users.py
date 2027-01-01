@@ -17,7 +17,14 @@ from app.schemas.common import StrictModel
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models.users import ROLE_ACCOUNTANT, ROLE_ADMIN, VALID_ROLES, User
+from app.models.users import (
+    ROLE_ACCOUNTANT,
+    ROLE_ADMIN,
+    ROLE_READONLY,
+    VALID_ROLES,
+    User,
+)
+from app.services.donor_privacy import READONLY_ONLY
 from app.services import oidc
 from app.services.auth import MIN_PASSWORD_LEN, hash_password, one_time_password
 
@@ -59,6 +66,9 @@ def _user_out(u: User) -> dict:
         "expires_on": u.expires_on.isoformat() if u.expires_on else None,
         "ended": bool(u.expires_on and date.today() > u.expires_on),
         "must_change_password": bool(u.must_change_password),
+        # Hide donor identity (#1969): what the gate honors, so a Read-only
+        # user's only
+        "hide_donor_identity": bool(u.role == ROLE_READONLY and u.hide_donor_identity),
     }
 
 
@@ -79,6 +89,8 @@ class UserCreate(StrictModel):
     display_name: str = Field("", max_length=200)
     password: str = Field(..., min_length=1, max_length=512)
     role: str = Field(...)
+    # Hide donor identity (#1969): a Read-only user only
+    hide_donor_identity: bool = False
 
 
 class UserUpdate(StrictModel):
@@ -88,6 +100,8 @@ class UserUpdate(StrictModel):
     password: Optional[str] = Field(None, max_length=512)
     # the day a sign-in ends (#345); sent as null, it no longer ends
     expires_on: Optional[date] = None
+    # Hide donor identity (#1969): a Read-only user only
+    hide_donor_identity: Optional[bool] = None
 
 
 class InvitePayload(StrictModel):
@@ -125,12 +139,15 @@ def create_user(payload: UserCreate, request: Request, db: Session = Depends(get
         )
     if db.query(User).filter(User.username == username).first():
         raise HTTPException(status_code=409, detail="Username already exists")
+    if payload.hide_donor_identity and payload.role != ROLE_READONLY:
+        raise HTTPException(status_code=400, detail=READONLY_ONLY)
     user = User(
         username=username,
         display_name=payload.display_name.strip() or username.title(),
         password_hash=hash_password(payload.password),
         role=payload.role,
         is_active=True,
+        hide_donor_identity=payload.hide_donor_identity,
     )
     db.add(user)
     db.commit()
@@ -175,6 +192,13 @@ def update_user(
         if payload.role not in VALID_ROLES:
             raise HTTPException(status_code=400, detail="Invalid role")
         user.role = payload.role
+    if payload.hide_donor_identity is not None:
+        if payload.hide_donor_identity and user.role != ROLE_READONLY:
+            raise HTTPException(status_code=400, detail=READONLY_ONLY)
+        user.hide_donor_identity = payload.hide_donor_identity
+    elif user.role != ROLE_READONLY:
+        # the box does not follow a user to another role
+        user.hide_donor_identity = False
     if payload.display_name is not None:
         user.display_name = payload.display_name.strip()
     if payload.is_active is not None:

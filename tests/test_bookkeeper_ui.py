@@ -468,6 +468,9 @@ SETTINGS_TAKEN_PARTS = {
     "API Tokens — agents & integrations › #token-new-tax-forms": (
         "API Tokens — agents & integrations › Create Token"
     ),
+    "API Tokens — agents & integrations › #token-new-hide-donors": (
+        "API Tokens — agents & integrations › Create Token"
+    ),
 }
 
 COMPANIES_TAKEN = {
