@@ -5,7 +5,7 @@ import re
 from datetime import date, datetime, timezone
 from app.services.oidc import mapped_role
 from sqlalchemy.exc import IntegrityError
-from app.models.users import ROLE_READONLY, User
+from app.models.users import ROLE_BOOKKEEPER, ROLE_READONLY, User
 
 
 def find_identity(db, issuer, subject):
@@ -87,6 +87,9 @@ def synchronize(db, user, role):
     if user.role != role:
         bump_session_version(user)
         user.role = role or ROLE_READONLY
+        if user.role != ROLE_BOOKKEEPER:
+            # Can run payroll (#2010) does not follow a user to another role
+            user.allow_payroll = False
         db.flush()
 
 

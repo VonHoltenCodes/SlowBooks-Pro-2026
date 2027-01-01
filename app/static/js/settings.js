@@ -2032,6 +2032,7 @@ const SettingsPage = {
                         username, every change is attributed in the audit log, and
                         roles limit what each person can do.` },
                         { name: 'Hide donor identity', id: 'user-new-hide-donors-help', text: `For a Read-only user: donor and customer records and the reports about one donor are refused, and everywhere else a name is shown as a donor number.` },
+                        { name: 'Can run payroll', id: 'user-new-payroll-help', text: `For a Bookkeeper: opens Payroll &amp; HR (pay runs, tax forms, benefits, deductions, employees and their pay) and shows pay wherever the books show it. Users, settings, direct deposit and an employee's bank accounts, documents and full Social Security number stay an administrator's. It takes effect at once, with no one signing in again; the person's menu shows the pages the next time SlowBooks Pro is opened or reloaded.` },
                     ])}</div>
                     <div id="users-list" style="margin-bottom:12px;"></div>
                     <div class="form-grid" style="align-items:end;">
@@ -2051,6 +2052,9 @@ const SettingsPage = {
                         <div class="form-group" id="user-new-hide-donors-group" hidden><label style="font-weight:normal;">
                             <input type="checkbox" id="user-new-hide-donors" aria-describedby="user-new-hide-donors-help" style="width:auto; vertical-align:middle; margin-right:6px;">
                             Hide donor identity</label></div>
+                        <div class="form-group" id="user-new-payroll-group"><label style="font-weight:normal;">
+                            <input type="checkbox" id="user-new-payroll" aria-describedby="user-new-payroll-help" style="width:auto; vertical-align:middle; margin-right:6px;">
+                            Can run payroll</label></div>
                     </div>
                     <button type="button" class="btn btn-primary" onclick="SettingsPage.createUser()">Add User</button>
                     <button type="button" class="btn btn-secondary" onclick="SettingsPage.showInvite()">Invite your accountant…</button>
@@ -2734,6 +2738,7 @@ const SettingsPage = {
                             `<option value="${r}" ${u.role === r ? 'selected' : ''}>${r}</option>`).join('')}
                     </select>${u.auth_source === "oidc" ? " SSO managed" : ""}
                     ${u.role === 'readonly' ? `<div><label style="font-weight:normal; font-size:11px;"><input type="checkbox" aria-label="Hide donor identity from ${escapeHtml(u.username)}" style="width:auto; vertical-align:middle; margin-right:4px;" ${u.hide_donor_identity ? 'checked' : ''} onchange="SettingsPage.updateUser(${u.id}, {hide_donor_identity: this.checked})">Hide donor identity</label></div>` : ''}
+                    ${u.role === 'bookkeeper' ? `<div><label style="font-weight:normal; font-size:11px;"><input type="checkbox" aria-label="${escapeHtml(u.username)} can run payroll" style="width:auto; vertical-align:middle; margin-right:4px;" ${u.allow_payroll ? 'checked' : ''} onchange="SettingsPage.updateUser(${u.id}, {allow_payroll: this.checked})">Can run payroll</label></div>` : ''}
                 </td>
                 <td>${u.last_login_at ? formatDate(u.last_login_at) : '—'}${u.must_change_password ? '<div style="font-size:10px; color:var(--gray-500);">one-time password, not yet replaced</div>' : ''}</td>
                 <td>${u.expires_on
@@ -3055,14 +3060,19 @@ const SettingsPage = {
         }
     },
 
-    // Hide donor identity (#1969) is a Read-only user's: the box is shown
-    // for that role only, and cleared when another is chosen.
+    // Hide donor identity (#1969) is a Read-only user's, and Can run
+    // payroll (#2010) a Bookkeeper's: each box is shown for its role only,
+    // and cleared when another is chosen.
     userBoxFollowsRole() {
         const group = $('#user-new-hide-donors-group');
         if (!group) return;
-        const readonly = $('#user-new-role').value === 'readonly';
-        group.hidden = !readonly;
-        if (!readonly) $('#user-new-hide-donors').checked = false;
+        const role = $('#user-new-role').value;
+        group.hidden = role !== 'readonly';
+        if (role !== 'readonly') $('#user-new-hide-donors').checked = false;
+        const payroll = $('#user-new-payroll-group');
+        if (!payroll) return;
+        payroll.hidden = role !== 'bookkeeper';
+        if (role !== 'bookkeeper') $('#user-new-payroll').checked = false;
     },
 
     async createUser() {
@@ -3074,12 +3084,14 @@ const SettingsPage = {
                 password: $('#user-new-password').value,
                 role,
                 ...(role === 'readonly' && $('#user-new-hide-donors').checked ? { hide_donor_identity: true } : {}),
+                ...(role === 'bookkeeper' && $('#user-new-payroll').checked ? { allow_payroll: true } : {}),
             });
             toast('User added — this deployment is now Server Edition');
             $('#user-new-username').value = '';
             $('#user-new-display').value = '';
             $('#user-new-password').value = '';
             $('#user-new-hide-donors').checked = false;
+            $('#user-new-payroll').checked = false;
             SettingsPage.loadUsers();
         } catch (err) { toast(err.message, 'error'); }
     },

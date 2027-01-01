@@ -450,7 +450,9 @@ const PayrollPage = {
             ${typeof UnionPage !== 'undefined' ? run.stubs.map(s => UnionPage.payBreakdownHtml(s, who(s))).join('') : ''}
             ${stubNotes(run).length ? `<div class="card" role="note" style="padding:10px 12px;margin:8px 0">${stubNotes(run).map(([s, n]) => `<p style="margin:0">${escapeHtml(n.startsWith(`${who(s)}:`) ? n : `${who(s)}: ${n}`)}</p>`).join('')}</div>` : ''}
             <div class="form-actions">
-                ${run.status === 'processed' && run.stubs.some(s => s.direct_deposit) ? `<button class="btn btn-primary" onclick="PayrollPage.downloadDirectDeposit(${run.id})" title="The ACH file to upload to the bank">Direct deposit file</button>` : ''}
+                ${run.status === 'processed' && run.stubs.some(s => s.direct_deposit) ? (typeof App === 'undefined' || typeof App.isAdmin !== 'function' || App.isAdmin()
+                    ? `<button class="btn btn-primary" onclick="PayrollPage.downloadDirectDeposit(${run.id})" title="The ACH file to upload to the bank">Direct deposit file</button>`
+                    : `<span style="font-size:11px;color:var(--gray-500);align-self:center;">The direct deposit file holds bank account numbers: an administrator downloads it.</span>`) : ''}
                 ${run.status === 'processed' ? `<button class="btn btn-secondary" data-destructive onclick="PayrollPage.void(${run.id})">Void</button>` : ''}
                 ${run.status === 'draft' ? `<button class="btn btn-danger" onclick="PayrollPage.discard(${run.id})">Discard draft</button>` : ''}
                 <button class="btn btn-secondary" onclick="closeModal()">Close</button>

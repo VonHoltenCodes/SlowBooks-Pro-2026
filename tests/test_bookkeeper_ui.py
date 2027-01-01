@@ -450,6 +450,8 @@ SETTINGS_TAKEN_PARTS = {
     "Users — Server Edition › #user-new-display": "Users — Server Edition › Add User",
     "Users — Server Edition › #user-new-password": "Users — Server Edition › Add User",
     "Users — Server Edition › #user-new-role": "Users — Server Edition › Add User",
+    # Can run payroll (#2010): shown while the new user's role is Bookkeeper
+    "Users — Server Edition › #user-new-payroll": "Users — Server Edition › Add User",
     "API Tokens — agents & integrations › #token-new-label": (
         "API Tokens — agents & integrations › Create Token"
     ),

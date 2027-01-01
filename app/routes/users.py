@@ -20,6 +20,7 @@ from app.database import get_db
 from app.models.users import (
     ROLE_ACCOUNTANT,
     ROLE_ADMIN,
+    ROLE_BOOKKEEPER,
     ROLE_READONLY,
     VALID_ROLES,
     User,
@@ -51,6 +52,24 @@ def _require_admin(request: Request) -> None:
         raise HTTPException(status_code=403, detail="Admin role required")
 
 
+# Can run payroll (#2010): the box an API token has had since #755, on a
+# person's sign-in. A Bookkeeper's only.
+BOOKKEEPER_ONLY = (
+    "Can run payroll is for a Bookkeeper's sign-in: an Administrator already "
+    "runs payroll, and an Accountant's or a Read-only sign-in cannot be "
+    "given it."
+)
+NOT_YOUR_OWN = (
+    "You cannot give your own sign-in Can run payroll; another administrator can."
+)
+
+
+def _is_own_row(request: Request, user: User) -> bool:
+    from app.services.auth import SESSION_USER_ID_KEY
+
+    return request.session.get(SESSION_USER_ID_KEY) == user.id
+
+
 def _user_out(u: User) -> dict:
     return {
         "id": u.id,
@@ -69,6 +88,8 @@ def _user_out(u: User) -> dict:
         # Hide donor identity (#1969): what the gate honors, so a Read-only
         # user's only
         "hide_donor_identity": bool(u.role == ROLE_READONLY and u.hide_donor_identity),
+        # Can run payroll (#2010): what the gate honors, so a Bookkeeper's only
+        "allow_payroll": bool(u.role == ROLE_BOOKKEEPER and u.allow_payroll),
     }
 
 
@@ -91,6 +112,8 @@ class UserCreate(StrictModel):
     role: str = Field(...)
     # Hide donor identity (#1969): a Read-only user only
     hide_donor_identity: bool = False
+    # Can run payroll (#2010): a Bookkeeper only
+    allow_payroll: bool = False
 
 
 class UserUpdate(StrictModel):
@@ -102,6 +125,9 @@ class UserUpdate(StrictModel):
     expires_on: Optional[date] = None
     # Hide donor identity (#1969): a Read-only user only
     hide_donor_identity: Optional[bool] = None
+    # Can run payroll (#2010): a Bookkeeper only; cleared when the role
+    # changes to another
+    allow_payroll: Optional[bool] = None
 
 
 class InvitePayload(StrictModel):
@@ -141,6 +167,8 @@ def create_user(payload: UserCreate, request: Request, db: Session = Depends(get
         raise HTTPException(status_code=409, detail="Username already exists")
     if payload.hide_donor_identity and payload.role != ROLE_READONLY:
         raise HTTPException(status_code=400, detail=READONLY_ONLY)
+    if payload.allow_payroll and payload.role != ROLE_BOOKKEEPER:
+        raise HTTPException(status_code=400, detail=BOOKKEEPER_ONLY)
     user = User(
         username=username,
         display_name=payload.display_name.strip() or username.title(),
@@ -148,6 +176,7 @@ def create_user(payload: UserCreate, request: Request, db: Session = Depends(get
         role=payload.role,
         is_active=True,
         hide_donor_identity=payload.hide_donor_identity,
+        allow_payroll=payload.allow_payroll,
     )
     db.add(user)
     db.commit()
@@ -199,6 +228,19 @@ def update_user(
     elif user.role != ROLE_READONLY:
         # the box does not follow a user to another role
         user.hide_donor_identity = False
+    if payload.allow_payroll:
+        if user.role != ROLE_BOOKKEEPER:
+            raise HTTPException(status_code=400, detail=BOOKKEEPER_ONLY)
+        # an administrator stepping down to Bookkeeper does not hand
+        # themselves payroll on the way
+        if _is_own_row(request, user):
+            raise HTTPException(status_code=403, detail=NOT_YOUR_OWN)
+        user.allow_payroll = True
+    elif payload.allow_payroll is False or user.role != ROLE_BOOKKEEPER:
+        # cleared when asked, and when the role is no longer Bookkeeper: the
+        # box does not follow a user to another role, or come back with it.
+        # No sign-in is ended by the box: the gate reads it on each request.
+        user.allow_payroll = False
     if payload.display_name is not None:
         user.display_name = payload.display_name.strip()
     if payload.is_active is not None:

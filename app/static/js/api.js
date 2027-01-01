@@ -70,6 +70,13 @@ const API = {
                 err.status = 401;
                 throw err;
             }
+            if (API.roleUnknown(res) && window.SlowbooksAuth) {
+                // The sign-in's role is one this version does not know
+                // (#1935): the server refuses it everything, so its sentence
+                // and Sign out go up over the page, as the sign-in box does.
+                const waiting = await window.SlowbooksAuth.promptAuth();
+                if (waiting === true) return new Promise(() => {});
+            }
             if (res.status === 429) {
                 throw new Error('Rate limit exceeded -- slow down and try again');
             }
@@ -301,9 +308,14 @@ const API = {
     // box is up this never answers: the page reloads once the person is in,
     // and the upload is not sent again by itself, because the person who
     // signs in may be someone else or may open another company.
+    // the gate's refusal of a role this version does not know (#1935)
+    roleUnknown(res) {
+        return res.status === 403 && !!res.headers && typeof res.headers.get === 'function'
+            && res.headers.get('X-SlowBooks-Role-Unknown') === '1';
+    },
     async fetch(url, opts) {
         const res = await fetch(url, opts);
-        if (res.status === 401 && window.SlowbooksAuth) {
+        if ((res.status === 401 || API.roleUnknown(res)) && window.SlowbooksAuth) {
             const waiting = await window.SlowbooksAuth.promptAuth();
             if (waiting === true) return new Promise(() => {});
         }
