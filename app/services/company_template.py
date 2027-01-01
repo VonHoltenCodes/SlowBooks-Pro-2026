@@ -83,7 +83,8 @@ COPIED_TABLES: dict[str, TableCopy] = {
             "detail_type",
             "cost_category_id",
         ),
-        fresh=("balance", *_STAMPS),
+        # the next check number is the template company's own (#1911)
+        fresh=("balance", "next_check_number", *_STAMPS),
     ),
     # Cost categories: which accounts an invoice line posts to, and markup.
     "cost_categories": TableCopy(

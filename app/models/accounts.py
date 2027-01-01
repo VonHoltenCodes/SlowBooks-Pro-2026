@@ -239,6 +239,11 @@ class Account(Base):
         ),
         nullable=True,
     )
+    # The number the next check written on this bank account takes (#1911).
+    # Empty until it is first needed or set: services/check_numbers.py
+    # fills it once from the numbers already in the books, and from then on
+    # only a check moves it, and only forward. A bank account's alone.
+    next_check_number = Column(Integer, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

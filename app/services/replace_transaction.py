@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.services import whole_quantities
 from app.services.audit import log_event
+from app.services.check_numbers import not_written_now
 
 
 @dataclass(frozen=True)
@@ -241,6 +242,20 @@ def _keeping_journal_lines(original, data):
     return data.model_copy(update={"ledger_applications": kept}) if kept else data
 
 
+def _same_number(original, data) -> bool:
+    """Whether the replacement carries the number the original had (a bill
+    payment's check number, an expense's reference)."""
+
+    def number(record):
+        for name in ("check_number", "reference"):
+            text = (getattr(record, name, None) or "").strip()
+            if text:
+                return text
+        return ""
+
+    return original is not None and number(original) == number(data)
+
+
 def replace(
     db: Session,
     kind: str,
@@ -270,7 +285,12 @@ def replace(
             spec.void(db, original_id)
         # the original's lines stand in its replacement (#1885): only a
         # quantity that is new or changed must be whole
-        with whole_quantities.standing(db, getattr(original, "lines", None)):
+        with (
+            whole_quantities.standing(db, getattr(original, "lines", None)),
+            # a check replaced under the number it had is not a new check:
+            # the next check number stays where it is (#1911)
+            not_written_now(_same_number(original, data)),
+        ):
             resp = spec.create(
                 db, data, allow_duplicate_check_number=allow_duplicate_check_number
             )

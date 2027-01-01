@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.services.terminology import said
 from app.database import get_db
 from app.services.accounting import _q
-from app.services.check_numbers import refuse_duplicate
+from app.services.check_numbers import check_written, refuse_duplicate
 from app.routes._helpers import clamp_pagination, reject_null_updates
 from app.routes.checks import REGISTER_CHECK_SOURCES
 from app.models.accounts import Account
@@ -1101,6 +1101,10 @@ def create_bank_transaction(
     )
     _link_vendor(txn, vendor)
     db.flush()
+    # a payment out of a bank account is a check when it carries a number
+    # (#1911); a transfer, a deposit and a card charge are not
+    if data.amount < 0 and txn.source_type == "bank_entry":
+        check_written(db, account.id, data.check_number)
     pending_attachments.bind(db, pending, "bank_entry", txn.id)
     db.commit()
     db.refresh(txn)
@@ -1415,7 +1419,10 @@ def update_bank_entry(
     # a new check number on a payment is checked as a new entry's is (#481);
     # an entry keeping its own number is not asked about it again
     new_ref = keep("check_number", txn.reference or None)
-    if _q(new_amount) < 0 and (new_ref or "").strip() != (txn.reference or "").strip():
+    renumbered = (
+        _q(new_amount) < 0 and (new_ref or "").strip() != (txn.reference or "").strip()
+    )
+    if renumbered:
         refuse_duplicate(
             db,
             account.id,
@@ -1475,6 +1482,10 @@ def update_bank_entry(
     )
     if relink:
         _link_vendor(txn, vendor)
+    # a check given a new number moves the next check number as a new
+    # check does (#1911); one keeping its number does not
+    if renumbered and txn.source_type == "bank_entry":
+        check_written(db, account.id, new_ref)
     if recon is not None and moves:
         # the category change on a reconciled entry says so in the trail,
         # beside the rows the hook writes for the header and each line
