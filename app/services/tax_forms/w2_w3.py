@@ -24,7 +24,12 @@ from app.services.payroll_service import (
     stub_taxable_wages,
 )
 from app.services.pdf_service import _jinja_env, render_pdf
-from app.services.w2_box12 import BOX12_CODES, w2_boxes, w3_boxes
+from app.services.w2_box12 import (
+    entered_by_employee,
+    label as box12_label,
+    w2_boxes,
+    w3_boxes,
+)
 
 
 def _year_stubs(db, year: int, employee_id: int | None = None) -> list[PayStub]:
@@ -305,9 +310,11 @@ def _build_w2(
     stubs: list,
     opening=None,
     legacy: bool = False,
+    entered: dict | None = None,
 ) -> dict:
     """Assemble one W-2 result dict from already-fetched stubs (and the
-    employee's opening balance for the year, #433).
+    employee's opening balance for the year, #433). `entered` is the box 12
+    amounts entered for the employee and the year (#1924: code TT).
 
     Boxes 15-17 go one line per state. With wages in one state (or none)
     the result keeps the shape it always had — box16/box17 and no
@@ -336,7 +343,7 @@ def _build_w2(
     if not legacy:
         result.update(_local_boxes(stubs))
         # Boxes 12 and 13 (#1728), only with a box 12 amount
-        result.update(w2_boxes(stubs, opening))
+        result.update(w2_boxes(stubs, opening, entered))
     return result
 
 
@@ -347,7 +354,8 @@ def compute_w2(db, year: int, employee_id: int, legacy: bool = False) -> dict:
     employee = db.query(Employee).filter(Employee.id == employee_id).first()
     stubs = _year_stubs(db, year, employee_id)
     opening = opening_for(db, employee_id, year)
-    return _build_w2(year, employee_id, employee, stubs, opening, legacy)
+    entered = entered_by_employee(db, year, employee_id).get(employee_id)
+    return _build_w2(year, employee_id, employee, stubs, opening, legacy, entered)
 
 
 def w2_state_lines(db, year: int, employee_id: int) -> list[dict]:
@@ -447,7 +455,8 @@ def w2_forms(data: dict, lines: list[dict]) -> list[dict]:
     W-2, as the IRS instructions say, with only the identifying boxes and
     the state lines — the federal boxes are reported once, on the first.
     Boxes 18-20 have two lines a form too: a third locality (#1691) goes on
-    an additional W-2 the same way, and so does a fifth box 12 item (#1728)."""
+    an additional W-2 the same way, and so does a fifth box 12 item (#1728;
+    an entered code such as TT, #1924, is one of them, in the same order)."""
 
     def pairs(items: list, size: int) -> list:
         return [items[i : i + size] for i in range(0, len(items), size)]
@@ -455,8 +464,7 @@ def w2_forms(data: dict, lines: list[dict]) -> list[dict]:
     states = pairs(lines, STATES_PER_FORM) or [[]]
     local = pairs(data.get("localities") or [], LOCALITIES_PER_FORM)
     box12 = [
-        {**line, "label": BOX12_CODES.get(line["code"], "")}
-        for line in data.get("box12") or []
+        {**line, "label": box12_label(line["code"])} for line in data.get("box12") or []
     ]
     items = pairs(box12, BOX12_PER_FORM)
     count = max(len(states), len(local), len(items))
@@ -502,6 +510,7 @@ def compute_all_w2(db, year: int, legacy: bool = False) -> list[dict]:
         if emp_id not in employees and o.employee is not None:
             employees[emp_id] = o.employee
 
+    entered = entered_by_employee(db, year)
     w2s = [
         _build_w2(
             year,
@@ -510,6 +519,7 @@ def compute_all_w2(db, year: int, legacy: bool = False) -> list[dict]:
             by_employee[emp_id],
             openings.get(emp_id),
             legacy,
+            entered.get(emp_id),
         )
         for emp_id in sorted(by_employee)
     ]
