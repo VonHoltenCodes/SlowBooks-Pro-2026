@@ -440,6 +440,19 @@ and two people can work in two companies at the same time.
   and password) is an administrator. A company where you have another
   password, or are not an administrator, is not listed: open it and make the
   new company from there. The new company's audit log names the template.
+- **Many companies from a spreadsheet** (#1961). Companies → **New companies
+  from a spreadsheet…** makes a company for each row of a sheet: Company
+  Name, Legal Entity, Company Type, First Month of Fiscal Year and Start From
+  (the template, or blank for the type's standard starter). Download the
+  blank sheet from the page and keep its headings. The page shows every row
+  as it understood it, and every problem, before anything is made; after you
+  confirm it makes the companies one at a time and ends with a report you can
+  save. A row that is refused does not stop the others. One sheet makes at
+  most 500 companies. Each company is built and brought to the current
+  version as + New Company builds one, which takes some seconds to a minute
+  on a modest host, so plan a long sheet for a quiet hour and keep the page
+  open. Each new company is then opened and set up by an administrator, as
+  any new company is.
 - **API tokens** belong to the company they were made in. A token's request
   names that company with an `X-SlowBooks-Company: <file>.db` header; without
   it, the request goes to the company the server was started for. Settings,

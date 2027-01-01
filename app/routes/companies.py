@@ -3,7 +3,8 @@
 # Feature 16: Company switching from UI
 # ============================================================================
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi.responses import Response
 from pydantic import Field
 from sqlalchemy.orm import Session
 from app.schemas.common import StrictModel
@@ -11,7 +12,7 @@ from typing import Optional
 
 from app.database import get_db
 from app.routes._roles import require_admin
-from app.services import company_template
+from app.services import company_bulk, company_template
 from app.services.company_service import (
     create_sample_company,
     list_companies,
@@ -364,3 +365,94 @@ def list_templates(request: Request, db: Session = Depends(get_db)):
     PostgreSQL databases, and for an API token."""
     require_admin(request)
     return _templates_with_setup(request, db)
+
+
+def _bulk_allowed(request: Request) -> None:
+    from app.services import company_service
+
+    require_admin(request)
+    if _is_a_program(request):
+        raise HTTPException(status_code=403, detail="Admin role required")
+    if not company_service._is_sqlite():
+        raise HTTPException(status_code=400, detail=company_template.NOT_ON_DATABASES)
+
+
+@router.get("/bulk/blank.csv")
+def bulk_blank_csv(request: Request):
+    """The blank sheet for New companies from a spreadsheet (#1961): the
+    exact column headings and one made-up example row."""
+    from app.routes.csv import _csv_response
+
+    return _csv_response(
+        company_bulk.blank_sheet_csv(), "new-companies-blank.csv", request
+    )
+
+
+@router.get("/bulk/blank.xlsx")
+def bulk_blank_xlsx(request: Request):
+    """The same blank sheet as an Excel workbook."""
+    from app.routes.csv import _DESKTOP_HEADER, _XLSX_MEDIA_TYPE
+    from app.services.request_utils import content_disposition
+
+    disposition = "inline" if request.headers.get(_DESKTOP_HEADER) else "attachment"
+    return Response(
+        content=company_bulk.blank_sheet_xlsx(),
+        media_type=_XLSX_MEDIA_TYPE,
+        headers={
+            "Content-Disposition": content_disposition(
+                "new-companies-blank.xlsx", disposition
+            )
+        },
+    )
+
+
+@router.post("/bulk/preview")
+async def bulk_preview(
+    request: Request, file: UploadFile = File(...), db: Session = Depends(get_db)
+):
+    """Read a sheet of companies to make (#1961) and answer what each row
+    was understood to say and every problem with it. Nothing is made: each
+    row that is in order is then made with POST /api/companies, one at a
+    time, after the person confirms. At most 500 companies a sheet."""
+    from app.routes.csv import _read_tabular_upload
+    from app.services import company_service
+    from app.services.upload_limits import read_in_worker, read_limited
+
+    _bulk_allowed(request)
+    raw = await read_limited(file, label="Sheet")
+    content = await read_in_worker(_read_tabular_upload, raw, file.filename)
+    try:
+        return company_bulk.read_sheet(
+            content,
+            usable=_templates_with_setup(request, db),
+            listed=company_service.manifest_list_companies(),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
+class BulkReportRow(StrictModel):
+    row: Optional[int] = None
+    name: str = Field("", max_length=300)
+    result: str = Field("", max_length=20)  # made | refused | skipped
+    file: str = Field("", max_length=80)
+    details: str = Field("", max_length=2000)
+
+
+class BulkReport(StrictModel):
+    rows: list[BulkReportRow] = Field(..., max_length=company_bulk.MAX_ROWS)
+
+
+@router.post("/bulk/report")
+def bulk_report(data: BulkReport, request: Request):
+    """The report of a run of New companies from a spreadsheet, as a CSV
+    file: what was made, what was refused and why. It writes what it is
+    sent and reads nothing from the books."""
+    from app.routes.csv import _csv_response
+
+    _bulk_allowed(request)
+    return _csv_response(
+        company_bulk.report_csv([r.model_dump() for r in data.rows]),
+        "new-companies-report.csv",
+        request,
+    )

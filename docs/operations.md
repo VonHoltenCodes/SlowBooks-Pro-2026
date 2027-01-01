@@ -266,7 +266,8 @@ without `--createdb` gets it with
 its own PostgreSQL database, migrated and seeded, and lists it under Company
 Files. **Start from** a template company (#1961) is for installs that keep
 each company as a file, the desktop app and the Windows Server Edition; on a
-PostgreSQL server the dialog does not offer it and the API refuses it. Nothing serves it until a server points at it. Two ways:
+PostgreSQL server the dialog does not offer it and the API refuses it. The
+same goes for **New companies from a spreadsheet**. Nothing serves it until a server points at it. Two ways:
 
 1. **A second server, side by side** (the usual answer). In
    `docker-compose.yml`, add a service beside `slowbooks` with the **File
