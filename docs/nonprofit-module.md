@@ -275,10 +275,19 @@ reports on it.
 | Statement | What it shows | Reconciles to |
 |---|---|---|
 | Statement of Activities | Revenue & support and expenses in two columns, without / with donor restrictions, releases between them | Change in net assets = P&L net income |
-| Statement of Financial Position | Assets, liabilities, net assets without / with restrictions | Total net assets = balance sheet equity |
+| Statement of Financial Position | Assets, liabilities, net assets without / with restrictions, each by fund | Total net assets = balance sheet equity |
 | Fund Balances | Per restricted fund: beginning, contributions, spent, released, ending, unreleased | Sum of ending = net assets with restrictions |
 | Statement of Functional Expenses | Expense accounts by program / management / fundraising (Form 990 Part IX columns), plus program by program | Total = P&L expenses |
 | Pledge Report | Promised, invoiced, received, written off, outstanding — by donor and by campaign fund | Invoiced = received + written off + outstanding |
+
+On the Statement of Financial Position the funds are listed beneath each
+restriction's line, and no other figure changes. The funds without donor
+restrictions add up to total net assets without donor restrictions, which
+includes any other equity accounts (opening balances, for one). All spending
+counts as without donor restrictions, so a restricted fund's balance falls
+when the spending is released, not when it is spent; until then the fund also
+has a line under Without Donor Restrictions for the part counted there.
+Activity with no fund is Unassigned.
 
 The functional-expense CSV is in Part IX column order (A total, B program,
 C management, D fundraising) for the preparer; the row mapping to Part IX
