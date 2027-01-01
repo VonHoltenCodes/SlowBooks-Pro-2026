@@ -71,6 +71,9 @@ def test_the_role_exists_and_is_offered(client, db_session):
     assert (
         settings_js.count('<option value="accountant">') == 3
     )  # users, tokens, the invitation
+    # and a firm's own people (#1961), whose form Firm Staff draws
+    firm_js = (ROOT / "app/static/js/firm_staff.js").read_text(encoding="utf-8")
+    assert firm_js.count('<option value="accountant">') >= 1
     assert "['admin', 'bookkeeper', 'accountant', 'readonly']" in settings_js
 
 

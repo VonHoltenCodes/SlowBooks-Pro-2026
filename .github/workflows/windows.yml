@@ -227,12 +227,16 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
+      # The PowerShell scripts count as program files (#1961): Serve this
+      # office runs serveredition-install.ps1 from inside the app, and a PC
+      # that checks what it runs (Smart App Control, an AllSigned policy)
+      # gives a script with no signature less room or none.
       - name: List the bundle's unsigned program files
         id: unsigned
         shell: pwsh
         run: |
           $root = (Resolve-Path "packaging\windows\dist\SlowBooksPro").Path
-          $all = @(Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll', '.pyd' })
+          $all = @(Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll', '.pyd', '.ps1' })
           $unsigned = @($all | Where-Object { (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -eq 'NotSigned' })
           Write-Host "Program files: $($all.Count); already signed by their publisher: $($all.Count - $unsigned.Count); to sign: $($unsigned.Count)"
           $unsigned | ForEach-Object { Write-Host "  $($_.FullName.Substring($root.Length + 1))" }
@@ -260,7 +264,7 @@ jobs:
         shell: pwsh
         run: |
           $root = (Resolve-Path "packaging\windows\dist\SlowBooksPro").Path
-          $all = @(Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll', '.pyd' })
+          $all = @(Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll', '.pyd', '.ps1' })
           $sigs = $all | ForEach-Object {
             $s = Get-AuthenticodeSignature -LiteralPath $_.FullName
             [pscustomobject]@{ File = $_.FullName.Substring($root.Length + 1); Status = "$($s.Status)"; Signer = "$($s.SignerCertificate.Subject)"; Stamped = [bool]$s.TimeStamperCertificate }
@@ -283,6 +287,10 @@ jobs:
           }
           if (($sigs | Where-Object { $_.File -eq 'SlowBooksPro.exe' }).Signer -notmatch 'von holten') {
             Write-Error "SlowBooksPro.exe is not signed by this publisher"; exit 1
+          }
+          $scripts = @($sigs | Where-Object { $_.File -like '_internal\scripts\windows\*.ps1' })
+          if ($scripts.Count -lt 3 -or @($scripts | Where-Object { $_.Signer -notmatch 'von holten' }).Count) {
+            Write-Error "The Server Edition scripts are not all signed by this publisher ($($scripts.Count) found)"; exit 1
           }
           Write-Host "All $($sigs.Count) program files are signed ($($ours.Count) here, $($sigs.Count - $ours.Count) by their own publisher)."
 
@@ -391,7 +399,7 @@ jobs:
           $log = "$env:RUNNER_TEMP\sbp-install-check.log"
           $p = Start-Process -FilePath .\SlowBooksPro-Setup-x64.exe -PassThru -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/CURRENTUSER', '/NORESTART', '/NOICONS', "/DIR=$dir", "/LOG=$log"
           if ($p.ExitCode -ne 0) { if (Test-Path $log) { Get-Content $log -Tail 40 }; Write-Error "Setup exited $($p.ExitCode)"; exit 1 }
-          $all = @(Get-ChildItem -LiteralPath $dir -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll', '.pyd' })
+          $all = @(Get-ChildItem -LiteralPath $dir -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll', '.pyd', '.ps1' })
           $sigs = $all | ForEach-Object {
             $s = Get-AuthenticodeSignature -LiteralPath $_.FullName
             [pscustomobject]@{ File = $_.FullName.Substring($dir.Length + 1); Status = "$($s.Status)"; Signer = "$($s.SignerCertificate.Subject)"; Stamped = [bool]$s.TimeStamperCertificate }

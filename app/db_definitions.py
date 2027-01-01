@@ -29,7 +29,9 @@ every PostgreSQL it supports.
 
 from __future__ import annotations
 
+import functools
 import hashlib
+import re
 
 from sqlalchemy import (
     BigInteger,
@@ -1365,6 +1367,40 @@ def cash_definitions(dialect: str) -> dict[str, str]:
         "sbp_cash_recognized": _cash_recognized(dialect),
         "sbp_cash_ledger": _cash_ledger(dialect),
     }
+
+
+# The ledger view, with the views it reads opened out, is one statement
+# that reads some three thousand tables, and the views under it use common
+# table expressions. SQLite 3.54.0 and 3.54.1 refuse a statement that comes
+# to a common table expression after its thousandth table ("VIEWs and/or
+# subqueries nested too deep"), which there is every read of the cash basis
+# (#1988). Worked out a step at a time, each step kept for the next to read,
+# the steps that have a common table expression read some five hundred
+# tables each, and the last, the largest, has none.
+# tests/test_cash_reading_in_steps_1988.py holds the steps to both.
+CASH_LEDGER_STEPS = ("sbp_cash_document_line", "sbp_cash_recognized", "sbp_cash_ledger")
+
+
+@functools.lru_cache(maxsize=None)
+def _cash_step_selects(dialect: str) -> tuple[str, ...]:
+    views = cash_definitions(dialect)
+    return tuple(views[view] for view in CASH_LEDGER_STEPS)
+
+
+def cash_ledger_steps(dialect: str, table) -> list[tuple[str, str]]:
+    """The cash ledger worked out in steps: [(table, SELECT)], to be run in
+    order, each SELECT kept as its table. `table(view)` names the table a
+    step's rows are kept in. Each step is its view's own definition, reading
+    the steps before it from their tables; the last is the ledger, with the
+    rows and columns of `sbp_cash_ledger`."""
+    steps: list[tuple[str, str]] = []
+    kept: dict[str, str] = {}
+    for view, select in zip(CASH_LEDGER_STEPS, _cash_step_selects(dialect)):
+        for earlier, name in kept.items():
+            select = re.sub(rf"\b{earlier}\b", name, select)
+        kept[view] = table(view)
+        steps.append((kept[view], select))
+    return steps
 
 
 def _statements(dialect: str) -> dict[tuple, str]:

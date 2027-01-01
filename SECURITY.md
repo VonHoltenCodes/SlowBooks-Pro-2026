@@ -38,6 +38,7 @@ This policy applies to the SlowBooks Pro 2026 codebase. Security issues in third
 - **Single-user session authentication** — Argon2id password hash, session cookie with `same_site=strict`, 30-day TTL
 - **`Secure` cookie flag** — set automatically when `FORCE_HTTPS=true` (default in production)
 - **Login rate limit** — 5 attempts per minute per IP via slowapi
+- **Firm profile sign-in** (desktop app and Windows Server Edition) — one Argon2id hash per person, kept in the install's data folder and not in any company file; before sign-in the server names no company, username or logo; 10 failed attempts lock a username for 15 minutes, and a locked, unknown or wrong sign-in get one answer after one hash check; turning a person off ends their open sessions in every company on the next request; API tokens and the AI assistant cannot reach the firm profile or Firm Staff
 - **Atomic secret file writes** — session key uses `mkstemp` + `os.replace()` to prevent race conditions
 
 **Transport security**

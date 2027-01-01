@@ -456,13 +456,27 @@ def already_seeded(db) -> bool:
     )
 
 
+def sample_year(today: date | None = None) -> int:
+    """The year the sample's books are dated in. They are one January's
+    books: this year's once the last of them has come, last year's until
+    then, so a sample made early in January is not a set of invoices and
+    payments dated ahead of the day, which every report as of today leaves
+    out."""
+    today = today or date.today()
+    last_day = max(row[1] for rows in (INVOICES, ESTIMATES, PAYMENTS) for row in rows)
+    if today < date(today.year, 1, 1) + timedelta(days=last_day - 1):
+        return today.year - 1
+    return today.year
+
+
 def seed_sample(db, *, year: int | None = None) -> dict:
     """Build Henry Brown's books in ``db``: vendors, customers, items, then
-    invoices, estimates and payments dated in ``year`` (this year by
-    default), every invoice and payment with its journal entry. Records
-    already there by name are reused. Flushes, never commits: the caller
-    commits or rolls back. Returns what it made."""
-    base_date = date(year or date.today().year, 1, 1)
+    invoices, estimates and payments dated in ``year`` (sample_year() by
+    default: this year, or last year until the sample's January is over),
+    every invoice and payment with its journal entry. Records already there
+    by name are reused. Flushes, never commits: the caller commits or rolls
+    back. Returns what it made."""
+    base_date = date(year or sample_year(), 1, 1)
     made = {}
 
     # Find next available invoice/estimate numbers

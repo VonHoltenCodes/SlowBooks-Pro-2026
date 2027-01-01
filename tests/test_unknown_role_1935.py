@@ -349,7 +349,13 @@ def test_the_page_shows_the_servers_sentence_and_sign_out():
     assert "renderUnknownRole(status.role_unknown)" in auth_js
     assert '"/api/auth/logout"' in auth_js
     shown = auth_js.index("renderUnknownRole(status.role_unknown)")
-    assert shown < auth_js.index("if (status.authenticated) return false;")
+    # before the signed-in page is handed on (with a firm profile, #1961,
+    # that is where a setup that answered "Several people" ends)
+    assert shown < auth_js.index("if (status.authenticated) {", shown)
+    assert (
+        "return true;"
+        in auth_js[shown : auth_js.index("if (status.authenticated) {", shown)]
+    )
     # a refusal met later (the role changed under the sign-in) opens the
     # same box, by the header the gate sets
     api_js = (JS / "api.js").read_text(encoding="utf-8")

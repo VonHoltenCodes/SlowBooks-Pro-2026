@@ -62,6 +62,32 @@ open  GET    /api/auth/app-manifest
 open  POST   /api/auth/company  [handler: session role]
 open  POST   /api/auth/company-closing
 open  GET    /api/auth/company-logo
+open  GET    /api/auth/firm/activity  [handler: is_admin]
+open  POST   /api/auth/firm/companies/bring-in
+open  POST   /api/auth/firm/companies/prove
+open  POST   /api/auth/firm/companies/survey
+open  DELETE /api/auth/firm/company-link  [handler: is_admin, session role]
+open  GET    /api/auth/firm/company-link  [handler: is_admin, session role]
+open  POST   /api/auth/firm/company-link  [handler: is_admin, session role]
+open  POST   /api/auth/firm/company-login
+open  POST   /api/auth/firm/company-setup  [handler: is_admin]
+open  GET    /api/auth/firm/convert  [handler: session role]
+open  POST   /api/auth/firm/convert  [handler: session role]
+open  POST   /api/auth/firm/login
+open  GET    /api/auth/firm/offer
+open  POST   /api/auth/firm/password
+open  GET    /api/auth/firm/remove
+open  POST   /api/auth/firm/remove
+open  GET    /api/auth/firm/reset-at-computer
+open  POST   /api/auth/firm/reset-at-computer
+open  GET    /api/auth/firm/runs/{run_id}
+open  POST   /api/auth/firm/setup
+open  GET    /api/auth/firm/staff  [handler: is_admin]
+open  POST   /api/auth/firm/staff  [handler: is_admin]
+open  PUT    /api/auth/firm/staff/{username}  [handler: is_admin]
+open  POST   /api/auth/firm/staff/{username}/companies
+open  PUT    /api/auth/firm/staff/{username}/companies/{file}
+open  POST   /api/auth/firm/staff/{username}/reset-password  [handler: is_admin]
 open  POST   /api/auth/login  [handler: session role]
 open  POST   /api/auth/logout
 open  GET    /api/auth/oidc/callback
@@ -288,10 +314,15 @@ ABP--  PUT    /api/collections/rules/{rule_id}  [handler: require_admin]
 ABPCR  GET    /api/collections/statements/due
 ABP--  POST   /api/collections/statements/run  [handler: reads_mail_server_words]
 ABPCR  GET    /api/companies
-A----  POST   /api/companies
+A----  POST   /api/companies  [handler: require_admin]
+ABPCR  GET    /api/companies/bulk/blank.csv
+ABPCR  GET    /api/companies/bulk/blank.xlsx
+A----  POST   /api/companies/bulk/preview  [handler: require_admin]
+A----  POST   /api/companies/bulk/report  [handler: require_admin]
 A----  POST   /api/companies/sample  [handler: require_admin]
 A----  POST   /api/companies/sandbox  [handler: require_admin]
 A----  POST   /api/companies/sandbox/reset  [handler: require_admin]
+ABPCR  GET    /api/companies/templates  [handler: require_admin]
 ABPCR  GET    /api/company-file/encryption  [handler: require_admin]
 A----  POST   /api/company-file/encryption  [handler: require_admin]
 A----  POST   /api/company-file/encryption/recovery-key  [handler: require_admin]
@@ -1018,6 +1049,9 @@ ABP--  DELETE /api/saved-reports/{report_id}
 ABPCR  GET    /api/saved-reports/{report_id}
 ABP--  PUT    /api/saved-reports/{report_id}
 ABPCR  GET    /api/search  [handler: current_role]
+ABPCR  GET    /api/server-edition/office  [handler: is_admin]
+A----  POST   /api/server-edition/office/serve  [handler: is_admin]
+A----  POST   /api/server-edition/office/stop  [handler: is_admin]
 ABPCR  GET    /api/settings
 A----  PUT    /api/settings
 ABPCR  GET    /api/settings/check-bank-details/{account_id}
@@ -1082,7 +1116,9 @@ A-P--  GET    /api/tax-forms/941/pdf
 A-P--  GET    /api/tax-forms/liability
 A-P--  GET    /api/tax-forms/sui
 A-P--  GET    /api/tax-forms/w2
+A-P--  GET    /api/tax-forms/w2-box12
 A-P--  GET    /api/tax-forms/w2/{employee_id}
+A-P--  PUT    /api/tax-forms/w2/{employee_id}/box12
 A-P--  GET    /api/tax-forms/w2/{employee_id}/pdf
 A-P--  GET    /api/tax-forms/work-state-missing
 ABPCR  GET    /api/tax/mappings
@@ -1191,6 +1227,8 @@ ABP--  POST   /api/uploads/logo  [handler: require_admin]
 ABPCR  GET    /api/uploads/logo/{file_id}
 ABPCR  GET    /api/users  [handler: session role]
 A----  POST   /api/users  [handler: session role]
+A----  POST   /api/users/firm  [handler: session role]
+ABPCR  GET    /api/users/firm-staff  [handler: session role]
 A----  POST   /api/users/invite  [handler: session role]
 A----  PUT    /api/users/{user_id}  [handler: session role]
 ABPCR  GET    /api/vendor-credits

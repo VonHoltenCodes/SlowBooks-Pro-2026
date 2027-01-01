@@ -125,7 +125,7 @@ def parse_chase_checking(reader: csv.DictReader) -> list[dict]:
 
         try:
             txn_date = parse_date(date_str)
-            amount = Decimal(amount_str)
+            amount = _parse_amount(amount_str)
         except (ValueError, InvalidOperation) as e:
             logger.warning("Skipping chase checking row: %s", e)
             continue
@@ -162,7 +162,7 @@ def parse_chase_credit(reader: csv.DictReader) -> list[dict]:
 
         try:
             txn_date = parse_date(date_str)
-            amount = Decimal(amount_str)
+            amount = _parse_amount(amount_str)
         except (ValueError, InvalidOperation) as e:
             logger.warning("Skipping chase credit row: %s", e)
             continue
@@ -212,8 +212,8 @@ def parse_paypal(reader: csv.DictReader) -> list[dict]:
 
         try:
             txn_date = parse_date(date_str)
-            gross = Decimal(gross_str)
-            fee = Decimal(fee_str) if fee_str else Decimal("0.00")
+            gross = _parse_amount(gross_str)
+            fee = _parse_amount(fee_str) if fee_str else Decimal("0.00")
         except (ValueError, InvalidOperation) as e:
             logger.warning("Skipping PayPal row: %s", e)
             continue
@@ -265,8 +265,8 @@ def parse_paypal_new(reader: csv.DictReader) -> list[dict]:
 
         try:
             txn_date = parse_date(date_str)
-            gross = Decimal(gross_str)
-            fee = Decimal(fee_str) if fee_str else Decimal("0.00")
+            gross = _parse_amount(gross_str)
+            fee = _parse_amount(fee_str) if fee_str else Decimal("0.00")
         except (ValueError, InvalidOperation) as e:
             logger.warning("Skipping PayPal row: %s", e)
             continue

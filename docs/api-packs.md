@@ -92,9 +92,9 @@ with the company's name, the token's name, its role and its pack.
 
 | Pack | Version | Operations | Token |
 |---|---|---|---|
-| [Tax preparation](#tax-preparation) | 1 | 79 (77 read, 2 write) | **Accountant** token with **Can read tax forms** |
-| [Read-only tax preparation](#read-only-tax-preparation) | 1 | 77 (77 read, 0 write) | **Read-only** token with **Can read tax forms** |
-| [Payroll servicer](#payroll-servicer) | 1 | 77 (50 read, 27 write) | **Bookkeeper** token with **Can run payroll** |
+| [Tax preparation](#tax-preparation) | 1 | 80 (78 read, 2 write) | **Accountant** token with **Can read tax forms** |
+| [Read-only tax preparation](#read-only-tax-preparation) | 1 | 78 (78 read, 0 write) | **Read-only** token with **Can read tax forms** |
+| [Payroll servicer](#payroll-servicer) | 1 | 79 (51 read, 28 write) | **Bookkeeper** token with **Can run payroll** |
 | [Receipt capture](#receipt-capture) | 1 | 21 (16 read, 5 write) | **Bookkeeper** token |
 | [Job cost reporting](#job-cost-reporting) | 1 | 50 (50 read, 0 write) | **Read-only** token |
 | [Certified payroll filing](#certified-payroll-filing) | 1 | 11 (11 read, 0 write) | **Bookkeeper** token with **Can run payroll** |
@@ -210,6 +210,7 @@ The figures and the PDFs of the 1099s and Form 1096, the W-2s, Forms 940 and 941
 | Read | `GET /api/tax-forms/w2` |
 | Read | `GET /api/tax-forms/w2/{employee_id}` |
 | Read | `GET /api/tax-forms/w2/{employee_id}/pdf` |
+| Read | `GET /api/tax-forms/w2-box12` |
 | Read | `GET /api/tax-forms/940` |
 | Read | `GET /api/tax-forms/940/pdf` |
 | Read | `GET /api/tax-forms/941` |
@@ -358,6 +359,7 @@ The figures and the PDFs of the 1099s and Form 1096, the W-2s, Forms 940 and 941
 | Read | `GET /api/tax-forms/w2` |
 | Read | `GET /api/tax-forms/w2/{employee_id}` |
 | Read | `GET /api/tax-forms/w2/{employee_id}/pdf` |
+| Read | `GET /api/tax-forms/w2-box12` |
 | Read | `GET /api/tax-forms/940` |
 | Read | `GET /api/tax-forms/940/pdf` |
 | Read | `GET /api/tax-forms/941` |
@@ -512,6 +514,8 @@ Forms 941 and 940, state unemployment wages, W-2s and the W-3: the figures, the 
 | Read | `GET /api/tax-forms/w2` |
 | Read | `GET /api/tax-forms/w2/{employee_id}` |
 | Read | `GET /api/tax-forms/w2/{employee_id}/pdf` |
+| Read | `GET /api/tax-forms/w2-box12` |
+| **Write** | `PUT /api/tax-forms/w2/{employee_id}/box12` |
 | Read | `GET /api/tax-forms/work-state-missing` |
 | **Write** | `POST /api/payroll/forms/941/{year}/{quarter}` |
 | **Write** | `POST /api/payroll/forms/941/{year}/{quarter}/pdf` |

@@ -383,6 +383,18 @@ def _check_against_the_books(session: dict):
         user = db.get(User, user_id)
         if user is None or not user.is_active:
             return ("revoked", None, None)
+        # A firm person's row (#1961) has no password of its own: it is good
+        # only for that person's firm sign-in, and only while the firm
+        # directory still has them with their sign-in on. Turning them off
+        # there ends their open sessions in every company at this check.
+        from app.services import firm_users
+
+        if user.auth_source == firm_users.FIRM:
+            if not firm_users.session_ok(session, user, db):
+                return ("revoked", None, None)
+        elif firm_users.SESSION_USER_KEY in session:
+            # a firm sign-in names a firm row and no other
+            return ("revoked", None, None)
         if user.auth_source == "oidc":
             from app.services import oidc, served_companies
 

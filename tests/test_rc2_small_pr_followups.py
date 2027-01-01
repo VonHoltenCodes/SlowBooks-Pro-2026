@@ -9,6 +9,7 @@
 """
 
 import importlib.util
+from collections import Counter
 from pathlib import Path
 
 import sqlalchemy as sa
@@ -109,7 +110,7 @@ def _queries_to_list(client, db_engine):
     finally:
         event.remove(db_engine, "before_cursor_execute", note)
     assert r.status_code == 200, r.text
-    return len(seen), r.json()
+    return seen, r.json()
 
 
 def test_the_expense_list_costs_the_same_queries_for_two_as_for_twelve(
@@ -123,7 +124,10 @@ def test_the_expense_list_costs_the_same_queries_for_two_as_for_twelve(
         _expense(client, seed_accounts, n)
     twelve, rows = _queries_to_list(client, db_engine)
     assert len(rows) == 12
-    assert twelve == two
+    # a failure names the statements the longer list ran that the shorter
+    # one did not, so a count that differs says what made it differ
+    extra = Counter(twelve) - Counter(two)
+    assert len(twelve) == len(two), sorted(extra.elements())
 
 
 def test_each_expense_in_the_list_names_what_it_was_paid_from(client, seed_accounts):

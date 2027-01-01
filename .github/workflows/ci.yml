@@ -944,7 +944,13 @@ jobs:
           # test_browser_email_stubs_1950.py, the PostgreSQL step of
           # test_migration_emailed_pay_stubs_1950.py, and the two tests of
           # test_email_stubs_1950.py that lock a real stub PDF
-          MAX_SKIPS: "672"
+          # 676 with what 2.34.6 brought:
+          # two for the PostgreSQL step of
+          # test_migration_w2_box12_amounts_1924.py and the test of
+          # test_w2_box12_tt_1924.py that makes the W-2 and W-3 PDFs (#1924)
+          # and two for the browser modules test_browser_firm_1961.py and
+          # test_browser_company_template_1961.py (#1961)
+          MAX_SKIPS: "676"
         run: |
           total=0
           for f in shards/*/skips.txt; do

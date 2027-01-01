@@ -663,7 +663,10 @@ const DepositsPage = {
         const bankAcctId = $('#deposit-bank-acct')?.value;
         if (!bankAcctId) { toast('Select a bank account', 'error'); return; }
         if (!(await TxnWarn.ok(null, { date: $('#deposit-date').value }))) return;
-        if ($('#deposit-class') && !(await ClassWarn.okValue($('#deposit-class').value))) return;
+        // a class on every line, and on the fee, is as good as one on the
+        // deposit; a payment ticked has none here, so the deposit's is asked for
+        const classed = !lineIds.length && [...built.lines, less.fee].filter(Boolean).every(ln => ln.class_id);
+        if ($('#deposit-class') && !classed && !(await ClassWarn.okValue($('#deposit-class').value))) return;
 
         try {
             await API.post('/deposits', {
