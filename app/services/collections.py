@@ -68,7 +68,12 @@ from app.models.email_log import EmailLog
 from app.models.invoices import INVOICE_NOT_POSTED, Invoice, InvoiceStatus
 from app.models.payments import Payment
 from app.models.settings import Settings
-from app.services.contacts import send_addresses, send_to
+from app.services.contacts import (
+    SAMPLE_CONTACT_VARIABLES,
+    contact_variables,
+    send_addresses,
+    send_to,
+)
 from app.services.donor_documents import (
     document_label,
     invoice_doc_kind,
@@ -105,6 +110,7 @@ LAST_RUN_KEY = "invoice_reminders_last_run"
 TAKEN = object()
 
 # Wording gets firmer at each step. Placeholders: customer_name,
+# contact_name and contact1_name to contact3_name (#1959),
 # invoice_number, invoice_label, balance_due, due_date, days_overdue,
 # due_status ("due today", "7 days overdue"; #827), company_name. Migration c8e1a4d7f305 seeds these four, once; a company
 # that deletes them keeps an empty list.
@@ -161,6 +167,7 @@ _SAMPLE_CONTEXT = {
     "days_overdue": 7,
     "due_status": "7 days overdue",
     "company_name": "Sample Company",
+    **SAMPLE_CONTACT_VARIABLES,
 }
 
 # Sandboxed so a rule's text, which an admin edits, cannot reach into Python:
@@ -654,6 +661,8 @@ def render_reminder(rule, ctx: dict, days: int) -> tuple[str, str]:
 def _context(inv: Invoice, to, days: int, settings: dict, words, home: str) -> dict:
     return {
         "customer_name": to[0].name,
+        # the contacts of whoever is written to, by name (#1959)
+        **contact_variables(to[0], "reminder"),
         "invoice_number": inv.invoice_number,
         "invoice_label": document_label(inv, words),
         "balance_due": _money(inv.balance_due, inv, home),
