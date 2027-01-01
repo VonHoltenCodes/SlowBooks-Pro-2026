@@ -24,6 +24,7 @@ from app.models.items import Item
 from app.models.payments import Payment
 from app.models.settings import Settings
 from app.models.transactions import Transaction, TransactionLine
+from app.seed.irs_sample import sample_year
 
 ROOT = Path(__file__).resolve().parents[1]
 COUNTED = {
@@ -85,9 +86,11 @@ def test_try_a_sample_company_makes_henry_browns_books_in_a_file_of_their_own(
         with Session(engine) as s:
             got = {k: s.query(m).count() for k, m in COUNTED.items()}
             assert got == EXPECTED
-            # dated in the current year, as the script always dated them
-            years = {d.year for (d,) in s.query(Invoice.date).all()}
-            assert years == {date.today().year}
+            # dated in one year, and none of it ahead of today: this year,
+            # or last year until the sample's January is over
+            dates = [d for (d,) in s.query(Invoice.date).all()]
+            assert {d.year for d in dates} == {sample_year()}
+            assert max(dates) <= date.today()
             # every invoice and payment has its journal entry, and the
             # books balance
             assert (
@@ -180,3 +183,14 @@ def test_the_companies_page_offers_the_sample_beside_new_company():
     assert button in js
     assert js.index(button) < js.index("+ New Company</button>")
     assert '${c.sample ? \' <span class="badge badge-draft" data-sample' in js
+
+
+def test_the_sample_is_never_dated_ahead_of_the_day():
+    """The sample is one January's books, its last entry on the 27th. Made
+    before that day it is last year's January, so nothing in it is dated
+    ahead of today; from that day on it is this year's."""
+    assert sample_year(date(2027, 1, 1)) == 2026
+    assert sample_year(date(2027, 1, 26)) == 2026
+    assert sample_year(date(2027, 1, 27)) == 2027
+    assert sample_year(date(2027, 6, 30)) == 2027
+    assert sample_year(date(2027, 12, 31)) == 2027
