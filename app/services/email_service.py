@@ -996,6 +996,7 @@ def invoice_email_context(invoice, company_settings: dict, pay_url: str = None) 
     Kept in one place so the preview and the send cannot drift — the reason
     they could before is that there was no shared renderer at all.
     """
+    from app.services.contacts import contact_variables
     from app.services.template_values import invoice_values
     from app.services.terminology import terms_for
 
@@ -1006,6 +1007,7 @@ def invoice_email_context(invoice, company_settings: dict, pay_url: str = None) 
         pay_url = None
     # a copy of its fields, never the record (template_values, rule 1)
     values = invoice_values(invoice)
+    customer_name = invoice.customer.name if invoice.customer else terms("Customer")
     return {
         "invoice": values,
         "inv": values,  # the file template's name for it
@@ -1015,8 +1017,13 @@ def invoice_email_context(invoice, company_settings: dict, pay_url: str = None) 
         # whoever the sender chooses. Redacted at the point the context is
         # built, so no caller can forget.
         "company": customer_facing_company(company_settings),
-        "customer_name": (
-            invoice.customer.name if invoice.customer else terms("Customer")
+        "customer_name": customer_name,
+        # the customer's contacts by name (#1959)
+        **contact_variables(
+            invoice.customer,
+            "invoice",
+            customer_name=customer_name,
+            addressed_to=getattr(invoice, "contact_name", None),
         ),
         # Omitted rather than None when no provider is enabled. `{{ pay_url }}`
         # used to render the literal text "None" into a customer's email, and
@@ -1105,19 +1112,26 @@ def estimate_email_context(estimate, company_settings: dict) -> dict:
     both build it here so they cannot drift. No `pay_url` — an estimate is
     not paid online.
     """
+    from app.services.contacts import contact_variables
     from app.services.template_values import estimate_values
     from app.services.terminology import terms_for
 
     terms = terms_for(company_settings)
     # a copy of its fields, never the record (template_values, rule 1)
     values = estimate_values(estimate)
+    customer_name = estimate.customer.name if estimate.customer else terms("Customer")
     return {
         "estimate": values,
         "est": values,  # the PDF template's name for it
         # GHSA-c3v4-f43f-4wqm: redacted here, never the raw settings.
         "company": customer_facing_company(company_settings),
-        "customer_name": (
-            estimate.customer.name if estimate.customer else terms("Customer")
+        "customer_name": customer_name,
+        # the customer's contacts by name (#1959)
+        **contact_variables(
+            estimate.customer,
+            "estimate",
+            customer_name=customer_name,
+            addressed_to=getattr(estimate, "contact_name", None),
         ),
         # "Estimate" is a protected word in every vocabulary (construction
         # keeps it, as the PDF's title does); terms() is asked anyway so a

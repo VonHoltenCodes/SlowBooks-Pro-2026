@@ -1005,10 +1005,10 @@ def estimate_print_preview(estimate_id: int, db: Session = Depends(get_db)):
     company = get_settings(db)
     from fastapi.responses import HTMLResponse
 
-    from app.services.pdf_service import _render
+    from app.services.pdf_service import render_estimate_html
 
     # The PDF's own renderer: one set of filters and helpers for both.
-    html_str = _render("estimate_pdf.html", company, est=est)
+    html_str = render_estimate_html(est, company)
     html_str = print_html(html_str)
     return HTMLResponse(content=html_str)
 

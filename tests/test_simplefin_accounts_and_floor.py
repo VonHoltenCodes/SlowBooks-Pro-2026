@@ -490,7 +490,10 @@ def test_the_offered_accounts_say_when_the_bridge_fails(
     monkeypatch.setattr(sf, "send", lambda req, **kw: _resp(status=500))
     r = client.get("/api/simplefin/offered-accounts")
     assert r.status_code == 502
-    assert r.json()["detail"] == "The SimpleFIN bridge is unavailable right now"
+    assert r.json()["detail"] == (
+        "The SimpleFIN bridge is unavailable right now (it answered HTTP 500). "
+        "Try again later."
+    )
     assert ACCESS_URL not in r.text
 
 

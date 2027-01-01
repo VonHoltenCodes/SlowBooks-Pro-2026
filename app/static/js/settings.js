@@ -1680,7 +1680,7 @@ const SettingsPage = {
                         { name: 'Send reminders automatically', id: 'invoice-reminders-auto-help', text: 'Once a day, when SlowBooks Pro is opened. Needs email set up.' },
                         { name: `Remind about a sub-${T('customer').toLowerCase()} billed with its parent`, id: 'invoice-reminders-billed-sub-to-help', text: 'A tenant billed with its property, say. Whoever is written to must have an email and not be opted out.' },
                         { name: 'Reminder rules', id: 'reminder-rules-help', text: `Days from due: negative is before the due date, 0 is the day, positive is after. Each ${T('invoice')} gets one email per run: the latest rule it has reached. On or before the due date, "0 days overdue" is written as due today (or tomorrow, or in so many days).
-                        Placeholders: {{ customer_name }} {{ invoice_number }} {{ invoice_label }} {{ balance_due }} {{ due_date }} {{ days_overdue }} {{ due_status }} {{ company_name }}` },
+                        Placeholders: {{ customer_name }} {{ contact_name }} {{ contact1_name }} {{ contact2_name }} {{ contact3_name }} {{ invoice_number }} {{ invoice_label }} {{ balance_due }} {{ due_date }} {{ days_overdue }} {{ due_status }} {{ company_name }}` },
                     ])}</div>
                     <div class="form-grid">
                         <div class="form-group"><label for="invoice-reminders-auto">Send reminders automatically</label>
@@ -1704,7 +1704,7 @@ const SettingsPage = {
                 <div class="settings-section" data-group="email" role="group" aria-labelledby="settings-h-email-templates">
                     <div class="settings-h-row"><h3 id="settings-h-email-templates">Email Templates</h3>${hintList('Email Templates', [
                         { id: 'settings-email-templates-help', text: `Customize email templates for invoices, estimates, payment receipts, and collection notices.
-                        Templates use Jinja2 syntax. Available variables: {{ invoice }}, {{ customer_name }}, {{ company }}, {{ pay_url }}; the estimate email (estimate_email) gets {{ estimate }} in place of {{ invoice }}. The donation acknowledgment letter (nonprofit) also gets {{ donor }}, {{ donor_name }}, {{ gift }} and {{ irs.text }}. Missing default templates are created automatically when this page opens.` },
+                        Templates use Jinja2 syntax. Available variables: {{ invoice }}, {{ customer_name }}, {{ contact_name }}, {{ contact1_name }} to {{ contact3_name }}, {{ company }}, {{ pay_url }}; the estimate email (estimate_email) gets {{ estimate }} in place of {{ invoice }}. The donation acknowledgment letter (nonprofit) also gets {{ donor }}, {{ donor_name }}, {{ gift }} and {{ irs.text }}. Missing default templates are created automatically when this page opens.` },
                         { text: `<strong>Name</strong> is the template's fixed identifier: the key SlowBooks Pro uses to find the template when it sends an email, such as invoice_email. It cannot be changed.` },
                         { text: `<strong>Type</strong> is which kind of email this template is used for: invoice, estimate, payment receipt, past due reminder, collection letter or donation acknowledgment. It decides which variables the template receives.` },
                     ])}</div>
@@ -4943,13 +4943,21 @@ const SettingsPage = {
             </form>`);
     },
 
+    // The contact names a template can use (#1959).
+    _contactVariablesHelp() {
+        return `{{ contact_name }} is the contact the email is addressed to: the Attn contact on the document, or the first contact that receives this kind of document, or the first contact; with no contacts it reads the same as {{ customer_name }}.
+                    {{ contact1_name }}, {{ contact2_name }} and {{ contact3_name }} are the ${T('customer').toLowerCase()}'s contacts in the order its page lists them, each blank when there is none.`;
+    },
+
     // What a template can use (#977: behind the Body Template's tortoise).
     _templateVariablesHelp(t) {
         return `${t.template_type !== 'estimate' ? `Variables: {{ invoice.invoice_number }}, {{ invoice.total }}, {{ invoice.due_date }}, {{ customer_name }},
                     {{ company.company_name }}, {{ company.display_name }}, {{ doc_label }}, {{ pay_url }}. Filters: | currency, | fdate
+                    <br><span>${SettingsPage._contactVariablesHelp()}</span>
                     <br><span>{{ doc_label }} reads &ldquo;Invoice&rdquo; or &ldquo;Sales Receipt&rdquo; to match the document.
                     {{ pay_url }} is only set when a payment provider is enabled &mdash; guard it with {% if pay_url %}.</span>` : `For an estimate: {{ estimate.estimate_number }}, {{ estimate.date }}, {{ estimate.expiration_date }}, {{ estimate.total }}, {{ customer_name }},
                     {{ company.company_name }}, {{ company.display_name }}, {{ doc_label }}. Filters: | currency, | fdate
+                    <br><span>${SettingsPage._contactVariablesHelp()}</span>
                     <br><span>{{ estimate.expiration_date }} can be empty &mdash; guard it with {% if estimate.expiration_date %}. The Message typed in the send dialog goes above the template.</span>`}`;
     },
 

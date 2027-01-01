@@ -172,6 +172,18 @@ sample transactions to play with. Disconnect afterward to clear it.
   at all (the time named is what was measured, not the setting). Check the
   connection in Settings → Connections → Bank Feeds and that this
   computer can reach the internet; raising the timeout does not help here.
+- **"SimpleFIN was not ready…"** The bridge answered "ask again" (an HTTP
+  307 redirect to the same address) each time SlowBooks Pro asked. It
+  follows up to three redirects, waiting a little between tries, and only to
+  the address the connection already uses; your SimpleFIN credentials are
+  never sent anywhere else. Wait a few minutes and sync again.
+- **"SimpleFIN answered "payment required" (HTTP 402)."** That is SimpleFIN's
+  answer, passed on. It does not always mean money is owed. Check your
+  SimpleFIN account, or ask SimpleFIN, then sync again.
+- **Other failures say what went wrong.** An answer SlowBooks Pro did not expect
+  names its HTTP number; a bridge whose name cannot be looked up (DNS) and a
+  security certificate that cannot be verified each have their own sentence.
+  None of them means the connection has to be set up again.
 
 - **Setup tokens are single-use.** If a connect attempt fails and the
   token was consumed, generate a fresh token on the bridge site.
