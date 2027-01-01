@@ -266,7 +266,17 @@ def _between_processes():
             if os.name == "nt":
                 import msvcrt
 
-                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)  # waits up to ten seconds
+                # LK_LOCK gives up after ten seconds. Several servers each
+                # making changes can keep it longer than that, and going on
+                # without it could write over another's change: ask again,
+                # for up to a minute.
+                for last in (False,) * 5 + (True,):
+                    try:
+                        msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+                        break
+                    except OSError:
+                        if last:
+                            raise
             else:
                 import fcntl
 
