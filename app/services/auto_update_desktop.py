@@ -132,12 +132,15 @@ LIST_MISSING = "it is missing, and there are company files"
 NOT_A_FILE_NAME = "its file name is not one a company file can have"
 
 
-def backup_listed_companies() -> list[dict]:
+def backup_listed_companies(already=frozenset()) -> list[dict]:
     """copy_company_file for every company in this install's list. It fails
     closed: a list that cannot be read, a list that is missing while there
     are company files, and an entry whose file name is not one, are each a
     failed row, and the caller installs nothing. No list and no company
-    file is "no companies yet": nothing to copy."""
+    file is "no companies yet": nothing to copy. ``already`` names the
+    company files ("company" of an earlier row) copied for this version
+    earlier today, by a close that then stopped on another company: they
+    are not copied again and have no row."""
     from app.services import company_service, storage
 
     try:
@@ -165,6 +168,8 @@ def backup_listed_companies() -> list[dict]:
         if path is None:
             shown = str(entry.get("name") or filename or "a company")[:80]
             results.append({"company": shown, "failed": NOT_A_FILE_NAME})
+            continue
+        if path.name in already:
             continue
         results.append(copy_company_file(path, folder))
     return results
@@ -367,19 +372,9 @@ class Closed:
                     state["declined"] = f"{version} {today}"
                     return "declined"
 
-            try:
-                made = self.backups()
-            except Exception:
-                logger.exception("The copies before the update failed")
-                made = [{"company": "every company", "failed": BACKUPS_BROKE}]
-            failed = [r for r in made if r.get("failed")]
-            if failed:
-                detail = "; ".join(f"{r['company']}: {r['failed']}" for r in failed)
-                _note(state, now, version, "backup", "failed", detail)
-                self._not_today(state, version, today)
-                return "backup-failed"
-            names = ", ".join(r["made"] for r in made if r.get("made"))
-            _note(state, now, version, "backup", "made", names)
+            word = self._copies(state, now, version, today, mode)
+            if word:
+                return word
 
             if mode == "mac-prepare":
                 return self._hand_to_the_person(state, now, version, path, today)
@@ -387,6 +382,51 @@ class Closed:
         finally:
             if held is not None:
                 held.close()
+
+    def _copies(self, state: dict, now, version: str, today: str, mode: str) -> str:
+        """The copy of every company file before the update; "" when they
+        are made (or were), "backup-failed" when one could not be.
+
+        Made once: ``backed_up`` in the record says for which version, on
+        which day, which company files, and whether every one was copied.
+        On a Mac the disk image is offered day after day until the person
+        drags it over, and one whole run is enough for that version. On
+        Windows the install follows at once, so the copies are the day's
+        own; what a close that stopped on one company had already copied
+        that day is not copied again."""
+        done = state.get("backed_up") or {}
+        if done.get("version") != version:
+            done = {}
+        if mode == "mac-prepare" and done.get("complete"):
+            return ""
+        already = frozenset(
+            str(name)
+            for name in done.get("companies") or []
+            if done.get("day") == today
+        )
+        try:
+            made = self.backups(already)
+        except Exception:
+            logger.exception("The copies before the update failed")
+            made = [{"company": "every company", "failed": BACKUPS_BROKE}]
+        failed = [r for r in made if r.get("failed")]
+        copied = already | {str(r["company"]) for r in made if r.get("made")}
+        state["backed_up"] = {
+            "version": version,
+            "day": today,
+            "companies": sorted(copied),
+            "complete": not failed,
+        }
+        if failed:
+            detail = "; ".join(f"{r['company']}: {r['failed']}" for r in failed)
+            _note(state, now, version, "backup", "failed", detail)
+            self._not_today(state, version, today)
+            return "backup-failed"
+        names = ", ".join(r["made"] for r in made if r.get("made"))
+        if already and not names:
+            names = "every company file was already copied today"
+        _note(state, now, version, "backup", "made", names)
+        return ""
 
     def _still_published(self, state: dict, staged, now: datetime) -> str:
         """Empty when the published list still names the staged version:

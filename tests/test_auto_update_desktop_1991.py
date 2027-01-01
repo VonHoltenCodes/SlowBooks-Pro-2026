@@ -66,6 +66,7 @@ class _Desk:
         self.opened = []
         self.backup_results = [{"company": "harbor.db", "made": "harbor_x.db"}]
         self.audited = []
+        self.backup_skips = []
         # the published list, as the launcher is answered when it asks
         self.manifest = _manifest(NEW)
         self.list_error = None
@@ -88,8 +89,9 @@ class _Desk:
         self.log.append("hold")
         return _Held(self.log)
 
-    def backups(self):
+    def backups(self, already=frozenset()):
         self.log.append("backup")
+        self.backup_skips.append(already)
         return self.backup_results
 
     def start_installer(self, path, arguments):

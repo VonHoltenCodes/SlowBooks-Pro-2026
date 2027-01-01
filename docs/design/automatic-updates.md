@@ -309,7 +309,11 @@ that is not the only one running installs nothing. It:
    there are company files, an entry whose file name is not one, or a
    file that cannot be copied, stops the install and counts as a failed
    try. No list and no company file is "no companies yet" and stops
-   nothing;
+   nothing. The record keeps which company files were copied for this
+   version and on which day: a second close the same day, after one that
+   stopped on a company that could not be copied, copies only the ones
+   still missing. On a later day every file is copied again, since the
+   install follows at once and the books have changed;
 6. records the install as under way and runs the installer with
    `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`, `/CURRENTUSER` or
    `/ALLUSERS`, `/LOG=<updates>\install.log`, and at a start `/RELAUNCH`,
@@ -356,11 +360,19 @@ same program folder holds no share.
 
 ## macOS
 
-The disk image is staged the same way. The same two lock files apply. At close the launcher makes sure
-the release list still names it (as on Windows), checks it again, copies every company file, opens the image with `/usr/bin/open` and
-shows a message asking the person to drag SlowBooks Pro to Applications.
-It does this once a day until the new version is the one running. Not
-dragging it over is not a failure.
+The disk image is staged the same way, and the same two lock files
+apply. At close the launcher makes sure the release list still names it
+(as on Windows), checks it again, copies every company file, opens the
+image with `/usr/bin/open` and shows a message asking the person to drag
+SlowBooks Pro to Applications. It does this once a day until the new
+version is the one running. Not dragging it over is not a failure.
+
+The company files are copied once for each offered version, not at every
+one of those closes: after one whole run, the later days check the image,
+open it and show the message only. So the copy can be some days older
+than the day the person drags the app over; the app's own backup at close
+is separate and goes on as it is set. A run in which a company could not
+be copied is not that one run: the copies are made again the next day.
 
 ## Threat model, in plain words
 
