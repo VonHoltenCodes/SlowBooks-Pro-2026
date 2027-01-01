@@ -170,7 +170,11 @@ def load(assume_supported: bool = False) -> dict | None:
         with _lock:
             _cache.update(stamp=None, data=None)
         return None
-    stamp = (str(target), stat.st_mtime_ns, stat.st_size)
+    # every save is a new file moved over the old one, so the file's own
+    # number changes with it: two saves of the same length inside one tick
+    # of the file system's clock (another process's, say a password reset
+    # and then a second) still read as a change
+    stamp = (str(target), stat.st_ino, stat.st_mtime_ns, stat.st_size)
     with _lock:
         if _cache["stamp"] == stamp and _cache["data"] is not None:
             return _cache["data"]
