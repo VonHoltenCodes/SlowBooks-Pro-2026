@@ -176,7 +176,7 @@ def test_a_firm_profile_is_made_once(fresh):
 @pytest.mark.parametrize(
     "over",
     [
-        {"password": "short"},
+        {"password": made_up.password()[:5]},
         {"username": "a b"},
         {"username": "operator"},
         {"firm_name": "   "},

@@ -543,7 +543,9 @@ def test_a_one_time_password_opens_nothing_until_it_is_replaced(install):
     r = _enter(client, install.files[0])
     assert (r.status_code, r.json()) == (403, {"detail": firm_routes.ONE_TIME_FIRST})
     assert client.get("/api/customers").status_code == 401
-    r = client.post("/api/auth/firm/password", json={"new_password": "short"})
+    r = client.post(
+        "/api/auth/firm/password", json={"new_password": made_up.password()[:5]}
+    )
     assert r.status_code == 400
     new = made_up.password()
     r = client.post("/api/auth/firm/password", json={"new_password": new})

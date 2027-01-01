@@ -12,6 +12,16 @@
 #   POST /api/auth/firm/company-login  → one company's own (local) user, by
 #                                        that company's direct sign-in code
 #
+# and, for a firm administrator (Firm Staff):
+#
+#   GET  /api/auth/firm/staff                          → the firm's people
+#   POST /api/auth/firm/staff                          → add a person
+#   PUT  /api/auth/firm/staff/{username}               → name, role, on/off
+#   POST /api/auth/firm/staff/{username}/reset-password
+#   GET  /api/auth/firm/activity                       → the firm's own log
+#   GET/POST/DELETE /api/auth/firm/company-link        → the direct sign-in
+#                                        address of the company signed in to
+#
 # On an install with a firm profile the sign-in asks who you are first. A
 # caller who has not signed in is told no company's name, no username, no
 # logo and no count; after the sign-in the person is offered the companies
@@ -360,6 +370,191 @@ def company_login(request: Request, payload: CompanyLogin):
             status_code=status.HTTP_401_UNAUTHORIZED, detail=SIGN_IN_REFUSAL
         )
     return {"status": "ok", "authenticated": True}
+
+
+# ---------------------------------------------------------------------------
+# Firm Staff: the firm administrator's page
+# ---------------------------------------------------------------------------
+
+
+def _firm_admin(request: Request) -> str:
+    """The firm administrator this request is from, or a refusal. A person
+    at a sign-in, never an API token; the session checked as the gate would
+    check it (ended, idle, restored); the firm sign-in still good in the
+    directory; a one-time password replaced; and an administrator of the
+    FIRM, whatever their role in the company they are in."""
+    from app.routes.auth import _sign_out_ended, _wait_for_the_restore
+    from app.services.auth import RESTORING_MESSAGE
+
+    _firm_or_404()
+    _no_token(request)
+    session = request.session
+    refusal = sign_in_refusal(session)
+    if refusal == RESTORING_MESSAGE:
+        _wait_for_the_restore()
+    if refusal is not None:
+        _sign_out_ended(session)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=refusal)
+    username = firm_users.identity(session)
+    if username is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail=NOT_SIGNED_IN
+        )
+    if session.get(firm_users.SESSION_MUST_CHANGE_KEY):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=ONE_TIME_FIRST
+        )
+    if not firm_store.is_admin(username):
+        raise HTTPException(status_code=403, detail=FIRM_ADMIN_ONLY)
+    return username
+
+
+def _changed(work):
+    """Run a change to the directory; its refusals become answers."""
+    try:
+        return work()
+    except firm_store.FirmError as exc:
+        sentence = _sentence(exc)
+        code = 404 if sentence == firm_store.NO_PERSON_MESSAGE else 409
+        if sentence in _BAD_INPUT:
+            code = 400
+        raise HTTPException(status_code=code, detail=sentence) from None
+
+
+_BAD_INPUT = frozenset(
+    {
+        "Username must be 3-50 characters: letters, digits, . _ -",
+        "That username is kept for SlowBooks Pro itself. Choose another.",
+        "Invalid role",
+    }
+)
+
+
+@router.get("/staff")
+def firm_staff(request: Request):
+    """The firm's people, for a firm administrator: username, name, role,
+    whether the sign-in is on, locked, or still on a one-time password.
+    Never a password or its hash."""
+    me = _firm_admin(request)
+    return {
+        "firm": firm_store.firm_name(),
+        "you": me,
+        "people": firm_store.people(),
+        "log": firm_store.AUDIT_FILE_NAME,
+    }
+
+
+class StaffCreate(StrictModel):
+    username: str = Field(..., min_length=1, max_length=100)
+    display_name: str = Field("", max_length=200)
+    role: str = Field(..., max_length=30)
+
+
+@router.post("/staff", status_code=201)
+def firm_staff_add(request: Request, payload: StaffCreate):
+    """Add a person to the firm. The answer carries a one-time password,
+    shown once; the person replaces it at their first sign-in. They are in
+    every company made from now on, with this role; an administrator of a
+    company that already exists adds them to it under Settings, Users."""
+    me = _firm_admin(request)
+    made = _changed(
+        lambda: firm_store.add_person(
+            me, payload.username, payload.display_name, payload.role
+        )
+    )
+    return made
+
+
+class StaffUpdate(StrictModel):
+    display_name: Optional[str] = Field(None, max_length=200)
+    role: Optional[str] = Field(None, max_length=30)
+    is_active: Optional[bool] = None
+
+
+@router.put("/staff/{username}")
+def firm_staff_update(request: Request, username: str, payload: StaffUpdate):
+    """Change a person's name, their role in the firm (the role new
+    companies start them with, and whether they administer the firm), or
+    turn their sign-in off or on. Turning it off ends their access to every
+    company at once, open sessions included. The firm keeps one active
+    administrator."""
+    me = _firm_admin(request)
+    return _changed(
+        lambda: firm_store.update_person(
+            me,
+            username,
+            display_name=payload.display_name,
+            role=payload.role,
+            is_active=payload.is_active,
+        )
+    )
+
+
+@router.post("/staff/{username}/reset-password")
+def firm_staff_reset(request: Request, username: str):
+    """Give a person a new one-time password, shown once in the answer.
+    Their sessions end, a lock on their sign-in is lifted, and they replace
+    the password at the next sign-in."""
+    me = _firm_admin(request)
+    return _changed(lambda: firm_store.reset_password(me, username))
+
+
+@router.get("/activity")
+def firm_activity(request: Request):
+    """The firm's own log, newest first: who was added, changed, turned off
+    or given a new password, by whom and when; sign-ins locked after ten
+    wrong passwords. Kept beside the firm directory (firm-audit.log), since
+    it belongs to no one company."""
+    _firm_admin(request)
+    return {"lines": firm_store.audit_lines(200)}
+
+
+def _company_in(request: Request) -> str:
+    """The company file this session is signed in to, for an operation on
+    "this company": a firm administrator who is an administrator here."""
+    session = request.session
+    if session.get("authenticated") is not True:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail=NOT_SIGNED_IN
+        )
+    if (session.get("role") or "") != firm_store.ROLE_ADMIN:
+        raise HTTPException(status_code=403, detail="Admin role required")
+    here = served_companies.current_file()
+    if not here:
+        raise HTTPException(status_code=409, detail=served_companies.NOT_SERVED)
+    return here
+
+
+def _link_out(code: str | None) -> dict:
+    return {"code": code, "path": "/?company=" + code if code else None}
+
+
+@router.get("/company-link")
+def company_link(request: Request):
+    """The direct sign-in address of the company signed in to, if it has
+    one: where that company's OWN users (a client's sign-in, say) sign in,
+    since a firm's sign-in screen lists no companies."""
+    _firm_admin(request)
+    return _link_out(firm_store.link_for(_company_in(request)))
+
+
+@router.post("/company-link")
+def company_link_make(request: Request):
+    """Make the company's direct sign-in address, replacing the one it had
+    (the old address stops working)."""
+    me = _firm_admin(request)
+    here = _company_in(request)
+    return _link_out(_changed(lambda: firm_store.make_link(me, here)))
+
+
+@router.delete("/company-link")
+def company_link_remove(request: Request):
+    """Take the company's direct sign-in address away: its own users can no
+    longer sign in on this install until a new one is made."""
+    me = _firm_admin(request)
+    here = _company_in(request)
+    _changed(lambda: firm_store.remove_link(me, here))
+    return _link_out(None)
 
 
 # ---------------------------------------------------------------------------

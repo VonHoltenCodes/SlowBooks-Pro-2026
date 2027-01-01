@@ -217,7 +217,7 @@ def test_with_no_firm_profile_the_page_is_the_one_it_was():
         "accountants_copy": None,
         "desktop": False,
     }
-    out = _probe(statuses=[status], search="?company=abcdefgh12345678")
+    out = _probe(statuses=[status], search="?company=" + made_up._word())
     assert "Unlock Harbor Light Bakery" in out["html"]
     assert "Sign in to SlowBooks Pro" not in out["html"]
     assert 'id="auth-username"' not in out["html"]
