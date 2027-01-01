@@ -619,7 +619,7 @@ const CompanyBulkPage = {
         const from = ready.filter(r => r.template).length;
         const brought = [bring.copy_bank_rules ? 'bank rules' : '', bring.copy_memorized_transactions ? 'memorized journal entries' : ''].filter(Boolean).join(' and ');
         const bringing = brought && from ? ` ${from === 1 ? 'The 1 company that starts' : `Each of the ${from} companies that start`} from another also gets that company's ${brought}.` : '';
-        if (!(await askConfirm(`Make ${ready.length} ${ready.length === 1 ? 'company' : 'companies'}?${bringing} Each one takes some seconds, so a long sheet takes a while. Keep this page open until it is done.`))) return;
+        if (!(await askConfirm(`Make ${ready.length} ${ready.length === 1 ? 'company' : 'companies'}?${bringing} The first one can take a minute or so; the rest are quick. Keep this page open until it is done.`))) return;
         const run = { stop: false };
         CompanyBulkPage._run = run;
         const results = {};

@@ -25,8 +25,10 @@ from app.services import company_template as templates
 from app.services.company_type import COMPANY_TYPES, DEFAULT_COMPANY_TYPE
 from app.services.terminology import said
 
-# The most companies one run makes. Each takes some seconds (a company file
-# is built and brought to the current version), so a longer sheet is split.
+# The most companies one run makes. The first an install makes builds a
+# company file and brings it to the current version, which takes the time
+# it always did; the rest start as copies of that one and are quick
+# (app/services/blank_company.py). A longer sheet is split.
 MAX_ROWS = 500
 
 # The sheet's columns, in order, by the exact headings of the blank sheet.
