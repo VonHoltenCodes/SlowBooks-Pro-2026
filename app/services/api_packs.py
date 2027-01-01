@@ -1312,6 +1312,7 @@ NEVER_IN_A_PACK = (
     r"^/api/employees/[^/]+/ssn(/|$)",  # a full Social Security number
     r"^/api/backups/restore(/|$)",  # replaces the whole company
     r"^/api/payroll/[^/]+/nacha(/|$)",  # every employee's bank account
+    r"^/api/payroll/(?:[^/]+/)?stub-emails(/|$)",  # emails pay stubs out (#1950)
     r"^/api/employees/[^/]+/(bank-accounts|documents|everify)(/|$)",
     r"^/api/employees/[^/]+/portal-(token|access)(/|$)",  # a sign-in
     r"^/api/system/app-update(/|$)",  # downloads and opens an installer

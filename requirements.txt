@@ -26,6 +26,14 @@ python-dotenv==1.2.2  # CVE-2026-28684 — set_key()/unset_key() symlink followi
 jinja2==3.1.6
 weasyprint==70.0  # 69.0 affected by CVE-2026-55073 (write_pdf bypassed url_fetcher); 68.1 by CVE-2026-49452
 pydyf==0.12.1
+# Locks an emailed pay stub with a password, AES-256 (#1950,
+# app/services/pdf_lock.py). Pure Python, BSD-3-Clause; its AES comes from
+# the cryptography package below. The app opens only PDFs it has just made
+# itself, never one that was uploaded. pypdf's advisories (2025-2026) are all
+# about reading a crafted file; the floor is the release that fixes the
+# newest of them, CVE-2026-150312 (memory use on crafted CMap entries).
+# requirements-dev.txt names the same range for the tests that read pages.
+pypdf>=7.2.0,<8
 
 # Form upload parsing
 python-multipart==0.0.32  # CVE-2026-53538/-53539 (fixed 0.0.30), CVE-2026-53540 (fixed 0.0.31) — multipart parsing DoS hardening

@@ -940,9 +940,13 @@ jobs:
           # 667 with the one-thread reading in test_ocr_integration.py, which
           # skips where Tesseract is not installed (#1952)
           # 668 with the PostgreSQL case of test_one_at_a_time.py (#1956)
-          # 669 with the browser module test_browser_auto_update_1991.py
+          # 672 with emailed pay stubs (#1950): the browser module
+          # test_browser_email_stubs_1950.py, the PostgreSQL step of
+          # test_migration_emailed_pay_stubs_1950.py, and the two tests of
+          # test_email_stubs_1950.py that lock a real stub PDF
+          # 673 with the browser module test_browser_auto_update_1991.py
           # (#1991)
-          MAX_SKIPS: "669"
+          MAX_SKIPS: "673"
         run: |
           total=0
           for f in shards/*/skips.txt; do

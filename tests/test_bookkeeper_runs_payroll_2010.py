@@ -4,10 +4,11 @@ Payroll and HR were an administrator's, so a bookkeeper who ran payroll had
 to be made an administrator and was handed users and settings with it. An
 API token could already be a Bookkeeper that runs payroll (#755). An
 administrator can now tick the same box on a Bookkeeper's sign-in. It reaches
-what the token's box reaches, by the same rule in the gate, and no more: the
-parts of an employee that are a sign-in, an identity paper or a bank
-account, the full Social Security number, the direct deposit file,
-onboarding and a delete stay an administrator's. Pay is shown to that
+what the token's box reaches, by the same rule in the gate, and what a
+person running payroll also does at the screen: the direct deposit file for
+a run and the employees' weekly timesheets. The parts of an employee that
+are a sign-in, an identity paper or a bank account, the full Social Security
+number, onboarding and a delete stay an administrator's. Pay is shown to that
 sign-in wherever it is hidden from one that cannot run payroll. The box is
 read from the user's row on every request, so ticking it, clearing it,
 changing the role or turning the user off takes effect on the next one.
@@ -142,6 +143,29 @@ def test_with_the_box_a_bookkeeper_reaches_the_payroll_areas(people, seed_accoun
     assert float(blank["pay_rate"]) == 0 and blank["ssn_last_four"] is None
 
 
+def test_the_direct_deposit_file_and_the_weekly_timesheets_come_with_the_box(
+    people, seed_accounts
+):
+    """What a person running payroll does at the screen beyond what a token
+    does: the direct deposit file for a run, from the originating account
+    saved in Settings, and the employees' weekly timesheets, their review
+    and the hours report. The other Bookkeeper gets none of it."""
+    emp = people.boxed.post("/api/employees", json=EMPLOYEE).json()
+    reads = (
+        "/api/payroll/1/nacha",
+        f"/api/time-entries/weekly?employee_id={emp['id']}&week=2027-01-04",
+        "/api/time-entries/hours-report?start=2027-01-01&end=2027-01-31",
+    )
+    for path in reads:
+        _not_refused(people.boxed.get(path))
+        _refused_by_the_gate(people.plain.get(path))
+    # no such run: the request was read, and answered by the route
+    assert people.boxed.get("/api/payroll/1/nacha").status_code == 404
+    # the review and the delete of a week are the box's too
+    _not_refused(people.boxed.post("/api/time-entries/weekly/review", json={}))
+    _refused_by_the_gate(people.plain.post("/api/time-entries/weekly/review", json={}))
+
+
 def test_what_stays_an_administrators(people, seed_accounts):
     api = people.boxed
     emp = api.post("/api/employees", json=EMPLOYEE).json()
@@ -157,14 +181,16 @@ def test_what_stays_an_administrators(people, seed_accounts):
         ("GET", f"/api/employees/{eid}/documents"),
         # the full Social Security number
         ("POST", f"/api/employees/{eid}/ssn"),
-        # the direct deposit file: every employee's account number
-        ("GET", "/api/payroll/1/nacha"),
+        # a direct deposit file made for an originating account sent with
+        # the request, in place of the one saved in Settings
+        ("POST", "/api/payroll/1/nacha"),
+        # emailing pay stubs (#1950), reads included
+        ("GET", "/api/payroll/stub-emails"),
+        ("GET", "/api/payroll/1/stub-emails"),
+        ("POST", "/api/payroll/1/stub-emails/send"),
         # onboarding, and a delete under an employee
         ("GET", f"/api/onboarding/{eid}"),
         ("DELETE", f"/api/employees/{eid}/opening-ytd"),
-        # the employees' own weekly timesheets and their review
-        ("GET", "/api/time-entries/weekly"),
-        ("GET", "/api/time-entries/hours-report"),
         # the administrator's own work
         ("PUT", "/api/settings"),
         ("POST", "/api/users"),

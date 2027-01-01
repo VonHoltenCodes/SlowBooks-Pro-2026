@@ -265,6 +265,14 @@ def _strip_owner(plain_db: Path, copy: dict) -> None:
             cols = {r[1] for r in cur.execute("PRAGMA table_info(employees)")}
             if "ssn_enc" in cols:
                 cur.execute("UPDATE employees SET ssn_enc = NULL")
+            # nor a password set for an employee's emailed pay stubs (#1950):
+            # it is the owner's secret; the rule's name stays
+            if "stub_password_enc" in cols:
+                cur.execute("UPDATE employees SET stub_password_enc = NULL")
+        # a pay stub email waiting for its day (#1950) is the owner's to
+        # send: the copy holds none, so it can never send one
+        if "pay_stub_email_schedules" in tables:
+            cur.execute("DELETE FROM pay_stub_email_schedules")
         # the audit log stays (seeing what moved is the job), its snapshots
         # of the owner's hashes and secret settings redacted (NEW-148)
         if "audit_log" in tables:

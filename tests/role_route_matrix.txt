@@ -729,12 +729,18 @@ A-P--  GET    /api/payroll/opening-ytd/template
 A-P--  GET    /api/payroll/register
 A-P--  GET    /api/payroll/register/csv
 A-P--  GET    /api/payroll/states
+A----  GET    /api/payroll/stub-emails  [handler: require_admin]
+A----  POST   /api/payroll/stub-emails/run-due  [handler: require_admin]
 A-P--  DELETE /api/payroll/{run_id}
 A-P--  GET    /api/payroll/{run_id}
-A----  GET    /api/payroll/{run_id}/nacha
+A-P--  GET    /api/payroll/{run_id}/nacha
 A----  POST   /api/payroll/{run_id}/nacha
 A-P--  GET    /api/payroll/{run_id}/paystub/{stub_id}
 A-P--  POST   /api/payroll/{run_id}/process
+A----  GET    /api/payroll/{run_id}/stub-emails  [handler: require_admin]
+A----  DELETE /api/payroll/{run_id}/stub-emails/schedule  [handler: require_admin]
+A----  PUT    /api/payroll/{run_id}/stub-emails/schedule  [handler: require_admin]
+A----  POST   /api/payroll/{run_id}/stub-emails/send  [handler: reads_mail_server_words, require_admin]
 A-P--  POST   /api/payroll/{run_id}/void
 ABPCR  DELETE /api/preferences/{key}
 ABPCR  GET    /api/preferences/{key}
@@ -1101,12 +1107,12 @@ ABP--  POST   /api/tax/worksheets/{worksheet}/start-over
 ABPCR  GET    /api/time-entries
 ABP--  POST   /api/time-entries
 ABP--  POST   /api/time-entries/classify
-A----  GET    /api/time-entries/hours-report
+A-P--  GET    /api/time-entries/hours-report
 ABP--  POST   /api/time-entries/post-to-job
 ABPCR  GET    /api/time-entries/summary
-A----  DELETE /api/time-entries/weekly
-A----  GET    /api/time-entries/weekly
-A----  POST   /api/time-entries/weekly/review
+A-P--  DELETE /api/time-entries/weekly
+A-P--  GET    /api/time-entries/weekly
+A-P--  POST   /api/time-entries/weekly/review
 ABP--  DELETE /api/time-entries/{entry_id}
 ABP--  PUT    /api/time-entries/{entry_id}  [handler: require_admin]
 ABP--  POST   /api/time-entries/{entry_id}/approve

@@ -22,6 +22,7 @@ from app.schemas.email_templates import (
 )
 
 from app.services.donor_documents import ACK_BODY, ACK_SUBJECT, ACK_TEMPLATE_NAME
+from app.services import stub_emails, stub_password
 
 router = APIRouter(prefix="/api/email-templates", tags=["email-templates"])
 
@@ -82,6 +83,17 @@ DEFAULT_TEMPLATES = [
         "subject_template": ACK_SUBJECT,
         "body_template": ACK_BODY,
         "template_type": "acknowledgment",
+    },
+    # Emailed pay stubs (#1950): the email a locked pay stub PDF goes out
+    # with. Variables: employee_first_name, employee_name, pay_date,
+    # period_start, period_end, password_hint (how the password is formed,
+    # in general words), company. It is given no amount, rate, Social
+    # Security digit or password, so it cannot print one.
+    {
+        "name": stub_emails.TEMPLATE_NAME,
+        "subject_template": stub_emails.TEMPLATE_SUBJECT,
+        "body_template": stub_emails.TEMPLATE_BODY,
+        "template_type": stub_emails.TEMPLATE_TYPE,
     },
 ]
 
@@ -388,6 +400,13 @@ def _test_template_context(template_type: str, company_settings: dict, terms) ->
         "amount": gift["amount"],
         "total_due": gift["amount"],
         "terms": terms,
+        # the pay stub email (#1950)
+        "employee_first_name": "Test",
+        "employee_name": "Test Employee",
+        "pay_date": date(2026, 3, 13),
+        "period_start": date(2026, 3, 1),
+        "period_end": date(2026, 3, 14),
+        "password_hint": stub_password.EMPLOYEE_HINT[stub_password.DEFAULT],
     }
 
 

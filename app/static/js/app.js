@@ -3936,6 +3936,8 @@ const App = {
             // take a while on a big company, and that is not a failed start.
             if (window.SlowBooksBoot) window.SlowBooksBoot.drawn();
             App.checkReminders();
+            // pay stubs whose scheduled day has come (#1950), administrators only
+            if (typeof StubEmails !== 'undefined') StubEmails.checkDue();
         });
     },
 

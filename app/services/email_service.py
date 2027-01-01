@@ -488,6 +488,7 @@ def send_email(
     entity_id: int = None,
     cc=None,
     bcc=None,
+    always_copies: bool = True,
 ) -> bool:
     """Send an email via SMTP. Returns True on success.
 
@@ -497,8 +498,13 @@ def send_email(
     (statements, collection letters, acknowledgments) carry them too. Cc
     goes in the headers; Bcc is envelope-only and never written as a
     header, which is the whole point of a blind copy.
+
+    ``always_copies`` False leaves those two settings out of this send: an
+    employee's pay stub (#1950) goes to the employee and to nobody else.
     """
     smtp = _get_smtp_settings(db)
+    if not always_copies:
+        smtp = {**smtp, "smtp_always_cc": "", "smtp_always_bcc": ""}
 
     host = smtp.get("smtp_host", "")
     port = int(smtp.get("smtp_port", "587"))

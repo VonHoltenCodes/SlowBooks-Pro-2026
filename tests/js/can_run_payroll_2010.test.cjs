@@ -127,6 +127,9 @@ test('the parts of an employee that stay an administrator\'s are not asked for',
     const loads = employees.indexOf('EmployeesPage._loadPortal(id);', start);
     assert.ok(loads > start);
     assert.match(employees.slice(start, loads), /return;/);
-    // the direct deposit file is offered to an administrator only
-    assert.match(read('payroll.js'), /App\.isAdmin\(\)\s*\n\s*\? `<button class="btn btn-primary" onclick="PayrollPage\.downloadDirectDeposit/);
+    // the direct deposit file is offered to an administrator and to a
+    // Bookkeeper who can run payroll, and to no one else
+    assert.match(read('payroll.js'), /App\.isAdmin\(\) \|\| \(typeof App\.mayRunPayroll === 'function' && App\.mayRunPayroll\(\)\)\s*\n\s*\? `<button class="btn btn-primary" onclick="PayrollPage\.downloadDirectDeposit/);
+    // ... and the weekly timesheets' review on Time Entries the same
+    assert.match(read('time_entries.js'), /const admin = typeof App !== 'undefined' && \(App\.role === 'admin' \|\| \(typeof App\.mayRunPayroll === 'function' && App\.mayRunPayroll\(\)\)\);/);
 });

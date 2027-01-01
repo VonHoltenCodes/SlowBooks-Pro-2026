@@ -21,6 +21,7 @@ import pytest
 
 import app.services.pdf_service as pdf_service
 from app.services.pdf_service import render_checks_html
+from tests.pdf_runs import extract_runs
 
 _COMPANY = {
     "company_name": "Acme Builders",
@@ -293,7 +294,7 @@ def _words(settings, checks=None):
     for page in pypdf.PdfReader(io.BytesIO(pdf)).pages:
         words = []
 
-        def visit(text, cm, tm, font, size):
+        def visit(text, cm, tm, font, size, lead):
             if text.strip():
                 x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
                 y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
@@ -301,13 +302,15 @@ def _words(settings, checks=None):
                 points = size * tm[0] * cm[0]
                 # where the first letter is: a run may start with the space
                 # before it (the date after DATE), as one run or as two,
-                # and the face's fonts are monospaced (0.6 em a letter)
-                x += (len(text) - len(text.lstrip())) * 0.6 * points
+                # and the face's fonts are monospaced (0.6 em a letter).
+                # Only a space the page shows moves the letter: `lead`
+                # leaves out the one pypdf writes for a gap (tests/pdf_runs)
+                x += lead * 0.6 * points
                 words.append(
                     (text.strip(), round(x, 2), round(y, 2), round(points, 2), bold)
                 )
 
-        page.extract_text(visitor_text=visit)
+        extract_runs(page, visit)
         pages.append(words)
     return pages
 

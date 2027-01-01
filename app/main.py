@@ -713,6 +713,13 @@ async def lifespan(app: FastAPI):
     from app.services import stripe_invoicing_schedule as _stripe_schedule
 
     _stripe_checks = _stripe_schedule.start()
+    # Scheduled pay stub emails (#1950): looked at a minute after the start
+    # and every fifteen minutes, so a run scheduled for today goes out
+    # while the app is open, and one whose day passed while it was closed
+    # goes out when it is opened again
+    from app.services import stub_emails as _stub_emails
+
+    _stub_email_task = _stub_emails.start()
     # Sign in with Google or Microsoft: a weekly refresh keeps the saved
     # sign-in from expiring while email goes unsent
     from app.services import email_oauth_keepalive as _email_keepalive
@@ -743,6 +750,7 @@ async def lifespan(app: FastAPI):
         _claude_line.stop_owed_retry(timeout=1.0)
         await _scheduler.stop(_auto_enter)
         await _scheduler.stop(_stripe_checks)
+        await _scheduler.stop(_stub_email_task)
         await _email_keepalive.stop(_email_keepalive_task)
         # #1538: the backup at close, when an administrator turned it on.
         # A server the desktop launcher started has usually been asked for
@@ -1321,7 +1329,9 @@ _AUTH_EXEMPT_RE = _re.compile(
 #               ... with "Can run payroll" ticked on the user (#2010), also
 #               what a Bookkeeper token with that box reaches
 #               (_is_token_payroll_route): pay runs, tax forms, benefits,
-#               deductions, union payroll, and an employee's record and pay
+#               deductions, union payroll, and an employee's record and pay;
+#               and, for the person only, the direct deposit file and the
+#               weekly timesheets (_is_person_payroll_route)
 #   accountant  every read but payroll, HR and the employee directory;
 #               writes journal entries and the reclassify tool only (#340)
 #   readonly    GET/HEAD/OPTIONS only; not the audit log
@@ -1530,7 +1540,11 @@ _TOKEN_PAYROLL_EMPLOYEE_RE = _re.compile(
 # The NACHA file decrypts every employee's full routing and account number
 # and takes the company's originating account from the request: a bank
 # credential, so it stays with a signed-in administrator, grant or not.
-_TOKEN_PAYROLL_NEVER_RE = _re.compile(r"^/api/payroll/[^/]+/nacha(/|$)")
+# Emailing pay stubs (#1950) sends payroll papers out of the company and
+# locks them with each employee's password: the same, for every method.
+_TOKEN_PAYROLL_NEVER_RE = _re.compile(
+    r"^/api/payroll/(?:[^/]+/nacha|(?:[^/]+/)?stub-emails)(/|$)"
+)
 
 
 # What a token's "Can read tax forms" permission reaches (#1755): the tax
@@ -1554,6 +1568,28 @@ def _is_token_payroll_route(method: str, path: str) -> bool:
     if any(_under(path, p) for p in _TOKEN_PAYROLL_PREFIXES):
         return True
     return method != "DELETE" and bool(_TOKEN_PAYROLL_EMPLOYEE_RE.match(path))
+
+
+# What a Bookkeeper's SIGN-IN with the box reaches beyond a token's: the rest
+# of running payroll that a person at the screen does. The direct deposit
+# file for a processed run, from the originating account saved in Settings
+# (a read: the POST that takes another originating account in its body stays
+# an administrator's), and the employees' weekly timesheets with their
+# review and the hours report that feeds a pay run. Never a token's.
+_PERSON_PAYROLL_PREFIXES = (
+    "/api/time-entries/weekly",
+    "/api/time-entries/hours-report",
+)
+# Only the file itself: emailing pay stubs (#1950) stays an administrator's.
+_PERSON_NACHA_RE = _re.compile(r"^/api/payroll/[^/]+/nacha/?$")
+
+
+def _is_person_payroll_route(method: str, path: str) -> bool:
+    if _is_token_payroll_route(method, path):
+        return True
+    if method in ("GET", "HEAD") and _PERSON_NACHA_RE.match(path):
+        return True
+    return any(_under(path, p) for p in _PERSON_PAYROLL_PREFIXES)
 
 
 def _is_token_tax_form_route(method: str, path: str) -> bool:
@@ -1924,13 +1960,15 @@ async def _require_session(request: Request, call_next):
         )
 
     # A Bookkeeper's sign-in with "Can run payroll" (#2010) reaches what a
-    # Bookkeeper token with the same box reaches, by the same rule, and no
-    # more: the credential and bank-account parts of an employee, the NACHA
-    # file, onboarding and a delete stay a signed-in administrator's.
+    # Bookkeeper token with the same box reaches, by the same rule, plus the
+    # direct deposit file and the weekly timesheets a person running payroll
+    # works with (_is_person_payroll_route). The credential and bank-account
+    # parts of an employee, onboarding and a delete stay a signed-in
+    # administrator's.
     # may_run_payroll (app.routes._roles) reads the stamp, so pay is shown
     # to this sign-in wherever it is hidden from one that cannot run payroll.
     request.state.session_payroll = session_payroll
-    person_grant = session_payroll and _is_token_payroll_route(request.method, path)
+    person_grant = session_payroll and _is_person_payroll_route(request.method, path)
     # A signed-in person's own preferences (#480: Enter moves between
     # fields, the decimal point; the dashboard's order) are theirs to set
     # whatever the role: they change nothing in the books, and the row is

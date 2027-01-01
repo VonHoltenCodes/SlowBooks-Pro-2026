@@ -109,7 +109,8 @@ def rewrap_all(db, dry_run: bool = False) -> dict:
 
     Iterates every row in every model that stores a Fernet ciphertext —
     EmployeeBankAccount.{routing_number_enc, account_number_enc},
-    Employee.ssn_enc (the full Social Security number), and the
+    Employee.ssn_enc (the full Social Security number),
+    Employee.stub_password_enc (an employee's own pay stub password), and the
     encrypted settings when their key is derived from this secret.
     For each value:
       - if it decrypts under the current key, skip (already rewrapped)
@@ -240,6 +241,25 @@ def rewrap_all(db, dry_run: bool = False) -> dict:
             continue
         if not dry_run:
             emp.ssn_enc = encrypt(plaintext)
+        summary["rewrapped"] += 1
+
+    # an employee's own pay stub password (#1950), under this key
+    for emp in db.query(Employee).filter(Employee.stub_password_enc.isnot(None)).all():
+        summary["checked"] += 1
+        if _is_encrypted_with_current(emp.stub_password_enc):
+            summary["already_current"] += 1
+            continue
+        plaintext = decrypt(emp.stub_password_enc)
+        if plaintext is None:
+            summary["failed"] += 1
+            logger.error(
+                "rewrap: employee #%s pay stub password did not decrypt under "
+                "any key",
+                emp.id,
+            )
+            continue
+        if not dry_run:
+            emp.stub_password_enc = encrypt(plaintext)
         summary["rewrapped"] += 1
 
     if not dry_run:
