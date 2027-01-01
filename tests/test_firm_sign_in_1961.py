@@ -549,7 +549,16 @@ def test_a_one_time_password_opens_nothing_until_it_is_replaced(install):
     assert r.status_code == 400
     new = made_up.password()
     r = client.post("/api/auth/firm/password", json={"new_password": new})
-    assert r.json() == {"status": "ok", "authenticated": True}
+    # kim is a firm administrator: their recovery codes come next, and the
+    # one company they have opens when they have said they saved them
+    assert r.json() == {
+        "status": "ok",
+        "authenticated": False,
+        "recovery_codes_owed": True,
+    }
+    assert client.get("/api/customers").status_code == 401
+    _codes, said = firm_1961.save_codes(client)
+    assert said == {"status": "ok", "authenticated": True}
     assert client.get("/api/customers").status_code == 200
     # the one-time password is spent
     r = TestClient(app).post(

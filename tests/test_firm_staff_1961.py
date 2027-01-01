@@ -39,6 +39,8 @@ STAFF_OPERATIONS = [
     ("PUT", "/api/auth/firm/staff/lee", {"role": "admin"}),
     ("POST", "/api/auth/firm/staff/lee/reset-password", None),
     ("GET", "/api/auth/firm/activity", None),
+    ("POST", "/api/auth/firm/recovery-codes", {}),
+    ("POST", "/api/auth/firm/recovery-codes/saved", None),
     ("GET", "/api/auth/firm/company-link", None),
     ("POST", "/api/auth/firm/company-link", None),
     ("DELETE", "/api/auth/firm/company-link", None),
@@ -158,6 +160,9 @@ def test_the_firm_administrator_lists_adds_changes_and_turns_off(install):
         "locked_until",
         "created_at",
         "last_login_at",
+        # an administrator's recovery codes: a count and a date, never a code
+        "recovery_codes_left",
+        "recovered_at",
     }
 
     r = morgan.post(

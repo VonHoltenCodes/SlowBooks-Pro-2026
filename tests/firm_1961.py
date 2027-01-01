@@ -37,11 +37,14 @@ def host(
     staff=(("lee", "bookkeeper"),),
     companies=("Alpha Hardware", "Bravo Food Pantry"),
     served=True,
+    codes_saved=True,
 ):
     """An install in ``tmp_path``: with ``firm``, a firm profile whose
     administrator is "morgan" plus ``staff``; then the companies, the first
     being the one the server was started for. ``served`` is a Server Edition
-    host (every company), else the desktop's one company."""
+    host (every company), else the desktop's one company. Each administrator
+    has been shown their recovery codes and said they saved them (the
+    codes are in ``codes``), unless ``codes_saved`` is False."""
     started = company_service.company_filename_for(companies[0])
     url = "sqlite:///" + (tmp_path / "companies" / started).as_posix()
     monkeypatch.setenv("SLOWBOOKS_DATA_DIR", str(tmp_path))
@@ -73,6 +76,7 @@ def host(
     firm_users.forget_grants()
 
     passwords = {}
+    codes = {}
     if firm:
         passwords["morgan"] = made_up.password()
         firm_store.create(FIRM_NAME, "morgan", "Morgan Reyes", passwords["morgan"])
@@ -80,6 +84,9 @@ def host(
             firm_store.add_person("morgan", username, "", role)
             passwords[username] = made_up.password()
             firm_store.set_own_password(username, passwords[username])
+        if codes_saved:
+            for username in firm_store.admin_usernames():
+                codes[username] = firm_store.make_recovery_codes(username, saved=True)
     files = []
     for name in companies:
         made = company_service.manifest_create_company(name)
@@ -102,7 +109,12 @@ def host(
     auth_service.forget_company_ids()
     try:
         yield SimpleNamespace(
-            dir=tmp_path, files=files, passwords=passwords, clock=clock, url=url
+            dir=tmp_path,
+            files=files,
+            passwords=passwords,
+            clock=clock,
+            url=url,
+            codes=codes,
         )
     finally:
         db_module.forget_company_engines()
@@ -152,3 +164,14 @@ def users_of(install, filename) -> list[tuple]:
             (u.username, u.auth_source, u.role, u.is_active, u.password_hash)
             for u in db.query(User).order_by(User.username).all()
         ]
+
+
+def save_codes(client):
+    """What the page does for a firm administrator who is owed their
+    recovery codes: asks for the set, then says they were saved. Returns
+    (the ten codes, the answer to "saved")."""
+    made = client.post("/api/auth/firm/recovery-codes", json={})
+    assert made.status_code == 200, made.text
+    said = client.post("/api/auth/firm/recovery-codes/saved")
+    assert said.status_code == 200, said.text
+    return made.json()["codes"], said.json()

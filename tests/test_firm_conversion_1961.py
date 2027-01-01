@@ -866,3 +866,35 @@ def test_a_server_never_signs_a_companys_user_in_without_its_address(plain):
         json={"username": "admin", "password": plain.admins[alpha][1]},
     )
     assert r.status_code == 401
+
+
+def test_the_person_who_sets_it_up_is_shown_their_recovery_codes_next(plain):
+    from app.routes import firm as firm_routes
+
+    client, r = _convert(plain)
+    assert r.status_code == 201, r.text
+    firm = client.get("/api/auth/status").json()["firm"]
+    assert firm["signed_in"] is True and firm["recovery_codes_owed"] is True
+    # nothing goes on until they are shown and said to be saved
+    r = client.post("/api/auth/company", json={"file": plain.files[0]})
+    assert (r.status_code, r.json()) == (
+        403,
+        {"detail": firm_routes.RECOVERY_CODES_FIRST},
+    )
+    r = TestClient(app).post(
+        "/api/auth/firm/login",
+        json={"username": "morgan", "password": plain.passwords["morgan"]},
+    )
+    assert r.json()["recovery_codes_owed"] is True
+    shown = client.post("/api/auth/firm/recovery-codes", json={})
+    assert shown.status_code == 200 and len(shown.json()["codes"]) == 10
+    assert client.get("/api/auth/status").json()["firm"]["recovery_codes_owed"] is True
+    said = client.post("/api/auth/firm/recovery-codes/saved")
+    assert (said.status_code, said.json()) == (
+        200,
+        {"status": "ok", "authenticated": False, "companies": []},
+    )
+    firm = client.get("/api/auth/status").json()["firm"]
+    assert "recovery_codes_owed" not in firm and firm["recovery_codes_left"] == 10
+    kept = (plain.dir / "firm.json").read_text(encoding="utf-8")
+    assert all(code not in kept for code in shown.json()["codes"])

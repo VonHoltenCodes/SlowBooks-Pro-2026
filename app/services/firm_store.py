@@ -27,6 +27,8 @@
 # Nothing here reads a request or a session: app/routes/firm.py does.
 # ============================================================================
 
+import hashlib
+import hmac
 import json
 import logging
 import os
@@ -379,6 +381,11 @@ def _password_problem(password) -> str | None:
     return None
 
 
+def password_problem(password) -> str | None:
+    """Why this cannot be a firm person's password, or None."""
+    return _password_problem(password)
+
+
 def _new_person(display_name: str, role: str, password: str, must_change: bool) -> dict:
     from app.services.auth import hash_password
 
@@ -595,6 +602,14 @@ def public_person(username: str, record: dict) -> dict:
         ),
         "created_at": record.get("created_at"),
         "last_login_at": record.get("last_login_at"),
+        # an administrator's recovery codes: how many are unused, and when
+        # one was last used. Never the codes, which are not kept.
+        "recovery_codes_left": recovery_left(record),
+        "recovered_at": (
+            (_recovery(record) or {}).get("used_at")
+            if recovery_left(record) is not None
+            else None
+        ),
     }
 
 
@@ -698,6 +713,10 @@ def update_person(
                 _forget_tries(record)
         if ends:
             record["session_version"] = int(record.get("session_version") or 0) + 1
+            # the codes were that administrator's, as they were: a sign-in
+            # turned off or on, or a role changed, leaves none. An
+            # administrator is shown a new set at their next sign-in.
+            _void_recovery(record)
         return public_person(username, record)
 
     out = _change(work)
@@ -724,6 +743,9 @@ def reset_password(actor: str, username: str) -> dict:
             raise FirmError(NO_PERSON_MESSAGE)
         record["password_hash"] = hashed
         record["must_change_password"] = True
+        # someone else set this password: the person's codes go with the
+        # old one, and a new set is shown when they choose their own
+        _void_recovery(record)
         _forget_tries(record)
         record["session_version"] = int(record.get("session_version") or 0) + 1
         return public_person(username, record)
@@ -809,6 +831,228 @@ def reset_at_the_computer(username: str, new_password: str, how: str) -> int:
     version = _change(work)
     audit("at the computer", "administrator password reset", username, {"how": how})
     return version
+
+
+# ---------------------------------------------------------------------------
+# Recovery codes: a firm administrator's own way back in
+# ---------------------------------------------------------------------------
+#
+# Ten codes, made and shown once to the administrator themselves. Each sets
+# a new password one time. The directory keeps only a keyed hash of each
+# (HMAC-SHA256 under a random key this firm profile keeps for nothing
+# else, over the username and the code): a code is 16 characters drawn
+# from 31 with the `secrets` module, about 79 bits, so a fast hash is
+# enough and nothing in the file lets a code be read back.
+
+RECOVERY_CODES = 10
+# no 0 or O, no 1, I or L
+RECOVERY_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+RECOVERY_GROUPS = 4
+RECOVERY_GROUP_LENGTH = 4
+RECOVERY_LOW = 3
+RECOVERY_KEY = "recovery"
+RECOVERY_SALT_KEY = "recovery_salt"
+_RECOVERY_LENGTH = RECOVERY_GROUPS * RECOVERY_GROUP_LENGTH
+
+
+def _new_recovery_code() -> str:
+    text = "".join(secrets.choice(RECOVERY_ALPHABET) for _ in range(_RECOVERY_LENGTH))
+    return "-".join(
+        text[at : at + RECOVERY_GROUP_LENGTH]
+        for at in range(0, _RECOVERY_LENGTH, RECOVERY_GROUP_LENGTH)
+    )
+
+
+def clean_recovery_code(typed) -> str:
+    """A typed code as it was made, without its hyphens: either case, with
+    or without hyphens or spaces. "" for anything that cannot be a code."""
+    if not isinstance(typed, str):
+        return ""
+    text = "".join(ch for ch in typed.upper() if ch not in "- \t")
+    if len(text) != _RECOVERY_LENGTH or any(ch not in RECOVERY_ALPHABET for ch in text):
+        return ""
+    return text
+
+
+def _recovery_salt(data: dict) -> bytes:
+    salt = data.get(RECOVERY_SALT_KEY)
+    if not isinstance(salt, str) or len(salt) != 64:
+        salt = secrets.token_hex(32)
+        data[RECOVERY_SALT_KEY] = salt
+    return bytes.fromhex(salt)
+
+
+def _recovery_hash(salt: bytes, username: str, code: str) -> str:
+    return hmac.new(
+        salt, f"{username}\0{code}".encode("utf-8"), hashlib.sha256
+    ).hexdigest()
+
+
+def _recovery(record) -> dict | None:
+    kept = record.get(RECOVERY_KEY) if isinstance(record, dict) else None
+    if not isinstance(kept, dict) or not isinstance(kept.get("hashes"), list):
+        return None
+    return kept
+
+
+def _is_active_admin(record) -> bool:
+    return (
+        isinstance(record, dict)
+        and bool(record.get("is_active"))
+        and record.get("role") == ROLE_ADMIN
+    )
+
+
+def recovery_left(record) -> int | None:
+    """How many of this administrator's codes are unused; None for a
+    person who has no set (nobody but an administrator has one)."""
+    kept = _recovery(record)
+    if kept is None or not _is_active_admin(record):
+        return None
+    return len(kept["hashes"])
+
+
+def recovery_owed(record) -> bool:
+    """Whether this person is to be shown a set of codes before they go
+    on: an administrator with a password of their own who has no set, or
+    was shown one and has not yet said they saved it."""
+    if not _is_active_admin(record) or record.get("must_change_password"):
+        return False
+    kept = _recovery(record)
+    return kept is None or not kept.get("saved")
+
+
+def _void_recovery(record: dict) -> None:
+    record.pop(RECOVERY_KEY, None)
+
+
+def make_recovery_codes(username: str, saved: bool = False) -> list[str]:
+    """A new set of codes for this administrator, returned this once; any
+    set they had stops working. ``saved`` is False for a set the person
+    still has to say they saved (they are shown a new one until they do)."""
+    username = clean_username(username)
+    codes = [_new_recovery_code() for _ in range(RECOVERY_CODES)]
+
+    def work(data):
+        record = data["people"].get(username)
+        if not _is_active_admin(record) or record.get("must_change_password"):
+            raise FirmError(NO_PERSON_MESSAGE)
+        salt = _recovery_salt(data)
+        record[RECOVERY_KEY] = {
+            "hashes": [
+                _recovery_hash(salt, username, clean_recovery_code(code))
+                for code in codes
+            ],
+            "made_at": _now_iso(),
+            "saved": bool(saved),
+            "used_at": None,
+        }
+
+    _change(work)
+    audit(username, "recovery codes made", username, {"made": RECOVERY_CODES})
+    return codes
+
+
+def recovery_codes_saved(username: str) -> None:
+    """The administrator says they have saved the set they were shown."""
+    username = clean_username(username)
+
+    def work(data):
+        record = data["people"].get(username)
+        kept = _recovery(record)
+        if kept is None or not _is_active_admin(record):
+            raise FirmError(NO_PERSON_MESSAGE)
+        kept["saved"] = True
+
+    _change(work, keep_previous=False)
+
+
+def recover(
+    username: str,
+    code: str,
+    new_password: str,
+    now: float | None = None,
+    address: str = "",
+) -> bool:
+    """Set a firm administrator's new password with one of their recovery
+    codes. True when it was done: the code is used up, their sessions end,
+    and locks from wrong passwords are lifted.
+
+    The new password is hashed, the typed code is compared with ten kept
+    hashes and the directory is written once whatever the outcome, so a
+    wrong code, a username that is not there, a person who is not an
+    administrator, a sign-in turned off and a locked one cannot be told
+    apart by the answer or by how long it took. A try that fails counts
+    against the person at the address it came from, with their wrong
+    passwords: the tenth locks their sign-in from there for fifteen
+    minutes, and while it is locked a right code is refused too."""
+    from app.services.auth import hash_password
+
+    if _password_problem(new_password):
+        raise FirmError(_password_problem(new_password))
+    hashed = hash_password(new_password)
+    username = clean_username(username)
+    address = clean_address(address)
+    typed = clean_recovery_code(code)
+    at = clock() if now is None else now
+    outcome: dict = {}
+
+    def work(data):
+        record = data["people"].get(username)
+        salt = _recovery_salt(data)
+        given = _recovery_hash(salt, username, typed or "-")
+        kept = _recovery(record) if _is_active_admin(record) else None
+        hashes = [h for h in (kept or {}).get("hashes", []) if isinstance(h, str)]
+        # always ten comparisons, each of the whole hash
+        slots = (hashes + [_NO_CODE] * RECOVERY_CODES)[:RECOVERY_CODES]
+        found = None
+        for slot in slots:
+            if hmac.compare_digest(slot, given):
+                found = slot
+        counted = (
+            isinstance(record, dict)
+            and bool(record.get("is_active"))
+            and not locked_at(record, address, at)
+        )
+        if found is not None and typed and counted and kept is not None:
+            kept["hashes"] = [h for h in kept["hashes"] if h != found]
+            kept["used_at"] = _now_iso()
+            record["password_hash"] = hashed
+            record["must_change_password"] = False
+            _forget_tries(record)
+            record["session_version"] = int(record.get("session_version") or 0) + 1
+            outcome["left"] = len(kept["hashes"])
+            return
+        if counted and _note_wrong(record, address, at):
+            outcome["locked"] = True
+
+    try:
+        _change(work)
+    except (FirmError, OSError):
+        # no directory, one that cannot be read, or one that could not be
+        # written just now: the ordinary refusal
+        logger.warning("the firm directory could not be written at a recovery")
+        return False
+    if outcome.get("locked"):
+        audit(
+            "system",
+            "sign-in locked",
+            username,
+            {"minutes": LOCKOUT_SECONDS // 60, "address": address},
+        )
+    if "left" not in outcome:
+        return False
+    audit(
+        username,
+        "recovered with a recovery code",
+        username,
+        {"left": outcome["left"], "address": address},
+    )
+    return True
+
+
+# a slot no typed code hashes to
+_NO_CODE = "0" * 64
 
 
 # ---------------------------------------------------------------------------

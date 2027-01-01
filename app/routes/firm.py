@@ -9,6 +9,11 @@
 #   POST /api/auth/firm/login          → who you are: one password, checked
 #                                        once, in the firm directory
 #   POST /api/auth/firm/password       → a firm person's own new password
+#   POST /api/auth/firm/recover        → a firm administrator's new password,
+#                                        set with one of their recovery codes
+#   POST /api/auth/firm/recovery-codes → a firm administrator's own set of
+#                                        ten recovery codes, shown once
+#   POST /api/auth/firm/recovery-codes/saved → "I have saved these codes"
 #   POST /api/auth/firm/company-login  → one company's own (local) user, by
 #                                        that company's direct sign-in code
 #
@@ -65,6 +70,12 @@ TOKEN_REFUSAL = "An API token cannot reach the firm profile or its sign-in."
 ONE_TIME_FIRST = (
     "Set a password of your own first: the one you signed in with was for one use."
 )
+# A firm administrator is shown their recovery codes, and says they saved
+# them, before they open a company.
+RECOVERY_CODES_FIRST = "Save your recovery codes first."
+# One answer for a wrong code, a username that is not there, a person who
+# is not a firm administrator, a sign-in turned off and one that is locked.
+RECOVERY_REFUSAL = "That username and recovery code did not work."
 LOCAL_SETUP_REFUSAL = (
     "This install has a firm profile: a firm administrator signs in and "
     "sets the company up."
@@ -191,7 +202,9 @@ def firm_login(request: Request, payload: FirmLogin):
     (`authenticated`); when it is not, `companies` lists the ones this
     person can open (POST /api/auth/company opens one), and
     `must_change_password` says a one-time password has to be replaced
-    first (POST /api/auth/firm/password)."""
+    first (POST /api/auth/firm/password). `recovery_codes_owed` says a firm
+    administrator is to be shown their recovery codes first
+    (POST /api/auth/firm/recovery-codes)."""
     _firm_or_404()
     _no_token(request)
     found = firm_store.check_sign_in(
@@ -214,6 +227,10 @@ def firm_login(request: Request, payload: FirmLogin):
     if record.get("must_change_password"):
         session[firm_users.SESSION_MUST_CHANGE_KEY] = True
         return {"status": "ok", "authenticated": False, "must_change_password": True}
+    if firm_store.recovery_owed(record):
+        # a firm administrator who has not been shown their recovery codes
+        # yet (POST /api/auth/firm/recovery-codes): no company until then
+        return {"status": "ok", "authenticated": False, "recovery_codes_owed": True}
     return _open_first_company(request, username, remembered)
 
 
@@ -270,6 +287,112 @@ def firm_password(request: Request, payload: FirmPassword):
     session.pop(firm_users.SESSION_MUST_CHANGE_KEY, None)
     if session.get("authenticated") is True:
         return {"status": "ok", "authenticated": True}
+    if _codes_owed(username):
+        return {"status": "ok", "authenticated": False, "recovery_codes_owed": True}
+    return _open_first_company(request, username, remembered)
+
+
+def _codes_owed(username: str) -> bool:
+    """Whether this firm person is an administrator still to be shown
+    their recovery codes (or to say they saved them)."""
+    try:
+        return firm_store.recovery_owed(firm_store.person(username))
+    except firm_store.FirmError:
+        return False
+
+
+class FirmRecover(StrictModel):
+    username: str = Field(..., min_length=1, max_length=100)
+    code: str = Field(..., min_length=1, max_length=100)
+    new_password: str = Field(..., min_length=1, max_length=512)
+
+
+@router.post("/recover")
+@limiter.limit("5/minute")
+def firm_recover(request: Request, payload: FirmRecover):
+    """A firm administrator who has forgotten their password sets a new one
+    with one of their ten recovery codes. The code is used up, their
+    sessions end everywhere, and the firm's log says so. They then sign in
+    with the new password.
+
+    A wrong code, a username that is not in the firm, a person who is not a
+    firm administrator, a sign-in turned off and a locked one get the same
+    answer at the same cost, and a wrong try counts toward the same lock as
+    a wrong password: the tenth from one address locks that person's
+    sign-in from that address for fifteen minutes."""
+    _firm_or_404()
+    _no_token(request)
+    problem = firm_store.password_problem(payload.new_password)
+    if problem:
+        # said of the password alone, before anyone is looked up
+        raise HTTPException(status_code=400, detail=problem)
+    try:
+        done = firm_store.recover(
+            payload.username,
+            payload.code,
+            payload.new_password,
+            address=sign_in_address(request),
+        )
+    except firm_store.FirmError:
+        done = False
+    if not done:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail=RECOVERY_REFUSAL
+        )
+    # whoever this browser was signed in as, it is nobody now
+    request.session.clear()
+    return {"status": "ok"}
+
+
+class RecoveryCodesAsk(StrictModel):
+    # the password in use, to make a new set in place of one already saved;
+    # not asked of an administrator being shown their first set
+    current_password: Optional[str] = Field(None, max_length=512)
+
+
+@router.post("/recovery-codes")
+@limiter.limit("5/minute")
+def firm_recovery_codes(request: Request, payload: RecoveryCodesAsk):
+    """A firm administrator's own recovery codes: ten, in the answer this
+    once and never again. Each sets a new password one time
+    (POST /api/auth/firm/recover).
+
+    An administrator who has no set yet, or was shown one and has not said
+    they saved it, is given a set for the asking, and says they saved it
+    next (POST /api/auth/firm/recovery-codes/saved). One who has a set
+    gives their current password (a wrong one counts toward the lock): the
+    old codes stop working and the new ten are the answer."""
+    username = _firm_admin(request)
+    owed = _codes_owed(username)
+    if not owed and (
+        not payload.current_password
+        or firm_store.check_sign_in(
+            username, payload.current_password, address=sign_in_address(request)
+        )
+        is None
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The current password is not right.",
+        )
+    codes = _changed(lambda: firm_store.make_recovery_codes(username, saved=not owed))
+    return {"status": "ok", "codes": codes, "saved": not owed}
+
+
+@router.post("/recovery-codes/saved")
+def firm_recovery_codes_saved(request: Request):
+    """The firm administrator says they have saved the codes they were just
+    shown. The answer is the sign-in's: in a company now (`authenticated`),
+    or the companies to choose from, or the first company still to set up
+    (`first_company`)."""
+    username = _firm_admin(request)
+    _changed(lambda: firm_store.recovery_codes_saved(username))
+    session = request.session
+    if session.get("authenticated") is True:
+        return {"status": "ok", "authenticated": True}
+    if _first_company_waits(username):
+        return {"status": "ok", "authenticated": False, "first_company": True}
+    remembered = session.get(served_companies.SESSION_FILE_KEY)
     return _open_first_company(request, username, remembered)
 
 
@@ -850,6 +973,10 @@ def firm_company_setup(request: Request, payload: FirstCompany):
         )
     if not firm_store.is_admin(username):
         raise HTTPException(status_code=403, detail=FIRM_ADMIN_ONLY)
+    if _codes_owed(username):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=RECOVERY_CODES_FIRST
+        )
     directory = firm_store.load()
     with use_company(None):
         db = db_module.SessionLocal()
@@ -910,6 +1037,12 @@ def status_before_a_company(request: Request, unavailable: str | None = None) ->
         # Firm Staff, and the firm's companies, from the list of companies
         admin=not must_change and firm_store.is_admin(username),
     )
+    if not must_change and firm_store.recovery_owed(record):
+        # a firm administrator is shown their recovery codes before anything
+        firm["recovery_codes_owed"] = True
+    left = firm_store.recovery_left(record)
+    if not must_change and left is not None:
+        firm["recovery_codes_left"] = left
     if not must_change and _first_company_waits(username):
         # a new firm profile: its first company is still to be set up
         firm["first_company"] = True
@@ -946,6 +1079,10 @@ def trim_status(request: Request, out: dict) -> dict:
         "name": firm_store.firm_name(),
         "admin": firm_store.is_admin(username),
     }
+    left = firm_store.recovery_left(firm_store.person(username))
+    if left is not None:
+        # a firm administrator's own unused recovery codes, for the notice
+        out["firm"]["recovery_codes_left"] = left
     return out
 
 
@@ -988,6 +1125,12 @@ def choose_company(request: Request, target: str) -> dict:
     if session.get(firm_users.SESSION_MUST_CHANGE_KEY):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail=ONE_TIME_FIRST
+        )
+    if session.get("authenticated") is not True and _codes_owed(username):
+        # before the first company of a sign-in; a person already at work
+        # in one is not stopped from switching
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=RECOVERY_CODES_FIRST
         )
     if not enter_company(request, username, target):
         raise HTTPException(
