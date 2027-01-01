@@ -200,6 +200,34 @@ def test_a_damaged_file_is_still_a_firm_install(firm_dir):
     assert firm_store.session_current("morgan", 0) is False
 
 
+def test_an_empty_file_is_no_firm_profile_and_can_be_claimed(firm_dir):
+    """What is left when the app stops between claiming the file and
+    filling it: nothing was made, so nothing is there."""
+    (firm_dir / "firm.json").write_bytes(b"")
+    firm_store.forget_cache()
+    assert firm_store.exists() is False
+    assert firm_store.load() is None
+    assert firm_store.people() == []
+    assert firm_store.check_sign_in("morgan", made_up.password()) is None
+    with pytest.raises(firm_store.FirmError, match="no firm profile"):
+        firm_store.add_person("morgan", "lee", "Lee", "bookkeeper")
+    password = _firm()
+    assert firm_store.exists() is True
+    assert firm_store.check_sign_in("morgan", password) is not None
+    # one that is there is still not made twice
+    with pytest.raises(firm_store.FirmExists):
+        _firm()
+
+
+def test_a_file_with_anything_in_it_is_never_claimed_over(firm_dir):
+    (firm_dir / "firm.json").write_text("\n", encoding="utf-8")
+    firm_store.forget_cache()
+    assert firm_store.exists() is True
+    with pytest.raises(firm_store.FirmExists):
+        _firm()
+    assert (firm_dir / "firm.json").read_text(encoding="utf-8") == "\n"
+
+
 def test_the_right_password_signs_in_and_a_wrong_one_does_not(firm_dir, clock):
     password = _firm()
     assert firm_store.check_sign_in("morgan", made_up.password()) is None

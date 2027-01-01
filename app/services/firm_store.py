@@ -132,11 +132,17 @@ def _read_file() -> dict | None:
     """The directory as it is on disk, or None when there is none. A file
     that cannot be read or is not a directory is NOT "no firm profile": it
     raises, so a damaged file never turns the install back into one whose
-    sign-in screen names every company."""
+    sign-in screen names every company.
+
+    A file of no length at all is none: ``create`` claims the name with an
+    empty file before it fills it, and an app stopped between the two
+    leaves one. Nothing was made, and no save ever writes an empty file."""
     target = path()
     try:
         text = target.read_text(encoding="utf-8")
     except FileNotFoundError:
+        return None
+    if text == "":
         return None
     try:
         data = json.loads(text)
@@ -373,7 +379,8 @@ def _new_person(display_name: str, role: str, password: str, must_change: bool) 
 def create(name: str, username: str, display_name: str, password: str) -> dict:
     """Make this install's firm profile: its name and the first person, who
     is the firm's administrator. Refused when there is one already (the
-    file is made exclusively, so of two at once only one is made)."""
+    file is made exclusively, so of two at once only one is made). An
+    empty file left by a create that never finished is not one."""
     if not supported():
         raise FirmError(NOT_SUPPORTED_MESSAGE)
     name = (name or "").strip()
@@ -395,14 +402,23 @@ def create(name: str, username: str, display_name: str, password: str) -> dict:
         "links": {},
     }
     target = path()
-    with _lock:
-        target.parent.mkdir(parents=True, exist_ok=True)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # under the lock every change holds, for the claim and the write both:
+    # an empty file seen from inside it is one nobody is filling
+    with _lock, _between_processes():
         try:
             # the claim: made exclusively, empty, then filled by a whole write
             fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         except FileExistsError:
-            raise FirmExists("This install already has a firm profile.") from None
-        os.close(fd)
+            try:
+                left_empty = target.stat().st_size == 0
+            except OSError:
+                left_empty = False
+            if not left_empty:
+                raise FirmExists("This install already has a firm profile.") from None
+            # left by an app that stopped before filling it: claimed over
+        else:
+            os.close(fd)
         try:
             _write_private(target, _dump(data))
         except BaseException:
