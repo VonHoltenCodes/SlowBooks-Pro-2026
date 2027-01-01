@@ -329,7 +329,9 @@ def resolve(
     not PENDING_LOST_AFTER since the hand-over) nothing is touched: the
     script writes its result into the same state file.
 
-    "nothing", "waiting", "installed" or "failed"; "state-busy" when the
+    "nothing", "waiting", "installed", "failed" or "overtaken" (a newer
+    version was installed by hand meanwhile: nothing is marked failed and
+    nobody is told); "state-busy" when the
     record could not be opened just now (nothing was changed)."""
     audit = audit or auto_update_admin.audit_attempt
     places = install.places
@@ -352,8 +354,13 @@ def resolve(
         server = install.kind == "server"
         who = "This server" if server else "SlowBooks Pro"
         done = (places.stage / DONE_FILE).is_file()
-        if server and pending and not done and not auto_update.pending_lost(state, now):
-            return "waiting"
+        if server and pending and not done:
+            kept = pending.get("started_at")
+            if not auto_update.pending_lost(state, now):
+                if state["pending"].get("started_at") != kept:
+                    # the clock was set back: the wait counts from now
+                    auto_update.save_state(places.state, state)
+                return "waiting"
         version = str(pending.get("to_version") or result.get("to_version") or "")
         from_version = str(pending.get("from_version") or result.get("from_version"))
         if not app_update.is_version(version):
@@ -373,6 +380,20 @@ def resolve(
             )
             auto_update.set_notice(state, "installed", version, text, now)
             auto_update.discard_staged(places.stage, state)
+        elif auto_update.overtaken(running, version, from_version):
+            # a person installed a newer version by hand meanwhile: that
+            # install did not fail, so nothing is marked and nobody is told
+            outcome = "overtaken"
+            entry = auto_update.record_attempt(
+                state,
+                now,
+                version,
+                "install",
+                "overtaken",
+                f"Version {running} is running: a newer version was installed "
+                "by hand meanwhile.",
+            )
+            auto_update.discard_staged(places.stage, state)
         else:
             outcome = "failed"
             if not result:
@@ -388,17 +409,18 @@ def resolve(
                 state, "failed", version, _failed_words(who, version, result), now
             )
             auto_update.discard_staged(places.stage, state)
-        state["last_result"] = {
-            "result": str(result.get("result") or outcome),
-            "outcome": outcome,
-            "to_version": version,
-            "from_version": from_version,
-            "running_version": running,
-            "restored": result.get("restored") is True,
-            "migrated": result.get("migrated") is True,
-            "detail": str(result.get("detail") or "")[:500],
-            "at": auto_update._iso(now),
-        }
+        if outcome != "overtaken":
+            state["last_result"] = {
+                "result": str(result.get("result") or outcome),
+                "outcome": outcome,
+                "to_version": version,
+                "from_version": from_version,
+                "running_version": running,
+                "restored": result.get("restored") is True,
+                "migrated": result.get("migrated") is True,
+                "detail": str(result.get("detail") or "")[:500],
+                "at": auto_update._iso(now),
+            }
         state["pending"] = {}
         state.pop("apply_result", None)
         auto_update.save_state(places.state, state)
@@ -665,16 +687,18 @@ class Nightly:
             self._busy_night = night
             return "busy"
         # The record that an install is under way is on disk before the
-        # task is started: the task stops this server within seconds.
+        # task is started: the task stops this server within seconds. It is
+        # timed from here, not from before the download and the backups.
+        handed = self.clock()
         state["pending"] = {
             "to_version": plan.version,
             "from_version": self.running,
-            "started_at": auto_update._iso(now),
+            "started_at": auto_update._iso(handed),
             "night": night,
         }
         auto_update.save_state(self.places.state, state)
         try:
-            self.handoff(self.install, plan, now=now, from_version=self.running)
+            self.handoff(self.install, plan, now=handed, from_version=self.running)
         except Exception as exc:
             logger.exception("The update could not be handed over")
             state["pending"] = {}

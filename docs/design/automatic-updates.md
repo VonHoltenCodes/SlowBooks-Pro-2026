@@ -45,7 +45,11 @@ Rules that hold everywhere:
   install* first saw the version. If the clock is set back so that the
   first sighting is in the future, the three days start again from now.
 - **A version whose install failed is never tried again by itself.** The
-  next version is taken as usual.
+  next version is taken as usual. "Failed" means the install was started
+  and the version it started from is still the one running (or an older
+  one). If a newer version is running instead, someone installed it by
+  hand meanwhile: the install under way is closed as overtaken (Audit Log:
+  `overtaken`), nothing is marked failed and nobody is told.
 - **A download (or any step before the install) that fails is tried on
   three nights (days, on a desktop), then an administrator is told** and it
   stops for that version. Turning the choice off and on again is "try once
@@ -209,11 +213,16 @@ third run: it starts the server and reports.
 
 The server (whichever version is now running) reads the report once
 `apply-done.json` is there, or six hours after the hand-over if it never
-appears. If the running version is the new one the update is recorded as
-installed; otherwise the version is marked failed. Either way there is one
-Audit Log line in each company and a notice that every administrator sees
-at sign-in until one of them dismisses it. Settings shows how the last
-automatic install ended.
+appears. The six hours are counted from the hand-over itself (not from
+before the download and the backups). If the clock is set back while the
+script works, so that the hand-over lies in the future, the six hours
+start again from the clock as it now is: the install is neither called
+lost at once nor waited on for ever. If the running version is the new one
+the update is recorded as installed; if it is a newer one still, as
+overtaken (above); otherwise the version is marked failed. For installed
+and failed there is one Audit Log line in each company and a notice that
+every administrator sees at sign-in until one of them dismisses it.
+Settings shows how the last automatic install ended.
 
 ### The WebView2 step
 
@@ -264,9 +273,12 @@ if that was missed, before the window opens at the next start. It:
    which makes the installer open the app again as the person.
 
 When the app next starts, its server compares the running version with the
-one that was being installed: installed, or failed (never tried again by
-itself). An install started under five minutes ago that has not reported
-is left alone.
+one that was being installed: installed, overtaken by a newer version
+installed by hand, or failed (never tried again by itself). An install
+started under five minutes ago that has not reported is left alone; the
+five minutes are counted from when the installer was started (after the
+question and the copies), and start again if the clock was set back
+since.
 
 ## macOS
 

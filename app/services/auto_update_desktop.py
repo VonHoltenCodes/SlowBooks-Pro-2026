@@ -430,11 +430,12 @@ class Closed:
     def _install(self, state, now, version, path, mode, when) -> str:
         log = self.places.stage / INSTALL_LOG
         arguments = installer_arguments(mode, log, relaunch=(when == "start"))
-        # on disk before the installer starts: it ends this process itself
+        # on disk before the installer starts: it ends this process itself.
+        # Timed from here, not from before the question and the copies.
         state["pending"] = {
             "to_version": version,
             "from_version": self.running,
-            "started_at": auto_update._iso(now),
+            "started_at": auto_update._iso(self.clock()),
             "when": when,
         }
         _note(state, now, version, "install", "started", f"at {when}, {mode}")
@@ -532,14 +533,24 @@ def resolve(
                     logger.exception("Could not write the update's audit line")
                 return "installed"
             return "nothing"
-        if pending and running != pending.get("to_version"):
+        if (
+            pending
+            and running != pending.get("to_version")
+            and not auto_update.overtaken(
+                running,
+                str(pending.get("to_version") or ""),
+                str(pending.get("from_version") or ""),
+            )
+        ):
             started = auto_update._when(pending.get("started_at"))
-            if (
-                "exit_code" not in pending
-                and started is not None
-                and timedelta(0) <= now - started < SETTLE
-            ):
-                return "waiting"
+            if "exit_code" not in pending and started is not None:
+                if started > now + auto_update._CLOCK_SLACK:
+                    # the clock was set back since: SETTLE counts from now
+                    state["pending"]["started_at"] = auto_update._iso(now)
+                    auto_update.save_state(install.places.state, state)
+                    return "waiting"
+                if now - started < SETTLE:
+                    return "waiting"
             if "exit_code" in pending and not state.get("apply_result"):
                 state["apply_result"] = {
                     "result": "failed",

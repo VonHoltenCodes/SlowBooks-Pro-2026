@@ -602,11 +602,30 @@ def night_done(state: dict, night: str) -> bool:
 
 def pending_lost(state: dict, now: datetime) -> bool:
     """An install was handed over, and PENDING_LOST_AFTER later nothing has
-    reported how it ended."""
+    reported how it ended. A start that lies in the future (the clock was
+    set back while the install was under way) is not that: the start is
+    moved to now in ``state``, for the caller to save, so the wait counts
+    again from the clock as it is and never lasts for ever."""
     started = _when((state.get("pending") or {}).get("started_at"))
     if started is None:
         return False
-    return now - started >= PENDING_LOST_AFTER or started > now + _CLOCK_SLACK
+    if started > now + _CLOCK_SLACK:
+        state["pending"]["started_at"] = _iso(now)
+        return False
+    return now - started >= PENDING_LOST_AFTER
+
+
+def overtaken(running: str, version: str, from_version: str = "") -> bool:
+    """Whether the copy now running is past the install of ``version`` that
+    was under way: it is not the version that install started from, not
+    ``version`` itself, and not older than ``version``. A person installed
+    something newer by hand meanwhile; the install did not fail."""
+    if running in (version, from_version):
+        return False
+    match = _BASE.match(str(running or "").strip().lstrip("vV"))
+    if not match or not app_update.is_version(version or ""):
+        return False
+    return not app_update.newer(version, match.group(1))
 
 
 # ---------------------------------------------------------------------------

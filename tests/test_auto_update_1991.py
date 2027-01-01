@@ -544,8 +544,13 @@ def test_an_install_that_never_reported_back_is_lost_after_six_hours():
     state["pending"] = {"to_version": "99.0.0", "started_at": T0.isoformat()}
     assert not auto_update.pending_lost(state, T0 + timedelta(hours=5, minutes=59))
     assert auto_update.pending_lost(state, T0 + timedelta(hours=6))
-    # a clock set back past its start: it is not waited on for ever
-    assert auto_update.pending_lost(state, T0 - timedelta(days=1))
+    # a clock set back past its start is not six hours gone; the six hours
+    # count again from the clock as it now is, so it is not waited on for ever
+    back = T0 - timedelta(days=1)
+    assert not auto_update.pending_lost(state, back)
+    assert state["pending"]["started_at"] == auto_update._iso(back)
+    assert not auto_update.pending_lost(state, back + timedelta(hours=5))
+    assert auto_update.pending_lost(state, back + timedelta(hours=6))
 
 
 # ---------------------------------------------------------------------------
