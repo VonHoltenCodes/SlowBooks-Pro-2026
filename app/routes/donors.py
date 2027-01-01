@@ -205,7 +205,9 @@ def _donors_with_gifts(db: Session, year: int, customer_ids=None) -> list[Custom
     out = []
     for c in q.order_by(Customer.name).all():
         g = collect_gifts(db, c.id, year)
-        if g["cash"] or g["in_kind"]:
+        # a donor whose gifts all went back has nothing to be thanked for
+        # (#1979); the donor's own statement still prints what the books hold
+        if g["in_kind"] or g["totals"]["amount"] > 0:
             out.append(c)
     return out
 
