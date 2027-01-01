@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from typing import Optional
 
 from fastapi import Depends, HTTPException
+from app.services.record_version import SaveGuard
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy.exc import IntegrityError
@@ -427,7 +428,12 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
 
 
 @router.put("/{invoice_id}", response_model=InvoiceResponse)
-def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(get_db)):
+def update_invoice(
+    invoice_id: int,
+    data: InvoiceUpdate,
+    db: Session = Depends(get_db),
+    guard: SaveGuard = Depends(),
+):
     """Edit an invoice: what the request sends changes, what it leaves out
     stays as stored.
 
@@ -455,6 +461,7 @@ def update_invoice(invoice_id: int, data: InvoiceUpdate, db: Session = Depends(g
                 invoice_name(invoice, terms_from_db(db)).lower(),
             ),
         )
+    guard.check(db, invoice)
     # Stripe holds the same figures of an invoice it sent (#1692), so nothing
     # on it changes here.
     from app.services.stripe_invoicing import refuse_if_held

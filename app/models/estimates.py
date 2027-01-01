@@ -25,6 +25,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import relationship
 
 from app.database import Base
+from app.models.versioned import Versioned
 from app.models.column_types import DocumentTaxRate
 
 
@@ -38,7 +39,7 @@ class EstimateStatus(str, enum.Enum):
     VOID = "void"
 
 
-class Estimate(Base):
+class Estimate(Versioned, Base):
     __tablename__ = "estimates"
 
     id = Column(Integer, primary_key=True, index=True)

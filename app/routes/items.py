@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from app.services.record_version import SaveGuard
 from sqlalchemy import and_ as sqla_and_, or_ as sqla_or_
 from sqlalchemy.orm import Session
 
@@ -504,8 +505,14 @@ def create_item(data: ItemCreate, db: Session = Depends(get_db)):
 
 
 @router.put("/{item_id}", response_model=ItemResponse)
-def update_item(item_id: int, data: ItemUpdate, db: Session = Depends(get_db)):
+def update_item(
+    item_id: int,
+    data: ItemUpdate,
+    db: Session = Depends(get_db),
+    guard: SaveGuard = Depends(),
+):
     item = get_or_404(db, Item, item_id)
+    guard.check(db, item)
     update_data = data.model_dump(exclude_unset=True)
     # Never let the UI edit quantity_on_hand or avg_cost directly — those are
     # owned by the inventory ledger. Use /adjust instead.

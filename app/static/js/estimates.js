@@ -337,6 +337,8 @@ const EstimatesPage = {
             lines: [],
         };
         if (id) est = await API.get(`/estimates/${id}`);
+        // the version the form was opened with: a save after someone else changed it is refused (#1949)
+        EstimatesPage._openedVersion = (est && est.version) || null;
         if (id) await ItemQuickAdd.hold(items, est.lines);  // an item made inactive since stays on its line
         // a new construction estimate starts with the company's default terms
         else est.terms = settings.estimate_terms || '';
@@ -1018,13 +1020,13 @@ const EstimatesPage = {
         if (!(await TxnWarn.ok(form, { editing: !!id }))) return;
         if (!(await ClassWarn.ok(form))) return;
         try {
-            if (id) { await API.put(`/estimates/${id}`, data); toast('Estimate updated'); }
+            if (id) { await API.put(`/estimates/${id}`, data, { version: EstimatesPage._openedVersion }); toast('Estimate updated'); }
             else {
                 await API.post('/estimates', { ...data, pending_attachments: PendingFiles.ids() });
                 PendingFiles.saved();
                 toast('Estimate created');
             }
             App.refresh();
-        } catch (err) { toast(err.message, 'error'); }
+        } catch (err) { if (err.alreadySaid) return; toast(err.message, 'error'); }
     },
 };

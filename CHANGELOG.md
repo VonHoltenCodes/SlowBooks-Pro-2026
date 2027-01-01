@@ -7,6 +7,7 @@ on what the software does, not on what sprint shipped what.
 
 ### Unreleased
 
+- **A save against a record someone else changed is refused (#1949).** When two people have the same invoice, estimate, bill, customer, vendor or item open and both save, the second save used to replace the first without a word. The second person is now told, for example "This invoice was changed by Dana Reyes on 2026-12-31 at 14:05 after you opened it. Reload it and make your change again." The form stays open with what was typed. A payment received on an invoice does not count as a change to it. Through the API, each of these records answers a `version`; send it back in `If-Match` on the edit and a stale one is refused with 409 `record_changed`. An edit that sends no `If-Match` is saved as before.
 - **A receipt is kept while it waits to be read (#1952).** The form shows Waiting and Scanning. If the reader times out or the server stops during a scan, choose Try again or Enter it by hand without uploading the receipt again.
 
 - **Contact support: Reveal log file is offered only to an administrator (#1942).** In the installed app, the button and the request behind it now follow the same rule as the log lines in a support request: an administrator who is signed in. The other roles keep the note that an administrator can send the log. A company with no sign-in set up works as before.

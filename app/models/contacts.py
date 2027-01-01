@@ -21,9 +21,10 @@ from sqlalchemy import (
 from sqlalchemy.orm import backref, relationship, validates
 
 from app.database import Base
+from app.models.versioned import Versioned
 
 
-class Customer(Base):
+class Customer(Versioned, Base):
     __tablename__ = "customers"
 
     id = Column(Integer, primary_key=True, index=True)
@@ -129,7 +130,7 @@ class Customer(Base):
         return self.id
 
 
-class Vendor(Base):
+class Vendor(Versioned, Base):
     __tablename__ = "vendors"
 
     id = Column(Integer, primary_key=True, index=True)

@@ -11,6 +11,7 @@ from decimal import Decimal
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from app.services.record_version import SaveGuard
 from fastapi.responses import HTMLResponse, Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import or_
@@ -727,6 +728,7 @@ def update_bill(
     data: BillUpdate,
     db: Session = Depends(get_db),
     request: Request = None,
+    guard: SaveGuard = Depends(),
 ):
     """Edit a posted bill the way an invoice is edited (#225): the header,
     the lines, or both. The journal keeps its identity and is re-posted
@@ -740,6 +742,7 @@ def update_bill(
         raise HTTPException(status_code=404, detail="Bill not found")
     if bill.status == BillStatus.VOID:
         raise HTTPException(status_code=400, detail="Cannot edit a voided bill")
+    guard.check(db, bill)
     if _changes_the_posting(bill, data):
         _refuse_a_closings_bill(db, bill, "changed")
     # A converted bill's lines keep their link to the commitment line they
