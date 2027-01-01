@@ -199,7 +199,7 @@ def test_a_failure_exits_1_by_hand_and_with_its_own_code_from_the_app():
     helper = helper[: helper.index("\n}\n")]
     assert "if ($FromApp) {" in helper and "exit $code" in helper
     assert helper.rstrip().endswith("exit 1")
-    assert code.count("Stop-Install 12") == 2  # both icacls steps
+    assert code.count("Stop-Install 12") == 3  # the three icacls steps
     assert code.count("Stop-Install 13") == 1  # the server did not answer
     # the only bare exits left are the helper's own and the -FromApp ones
     bare = re.findall(r"(?<![\w(-])exit (\$code|\d+)(?=[\s;}]|$)", code)
@@ -215,10 +215,14 @@ def test_from_the_app_the_exe_must_be_under_program_files():
     # the task runs it as SYSTEM: a copy in a folder its user can write to
     # would let that user run a program as SYSTEM
     code = _code(INSTALL)
-    check = code[code.index("if ($FromApp) {\n    $pf =") :]
+    check = code[code.index("$pf = (Get-ItemProperty") :]
     check = check[: check.index("\n}\n")]
     assert "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion" in check
-    assert "ProgramFilesDir" in check and "exit 11" in check
+    assert "ProgramFilesDir" in check
+    assert "if ($FromApp) { exit 11 }" in check
+    # run by hand it goes on, as it always has, and says what that means
+    assert check.index("if ($FromApp) { exit 11 }") < check.index("WARNING:")
+    assert "is not under Program Files" in check
     assert "$env:ProgramFiles" not in code  # Windows' record, not a variable
     # before anything is stopped, moved or registered
     assert code.index("exit 11") < code.index("Stop-ScheduledTask")

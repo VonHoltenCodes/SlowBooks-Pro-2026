@@ -90,11 +90,14 @@ $ExePath = (Resolve-Path $ExePath).Path
 # copy before it asks for permission, and this is the same check made again
 # on the elevated side. Windows' own record of where Program Files is, not
 # an environment variable.
-if ($FromApp) {
-    $pf = (Get-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion" -Name ProgramFilesDir).ProgramFilesDir
-    if (-not $pf -or -not $ExePath.ToLower().StartsWith($pf.TrimEnd("\").ToLower() + "\")) {
-        exit 11
-    }
+# Run by hand the script goes on, as it always has, and says so plainly.
+$pf = (Get-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion" -Name ProgramFilesDir).ProgramFilesDir
+if (-not $pf -or -not $ExePath.ToLower().StartsWith($pf.TrimEnd("\").ToLower() + "\")) {
+    if ($FromApp) { exit 11 }
+    Write-Host "WARNING: $ExePath is not under Program Files." -ForegroundColor Yellow
+    Write-Host "  The server will run it with full control of this PC, so make sure only" -ForegroundColor Yellow
+    Write-Host "  administrators can change that folder. The all-users install of" -ForegroundColor Yellow
+    Write-Host "  SlowBooks Pro (under Program Files) is the safe place to serve from." -ForegroundColor Yellow
 }
 
 function Test-HasBooks([string]$dir) {
@@ -192,6 +195,11 @@ Write-Host ">> Restricting $DataDir to SYSTEM and Administrators"
 # file and folder inherit the two entries.
 icacls $DataDir /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" /Q | Out-Null
 if ($LASTEXITCODE -ne 0) { Write-Host "icacls could not set $DataDir (exit $LASTEXITCODE)" -ForegroundColor Red; Stop-Install 12 }
+# Owned by the Administrators group, whoever made the folder or anything in
+# it: an owner can always give themselves access again, so a folder an
+# ordinary account made beforehand would stay that account's to open.
+icacls $DataDir /setowner "*S-1-5-32-544" /T /C /Q | Out-Null
+if ($LASTEXITCODE -ne 0) { Write-Host "icacls could not set the owner of $DataDir (exit $LASTEXITCODE)" -ForegroundColor Red; Stop-Install 12 }
 if (Get-ChildItem $DataDir -Force -ErrorAction SilentlyContinue | Select-Object -First 1) {
     icacls "$DataDir\*" /reset /T /C /Q | Out-Null
     if ($LASTEXITCODE -ne 0) { Write-Host "icacls could not reset the files under $DataDir (exit $LASTEXITCODE)" -ForegroundColor Red; Stop-Install 12 }
