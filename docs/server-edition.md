@@ -756,8 +756,10 @@ own administrators: type that company's administrator username and password
 and choose **Check**. It is checked against each company that is not in the
 firm, so one sign-in used in several companies proves them all; a company it
 does not open is left exactly as it is. Nobody gains a company they could not
-already open. Ten checks in a row that prove nothing lock checking for 15
-minutes. Then, for each company proved:
+already open. A check that any company refuses counts as a failed one, and
+ten failed checks in a row lock checking for 15 minutes; a company nobody has
+set up needs no check and does not count either way. Then, for each company
+proved:
 
 - a backup of the company is made first (it is among the company's backups,
   named `…-before-firm.db`), and a copy of the firm profile is put beside

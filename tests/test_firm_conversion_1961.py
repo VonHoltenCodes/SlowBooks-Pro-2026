@@ -508,6 +508,56 @@ def test_ten_attempts_that_prove_nothing_lock_proving(plain):
     assert "proving locked" in [line["action"] for line in firm_store.audit_lines()]
 
 
+def _prove(client, username, password, **more):
+    return client.post(
+        "/api/auth/firm/companies/prove",
+        json={"username": username, "password": password, **more},
+    )
+
+
+def test_a_company_nobody_has_set_up_does_not_clear_the_count(plain):
+    # Cedar is nobody's yet: it needs no proof, and it is no proof either
+    morgan, r = _convert(plain)
+    assert r.status_code == 201
+    for _ in range(10):
+        out = _run(morgan, _prove(morgan, "admin", made_up.password()))
+        assert {r["outcome"] for r in out["results"]} == {"skipped", "done"}
+    r = _prove(morgan, "admin", made_up.password())
+    assert (r.status_code, r.json()["detail"]) == (429, firm_conversion.PROVING_LOCKED)
+
+
+def test_a_run_with_a_failed_check_counts_whatever_else_it_proved(plain):
+    alpha, bravo, _cedar = plain.files
+    morgan, r = _convert(plain)
+    assert r.status_code == 201
+    for _ in range(5):
+        # a guess at Bravo's administrator, then Alpha's own administrator's
+        # sign-in against every company: Alpha is proved, Bravo is not
+        _run(morgan, _prove(morgan, "admin", made_up.password(), files=[bravo]))
+        out = _run(morgan, _prove(morgan, "admin", plain.admins[alpha][1]))
+        assert _by_file(out)[alpha]["outcome"] == "done"
+        assert _by_file(out)[bravo]["outcome"] == "skipped"
+    r = _prove(morgan, "admin", plain.admins[alpha][1], files=[alpha])
+    assert (r.status_code, r.json()["detail"]) == (429, firm_conversion.PROVING_LOCKED)
+
+
+def test_a_run_that_proved_every_company_it_checked_clears_the_count(plain):
+    alpha, _bravo, cedar = plain.files
+    morgan, r = _convert(plain)
+    assert r.status_code == 201
+    for _ in range(9):
+        _run(morgan, _prove(morgan, "admin", made_up.password(), files=[alpha]))
+    assert firm_store.person("morgan")["proofs_failed"] == 9
+    # a run that checked no password changes nothing
+    _run(morgan, _prove(morgan, "admin", made_up.password(), files=[cedar]))
+    assert firm_store.person("morgan")["proofs_failed"] == 9
+    _run(morgan, _prove(morgan, "admin", plain.admins[alpha][1], files=[alpha]))
+    assert firm_store.person("morgan")["proofs_failed"] == 0
+    # and the company nobody has set up can still be brought in without one
+    proof = _run(morgan, _prove(morgan, "admin", made_up.password(), files=[cedar]))
+    assert firm_conversion.proved_files("morgan", proof["id"]) == {cedar}
+
+
 def test_a_proof_is_good_for_thirty_minutes(plain, monkeypatch):
     alpha = plain.files[0]
     morgan, r = _convert(plain)

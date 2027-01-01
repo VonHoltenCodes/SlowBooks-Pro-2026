@@ -292,7 +292,8 @@ def firm_companies_prove(request: Request, payload: Prove):
     one username and password, checked against each such company's own
     users. Each company answers for itself; a username that is not there, a
     user who is not an administrator and a wrong password are one answer.
-    Ten attempts in a row that prove nothing lock proving for 15 minutes.
+    An attempt that any company refuses is a failed one, and ten failed
+    attempts in a row lock proving for 15 minutes.
     Nothing is changed: the run's id is what bring-in takes, for 30
     minutes."""
     me = _firm_admin(request)

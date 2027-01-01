@@ -965,9 +965,9 @@ def remove_link(actor: str, filename: str) -> bool:
 # ---------------------------------------------------------------------------
 # Proving to be a company's administrator (bringing a company into the
 # firm): a firm administrator types a company's own administrator's username
-# and password. Ten attempts in a row that prove nothing lock that firm
-# administrator's proving for fifteen minutes, as ten wrong passwords lock a
-# sign-in.
+# and password. Ten attempts in a row with a password check that failed lock
+# that firm administrator's proving for fifteen minutes, as ten wrong
+# passwords lock a sign-in.
 # ---------------------------------------------------------------------------
 
 
@@ -979,8 +979,9 @@ def proving_locked(username: str, now: float | None = None) -> bool:
 
 
 def note_proof(username: str, proved: bool) -> None:
-    """Count an attempt to prove: one that proved something clears the
-    count; the tenth in a row that proved nothing locks."""
+    """Count an attempt to prove: ``proved`` (every password it checked
+    was an administrator's) clears the count; the tenth in a row that was
+    not locks."""
     username = clean_username(username)
     locked_now = False
 

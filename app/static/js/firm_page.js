@@ -331,7 +331,7 @@ const FirmPage = {
         const proved = out.results.filter(r => r.outcome === 'done');
         if (!proved.length) {
             box.innerHTML = `<p id="firm-prove-none" style="font-size:12px;"><strong>That username and password are not an administrator's in any company that is not in the firm.</strong>
-                Nothing was changed. Ten checks in a row that prove nothing lock checking for 15 minutes.</p>`;
+                Nothing was changed. Ten checks in a row that a company refuses lock checking for 15 minutes.</p>`;
             return;
         }
         const people = FirmPage._people.map(p => `<option value="${escapeHtml(p.username)}">is ${escapeHtml(p.display_name || p.username)} (${escapeHtml(p.username)}) of the firm</option>`).join('');

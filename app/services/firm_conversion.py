@@ -57,9 +57,7 @@ PROVE_FIRST = (
 )
 NO_BACKUP = "A backup of the company could not be made first, so nothing was changed."
 PROOF_OLD = "That proof is more than 30 minutes old, or is not here. Prove it again."
-PROVING_LOCKED = (
-    "Ten attempts in a row proved nothing. Proving is locked for 15 minutes."
-)
+PROVING_LOCKED = "Ten attempts in a row were refused. Proving is locked for 15 minutes."
 NEEDS_ADMIN = (
     "It has no active administrator of its own with a password. Give one in "
     "this step, or add one in the company first."
@@ -233,14 +231,19 @@ def prove(db: Session, directory: dict, username: str, password: str, dummy: str
     """Whether this username and password are an active administrator's of
     this company's own. One password check whatever is found; a username
     that is not there, a user who is not an administrator and a wrong
-    password are one answer. Returns (result, proved)."""
+    password are one answer. Returns (result, may be brought in, checked):
+    ``checked`` is True or False when a password was checked here and was
+    or was not an administrator's, and None when none was (a company in
+    the firm already, or one nobody has set up, which needs no proof and
+    so is none)."""
     if firm_users.belongs(db, directory):
-        return {"outcome": ALREADY, "note": IN_THE_FIRM}, False
+        return {"outcome": ALREADY, "note": IN_THE_FIRM}, False, None
     if firm_users.unclaimed(db):
-        return {"outcome": DONE, "here": "new", "note": NOBODYS, "users": []}, True
+        result = {"outcome": DONE, "here": "new", "note": NOBODYS, "users": []}
+        return result, True, None
     if not _own_admin(db, username, password, dummy):
-        return {"outcome": SKIPPED, "note": NOT_PROVED}, False
-    return {"outcome": DONE, "here": "own", "users": _users_out(db)}, True
+        return {"outcome": SKIPPED, "note": NOT_PROVED}, False, False
+    return {"outcome": DONE, "here": "own", "users": _users_out(db)}, True, True
 
 
 def _own_admin(db: Session, username: str, password: str, dummy: str) -> bool:
@@ -308,20 +311,31 @@ def prove_run(actor: str, username: str, password: str, files=None) -> str:
 
     def work(run, companies):
         run["proved"] = {}
+        checks = {True: 0, False: 0}
         for company in companies:
 
             def step(db, c=company):
-                result, proved = prove(db, directory, username, password, dummy)
+                result, proved, checked = prove(
+                    db, directory, username, password, dummy
+                )
                 if proved:
                     run["proved"][c["file"]] = True
+                if checked is not None:
+                    checks[checked] += 1
                 return result
 
             firm_companies.note(
                 run, company, firm_companies.in_one(company["file"], step)
             )
-        proved = len(run["proved"])
         run["proved_at"] = time.time()
-        firm_store.note_proof(actor, proved > 0)
+        # One try. Any password check that failed makes it a failed one,
+        # whatever else the same run proved; the count is cleared only by a
+        # run whose every check was an administrator's. A run that checked
+        # no password (only companies nobody has set up, say) is neither.
+        if checks[False]:
+            firm_store.note_proof(actor, False)
+        elif checks[True]:
+            firm_store.note_proof(actor, True)
         tally = firm_companies.counts(run["results"])
         firm_store.audit(
             actor,
@@ -330,7 +344,7 @@ def prove_run(actor: str, username: str, password: str, files=None) -> str:
             {
                 "as": (username or "").strip().lower()[:50],
                 "companies_tried": run["total"],
-                "proved": proved,
+                "proved": checks[True],
                 "not_proved": tally[SKIPPED],
             },
         )
