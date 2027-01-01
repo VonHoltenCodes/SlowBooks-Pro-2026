@@ -137,6 +137,7 @@ from app.routes import analytics
 # Phase 9.7: Single-user authentication
 from app.routes import auth as auth_routes
 from app.routes import oidc as oidc_routes
+from app.routes import firm as firm_routes
 
 # System info + update check (desktop installs)
 from app.routes import office_serving as office_serving_routes
@@ -1587,6 +1588,13 @@ def api_token_refusal(request: Request):
     auth_header = request.headers.get("authorization") or ""
     if auth_header.startswith("Bearer "):
         token_principal = _resolve_api_token(auth_header[7:].strip())
+        if request.scope.get(_COMPANY_NOT_NAMED):
+            # On a firm's install (#1961) the token named a company this
+            # server does not serve: it is answered as a secret that matches
+            # nothing, after the same lookup, so the answer does not say
+            # which company files exist. Whatever the lookup found in the
+            # company the server was started for is not the token's.
+            token_principal = None
     if token_principal is not None and token_principal.get("revoked"):
         # A revoked token says so (#434): the client that holds it is
         # usually unattended, and "Not authenticated" sent its operator
@@ -1979,6 +1987,10 @@ class ActingUserContextMiddleware:
         # The company this request works in (#358), here for the same reason
         # as the username: every Session the request opens binds to it.
         company = _request_company(scope, session)
+        if session.get("authenticated") is not True and (
+            company is not None or _names_a_company(scope)
+        ):
+            company = _company_on_a_firms_install(scope, company)
         if company is _UNSERVED:
             _acting_username.reset(token)
             _acting_source.reset(source_token)
@@ -1999,6 +2011,44 @@ class ActingUserContextMiddleware:
 
 # what _request_company answers for a company header the server cannot honor
 _UNSERVED = object()
+# set on the request when a token named a company a firm's install does not
+# serve (api_token_refusal reads it)
+_COMPANY_NOT_NAMED = "slowbooks.company_not_named"
+
+
+def _names_a_company(scope) -> bool:
+    wanted = _COMPANY_HEADER.lower().encode("latin-1")
+    return any(name == wanted for name, _value in scope.get("headers") or [])
+
+
+def _company_on_a_firms_install(scope, company):
+    """The company a request with no sign-in works in on an install with a
+    firm profile (#1961), where a caller who has not signed in is told
+    nothing of any company, its file's name included.
+
+    Such a caller never chooses a company: the company header, and a
+    company an earlier sign-in left in the cookie, are ignored, and every
+    answer comes from the company the server was started for (the sign-in
+    routes open none at all). An API token still names its company in the
+    header, since a token is looked up where it is asked for; but a header
+    that names no company this server serves is not refused with its own
+    answer (that would say which names exist): the request goes on as one
+    whose token matches nothing. Nothing changes on an install with no
+    firm profile."""
+    from app.routes import firm as _firm
+
+    if not _firm.on():
+        return company
+    bearer = any(
+        name == b"authorization" and value[:7].lower() == b"bearer "
+        for name, value in scope.get("headers") or []
+    )
+    if not bearer:
+        return None
+    if company is _UNSERVED:
+        scope[_COMPANY_NOT_NAMED] = True
+        return None
+    return company
 
 
 def _request_company(scope, session):
@@ -2110,6 +2160,9 @@ if FORCE_HTTPS:
 # Phase 9.7: Auth routes MUST be included (they're exempt from the session gate)
 app.include_router(auth_routes.router)
 app.include_router(oidc_routes.router)
+# the firm profile's sign-in (#1961): under /api/auth/, each route checks
+# the session itself and answers 404 on an install with no firm profile
+app.include_router(firm_routes.router)
 
 # Original API routes
 app.include_router(dashboard.router)

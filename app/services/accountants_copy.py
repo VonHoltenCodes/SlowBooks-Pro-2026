@@ -206,6 +206,9 @@ def _strip_owner(plain_db: Path, copy: dict) -> None:
             "auth_password_hash",
             "session_secret",
             "company_session_id",
+            # the firm profile the books belong to (#1961): the copy has no
+            # users, and is nobody's firm's
+            "firm_id",
             *ENCRYPTED_SETTINGS_KEYS,
             # what the bank feeds keep for themselves: the accounts each
             # saw at the bank, with balances. The copy has no feed.

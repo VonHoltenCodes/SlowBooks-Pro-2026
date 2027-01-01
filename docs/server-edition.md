@@ -487,6 +487,10 @@ hand ([backups.md](backups.md)). Copy them off the machine together with
 `C:\ProgramData\SlowBooksPro\.env`, which holds the keys the restored company
 needs, and with the recovery key of any encrypted company.
 
+On an install with a firm profile, a dated copy of it
+(`firm-directory-<date>.json`) is put in the same folder whenever a company
+backup is made and the profile has changed; see "A firm profile" below.
+
 Put a company back with **Settings → Backups → Backup / Restore → Restore**
 rather than by copying a file over it: a restore there signs everyone out of
 that company, so people sign in again against the users the backup holds. A
@@ -565,6 +569,116 @@ Customer pay links, the employee portal and payment-provider webhooks still
 reach only the company the server was started for (the last one opened on the
 host).
 
+## A firm profile: one sign-in for a firm's staff
+
+A bookkeeping or accounting firm keeps many clients' books on one install.
+With a **firm profile**, each person in the firm has one username and one
+password for all of them, kept in one place, and the sign-in screen asks who
+you are before it says anything about the companies.
+
+**Setting it up.** A firm profile is made on a new install, before any
+company is set up. The first screen asks two questions: *One business, or
+many clients?* and *Just me on this computer, or several people?* Choose
+**Many clients**, name the firm, and make the first person: the firm
+administrator. Then set up the first company, and add the others under
+Companies → + New Company. The firm's own books are just one more company to
+add whenever you like. (One business and just me is the setup
+SlowBooks Pro has always had. "Several people" turns nothing on by itself: it
+points to this guide.) An install that already has a company is not offered a
+firm profile in this release.
+
+**Signing in.** The sign-in screen asks for a username and a password and
+nothing else. Before that, the server names no company, no username, no logo
+and no count of either. After it, the person sees only the companies they
+have a sign-in in, picks one, and switches between them from the topbar with
+no second password. A company they are not in is answered exactly like one
+that does not exist.
+
+- **Ten wrong passwords in a row lock that username for 15 minutes**, on top
+  of the limit on attempts from one address. A locked username, an unknown
+  one and a wrong password all get the same answer: "Incorrect username or
+  password".
+- A sign-in that sits at the company list ends after the same idle time as
+  any other sign-in.
+- **Forgot your password?** A firm administrator resets it (below). There is
+  no reset at the computer for a firm sign-in.
+
+**Firm Staff** (Settings → Users and security → Firm Staff, for a firm
+administrator) lists the firm's people, adds one, changes a role, turns a
+sign-in off or on, and resets a password.
+
+- A new person gets a **one-time password**, shown once. They choose their
+  own at the first sign-in and nothing opens until they do. A reset works the
+  same way, and ends that person's open sign-ins.
+- **Turning a sign-in off ends that person's access to every company at
+  once**, open sign-ins included: their next request is refused.
+- The role in Firm Staff is the role a person **starts with in each new
+  company**. Each company keeps its own row for the person, so a company's
+  administrator can change the role there, or deactivate the person in that
+  company alone, under Settings → Users and security → Users. Rows that come
+  from the firm read "firm sign-in"; their password is not set there.
+- A person added to the firm later is in every company made after that. To
+  put them in a company that already exists, open it and choose them under
+  Users, **Firm staff not in this company**, then **Add to This Company**.
+- The firm always keeps at least one active firm administrator, and a
+  company always keeps at least one active administrator.
+- Each change is a line in the firm's own log (**Firm activity…** on the same
+  page; the file is `firm-audit.log` in the data folder): who did it, when,
+  and what changed, never a password. A role change made inside a company is
+  in that company's audit log, as always.
+- Only firm administrators add a company on a firm's install.
+
+**A company's own users.** A company can still have users of its own, with
+their own passwords: a client who reads their books, say. Since the firm's
+sign-in screen lists no companies, they sign in at **the company's own
+sign-in address**. A firm administrator makes it under Users (**Make the
+Address**); it looks like `http://<server>:3001/?company=<code>`. Send it to
+the client with their username. **Make a New Address** replaces it, and the
+old one stops working. A company's own user reaches that company only.
+
+**When a client's books leave the firm.** Before the company file goes to
+the client or to another bookkeeper, add a user in it with the Admin role
+and a password of its own (Users → + Add User). Firm sign-ins work only
+beside the firm profile they came from: on any other install those rows
+cannot sign in, by a password or any other way, and the file still opens
+with its own administrator. A company file from a firm that has no
+administrator of its own cannot be set up again from the sign-in screen by
+whoever holds it; restore a backup on the firm's install and add one.
+
+**Programs and the AI assistant.** An API token still belongs to one
+company. No token, and no AI assistant connection, can read or change the
+firm profile or Firm Staff. On a firm's install a token's request has to name
+its company (`X-SlowBooks-Company`), as on any server with several companies.
+
+**Where it is kept.** The firm profile is one file, `firm.json`, in the data
+folder (`C:\ProgramData\SlowBooksPro\data` on a Server Edition install,
+`%LOCALAPPDATA%\SlowBooksPro\data` on the Windows desktop app,
+`~/Library/Application Support/SlowBooksPro/data` on a Mac,
+`~/.slowbookspro/data` on Linux). It holds the firm's name, each person's
+username, name, role and whether they are active, and their password as an
+Argon2id hash; never a password itself. On macOS and Linux only the account
+that runs SlowBooks Pro can read it (mode 600); on Windows it has the data
+folder's own permissions, which the Server Edition installer limits to
+SYSTEM and Administrators. Every change is written whole, so a crash leaves
+the old file or the new one. The one before the last change is kept beside
+it as `firm.json.bak`.
+
+**Backing it up.** Each time a company backup is made, a dated copy of the
+firm profile (`firm-directory-<date>.json`) is put in the same `backups`
+folder when it has changed; the newest ten are kept. Copy the backups folder
+off the machine as before and the firm profile goes with it. To put one
+back, stop SlowBooks Pro, copy it over `firm.json` in the data folder, and
+start it again. **A company backup does not hold the firm's passwords**, and
+a restored company's firm sign-ins work only beside the firm profile they
+came from, so keep the two together.
+
+**Not yet.** A firm profile needs the desktop app or Windows Server Edition
+for now: a Docker or PostgreSQL server shows the usual first-run setup and
+has none. Signing in with an identity provider (OIDC) is not part of the
+firm sign-in. In the desktop app, the company picker on the computer itself
+still lists that computer's company files; the firm sign-in decides who
+opens one.
+
 ## Reaching it from outside the office
 
 Server Edition is **plain HTTP** on a trusted network. Do not port-forward
@@ -637,6 +751,8 @@ is the started company's, or the turtle, never another company's picture.
   alone and turns Server Edition mode off (the sidebar no longer says so and
   the sign-in screen lists no companies). Keep the LAN bind and let the
   firewall rule decide who reaches it.
+- A firm profile (one sign-in for a firm's staff) is made on a new install
+  only, and not on a Docker or PostgreSQL server; see "A firm profile" above.
 
 ## Troubleshooting
 

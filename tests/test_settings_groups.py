@@ -82,6 +82,7 @@ EXPECTED = {
         "settings-h-app-updates",  # #765
         "settings-h-serve-office",  # #1961
         "settings-h-users-server-edition",
+        "settings-h-firm-staff",  # a firm profile's people (#1961)
         "settings-h-api-tokens-agents-integrations",
         "settings-h-company-file",
     ],

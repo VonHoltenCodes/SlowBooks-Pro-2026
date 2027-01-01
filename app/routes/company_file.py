@@ -110,6 +110,11 @@ def _signed_in_admin(request: Request, db: Session, password: str | None):
         raise HTTPException(status_code=400, detail=NO_USER_MESSAGE)
     if user.auth_source == "oidc":
         raise HTTPException(status_code=403, detail=NO_PASSWORD_MESSAGE)
+    from app.services import firm_users
+
+    if user.auth_source == firm_users.FIRM:
+        # a firm person's row has no password in this company (#1961)
+        raise HTTPException(status_code=403, detail=firm_users.NO_LOCAL_PASSWORD)
     if not password:
         raise HTTPException(status_code=400, detail=PASSWORD_NEEDED_MESSAGE)
     if not verify_password(password, user.password_hash):

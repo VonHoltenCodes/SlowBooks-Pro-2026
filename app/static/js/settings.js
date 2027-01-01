@@ -2018,6 +2018,7 @@ const SettingsPage = {
                         roles limit what each person can do.` },
                     ])}</div>
                     <div id="users-list" style="margin-bottom:12px;"></div>
+                    <div id="firm-company-box" hidden style="margin-bottom:12px;"></div>
                     <div class="form-grid" style="align-items:end;">
                         <div class="form-group"><label>Username</label>
                             <input id="user-new-username" autocomplete="off"></div>
@@ -2035,6 +2036,36 @@ const SettingsPage = {
                     </div>
                     <button type="button" class="btn btn-primary" onclick="SettingsPage.createUser()">Add User</button>
                     <button type="button" class="btn btn-secondary" onclick="SettingsPage.showInvite()">Invite your accountant…</button>
+                </div>
+
+                <div class="settings-section" data-group="security" id="settings-firm-staff" data-admin hidden role="group" aria-labelledby="settings-h-firm-staff">
+                    <div class="settings-h-row"><h3 id="settings-h-firm-staff">Firm Staff</h3>${hintList('Firm Staff', [
+                        { id: 'settings-firm-staff-help', text: `The firm's people and their sign-ins, kept once for every
+                        company on this install. A person signs in with one username and
+                        password and sees the companies they were put in. Turning a sign-in
+                        off here ends it in every company at once.` },
+                        { id: 'settings-firm-staff-roles', text: `The role here is the one a new company starts the person with,
+                        and Admin also makes them an administrator of the firm itself. Their role
+                        inside a company is set in that company, under Users.` },
+                    ])}</div>
+                    <div id="firm-staff-list" style="margin-bottom:12px;"></div>
+                    <div class="form-grid" style="align-items:end;">
+                        <div class="form-group"><label for="firm-new-username">Username</label>
+                            <input id="firm-new-username" autocomplete="off"></div>
+                        <div class="form-group"><label for="firm-new-display">Display name</label>
+                            <input id="firm-new-display" autocomplete="off"></div>
+                        <div class="form-group"><label for="firm-new-role">Role</label>
+                            <select id="firm-new-role" data-no-search>
+                                <option value="bookkeeper">Bookkeeper — daily books, no admin</option>
+                                <option value="accountant">Accountant — reads everything, posts journal entries</option>
+                                <option value="readonly">Read-only — reports and lookups</option>
+                                <option value="admin">Admin — everything, and the firm's staff</option>
+                            </select></div>
+                    </div>
+                    <label style="display:flex; gap:8px; align-items:center; margin:0 0 10px; font-size:12px;">
+                        <input type="checkbox" id="firm-new-here" checked> Put them in this company too, with that role</label>
+                    <button type="button" class="btn btn-primary" onclick="FirmStaff.add()">Add Person</button>
+                    <button type="button" class="btn btn-secondary" onclick="FirmStaff.showLog()">Firm activity…</button>
                 </div>
 
                 <div class="settings-section" data-group="security" id="settings-api-tokens" data-admin hidden role="group" aria-labelledby="settings-h-api-tokens-agents-integrations">
@@ -2709,7 +2740,7 @@ const SettingsPage = {
                     <select ${u.auth_source === "oidc" ? "disabled" : ""} onchange="SettingsPage.updateUser(${u.id}, {role: this.value})">
                         ${['admin', 'bookkeeper', 'accountant', 'readonly'].map(r =>
                             `<option value="${r}" ${u.role === r ? 'selected' : ''}>${r}</option>`).join('')}
-                    </select>${u.auth_source === "oidc" ? " SSO managed" : ""}
+                    </select>${u.auth_source === "oidc" ? " SSO managed" : ""}${u.auth_source === "firm" ? " firm sign-in" : ""}
                 </td>
                 <td>${u.last_login_at ? formatDate(u.last_login_at) : '—'}${u.must_change_password ? '<div style="font-size:10px; color:var(--gray-500);">one-time password, not yet replaced</div>' : ''}</td>
                 <td>${u.expires_on
@@ -2720,13 +2751,16 @@ const SettingsPage = {
                 <td class="actions">${u.is_active
                     ? `<button type="button" class="btn btn-sm btn-secondary" onclick="SettingsPage.updateUser(${u.id}, {is_active: false})">Deactivate</button>`
                     : `<button type="button" class="btn btn-sm btn-secondary" onclick="SettingsPage.updateUser(${u.id}, {is_active: true})">Reactivate</button>`}
-                    <button ${u.auth_source === "oidc" ? "disabled" : ""} type="button" class="btn btn-sm btn-secondary" onclick="SettingsPage.resetUserPassword(${u.id}, '${escapeHtml(u.username)}')">Reset password</button>
+                    <button ${u.auth_source === "oidc" || u.auth_source === "firm" ? "disabled" : ""} type="button" class="btn btn-sm btn-secondary" onclick="SettingsPage.resetUserPassword(${u.id}, '${escapeHtml(u.username)}')">Reset password</button>
                 </td>
             </tr>`).join('');
             $('#users-list').innerHTML = `<div class="table-container"><table>
                 <thead><tr><th scope="col">Username</th><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Last login</th><th scope="col">Ends</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${rows}</tbody></table></div>`;
             SettingsPage._showSection(section, true);
+            // a company of a firm profile (#1961): its firm staff, its own
+            // sign-in address, and the Firm Staff section (firm_staff.js)
+            if (typeof FirmStaff !== 'undefined') FirmStaff.show(status);
         } catch (e) { /* non-admin or pre-upgrade server: section stays hidden */ }
     },
 
