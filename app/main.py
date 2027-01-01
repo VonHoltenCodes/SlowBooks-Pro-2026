@@ -209,6 +209,7 @@ from app.services.closing_date import (
     password_from_header as _closing_password_from_header,
 )
 from app.services import api_packs as _api_packs
+from app.services import quiet_meter as _quiet_meter
 from app.services.settings_service import (
     ENCRYPTED_SETTINGS_KEYS as _ENCRYPTED_SETTINGS_KEYS,
 )
@@ -733,6 +734,18 @@ async def lifespan(app: FastAPI):
     from app.services import switchboard_link as _claude_line
 
     _claude_line.start_in_background()
+    # A Server Edition host that may update itself overnight (#1991): off
+    # unless an administrator turned it on; never a reason not to boot.
+    try:
+        from app.services import auto_update_server as _auto_update_server
+
+        _auto_update_server.start()
+        # the desktop app: how the last install ended, and the next download
+        from app.services import auto_update_desktop as _auto_update_desktop
+
+        _auto_update_desktop.start()
+    except Exception as exc:
+        _start_up_failure("automatic updates", exc)
     try:
         yield
     finally:
@@ -1384,6 +1397,10 @@ _ADMIN_WRITE_PREFIXES = (
     # this computer the office's server is an administrator's (the routes
     # also refuse any API token).
     "/api/server-edition",
+    # Install updates automatically (#1991): the choice is an
+    # administrator's (the route also refuses any API token). Every role
+    # reads whether it is offered.
+    "/api/system/auto-update",
 )
 # HR and payroll are admin functions, reads included: pay stubs, W-2s and
 # 941s, NACHA files, benefit elections, garnishments and onboarding
@@ -1748,6 +1765,9 @@ async def _require_session(request: Request, call_next):
         or path.startswith(_AUTH_EXEMPT_PREFIXES)
         or _AUTH_EXEMPT_RE.match(path)
     ):
+        # The quiet meter (#1991): the portal, the pay page and a print
+        # sheet are someone using this server, with no sign-in to say so.
+        _quiet_meter.touch_public(path)
         return await call_next(request)
     token_principal = None
     token_grant = False
@@ -2059,6 +2079,11 @@ async def _require_session(request: Request, call_next):
             )
         request.session["last_activity"] = now
 
+    # The quiet meter (#1991): this request passed the gate, as a person or
+    # as a token. A server that updates itself overnight waits until there
+    # has been none for a while.
+    _quiet_meter.touch(request.method, path, token_principal is not None)
+
     # A person is signed in to this server's own company: the app's own run
     # of the schedules, which waits for one when the company has a password,
     # may go (2.31.1 gate W-70). A sign-in the app remembers counts as much
@@ -2110,6 +2135,18 @@ class ActingUserContextMiddleware:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
+        # The quiet meter (#1991): every request that is someone's work is
+        # counted while it is in flight. One addition here, one subtraction
+        # when it is answered.
+        if not _quiet_meter.counts(scope.get("path") or ""):
+            return await self._serve(scope, receive, send)
+        _quiet_meter.enter()
+        try:
+            return await self._serve(scope, receive, send)
+        finally:
+            _quiet_meter.leave()
+
+    async def _serve(self, scope, receive, send):
         session = scope.get("session") or {}
         acting = None
         override = None

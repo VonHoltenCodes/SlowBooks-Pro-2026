@@ -20,7 +20,7 @@ import os
 import random
 import time
 
-from app.services import email_oauth
+from app.services import email_oauth, quiet_meter
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +81,9 @@ async def keep_signed_in(
     await sleep(first_delay + random.uniform(0, jitter))
     while True:
         try:
-            await to_thread(refresh_open_companies)
+            # in flight while it runs (#1991): see quiet_meter.working
+            with quiet_meter.working():
+                await to_thread(refresh_open_companies)
         except Exception:
             logger.exception("the weekly email sign-in refresh failed")
         await sleep(check_seconds)

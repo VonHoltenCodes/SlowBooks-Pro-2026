@@ -20,6 +20,7 @@ import time
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt
 from sqlalchemy.orm import Session
 
 from app import __version__, build_info
@@ -284,3 +285,92 @@ def cancel_app_update(request: Request, db: Session = Depends(get_db)):
     if job is not None and job.state not in app_update.DONE_STATES:
         job.cancel.set()
     return job.public() if job is not None else {"state": "idle"}
+
+
+# ---------------------------------------------------------------------------
+# Install updates automatically (#1991): off by default, an administrator's
+# choice, kept for the computer (one choice on a server that serves several
+# companies). These routes read and change the choice and dismiss the
+# notice; nothing here starts an install, and no address, path or checksum
+# is taken from the browser. Never an API token, the AI assistant's included.
+# ---------------------------------------------------------------------------
+
+
+@router.get("/activity")
+def note_activity():
+    """Someone is at the screen. The page asks this, at most every five
+    minutes, while there is keyboard or pointer input and it is signed in:
+    typing in a form sends nothing else, and a server that updates itself
+    overnight waits until nobody has worked for a while (#1991). It reads
+    and changes nothing in the books; passing the sign-in check is the
+    whole of it. Asked with an API token it answers the same and counts for
+    nothing: a program is not someone at the screen."""
+    return {"noted": True}
+
+
+class AutoUpdateChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: StrictBool
+    hour: StrictInt = 2
+
+
+def _this_install():
+    from app.services import auto_update_host
+
+    return auto_update_host.this_install()
+
+
+def _require_signed_in_admin(request: Request) -> None:
+    if not _signed_in_admin(request):
+        raise HTTPException(
+            status_code=403,
+            detail="Only an administrator signed in to SlowBooks Pro can change this.",
+        )
+
+
+@router.get("/auto-update")
+def auto_update_choice(request: Request):
+    """Whether this install can update itself (and the one sentence that
+    says why not), whether an administrator turned that on and for which
+    hour, what will happen, and, for an administrator, the notice of the
+    last automatic update. For a person signed in, of any role; an API
+    token is refused."""
+    from app.services import auto_update_admin
+
+    # never an API token, the AI assistant's included: not the read either
+    if getattr(getattr(request, "state", None), "token_principal", None):
+        raise HTTPException(
+            status_code=403,
+            detail="An API token cannot read the automatic updates setting.",
+        )
+    return auto_update_admin.describe(_this_install(), admin=_signed_in_admin(request))
+
+
+@router.put("/auto-update")
+def save_auto_update_choice(data: AutoUpdateChoice, request: Request):
+    """An administrator turns automatic updates on or off and, on a Server
+    Edition host, picks the hour (0 to 23, the server's own clock). The
+    change is written to the Audit Log of every company the server serves."""
+    from app.services import auto_update_admin
+
+    _require_signed_in_admin(request)
+    win = None
+    if sys.platform == "win32":
+        from app.services import auto_update_windows as win
+    who = request.session.get("username") or "operator"
+    try:
+        return auto_update_admin.save(
+            _this_install(), data.enabled, data.hour, who, win=win
+        )
+    except auto_update_admin.Refused as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.sentence)
+
+
+@router.post("/auto-update/dismiss")
+def dismiss_auto_update_notice(request: Request):
+    """The administrator has read the notice: it is not shown again."""
+    from app.services import auto_update_admin
+
+    _require_signed_in_admin(request)
+    return auto_update_admin.dismiss(_this_install())

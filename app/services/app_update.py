@@ -11,7 +11,8 @@
 #      the address only over https on INSTALLER_SOURCES below
 #   3. download the installer into a fresh private folder under a fixed name,
 #      with a size cap, a time limit and a way to cancel; a redirect is
-#      followed only to another address on INSTALLER_SOURCES
+#      followed only to another address on INSTALLER_SOURCES, and never to
+#      another release's file
 #   4. verify it, every check must pass: the SHA-256 equals the manifest's;
 #      on Windows the Authenticode signature is valid, chains to a trusted
 #      root and its signer's subject is WINDOWS_SIGNER_SUBJECT; on macOS the
@@ -82,6 +83,11 @@ INSTALLER_SOURCES: tuple[tuple[str, str], ...] = (
 REDIRECT_ONLY_HOSTS = frozenset(
     {"release-assets.githubusercontent.com", "objects.githubusercontent.com"}
 )
+# The release host. An automatic update (#1991), which nobody watches, takes
+# its installer from the published version's own release there and nowhere
+# else: the product's download host is also where the list of releases is
+# published, so it is not a second, independent source.
+RELEASE_HOST = "github.com"
 
 # The installer each platform downloads, under this fixed name.
 INSTALLER_NAMES = {
@@ -123,6 +129,7 @@ CHECKS = {
     "signer": "the installer is not signed by the SlowBooks Pro publisher",
     "gatekeeper": "macOS Gatekeeper did not accept the installer",
     "launch": "the installer could not be opened",
+    "staged": "the staged installer was not the file that was verified",
 }
 
 
@@ -243,6 +250,40 @@ def release_refusal(url: str, version: str) -> str:
     return _NOT_THIS_RELEASE
 
 
+def automatic_source_refusal(url: str, version: str) -> str:
+    """Empty when ``url`` is where an automatic update (#1991) may start
+    its download: the published version's own release on RELEASE_HOST."""
+    try:
+        host = (urlsplit(str(url or "")).hostname or "").lower()
+    except ValueError:
+        return _NOT_THIS_RELEASE
+    if host != RELEASE_HOST:
+        return (
+            "An automatic update takes its installer only from the published "
+            "version's own release."
+        )
+    return release_refusal(url, version)
+
+
+def hop_refusal(url: str, plan: "Plan", hop: int) -> str:
+    """Empty when the download of ``plan`` may ask ``url`` as its hop number
+    ``hop`` (0 is the plan's own address). Beyond address_refusal:
+
+    - an address on a release host is in the plan's own version's release,
+      at every hop: a redirect never leads to another release's file;
+    - an automatic update starts at RELEASE_HOST and is redirected only to
+      that host's asset storage."""
+    refusal = address_refusal(url, plan.plat, redirect=hop > 0)
+    if refusal:
+        return refusal
+    host = (urlsplit(url).hostname or "").lower()
+    if host in REDIRECT_ONLY_HOSTS:
+        return ""
+    if plan.automatic:
+        return _NOT_OURS if hop > 0 else automatic_source_refusal(url, plan.version)
+    return release_refusal(url, plan.version)
+
+
 def download_page(manifest: dict) -> str:
     """The manifest's download page when it is an https page of the
     product's own site or this repository, else the known one. A link the
@@ -277,21 +318,23 @@ def safe_link(value, fallback: str = "") -> str:
 # ---------------------------------------------------------------------------
 
 
-def _client() -> httpx.Client:
+def _client(timeout: httpx.Timeout | None = None) -> httpx.Client:
     # trust_env=False: no environment variable (a proxy, a certificate file)
     # changes where the update comes from or which certificates are trusted.
     return httpx.Client(
-        timeout=_HTTP_TIMEOUT,
+        timeout=timeout or _HTTP_TIMEOUT,
         follow_redirects=False,
         trust_env=False,
         headers={"User-Agent": f"SlowBooksPro/{__version__}"},
     )
 
 
-def fetch_manifest() -> dict:
-    """The published manifest, read from MANIFEST_URL and nowhere else."""
+def fetch_manifest(timeout: httpx.Timeout | None = None) -> dict:
+    """The published manifest, read from MANIFEST_URL and nowhere else.
+    ``timeout``: a shorter wait than the usual, for a caller a person is
+    waiting on (the launcher at close, #1991)."""
     try:
-        with _client() as client:
+        with _client(timeout) if timeout is not None else _client() as client:
             with client.stream("GET", MANIFEST_URL) as resp:
                 if resp.status_code != 200:
                     raise UpdateRefused(
@@ -322,10 +365,17 @@ class Plan:
     url: str
     sha256: str
     plat: str
+    # an automatic update (#1991): the release host only, and the
+    # installer's own version is the published one exactly
+    automatic: bool = False
 
 
-def plan_from(manifest: dict, plat: str, running: str = __version__) -> Plan:
-    """What to download, from the manifest, or the reason not to."""
+def plan_from(
+    manifest: dict, plat: str, running: str = __version__, *, automatic: bool = False
+) -> Plan:
+    """What to download, from the manifest, or the reason not to.
+    ``automatic``: the plan of an automatic update (#1991), held to
+    automatic_source_refusal as well."""
     from app.routes.system import runs_here
 
     version = str(manifest.get("version", "")).strip()
@@ -349,9 +399,11 @@ def plan_from(manifest: dict, plat: str, running: str = __version__) -> Plan:
             f"Version {version} does not list an installer for this computer.",
         )
     refusal = address_refusal(url, plat) or release_refusal(url, version)
+    if not refusal and automatic:
+        refusal = automatic_source_refusal(url, version)
     if refusal:
         raise UpdateRefused("address", refusal)
-    return Plan(version=version, url=url, sha256=sha, plat=plat)
+    return Plan(version=version, url=url, sha256=sha, plat=plat, automatic=automatic)
 
 
 # ---------------------------------------------------------------------------
@@ -361,13 +413,13 @@ def plan_from(manifest: dict, plat: str, running: str = __version__) -> Plan:
 
 def download(plan: Plan, dest: Path, job: "Job") -> None:
     """Stream the installer to ``dest`` (created new, never overwritten).
-    Every hop is checked against INSTALLER_SOURCES before it is asked for."""
+    Every hop is checked (hop_refusal) before it is asked for."""
     deadline = time.monotonic() + DOWNLOAD_DEADLINE_SECONDS
     current = plan.url
     try:
         with _client() as client:
             for hop in range(MAX_REDIRECTS + 1):
-                refusal = address_refusal(current, plan.plat, redirect=hop > 0)
+                refusal = hop_refusal(current, plan, hop)
                 if refusal:
                     raise UpdateRefused("address", refusal)
                 # identity: the bytes counted and hashed are the file's own
@@ -688,7 +740,7 @@ def _windows_product_version(path: Path) -> str:
     return ""
 
 
-def verify_windows(path: Path, expected_version: str) -> None:
+def verify_windows(path: Path, expected_version: str, *, exact: bool = False) -> None:
     status = _windows_trust_status(path)
     if status != 0:
         raise UpdateRefused(
@@ -700,13 +752,25 @@ def verify_windows(path: Path, expected_version: str) -> None:
         raise UpdateRefused(
             "signer", "The installer is signed, but not by the SlowBooks Pro publisher."
         )
-    check_installer_version(_windows_product_version(path), expected_version)
+    check_installer_version(
+        _windows_product_version(path), expected_version, exact=exact
+    )
 
 
-def check_installer_version(found: str, expected: str) -> None:
+def check_installer_version(found: str, expected: str, *, exact: bool = False) -> None:
+    """The installer's own version is not older than the published one;
+    ``exact`` (an automatic update, #1991): it is the published one. A
+    release candidate is stamped with the number of the release it is a
+    candidate for, so this cannot tell the two apart: the address does
+    (release_refusal)."""
     found = (found or "").strip()
     if not is_version(found):
         raise UpdateRefused("version", "The installer's own version could not be read.")
+    if exact and _parse(found) != _parse(expected):
+        raise UpdateRefused(
+            "version",
+            f"The installer is version {found}, not the published {expected}.",
+        )
     if newer(expected, found):
         raise UpdateRefused(
             "version",
@@ -757,7 +821,9 @@ def _mac_signed_by_us(target: str, run: Runner, kind: str) -> None:
         )
 
 
-def verify_macos(path: Path, expected_version: str, run: Runner = _run) -> None:
+def verify_macos(
+    path: Path, expected_version: str, run: Runner = _run, *, exact: bool = False
+) -> None:
     _mac_signed_by_us(str(path), run, "disk image")
     # The app is dragged out of the image with no quarantine mark (this
     # download set none), so macOS will not assess it at first launch: it is
@@ -787,7 +853,7 @@ def verify_macos(path: Path, expected_version: str, run: Runner = _run) -> None:
                 found = str(plistlib.load(fh).get("CFBundleShortVersionString", ""))
         except Exception:
             found = ""
-        check_installer_version(found, expected_version)
+        check_installer_version(found, expected_version, exact=exact)
     finally:
         if attached:
             run(["/usr/bin/hdiutil", "detach", str(mount), "-force", "-quiet"])
@@ -802,10 +868,12 @@ def verify(path: Path, plan: Plan) -> None:
             "checksum",
             "The downloaded file's SHA-256 does not match the published one.",
         )
+    # an automatic update: the installer's own version is the published one
+    strict = {"exact": True} if plan.automatic else {}
     if plan.plat == "windows":
-        verify_windows(path, plan.version)
+        verify_windows(path, plan.version, **strict)
     elif plan.plat == "macos":
-        verify_macos(path, plan.version)
+        verify_macos(path, plan.version, **strict)
     else:
         raise UpdateRefused("signature", "This computer cannot check the installer.")
 
@@ -863,6 +931,20 @@ def launch(path: Path, plat: str) -> None:
             raise OSError("no installer for this computer")
     except Exception:
         raise UpdateRefused("launch", "The installer could not be opened.") from None
+
+
+def start_installer(path: Path, arguments: tuple[str, ...]) -> subprocess.Popen:
+    """Start the verified Windows installer with a fixed list of switches
+    (automatic updates, #1991: auto_update_desktop.installer_arguments). No
+    shell; the caller waits for it."""
+    flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | NEW_PROCESS_GROUP
+    return subprocess.Popen(
+        [str(path), *arguments],
+        cwd=str(path.parent),
+        env=_installer_env(),
+        close_fds=True,
+        creationflags=flags,
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -1102,9 +1102,13 @@ A----  POST   /api/switchboard/dismiss  [handler: session role]
 ABPCR  GET    /api/switchboard/status  [handler: session role]
 A----  POST   /api/switchboard/take-off  [handler: session role]
 ABPCR  GET    /api/system
+ABPCR  GET    /api/system/activity
 A----  POST   /api/system/app-update/cancel  [handler: is_admin]
 A----  POST   /api/system/app-update/start  [handler: is_admin]
 ABPCR  GET    /api/system/app-update/status  [handler: is_admin]
+ABPCR  GET    /api/system/auto-update  [handler: is_admin]
+A----  PUT    /api/system/auto-update  [handler: is_admin]
+A----  POST   /api/system/auto-update/dismiss  [handler: is_admin]
 ABPCR  GET    /api/system/update-check  [handler: is_admin]
 A-P--  GET    /api/tax-forms/1096-misc/pdf
 A-P--  GET    /api/tax-forms/1096/pdf

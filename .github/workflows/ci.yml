@@ -950,7 +950,9 @@ jobs:
           # test_w2_box12_tt_1924.py that makes the W-2 and W-3 PDFs (#1924)
           # and two for the browser modules test_browser_firm_1961.py and
           # test_browser_company_template_1961.py (#1961)
-          MAX_SKIPS: "676"
+          # 677 with the browser module test_browser_auto_update_1991.py
+          # (#1991)
+          MAX_SKIPS: "677"
         run: |
           total=0
           for f in shards/*/skips.txt; do

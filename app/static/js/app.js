@@ -2,6 +2,7 @@
  * App shell — the left-panel Navigator (the icon sidebar everyone
  * remembers from QuickBooks) plus hash-based routing to each page.
  */
+
 const App = {
     routes: {
         '/':              { page: 'dashboard',       label: 'Dashboard',          render: () => DashboardPage.render() },
@@ -4035,6 +4036,10 @@ const App = {
                 App.canRunPayroll = !!(a.user && a.user.can_run_payroll);
                 App.multiUser = !!a.multi_user;
                 if (a.user) App.setRole(a.user.role, a.user.username);
+                // someone is signed in (or this company asks for no sign-in),
+                // and not held at the one-time password: their typing counts
+                if ((a.user || !a.multi_user) && !(a.user && a.user.must_change_password)) AtTheScreen.start();
+                else AtTheScreen.stop();
                 // the installed app's icon: the company logo's, or the turtle's (pwa.js)
                 if (window.SlowBooksAppIcon) window.SlowBooksAppIcon(a.app_manifest_url, a.app_touch_icon_url);
                 if (a.user && a.user.must_change_password) {
@@ -4069,7 +4074,7 @@ const App = {
                     const main = document.getElementById('page-content');
                     if (main && main.parentElement) main.parentElement.insertBefore(banner, main);
                 }
-                if (!a.user || a.user.role === 'admin') { App.showAtCloseNotice(); App.showUpdateNotice(); }
+                if (!a.user || a.user.role === 'admin') { App.showAtCloseNotice(); App.showUpdateNotice(); App.showAutoUpdateNotice(); }
                 if (a.multi_user && a.user) {
                     // HR and payroll are an administrator's, or a
                     // Bookkeeper's who can run payroll; the server refuses
@@ -4226,6 +4231,43 @@ const App = {
         });
     },
 
+    // What the last automatic update did (#1991): the next administrator to
+    // sign in is told, with the way forward, until one of them dismisses it.
+    // The server answers the notice to an administrator only, and writes its
+    // own words and its own link (the release's notes, or the download page).
+    async showAutoUpdateNotice() {
+        if (document.getElementById('auto-update-banner')) return;
+        let st;
+        try {
+            st = await API.get('/system/auto-update');
+        } catch (e) { return; }
+        const n = st && st.notice;
+        if (!n || !n.text) return;
+        const banner = document.createElement('div');
+        banner.id = 'auto-update-banner';
+        banner.setAttribute('role', 'status');
+        banner.style.cssText = 'background:var(--primary-light); border-bottom:1px solid var(--gray-300); padding:6px 16px; font-size:12px; display:flex; gap:12px; align-items:center;';
+        const link = n.link && n.link_text
+            ? ` <a href="${escapeHtml(n.link)}" target="_blank" rel="noopener">${escapeHtml(n.link_text)}</a>.`
+            : '';
+        banner.innerHTML = `<span>${escapeHtml(n.text)}${link}</span>
+            <button type="button" class="btn btn-sm btn-secondary" id="auto-update-dismiss">Dismiss</button>`;
+        const main = document.getElementById('page-content');
+        if (!main || !main.parentElement) return;
+        main.parentElement.insertBefore(banner, main);
+        const btn = document.getElementById('auto-update-dismiss');
+        if (btn) btn.addEventListener('click', async () => {
+            btn.disabled = true;
+            try {
+                await API.post('/system/auto-update/dismiss');
+                banner.remove();
+            } catch (err) {
+                btn.disabled = false;
+                toast(err.message, 'error');
+            }
+        });
+    },
+
     // Stored figures the update from an older version corrected (#1843): an
     // administrator is told once, with the way to the list. Opening the list
     // or Dismiss puts it away; the list stays on Books Check.
@@ -4261,6 +4303,37 @@ const App = {
         btn.addEventListener('click', read);
         document.getElementById('books-update-open').addEventListener('click', read);
     },
+};
+
+// Someone is at the screen (#1991). A server that updates itself overnight
+// waits until nobody has worked for a while, and it knows of work only by
+// the requests it gets: typing in a long form sends none. So while a key
+// is pressed or the pointer is used, with this tab showing and someone
+// signed in, the page says so with one small read, at most every five
+// minutes. The read changes nothing; a failure is nobody's concern.
+const AtTheScreen = {
+    EVERY_MS: 5 * 60 * 1000,
+    on: false,
+    listening: false,
+    last: 0,
+    note() {
+        if (!AtTheScreen.on || document.visibilityState !== 'visible') return;
+        const now = Date.now();
+        if (now - AtTheScreen.last < AtTheScreen.EVERY_MS) return;
+        AtTheScreen.last = now;
+        try {
+            const asked = fetch('/api/system/activity', { credentials: 'same-origin' });
+            if (asked && asked.catch) asked.catch(() => {});
+        } catch (e) { /* nothing to do about it */ }
+    },
+    start() {
+        AtTheScreen.on = true;
+        if (AtTheScreen.listening) return;
+        AtTheScreen.listening = true;
+        document.addEventListener('keydown', AtTheScreen.note, { capture: true, passive: true });
+        document.addEventListener('pointerdown', AtTheScreen.note, { capture: true, passive: true });
+    },
+    stop() { AtTheScreen.on = false; },
 };
 
 // Top-level `const` creates a global *lexical* binding, not a window
