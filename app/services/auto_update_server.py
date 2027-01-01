@@ -363,7 +363,9 @@ def resolve(
                     auto_update.save_state(places.state, state)
                 return "waiting"
         version = str(pending.get("to_version") or result.get("to_version") or "")
-        from_version = str(pending.get("from_version") or result.get("from_version"))
+        from_version = str(
+            pending.get("from_version") or result.get("from_version") or ""
+        )
         if not app_update.is_version(version):
             # a record that names no version: nothing to say about it
             state["pending"] = {}
@@ -372,8 +374,9 @@ def resolve(
             return "nothing"
         if running == version:
             outcome = "installed"
+            came_from = f"from version {from_version} " if from_version else ""
             text = (
-                f"{who} updated itself from version {from_version} to "
+                f"{who} updated itself {came_from}to "
                 f"version {version}. A backup of every company was made first."
             )
             entry = auto_update.record_attempt(

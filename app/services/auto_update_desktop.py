@@ -301,6 +301,12 @@ class Closed:
                 self._not_today(state, version, _day(now))
             return "error"
         finally:
+            # The lines owed to the Audit Log name the version that wrote
+            # them: by the time the server writes them, the new version
+            # may be the one running and the install under way cleared.
+            for entry in state.get("attempts") or []:
+                if entry.get("audited") is False:
+                    entry.setdefault("from_version", self.running)
             auto_update.save_state(self.places.state, state)
 
     def _run(self, state: dict, when: str) -> str:
@@ -539,7 +545,9 @@ def flush_audit(install: auto_update_host.Install, audit=None) -> int:
             try:
                 audit(
                     entry,
-                    (state.get("pending") or {}).get("from_version") or __version__,
+                    entry.get("from_version")
+                    or (state.get("pending") or {}).get("from_version")
+                    or __version__,
                 )
             except Exception:
                 logger.exception("Could not write the update's audit line")

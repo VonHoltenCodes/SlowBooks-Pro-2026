@@ -438,7 +438,17 @@ def record_attempt(
 def set_notice(state: dict, kind: str, version: str, text: str, now: datetime) -> None:
     """What the next administrator to sign in is told, until one of them
     dismisses it. ``kind``: "installed", "failed", "download", "busy",
-    "record" (the kept record was unreadable and was started again)."""
+    "record" (the kept record was unreadable and was started again).
+    There is one notice at a time. That an install failed is the one an
+    administrator most needs to read, so while it has not been dismissed
+    a "busy" or "download" notice does not take its place."""
+    shown = state.get("notice") or {}
+    if (
+        shown.get("text")
+        and shown.get("kind") == "failed"
+        and kind in ("busy", "download")
+    ):
+        return
     state["notice"] = {
         "kind": kind,
         "version": str(version or ""),
@@ -664,11 +674,16 @@ def overtaken(running: str, version: str, from_version: str = "") -> bool:
 
 
 def _is_plain_dir(path: Path) -> bool:
+    """A real folder, not something that leads elsewhere. A Windows
+    junction is a directory to lstat and is not a symlink, so any reparse
+    point is refused by its attribute (Windows only; 0 elsewhere)."""
     try:
-        mode = os.lstat(path).st_mode
+        found = os.lstat(path)
     except OSError:
         return False
-    return stat.S_ISDIR(mode) and not path.is_symlink()
+    if getattr(found, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        return False
+    return stat.S_ISDIR(found.st_mode) and not path.is_symlink()
 
 
 def ensure_stage_dir(stage: Path, make_private: Callable[[Path], None] | None = None):

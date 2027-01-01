@@ -44,6 +44,11 @@ Rules that hold everywhere:
 - **Three days.** Nothing is downloaded until three days after *this
   install* first saw the version. If the clock is set back so that the
   first sighting is in the future, the three days start again from now.
+  A limit, left as it is: the three days are read from the computer's
+  clock, so a clock set forward three days (by a person, or by a wrong
+  time source) ends the wait at once. Nothing else is skipped by it: the
+  installer's source, signature, checksum and version are checked all the
+  same, and the release list must still name the version.
 - **A version whose install failed is never tried again by itself.** The
   next version is taken as usual. "Failed" means the install was started
   and the version it started from is still the one running (or an older
@@ -132,7 +137,9 @@ Permissions:
   sets the owner to Administrators (it already set the two entries).
 - **Windows desktop:** the person's own profile folder; no permissions are
   set. Other ordinary users of the computer cannot write there. The person,
-  and anything running as them, can.
+  and anything running as them, can. A staging folder that is a link or a
+  junction (any reparse point) is refused, as one that is a symbolic link
+  is on every system.
 - **macOS:** `updates/` is mode 0700 and the staged disk image 0600.
 
 ## Server Edition: the night
@@ -262,7 +269,11 @@ lost at once nor waited on for ever. If the running version is the new one
 the update is recorded as installed; if it is a newer one still, as
 overtaken (above); otherwise the version is marked failed. For installed
 and failed there is one Audit Log line in each company and a notice that
-every administrator sees at sign-in until one of them dismisses it.
+every administrator sees at sign-in until one of them dismisses it. There
+is one notice at a time: while a notice that an install failed has not
+been dismissed, a later "the server has not been quiet" or "the download
+was given up on" notice does not take its place (news of a later install,
+good or bad, does).
 Settings shows how the last automatic install ended.
 
 ### The WebView2 step
@@ -456,6 +467,20 @@ pattern-checked, and used only for comparison and for the health address.
 - The `icacls /setowner` line in `serveredition-install.ps1`.
 - Anything on macOS: opening the staged image, the message, the checks on
   a real disk image.
+- The two lock files on Windows (`LockFileEx` through `ctypes`, in
+  `app/services/auto_update_lock.py`) and on macOS (`flock`). The tests
+  run the same code on Linux and, in CI, on Windows and macOS with two
+  opens in one process; two real copies of the app were never run.
+- The exact-version check against a real signed installer and a real disk
+  image, and GitHub's real redirect from the release address straight to
+  its storage hosts (an automatic download is allowed no other hop).
+- The moves into place of `update-state.json` and `companies.json` while
+  another program has them open (the retry, and for the company list the
+  fall back to writing in place), and the apply script writing the record
+  while the server reads it.
+- The page's "someone is at the screen" read in the desktop app's own
+  window (WebView2, WKWebView): that `keydown` and `pointerdown` reach the
+  document there as in a browser.
 - The browser tests for the Settings screen
   (`tests/test_browser_auto_update_1991.py`) were written and not run.
 
@@ -517,10 +542,11 @@ look for.
 9. **No all-users install.** A per-user install, a portable copy, or the
    server started by hand. Expect: Settings shows "Not available here" and
    why; nothing is staged.
-10. **The clock.** Set it forward three days: it must not install a
-    version first seen today any sooner than the rules say for the new
-    clock. Set it back: the wait starts again. Change the time zone across
-    the window.
+10. **The clock.** Set it forward three days: the wait for a version
+    first seen today is over at once (a known limit), and every other
+    check is still made. Set it back: the wait starts again. Set it back
+    during an install: the six hours start again, the install is not
+    called lost. Change the time zone across the window.
 11. **A swapped file.** As an administrator, replace the staged installer
     after staging. Expect: refused, deleted, downloaded again another
     night. As an ordinary user: cannot write to the folder at all.
@@ -531,42 +557,65 @@ look for.
 14. **A server with no WebView2 runtime.** Expect: the silent install
     finishes without waiting on Microsoft's bootstrapper.
 15. **A port other than 3001, and a server bound to one address.**
+16. **What counts as someone working.** Inside the window, with a version
+    staged: (a) sign in, open a new invoice and type in it now and then
+    for an hour without saving; (b) leave an employee signed in to the
+    portal, clicking now and then; (c) open a customer pay page and reload
+    it now and then. Expect in each case: nothing installed while it goes
+    on, and an install 15 to 20 minutes after it stops. Then leave a
+    signed-in page open and untouched: it installs.
+17. **A busy night and a restart.** Keep the server busy through the
+    window, restart it before the window ends. Expect `busy_night` in
+    `update-state.json` before the restart and `busy_nights` one higher
+    the next morning.
+18. **The Settings page during the download.** On a slow line, open
+    Settings as an administrator while the installer downloads and while
+    the backups run. Expect the page at once, each time.
+19. **A release candidate's installer.** Publish a test list whose stable
+    entry points at a file in another release's folder (an `-rc` one).
+    Expect: refused before anything is downloaded, a failed night, the
+    sentence in the Audit Log.
+20. **The record in use.** Hold `update-state.json` open in another
+    program (no sharing) across a tick. Expect: that tick skipped, the
+    file untouched, nothing set aside, and the next tick as usual.
 
 ### Windows desktop
 
-16a. **A release taken back.** Stage a version, then publish a list that
+21. **Installed for one person, at close.** Expect: no window, the app
+    gone, the new version at the next open with its notice, a
+    `-before-update` copy of every company file in the backups folder.
+22. **At the next start.** Stage, then end the app from Task Manager so
+    the close is missed. Expect: at the next open it installs and the app
+    opens by itself on the new version, not elevated.
+23. **Installed for everyone.** Expect the question, then Windows' prompt.
+    Answer No to the question: asked again the next day, not at every
+    close. Cancel Windows' prompt: the version is marked failed and a
+    notice says so (decide whether that is the wanted outcome).
+24. **Open the app again while the installer runs.**
+25. **Two windows.** Open the app, then a second copy with `--data-dir`
+    on another folder, with a version staged. Close one: expect nothing
+    installed and `automatic update at close: another-copy` in that
+    copy's `launcher.log`. Close the other: it installs. Then the same
+    with the first copy ended from Task Manager (its lock must be gone
+    with it). On the Mac too.
+26. **An encrypted company file**, and one with the app ended mid-write.
+27. **The installer's taskkill step** against the launcher that started it.
+28. **A release taken back.** Stage a version, then publish a list that
     names the running version (or a later one). Expect: with the app open
     at its next four-hourly check the staged installer is removed; with
     the app closed for more than a day, the next start asks the list and
     removes it without installing. Then the same with the network
     unplugged: nothing is installed, the window opens after a wait of a
     few seconds at most, nothing is marked failed.
-16. **Installed for one person, at close.** Expect: no window, the app
-    gone, the new version at the next open with its notice, a
-    `-before-update` copy of every company file in the backups folder.
-17. **At the next start.** Stage, then end the app from Task Manager so
-    the close is missed. Expect: at the next open it installs and the app
-    opens by itself on the new version, not elevated.
-18. **Installed for everyone.** Expect the question, then Windows' prompt.
-    Answer No to the question: asked again the next day, not at every
-    close. Cancel Windows' prompt: the version is marked failed and a
-    notice says so (decide whether that is the wanted outcome).
-19. **Open the app again while the installer runs.**
-19a. **Two windows.** Open the app, then a second copy with `--data-dir`
-    on another folder, with a version staged. Close one: expect nothing
-    installed and `automatic update at close: another-copy` in that
-    copy's `launcher.log`. Close the other: it installs. Then the same
-    with the first copy ended from Task Manager (its lock must be gone
-    with it). On the Mac too.
-20. **An encrypted company file**, and one with the app ended mid-write.
-21. **The installer's taskkill step** against the launcher that started it.
 
 ### Mac
 
-22. **At close.** Expect the disk image open in the Finder and the
+29. **At close.** Expect the disk image open in the Finder and the
     message. Drag it over; at the next open the staged image is gone and
     the Audit Log has the line.
-23. **Not dragging it over.** Expect it offered once a day, no failure.
-24. **A swapped image** in `~/Library/Application Support/SlowBooksPro/updates`.
-25. **Quit with Cmd-Q and from the Dock**, to see that the launcher's
+30. **Not dragging it over.** Expect it offered once a day, no failure,
+    and one `-before-update` copy of each company file from the first
+    day only.
+31. **A swapped image** in `~/Library/Application Support/SlowBooksPro/updates`.
+32. **Quit with Cmd-Q and from the Dock**, to see that the launcher's
     close step runs for each way of quitting.
