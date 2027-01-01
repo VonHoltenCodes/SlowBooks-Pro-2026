@@ -392,6 +392,30 @@ def save_state(path: Path, state: dict) -> None:
     _write_json(path, state)
 
 
+def changes_recorded(before: dict, after: dict, current: dict) -> dict | None:
+    """What a piece of work changed (``before`` to ``after``, both its own
+    copies), put onto the record as it is on disk now (``current``). The
+    record's lock is not held while an installer is downloaded, checked or
+    the companies are backed up, so someone else may have written in
+    between: what they changed is kept. None when they changed a part the
+    work changed too: the work is given up and nothing is written. The
+    one exception is the notice, where the work's newer one wins over an
+    older one dismissed meanwhile."""
+    changed = [
+        key for key in set(before) | set(after) if before.get(key) != after.get(key)
+    ]
+    for key in changed:
+        if key != "notice" and current.get(key) != before.get(key):
+            return None
+    merged = dict(current)
+    for key in changed:
+        if key in after:
+            merged[key] = after[key]
+        else:
+            merged.pop(key, None)
+    return merged
+
+
 def record_attempt(
     state: dict, now: datetime, version: str, step: str, result: str, detail: str = ""
 ) -> dict:

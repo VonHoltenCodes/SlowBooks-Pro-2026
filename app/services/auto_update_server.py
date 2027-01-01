@@ -27,6 +27,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import os
@@ -479,6 +480,7 @@ class Nightly:
         self._manifest: dict | None = None
         self._manifest_night = ""
         self._manifest_failed_at: float | None = None
+        self._base: dict = {}
         self._backed_up: tuple = ()
         # "Not tonight", kept here as well as in the record: a record that
         # could not be saved must not make the next tick try again.
@@ -580,24 +582,48 @@ class Nightly:
         settings = auto_update.load_settings(self.places.settings)
         if not settings["enabled"]:
             return "off"
+        # The lock is held to read the record and to write it, never
+        # across the download, the checks or the backups: those take
+        # minutes, and the Settings page reads the same record. The night
+        # works on its own copy; _record puts what it changed onto the
+        # record as it is on disk by then.
         with auto_update_admin.STATE_LOCK:
             try:
-                state = auto_update.load_state(self.places.state)
+                self._base = auto_update.load_state(self.places.state)
             except auto_update.StateBusy:
                 return "state-busy"  # in use just now: the next tick
-            before = json.dumps(state, sort_keys=True)
+        state = copy.deepcopy(self._base)
+        try:
+            return self._tick(state, settings)
+        finally:
+            if state.get("night"):
+                self._done_night = state["night"]
+            if self._record(state) == "unsaved":
+                self._unsaved(state, settings)
+
+    def _record(self, state: dict) -> str:
+        """Write down what the night changed so far. "same" when it changed
+        nothing (most ticks), "saved", "unsaved" when the file could not
+        be read or written, "changed" when someone else changed the same
+        part of the record meanwhile: then nothing is written and the
+        night works from the record as it is at the next tick."""
+        if json.dumps(state, sort_keys=True) == json.dumps(self._base, sort_keys=True):
+            return "same"
+        with auto_update_admin.STATE_LOCK:
             try:
-                return self._tick(state, settings)
-            finally:
-                if state.get("night"):
-                    self._done_night = state["night"]
-                # written only when something changed: most ticks change nothing
-                if json.dumps(state, sort_keys=True) != before:
-                    try:
-                        auto_update.save_state(self.places.state, state)
-                    except OSError:
-                        logger.exception("The update's record could not be saved")
-                        self._unsaved(state, settings)
+                current = auto_update.load_state(self.places.state)
+                merged = auto_update.changes_recorded(self._base, state, current)
+                if merged is None:
+                    logger.warning("The update's record changed while the night worked")
+                    return "changed"
+                auto_update.save_state(self.places.state, merged)
+            except (auto_update.StateBusy, OSError):
+                logger.exception("The update's record could not be saved")
+                return "unsaved"
+        self._base = copy.deepcopy(merged)
+        state.clear()
+        state.update(copy.deepcopy(merged))
+        return "saved"
 
     def _unsaved(self, state: dict, settings: dict) -> None:
         """The record could not be written. What this tick did is not on
@@ -670,6 +696,9 @@ class Nightly:
                 return "download-failed"
             auto_update.clear_download_failures(state)
             self._said(state, plan.version, "download", "staged", plan.sha256)
+            # on record before anything else is tried
+            if self._record(state) == "changed":
+                return "changed"
         # staged and allowed: wait for a quiet server
         if not self._quiet():
             state["busy_night"] = night
@@ -733,11 +762,14 @@ class Nightly:
             "started_at": auto_update._iso(handed),
             "night": night,
         }
-        try:
-            auto_update.save_state(self.places.state, state)
-        except OSError:
-            # no hand-over without its record on disk
-            logger.exception("The update's record could not be saved")
+        if not auto_update.load_settings(self.places.settings)["enabled"]:
+            # turned off while the backups were made: nothing is installed
+            state["pending"] = {}
+            return "off"
+        checked = copy.deepcopy(state.get("staged"))
+        if self._record(state) != "saved" or state.get("staged") != checked:
+            # no hand-over without its record on disk, or when the record
+            # of the staged installer is no longer the one just checked
             state["pending"] = {}
             self._said(
                 state,

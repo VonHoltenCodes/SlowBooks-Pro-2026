@@ -103,6 +103,21 @@ because something has the file open). Reading it:
 - **A page load never renames anything.** Only the update's own thread and
   the launcher's step set a file aside.
 
+Inside one server process the record has a lock, so that the night (or
+the desktop app's download) and the Settings page do not write over each
+other. The lock is held only to read the record and to write it, never
+across the download, the signature checks, the backups or a question to
+the release list, which can take minutes: the work is done on a copy, and
+what it changed is then put onto the record as it is on disk by then. So
+a notice dismissed during a download stays dismissed, and the Settings
+page never waits for a download. If someone else changed the same part of
+the record meanwhile, the work is given up and nothing is written (the
+next tick starts from the record as it is); a server hands nothing over
+when the choice was turned off during the backups, or when the record of
+the staged installer is no longer the one it just checked. The server
+writes the staged download to the record before it goes on to the
+backups.
+
 Permissions:
 
 - **Windows server:** the folder and `updates\` are created with, and on

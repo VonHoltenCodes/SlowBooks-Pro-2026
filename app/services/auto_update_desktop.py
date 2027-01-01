@@ -26,6 +26,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 import os
 import re
@@ -592,93 +593,121 @@ class Stager:
         settings = auto_update.load_settings(self.places.settings)
         if not settings["enabled"]:
             return "off"
-        audit = self.audit or auto_update_admin.audit_attempt
+        # The lock is held to read the record and to write it, never while
+        # the list is asked for or the installer is downloaded and
+        # checked: the Settings page reads the same record.
         with auto_update_admin.STATE_LOCK:
             try:
-                state = auto_update.load_state(self.places.state)
+                base = auto_update.load_state(self.places.state)
             except auto_update.StateBusy:
                 return "state-busy"
-            if state.get("pending"):
-                return "pending"
+        if base.get("pending"):
+            return "pending"
+        state = copy.deepcopy(base)
+        entries: list = []
+        word = self._work(state, entries)
+        return self._record(base, state, entries, word)
+
+    def _record(self, base: dict, state: dict, entries: list, word: str) -> str:
+        """Put what the work changed onto the record as it is on disk now,
+        then say it in the Audit Log. "changed" when someone else changed
+        the same part of the record meanwhile: nothing is written or said,
+        and the next look starts from the record as it is."""
+        from app.services import auto_update_admin
+
+        if state == base:
+            return word
+        with auto_update_admin.STATE_LOCK:
             try:
-                manifest = self.fetch()
-            except app_update.UpdateRefused:
-                return "no-manifest"
+                current = auto_update.load_state(self.places.state)
+            except auto_update.StateBusy:
+                return "state-busy"
+            merged = auto_update.changes_recorded(base, state, current)
+            if merged is None:
+                logger.warning("The update's record changed during the download")
+                return "changed"
+            auto_update.save_state(self.places.state, merged)
+        audit = self.audit or auto_update_admin.audit_attempt
+        for entry in entries:
             try:
-                plan = auto_update.stable_plan(manifest, self.plat, self.running)
-            except app_update.UpdateRefused:
-                plan = None
-            now = self.clock()
-            entries = []
-            try:
-                # a staged file is kept only while the list names its
-                # version and its file; the launcher installs nothing else
-                kept = (state.get("staged") or {}).get("version")
-                if kept and not auto_update.still_published(state, plan):
-                    auto_update.discard_staged(self.places.stage, state)
-                    entries.append(
-                        auto_update.record_attempt(
-                            state, now, kept, "download", "withdrawn", WITHDRAWN
-                        )
-                    )
-                elif kept:
-                    auto_update.confirm_staged(state, now)
-                if plan is None:
-                    return "current"
-                step = auto_update.next_step(state, plan.version, now)
-                if step != "download":
-                    return step
-                today = _day(now)
-                if today in (state.get("download") or {}).get("nights", []):
-                    return "tried-today"
-                try:
-                    auto_update.stage_installer(
-                        plan,
-                        self.places.stage,
-                        state,
-                        now,
-                        fetch_file=self.fetch_file,
-                        check=self.check,
-                    )
-                except Exception as exc:
-                    # a refusal, or anything nobody planned for (a system
-                    # tool that never answered): a failed try either way
-                    if not isinstance(exc, (app_update.UpdateRefused, OSError)):
-                        logger.exception("Staging the update failed")
-                    detail = getattr(exc, "sentence", "") or "It was not kept."
-                    entry = auto_update.record_attempt(
-                        state, now, plan.version, "download", "failed", detail
-                    )
-                    if auto_update.note_download_failure(state, plan.version, today):
-                        auto_update.set_notice(
-                            state,
-                            "download",
-                            plan.version,
-                            f"SlowBooks Pro could not download version {plan.version} "
-                            f"on {auto_update.DOWNLOAD_NIGHTS} days, and has stopped "
-                            "trying. You can install it yourself from the download "
-                            "page. Turning Install updates automatically off and on "
-                            "again makes it try once more.",
-                            now,
-                        )
-                    entries.append(entry)
-                    word = "download-failed"
-                else:
-                    auto_update.clear_download_failures(state)
-                    state["declined"] = ""
-                    entry = auto_update.record_attempt(
-                        state, now, plan.version, "download", "staged", plan.sha256
-                    )
-                    entries.append(entry)
-                    word = "staged"
-            finally:
-                auto_update.save_state(self.places.state, state)
-                for entry in entries:
-                    try:
-                        audit(entry, self.running)
-                    except Exception:
-                        logger.exception("Could not write the update's audit line")
+                audit(entry, self.running)
+            except Exception:
+                logger.exception("Could not write the update's audit line")
         return word
+
+    def _work(self, state: dict, entries: list) -> str:
+        """The look at the list and, when it is time, the download: on the
+        caller's own copy of the record, with no lock held."""
+        try:
+            manifest = self.fetch()
+        except app_update.UpdateRefused:
+            return "no-manifest"
+        try:
+            plan = auto_update.stable_plan(manifest, self.plat, self.running)
+        except app_update.UpdateRefused:
+            plan = None
+        now = self.clock()
+        # a staged file is kept only while the list names its version and
+        # its file; the launcher installs nothing else
+        kept = (state.get("staged") or {}).get("version")
+        if kept and not auto_update.still_published(state, plan):
+            auto_update.discard_staged(self.places.stage, state)
+            entries.append(
+                auto_update.record_attempt(
+                    state, now, kept, "download", "withdrawn", WITHDRAWN
+                )
+            )
+        elif kept:
+            auto_update.confirm_staged(state, now)
+        if plan is None:
+            return "current"
+        step = auto_update.next_step(state, plan.version, now)
+        if step != "download":
+            return step
+        today = _day(now)
+        if today in (state.get("download") or {}).get("nights", []):
+            return "tried-today"
+        try:
+            auto_update.stage_installer(
+                plan,
+                self.places.stage,
+                state,
+                now,
+                fetch_file=self.fetch_file,
+                check=self.check,
+            )
+        except Exception as exc:
+            # a refusal, or anything nobody planned for (a system tool
+            # that never answered): a failed try either way
+            if not isinstance(exc, (app_update.UpdateRefused, OSError)):
+                logger.exception("Staging the update failed")
+            detail = getattr(exc, "sentence", "") or "It was not kept."
+            entries.append(
+                auto_update.record_attempt(
+                    state, now, plan.version, "download", "failed", detail
+                )
+            )
+            if auto_update.note_download_failure(state, plan.version, today):
+                auto_update.set_notice(
+                    state,
+                    "download",
+                    plan.version,
+                    f"SlowBooks Pro could not download version {plan.version} "
+                    f"on {auto_update.DOWNLOAD_NIGHTS} days, and has stopped "
+                    "trying. You can install it yourself from the download "
+                    "page. Turning Install updates automatically off and on "
+                    "again makes it try once more.",
+                    now,
+                )
+            return "download-failed"
+        auto_update.clear_download_failures(state)
+        state["declined"] = ""
+        entries.append(
+            auto_update.record_attempt(
+                state, now, plan.version, "download", "staged", plan.sha256
+            )
+        )
+        return "staged"
 
 
 _thread: threading.Thread | None = None
