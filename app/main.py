@@ -716,6 +716,14 @@ async def lifespan(app: FastAPI):
     from app.services import switchboard_link as _claude_line
 
     _claude_line.start_in_background()
+    # A Server Edition host that may update itself overnight (#1991): off
+    # unless an administrator turned it on; never a reason not to boot.
+    try:
+        from app.services import auto_update_server as _auto_update_server
+
+        _auto_update_server.start()
+    except Exception as exc:
+        _start_up_failure("automatic updates", exc)
     try:
         yield
     finally:

@@ -637,6 +637,13 @@ def migrate(db_url: str, output=None, key: bytes | None = None) -> None:
     to inherit and print to -- see launcher.log). None (the default)
     inherits the parent's console, unchanged from before.
     """
+    if FROZEN and sys.platform == "win32":
+        # A server updating itself overnight (#1991): the file is named
+        # before it is changed, so a new version that then fails to start
+        # is not replaced by the old program, which could not open it.
+        from app.services import auto_update_server
+
+        auto_update_server.note_migration_here(db_url, key)
     if FROZEN:
         # No child interpreter to run `-m alembic` in — run it in-process.
         # migrations/env.py gives config.attributes["database_url"]

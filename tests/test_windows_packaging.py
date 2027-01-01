@@ -118,9 +118,21 @@ def _pascal_function(name):
 
 def test_the_bootstrapper_runs_when_the_runtime_is_missing_or_old():
     entry = _bootstrapper_entry()
-    assert entry.get("Check") == "not IsWebView2Current", entry
+    # ... and never on a Server Edition host (the next test)
+    assert entry.get("Check") == "not IsWebView2Current and not IsServerHost", entry
     assert entry.get("Parameters") == "/silent /install", entry
     assert entry.get("StatusMsg", "").startswith("Installing or updating "), entry
+
+
+def test_a_server_host_never_runs_the_bootstrapper():
+    # #1991: a server that updates itself overnight runs this installer as
+    # SYSTEM with nobody at the screen. A server host opens no window, so
+    # the step that downloads Microsoft's runtime (and the message after
+    # it) is skipped there, as the launch entry already is.
+    body = _pascal_function("IsServerHost")
+    assert re.search(
+        r"Result\s*:=\s*IsAdminInstallMode\s+and\s+ServerTaskExists\(\)", body
+    )
 
 
 def test_current_means_installed_and_at_least_the_minimum():

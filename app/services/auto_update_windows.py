@@ -20,6 +20,7 @@ import os
 import re
 import subprocess
 from pathlib import Path
+from xml.sax.saxutils import escape as _xml
 
 # The two accounts a Server Edition host's update files belong to, as
 # Windows writes them in a security descriptor: SYSTEM (the account the
@@ -375,3 +376,89 @@ def _schtasks(arguments: list[str], timeout: int = 60) -> int:
 
 def task_exists(name: str) -> bool:
     return _schtasks(["/Query", "/TN", name]) == 0
+
+
+# ---------------------------------------------------------------------------
+# The one-shot task that applies a server's update
+# ---------------------------------------------------------------------------
+
+# Everything after the program in the task's command line, but for the
+# script's own path: no profile is loaded, nothing is asked, and the script
+# runs though it is not signed (the folder it is in is the protection).
+POWERSHELL_ARGUMENTS = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File"
+
+
+def task_xml(powershell: Path, script: Path) -> str:
+    """The task: run as SYSTEM, started on demand, and again when Windows
+    starts (so an update cut off by a power failure is picked up; the script
+    deletes the task when it is done). One action: Windows PowerShell, by
+    its full path, running ``script`` with no arguments. Both paths are
+    places Windows itself named (its system folder, and the update folder
+    under ProgramData); nothing from the network or from a company is in
+    the command line."""
+    for path in (powershell, script):
+        if '"' in str(path) or "\n" in str(path):
+            raise OSError("a path that cannot be put in a task")
+    return f"""<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>SlowBooks Pro: installs the update this server downloaded and verified, then removes itself.</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <BootTrigger>
+      <Enabled>true</Enabled>
+    </BootTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>{SYSTEM_SID}</UserId>
+      <RunLevel>HighestAvailable</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>false</StartWhenAvailable>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <ExecutionTimeLimit>PT3H</ExecutionTimeLimit>
+    <Priority>7</Priority>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>{_xml(str(powershell))}</Command>
+      <Arguments>{_xml(f'{POWERSHELL_ARGUMENTS} "{script}"')}</Arguments>
+    </Exec>
+  </Actions>
+</Task>
+"""
+
+
+def powershell_exe() -> Path:
+    return system_dir() / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+
+
+def delete_update_task() -> None:
+    _schtasks(["/Delete", "/TN", UPDATE_TASK, "/F"])
+
+
+def register_update_task(script: Path, stage: Path) -> None:
+    """Register the one-shot task from a definition written in the staging
+    folder. A task of that name left from before is removed first, so the
+    new one never inherits anything from it. Raises OSError when Windows
+    refuses."""
+    definition = stage / "task.xml"
+    definition.write_text(task_xml(powershell_exe(), script), encoding="utf-16")
+    delete_update_task()
+    code = _schtasks(["/Create", "/TN", UPDATE_TASK, "/XML", str(definition), "/F"])
+    if code != 0:
+        raise OSError(f"Windows did not register the update task (schtasks {code})")
+
+
+def run_update_task() -> None:
+    code = _schtasks(["/Run", "/TN", UPDATE_TASK])
+    if code != 0:
+        raise OSError(f"Windows did not start the update task (schtasks {code})")

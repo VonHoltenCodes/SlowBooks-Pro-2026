@@ -124,7 +124,7 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription
 [Run]
 Filename: "{tmp}\MicrosoftEdgeWebView2Setup.exe"; Parameters: "/silent /install"; \
   StatusMsg: "Installing or updating the Microsoft WebView2 runtime (app window component)..."; \
-  Check: not IsWebView2Current; AfterInstall: ReportWebView2; Flags: waituntilterminated
+  Check: not IsWebView2Current and not IsServerHost; AfterInstall: ReportWebView2; Flags: waituntilterminated
 ; A Server Edition host (the SlowBooksProServer task exists) gets its server
 ; started again instead of a desktop window: PrepareToInstall killed the
 ; server, nothing restarted the task before the next boot, and the window
@@ -169,6 +169,17 @@ begin
       '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
   end;
   Result := ServerTaskFound;
+end;
+
+// A Server Edition host being installed for all users. The WebView2 runtime
+// is what the app's own window needs, and a server host opens no window
+// (its launch entry below is skipped too), so Microsoft's bootstrapper is
+// not run there: an update the server installs by itself overnight runs as
+// SYSTEM with nobody at the screen, and must not wait on a download from
+// Microsoft or on the message ReportWebView2 shows (#1991).
+function IsServerHost(): Boolean;
+begin
+  Result := IsAdminInstallMode and ServerTaskExists();
 end;
 
 // The number before the next dot of S, taken off the front of S; -1 when

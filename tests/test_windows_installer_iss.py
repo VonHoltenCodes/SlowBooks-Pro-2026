@@ -195,7 +195,7 @@ def test_a_runtime_the_bootstrapper_could_not_fix_is_reported():
     assert len(boot) == 1, entries
     # it still runs in both modes: unelevated it installs a missing runtime
     # for the user, so no IsAdminInstallMode guard on it
-    assert boot[0].get("Check") == "not IsWebView2Current", boot
+    assert boot[0].get("Check") == "not IsWebView2Current and not IsServerHost", boot
     assert boot[0].get("AfterInstall") == "ReportWebView2", boot
     body = _pascal("procedure", "ReportWebView2")
     assert "IsWebView2Current()" in body, body
