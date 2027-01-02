@@ -199,3 +199,45 @@ def test_the_pages_treat_the_firm_window_as_a_served_install():
     render = auth[auth.index("function renderFirm(onSuccess, asked) {") :]
     render = render[: render.index("form.addEventListener")]
     assert "firm.first_company === true" not in render
+
+
+def test_round_twos_findings_in_the_pages():
+    """What the second round of the 2.35.0 release candidate's gate found in
+    the window on a firm's install, read from the sources."""
+    js = ROOT / "app" / "static" / "js"
+    auth = (js / "auth.js").read_text(encoding="utf-8")
+    # no company is named in the title bar on any of the firm's screens
+    plain = auth[auth.index("function plainTitle() {") :]
+    plain = plain[: plain.index("function renderFirm(")]
+    assert 'document.title = "SlowBooks Pro 2026";' in plain
+    assert 'App.setWindowTitle("")' in plain
+    render = auth[auth.index("function renderFirm(onSuccess, asked) {") :]
+    assert render.index("plainTitle();") < render.index("firm.signed_in === true")
+    # two columns of codes only where two whole codes fit side by side
+    assert "columns:2 13.5em;column-gap:44px;white-space:nowrap;" in auth
+    # the firm's page: Esc closes it, and Close goes back to what opened it
+    page = (js / "firm_page.js").read_text(encoding="utf-8")
+    opened = page[page.index("async open(opts) {") : page.index("    close() {")]
+    assert "else FirmPage._opener = document.activeElement;" in opened
+    assert "if (e.key !== 'Escape' || e.defaultPrevented) return;" in opened
+    closed = page[page.index("    close() {") :]
+    closed = closed[: closed.index("async _run(")]
+    assert "opener.focus();" in closed
+    # an opened backup of a company that was in the firm comes back in it
+    assert "comes back in the firm, with the people who were in it" in page
+    # New recovery codes: the sheet is headed for the person
+    staff = (js / "firm_staff.js").read_text(encoding="utf-8")
+    assert "me.display_name || me.username || me.name || ''" in staff
+    # a company just made is on the top bar's list without a reload
+    companies = (js / "companies.js").read_text(encoding="utf-8")
+    drawn = companies[companies.index("    async render() {") :]
+    assert "CompaniesPage._refreshSwitch();" in drawn[:400]
+    # the window asks at every start, so the company's own choice is not shown
+    settings = (js / "settings.js").read_text(encoding="utf-8")
+    pref = settings[settings.index("async loadSignInPref() {") :]
+    pref = pref[: pref.index("},")]
+    assert "if (sys && sys.desktop && !firmWindow)" in pref
+    # the start page names no list on a firm's install while the sign-in opens
+    launcher = (ROOT / "desktop_launcher.py").read_text(encoding="utf-8")
+    firm = launcher[launcher.index("if (info.firm) {") :]
+    assert "Opening the sign-in page" in firm[: firm.index("await openFirm();")]

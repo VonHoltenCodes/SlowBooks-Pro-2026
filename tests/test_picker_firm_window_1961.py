@@ -493,7 +493,6 @@ def test_the_guide_is_named_once_where_the_list_says_why_not():
         assert sentence.endswith("guide has the steps.")
 
 
-
 # ---- the Mac's window: the cookies are read without ending the app -----------
 
 

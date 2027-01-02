@@ -759,4 +759,3 @@ def test_a_served_install_keeps_its_sign_ins_across_a_restart(tmp_path, monkeypa
         _a_new_run(monkeypatch, restart_only=True)
         assert client.get("/api/customers").status_code == 200
         assert client.get("/api/auth/status").json()["authenticated"] is True
-

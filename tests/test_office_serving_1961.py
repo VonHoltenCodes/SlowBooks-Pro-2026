@@ -930,6 +930,44 @@ def test_stop_from_the_window(bridge):
     assert serving.marked_as_serving(bridge.state["computer"].data_dir) is False
 
 
+def test_stop_from_the_window_on_a_firms_install_names_no_company_list(
+    bridge, monkeypatch
+):
+    """A firm's install has no list of company files in the window: after
+    Stop serving the sentence and the button say what opens instead."""
+    monkeypatch.setattr(dl, "install_has_firm", lambda: True)
+    answers = iter(["served", "none"])
+    bridge.state["probe"] = lambda port: next(answers)
+    serving.write_marker(bridge.state["computer"].data_dir, datetime(2027, 1, 4))
+    out = bridge.api.stop_serving_office()
+    assert out["state"] == "stopped"
+    assert out["copies_note"] == (
+        "SlowBooks Pro on this computer opens your own copies, "
+        "as they were on 2027-01-04."
+    )
+    assert out["after_label"] == "Open SlowBooks Pro"
+    # and the page puts that on its button
+    source = Path(dl.__file__).read_text(encoding="utf-8")
+    assert (
+        "if (out.after_label) document.getElementById('list-btn').textContent"
+        " = out.after_label;" in source
+    )
+
+
+def test_stop_from_the_window_with_no_firm_profile_says_the_company_list(
+    bridge, monkeypatch
+):
+    monkeypatch.setattr(dl, "install_has_firm", lambda: False)
+    answers = iter(["served", "none"])
+    bridge.state["probe"] = lambda port: next(answers)
+    out = bridge.api.stop_serving_office()
+    assert out["copies_note"] == (
+        "The company list on this computer shows your own copies, "
+        "as they were when serving started."
+    )
+    assert "after_label" not in out
+
+
 def test_opening_the_served_copy_opens_this_computers_own_address(bridge, monkeypatch):
     import webbrowser
 
