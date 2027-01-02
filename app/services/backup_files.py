@@ -423,7 +423,10 @@ def _bring_up_to_date(path: Path, key: bytes | None) -> None:
     cfg, _script = _migration_script()
     cfg.attributes["database_url"] = url
     cfg.attributes["company_file_key"] = key
-    command.upgrade(cfg, "head")
+    from app.services import migration_lock
+
+    with migration_lock.one_at_a_time():
+        command.upgrade(cfg, "head")
 
 
 def _new_identity(path: Path, key: bytes | None) -> None:

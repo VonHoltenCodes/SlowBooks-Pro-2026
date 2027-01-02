@@ -471,7 +471,11 @@ def _migrate_to_head(url: str) -> None:
     head`): the slow part of making a company."""
     from alembic import command
 
-    command.upgrade(_alembic_config(url), "head")
+    from app.services import migration_lock
+
+    # one at a time in this process: two at once cross over (migration_lock)
+    with migration_lock.one_at_a_time():
+        command.upgrade(_alembic_config(url), "head")
 
 
 def _init_company_db(url: str, company_name: str | None = None) -> None:

@@ -173,6 +173,63 @@ def test_a_company_made_is_on_the_list_though_it_cannot_be_opened(
         page.close()
 
 
+def test_a_brand_new_users_first_company_is_opened_once(browser):  # noqa: F811
+    """The window's first start with no company, as it really is: the list
+    is allowed to open the last company by itself, and the company just made
+    becomes the last one. The list drawn after the create used to open it
+    too, beside the create's own open: two opens at once, each migrating in
+    the one process, and the picker showed the one word 'script' with the
+    company not opened (2.35.0-rc.1 gate)."""
+    page = new_page(browser, viewport={"width": 900, "height": 900})
+    try:
+        page.set_content(dl.PICKER_HTML)
+        page.evaluate("""() => {
+            window.calls = [];
+            const listed = [];
+            window.pywebview = { api: {
+                list_companies: () => Promise.resolve({ companies: listed.slice(),
+                    last_opened: listed.length ? listed[0].file : null, auto_open: true }),
+                create_company: (name, type) => { window.calls.push(['create', name, type]);
+                    listed.push({ name, file: 'larkspur.db' });
+                    return Promise.resolve({ success: true, name, file: 'larkspur.db' }); },
+                // an open takes a while: long enough for a second one to start
+                open_company: (file) => { window.calls.push(['open', file]);
+                    return new Promise(done => setTimeout(() => done(
+                        { success: false, error: 'Stopped here by the test.' }), 400)); },
+                startup_status: () => Promise.resolve({}),
+                text_size: () => Promise.resolve({ size: 100 }),
+                closing: () => Promise.resolve({}),
+            } };
+            window.dispatchEvent(new Event('pywebviewready'));
+        }""")
+        page.wait_for_selector("#list .empty")
+        page.fill("#newname", "Larkspur Tea Room")
+        page.click("#createbtn")
+        page.wait_for_function(
+            "() => document.getElementById('status').className === 'error'"
+        )
+        assert page.inner_text("#status") == "Stopped here by the test."
+        # a moment more, in which a second open would have been asked for
+        page.wait_for_timeout(600)
+        assert page.evaluate("() => window.calls") == [
+            ["create", "Larkspur Tea Room", "business"],
+            ["open", "larkspur.db"],
+        ]
+    finally:
+        page.close()
+
+
+def test_a_second_open_while_one_is_under_way_does_nothing(picker):
+    picker.evaluate("""() => {
+        window.pywebview.api.open_company = (file) => { window.calls.push(['open', file]);
+            return new Promise(done => setTimeout(() => done(window.answer), 300)); };
+    }""")
+    picker.evaluate(
+        "() => { openCompany('juniper.db', 'Juniper'); openCompany('juniper.db', 'Juniper'); }"
+    )
+    assert _settled(picker) == [["open", "juniper.db"]]
+
+
 def test_the_unlock_form_names_the_copy_as_it_is_listed(picker):
     picker.evaluate("() => { window.answer = { locked: true, admins: [] }; }")
     picker.click(f'.company[data-file="{COMPANIES[1]["file"]}"]')
