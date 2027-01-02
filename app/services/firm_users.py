@@ -30,7 +30,7 @@ AUTH_PASSWORD_KEY = "auth_password_hash"
 
 PASSWORD_REFUSAL = (
     "This person signs in with the firm's sign-in. A firm administrator "
-    "resets the password under Firm Staff."
+    "resets the password under Settings, Firm, Firm Staff."
 )
 OWN_PASSWORD_REFUSAL = "Your password is the firm's: change it from the sign-in screen."
 NO_LOCAL_PASSWORD = (

@@ -1140,7 +1140,7 @@
             '<button type="button" id="auth-forgot" aria-expanded="false" aria-controls="auth-forgot-panel" style="' +
             linkButtonStyle() + '">Forgot your password?</button></div>' +
             '<div id="auth-forgot-panel" hidden style="' + noticeStyle() + 'margin-top:10px;">' +
-            "Ask a firm administrator to reset it under Firm Staff." +
+            "Ask a firm administrator to reset it under Settings, Firm, Firm Staff." +
             // a firm administrator's own way back, wherever they are
             " A firm administrator who has their recovery codes can set a new password with one: " +
             '<button type="button" id="auth-firm-use-code" style="' + linkButtonStyle() +
@@ -1453,7 +1453,7 @@
         const have = left === 0 ? "You have no recovery codes left."
             : left === 1 ? "You have 1 recovery code left."
             : "You have " + left + " recovery codes left.";
-        return have + " Make a new set under Firm Staff: the old codes stop working and the new ten are shown once.";
+        return have + " Make a new set under Settings, Firm, Firm Staff: the old codes stop working and the new ten are shown once.";
     }
 
     function codesLowHTML() {

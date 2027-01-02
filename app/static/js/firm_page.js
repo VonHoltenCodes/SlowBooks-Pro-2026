@@ -73,7 +73,7 @@ const FirmPage = {
                 <div id="firm-first-company-error" role="alert" style="color:var(--text-danger); font-size:12px; min-height:16px;"></div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Add and open</button>
+                    <button type="submit" class="btn btn-primary">Save Company</button>
                 </div>
             </form>`);
         const box = $('#firm-first-company-name');

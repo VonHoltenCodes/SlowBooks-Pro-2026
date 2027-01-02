@@ -325,6 +325,23 @@ for every company.
   request that carries an `Authorization` header, and the Firm Staff
   operations ask for a signed-in firm administrator. Changes are lines in
   `firm-audit.log` (who, when, what; no password, hash or session value).
+- **The desktop app's own window.** On a firm's install the window serves
+  every company the way a served install does, so the same rules hold in it:
+  its first page is the firm's sign-in, and no answer names a company before
+  a sign-in. The launcher's list of company files is not shown, and its
+  bridge refuses to list, open, unlock, make or remove a company there. The
+  server is the window's own: bound to `127.0.0.1` always, started with this
+  run's window secret, on a home file (`firm-home/home.db` in the data
+  folder) that is no company, is never set up and is never signed in to.
+  That mode takes all three of the desktop flag, the window secret and the
+  launcher's own switch, none of them taken from the shell; it is not Server
+  Edition and opens nothing to the network. What the list of company files
+  did (open a backup as a company, take a missing file's name off the list,
+  unlock a company encrypted under a key of its own) the launcher does only
+  after asking the server, with the window's own cookies and its secret,
+  whether a firm administrator is signed in at that window. A key unlocked
+  that way is held in the launcher's memory for the run and handed to the
+  server in its environment, as one company's key always was.
 
 ## OWASP Top 10 coverage
 
