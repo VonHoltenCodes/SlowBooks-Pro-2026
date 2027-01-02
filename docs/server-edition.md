@@ -623,7 +623,9 @@ they are, so posting, reconciling and reporting work as before, and:
   and after values of donor records); bank rules; the customer list exports
   (`/api/csv/export/customers`, `/api/iif/export/customers`, `/api/iif/export/all`),
   imports, backups, the accountant's copy and package; an invoice's payment
-  link and Stripe invoice; the built-in AI questions.
+  link and Stripe invoice; sending an invoice, an estimate, a purchase order
+  or the statement batch by email (the document that would go out is the
+  numbered one); the built-in AI questions.
 - **Numbered**: everywhere else a donor would be named, the answer says
   `Donor` and the donor's number, as in `Donor 1042`. The number is the
   customer's id: it never changes, and it is the `customer_id` a program
