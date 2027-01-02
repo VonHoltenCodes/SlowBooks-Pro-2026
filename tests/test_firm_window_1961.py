@@ -144,6 +144,50 @@ def test_signed_out_the_window_is_told_nothing_of_any_company(install):
             assert word not in text, word
 
 
+# What answers a signed-out request in the window: the sign-in page's own
+# status, the app's manifest, and whether a firm profile is offered.
+_ANSWERS_SIGNED_OUT = {
+    ("GET", "/api/auth/status"),
+    ("GET", "/api/auth/app-manifest"),
+    ("GET", "/api/auth/firm/offer"),
+    # signing out when nobody is signed in says it is done
+    ("POST", "/api/auth/logout"),
+    ("POST", "/api/auth/firm/logout"),
+}
+
+
+def test_signed_out_every_address_in_the_window_names_no_company(install):
+    """Every address of the app, asked with no sign-in from the window's own
+    page: none but the sign-in page's three answers, and no answer at all
+    (a refusal's words included) holds a company's name or file, the firm's
+    name or a person's username. The server starts on a file with no users;
+    that opens nothing."""
+    import re
+
+    from tests.test_sensitive_route_auth_contract import _iter_app_routes
+
+    client = _window_client()
+    words = _names(install)
+    asked = 0
+    for route in _iter_app_routes(app.routes):
+        path = getattr(route, "path", "")
+        if not path.startswith("/api/"):
+            continue
+        real = re.sub(r"\{[^}]+\}", "1", path)
+        for method in sorted((route.methods or set()) - {"HEAD", "OPTIONS"}):
+            if method == "GET":
+                r = client.get(real)
+            else:
+                r = client.request(method, real, json={})
+            asked += 1
+            found = sorted(w for w in words if w in r.text)
+            assert not found, (method, path, found)
+            if (method, path) not in _ANSWERS_SIGNED_OUT:
+                assert r.status_code >= 400, (method, path, r.status_code)
+    assert asked > 1000, asked
+    assert client.get("/api/auth/status").json()["authenticated"] is False
+
+
 def test_the_status_is_the_same_whatever_the_install_holds(tmp_path, monkeypatch):
     seen = []
     for at, companies in enumerate(((), COMPANIES)):

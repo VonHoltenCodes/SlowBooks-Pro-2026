@@ -466,6 +466,45 @@ def test_the_desktop_window_reads_the_firm_persons_other_companies(desktop):
     assert _files(lee) == [alpha]
 
 
+@pytest.fixture
+def window(tmp_path, monkeypatch):
+    """The same firm in the app's own window as it is on a firm's install
+    now: its server started on the firm's home file, serving all four."""
+    with firm_1961.host(tmp_path, monkeypatch, companies=FOUR, window=True) as made:
+        monkeypatch.setattr(firm_users, "GRANTS_KEPT_SECONDS", 3600.0)
+        yield made
+
+
+def test_the_window_on_a_firms_install_combines_as_a_served_install_does(window):
+    from app.services import firm_window, served_companies
+
+    alpha, bravo, cedar, dune = window.files
+    assert firm_window.on() and served_companies.enabled()
+    _row(window, dune, "lee", is_active=False)
+    lee = _firm(window)
+    assert [(c["file"], c["current"]) for c in _offered(lee)["companies"]] == [
+        (alpha, True),
+        (bravo, False),
+        (cedar, False),
+    ]
+    data = lee.get(f"/api/reports/combined-profit-loss?{YEAR}")
+    assert data.status_code == 200, data.text
+    assert [c["file"] for c in data.json()["companies"]] == [alpha, bravo, cedar]
+    # the company they are not in, a name that is no company's, and the file
+    # the window's server starts on, which is no company: one answer
+    for named in (dune, "nobody.db", firm_window.HOME_FILE):
+        r = lee.get(_named(f"/api/reports/combined-balance-sheet?{AS_OF}", named))
+        assert (r.status_code, r.json()) == (
+            403,
+            {"detail": combined_reports.NOT_YOURS},
+        ), named
+    assert firm_window.HOME_FILE not in lee.get(OFFERED).text
+    assert _files(_firm(window, "morgan")) == [alpha, bravo, cedar, dune]
+    # taken out of Bravo: not offered from the next request
+    _row(window, bravo, "lee", is_active=False)
+    assert _files(lee) == [alpha, cedar]
+
+
 # ---- a company's own user, and a token: where they were ---------------------
 
 
