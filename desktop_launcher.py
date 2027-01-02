@@ -2310,6 +2310,32 @@ SWITCH_CUT_OFF = (
 )
 
 
+def _mac_view(window):
+    """pywebview's own Mac view of this window, or None."""
+    from webview.platforms import cocoa
+
+    return cocoa.BrowserView.instances.get(window.uid)
+
+
+def _window_cookies(window) -> list:
+    """The window's cookies, for the launcher's own question of its server.
+
+    On a Mac, pywebview 6.2.1 reads its view's ``url`` inside WebKit's
+    callback to choose the cookies of the page's host, and sets that
+    attribute only in ``load_url()``. A window whose page was reached by a
+    link (the firm's sign-in is) has none, and the AttributeError raised in
+    the callback ended the app (2.35.0-rc.1 round 2, the Mac's lap). The
+    view is given the page's address first; when it cannot be given one, no
+    cookie is read and the caller answers as for nobody signed in."""
+    if sys.platform == "darwin":
+        view = _mac_view(window)
+        if view is None:
+            return []
+        address = window.get_current_url()
+        view.url = address if isinstance(address, str) else ""
+    return window.get_cookies() or []
+
+
 def window_title_for(company: str = "") -> str:
     """The title for a company's name: control characters out, the name cut
     to 100 characters; the plain product name for none."""
@@ -2759,7 +2785,7 @@ class PickerApi:
         if window is None or not self._firm_serving():
             return False
         try:
-            jar = window.get_cookies() or []
+            jar = _window_cookies(window)
         except Exception:
             return False
         pairs = []

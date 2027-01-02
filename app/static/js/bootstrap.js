@@ -45,6 +45,9 @@
         // they're new. Hidden before first paint, so it doesn't flash.
         splash.classList.add('hidden');
     }
+    // From here the box's own class says whether it shows: start_splash.js
+    // kept it undrawn until this script could decide.
+    document.documentElement.classList.remove('start-splash-seen');
     if (dismiss) {
         dismiss.addEventListener('click', () => {
             if (terms && !acknowledged) {

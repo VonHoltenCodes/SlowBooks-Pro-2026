@@ -485,3 +485,69 @@ def test_the_guide_is_named_once_where_the_list_says_why_not():
     assert r"refusal.replace(/\s*The guide has the steps\.\s*$/, '')" in source
     for sentence in office_serving.ELSEWHERE.values():
         assert sentence.endswith("guide has the steps.")
+
+
+
+# ---- the Mac's window: the cookies are read without ending the app -----------
+
+
+class _MacView:
+    """pywebview's Mac view before any load_url(): no ``url`` at all."""
+
+
+class _MacWindow:
+    uid = "master"
+
+    def __init__(self, view, address, cookies):
+        self._view, self._address, self._cookies = view, address, cookies
+
+    def get_current_url(self):
+        return self._address
+
+    def get_cookies(self):
+        # as pywebview 6.2.1 does: the view's url is read, and a view with
+        # none raised inside WebKit's callback, which ended the app
+        assert isinstance(self._view.url, str)
+        return [c for c in self._cookies if "127.0.0.1" in self._view.url]
+
+
+def test_on_a_mac_the_view_is_given_the_pages_address_before_its_cookies_are_read(
+    monkeypatch,
+):
+    monkeypatch.setattr(dl.sys, "platform", "darwin")
+    view = _MacView()
+    monkeypatch.setattr(dl, "_mac_view", lambda window: view)
+    window = _MacWindow(view, "http://127.0.0.1:3001/#/settings", ["one"])
+    assert dl._window_cookies(window) == ["one"]
+    assert view.url == "http://127.0.0.1:3001/#/settings"
+    # a page with no address yet: no cookie, and still no error
+    blank = _MacView()
+    monkeypatch.setattr(dl, "_mac_view", lambda window: blank)
+    assert dl._window_cookies(_MacWindow(blank, None, ["one"])) == []
+    assert blank.url == ""
+
+
+def test_on_a_mac_with_no_view_no_cookie_is_read(monkeypatch):
+    monkeypatch.setattr(dl.sys, "platform", "darwin")
+    monkeypatch.setattr(dl, "_mac_view", lambda window: None)
+
+    class Window:
+        def get_cookies(self):
+            raise AssertionError("the cookies are not asked for")
+
+    assert dl._window_cookies(Window()) == []
+
+
+def test_on_a_mac_a_view_that_cannot_be_found_is_nobody_signed_in(
+    data_dir, monkeypatch
+):
+    _firm(monkeypatch, {"firm_id": "f", "people": {}})
+    api = dl.PickerApi(port=3001)
+    _serving(api)
+    monkeypatch.setattr(dl.sys, "platform", "darwin")
+
+    def gone(window):
+        raise ImportError("no Mac view here")
+
+    monkeypatch.setattr(dl, "_mac_view", gone)
+    assert api._firm_admin_signed_in() is False
