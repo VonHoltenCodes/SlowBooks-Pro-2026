@@ -970,3 +970,48 @@ def test_the_migration_adds_the_two_columns_and_takes_them_away(tmp_path):
             ]
     finally:
         engine.dispose()
+
+
+# ---- a document sent by mail ------------------------------------------------
+
+
+def test_a_reader_who_is_not_shown_the_donor_does_not_mail_the_document(
+    readers, church, monkeypatch
+):
+    """A document sent by mail is drawn in the request that sends it, so a
+    reader donor identity is hidden from would send the numbered one: the
+    donor's own invoice addressed to a number. The send is refused in the
+    one sentence, and nothing is sent. The same token without the box is
+    not refused."""
+    hidden, plain = readers
+    sent = []
+    from app.services import email_service
+
+    for name in dir(email_service):
+        if name.startswith("send"):
+            monkeypatch.setattr(
+                email_service, name, lambda *a, **k: sent.append((a, k)) or True
+            )
+    invoice = church["invoice"]["id"]
+    sends = [
+        f"/api/invoices/{invoice}/email",
+        f"/api/invoices/{invoice}/email-preview",
+        "/api/estimates/1/email",
+        "/api/purchase-orders/1/email",
+        "/api/reports/batch-email-statements",
+    ]
+    for path in sends:
+        r = hidden.post(path, json={})
+        assert r.status_code == 403, (path, r.status_code)
+        assert r.json() == {"detail": donor_privacy.REFUSAL}, path
+    assert sent == []
+    # the one sentence is not what the other token is answered
+    for path in sends:
+        shown = plain.post(path, json={})
+        assert shown.status_code != 403 or shown.json() != {
+            "detail": donor_privacy.REFUSAL
+        }, path
+    # marking an invoice sent, and the templates' own test message, send
+    # nothing of a donor's and are not taken away
+    assert not donor_privacy.refused(f"/api/invoices/{invoice}/send")
+    assert not donor_privacy.refused("/api/email-templates/1/send-test")

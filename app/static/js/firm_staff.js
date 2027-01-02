@@ -183,7 +183,7 @@ const FirmStaff = {
     codesLow(mine) {
         const auth = window.SlowbooksAuth && window.SlowbooksAuth.recoveryCodes;
         if (!mine || !auth) return '';
-        return auth.lowText(mine.recovery_codes_left).replace('under Firm Staff', 'with New recovery codes… below');
+        return auth.lowText(mine.recovery_codes_left).replace('under Settings, Firm, Firm Staff', 'with New recovery codes… below');
     },
 
     // A new set for the person signed in, after their current password:

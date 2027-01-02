@@ -682,9 +682,13 @@ async def lifespan(app: FastAPI):
     try:
         from app.services.control_accounts import missing as _missing_controls
 
+        from app.services import firm_window as _firm_window
+
         _db = SessionLocal()
         try:
-            gaps = _missing_controls(_db)
+            # the window serving a firm starts on a file that is no company
+            # and has no chart (app/services/firm_window.py)
+            gaps = [] if _firm_window.on() else _missing_controls(_db)
         finally:
             _db.close()
         if gaps:

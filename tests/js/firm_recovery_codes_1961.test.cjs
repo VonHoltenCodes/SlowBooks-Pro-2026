@@ -175,9 +175,11 @@ test('it is not passed until the box is ticked', async () => {
     await go.listeners.click();
     await page.settle();
     assert.equal(JSON.stringify(page.calls[1]), JSON.stringify({ url: '/api/auth/firm/recovery-codes/saved', body: {} }));
-    // and the next screen is whatever the status says now: the first company
+    // and the next screen is whatever the status says now: no company is
+    // forced on a new firm's administrator, who is offered Add a company
     assert.equal(overlay.removed, true);
-    assert.match(page.shown().innerHTML, /company_name/);
+    assert.doesNotMatch(page.shown().innerHTML, /company_name/);
+    assert.match(page.shown().innerHTML, /id="auth-firm-add-company"/);
     assert.ok(!page.shown().innerHTML.includes(codes[0]));
 });
 
@@ -285,7 +287,7 @@ test('three or fewer left: the list of companies says so, to the administrator',
     const companies = [{ file: 'a.db', name: 'Alpha' }];
     const said = async firm => (await codesScreen([signedIn({ companies, ...firm })], [])).shown().innerHTML;
     assert.match(await said({ recovery_codes_left: 3 }),
-        /<p id="auth-codes-low" role="status"[^>]*>You have 3 recovery codes left\. Make a new set under Firm Staff: the old codes stop working and the new ten are shown once\.<\/p>/);
+        /<p id="auth-codes-low" role="status"[^>]*>You have 3 recovery codes left\. Make a new set under Settings, Firm, Firm Staff: the old codes stop working and the new ten are shown once\.<\/p>/);
     assert.match(await said({ recovery_codes_left: 1 }), /You have 1 recovery code left\./);
     assert.match(await said({ recovery_codes_left: 0 }), /You have no recovery codes left\./);
     assert.doesNotMatch(await said({ recovery_codes_left: 4 }), /auth-codes-low/);

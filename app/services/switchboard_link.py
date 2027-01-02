@@ -1511,6 +1511,11 @@ def _several_served() -> bool:
     the manager rule follows the mode, not how many companies are listed
     now (with the others unlisted, an administrator of the one left must not
     take power over a connection that still holds them)."""
+    from app.services import firm_window
+
+    if firm_window.on():
+        # the desktop window on a firm's install serves several too (#1961)
+        return True
     return _server_edition() and not _on_postgres()
 
 

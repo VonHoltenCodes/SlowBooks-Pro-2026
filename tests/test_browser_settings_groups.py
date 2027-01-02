@@ -44,6 +44,10 @@ ALL_GROUPS = [
     "security",
     "backups",
 ]
+# Every group the page knows. Firm (#1961) is listed only on an install with
+# a firm profile, or with several companies and none; this company has
+# neither, so it is known and not listed.
+KNOWN_GROUPS = [*ALL_GROUPS[:-1], "firm", ALL_GROUPS[-1]]
 
 # The groups listed, the group showing, the headings of the sections shown,
 # and every section's group.
@@ -135,8 +139,10 @@ def test_the_list_is_the_groups_this_sign_in_can_see(
             }""")
         got = _state(page)
         # every section carries one of the known groups
-        assert got["known"] == ALL_GROUPS
-        assert [g for _, g in got["groups"] if g not in ALL_GROUPS] == [], got["groups"]
+        assert got["known"] == KNOWN_GROUPS
+        assert [g for _, g in got["groups"] if g not in KNOWN_GROUPS] == [], got[
+            "groups"
+        ]
         assert got["listed"] == listed
         # nothing stored on this computer: Company
         assert got["selected"] == "company"

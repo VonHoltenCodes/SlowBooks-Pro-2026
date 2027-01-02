@@ -38,15 +38,35 @@ def host(
     companies=("Alpha Hardware", "Bravo Food Pantry"),
     served=True,
     codes_saved=True,
+    window=False,
 ):
     """An install in ``tmp_path``: with ``firm``, a firm profile whose
     administrator is "morgan" plus ``staff``; then the companies, the first
     being the one the server was started for. ``served`` is a Server Edition
     host (every company), else the desktop's one company. Each administrator
     has been shown their recovery codes and said they saved them (the
-    codes are in ``codes``), unless ``codes_saved`` is False."""
-    started = company_service.company_filename_for(companies[0])
-    url = "sqlite:///" + (tmp_path / "companies" / started).as_posix()
+    codes are in ``codes``), unless ``codes_saved`` is False.
+
+    ``window`` is the desktop app's own window serving a firm's install
+    (app/services/firm_window.py): a loopback server the launcher started
+    on the firm's home file with this run's window secret (``secret``), so
+    every company is another one it serves and ``companies`` may be empty."""
+    import secrets as _secrets
+
+    from app.services import desktop_window, firm_window
+
+    secret = ""
+    if window:
+        served = False
+        url = firm_window.home_url(tmp_path)
+        secret = _secrets.token_urlsafe(32)
+        monkeypatch.setenv(firm_window.ENV, "1")
+        monkeypatch.setenv(desktop_window.SECRET_ENV, secret)
+        monkeypatch.delenv(desktop_window.RECOVERY_OPENED_ENV, raising=False)
+    else:
+        started = company_service.company_filename_for(companies[0])
+        url = "sqlite:///" + (tmp_path / "companies" / started).as_posix()
+        monkeypatch.delenv(firm_window.ENV, raising=False)
     monkeypatch.setenv("SLOWBOOKS_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("SLOWBOOKS_SERVER_MODE", "1" if served else "0")
     monkeypatch.setenv("SLOWBOOKS_DESKTOP", "1")
@@ -56,6 +76,7 @@ def host(
         "app.services.company_service",
         "app.services.backup_service",
         "app.services.firm_store",
+        "app.services.firm_window",
     ):
         monkeypatch.setattr(f"{module}.DATABASE_URL", url)
     from app.services import backup_service
@@ -74,6 +95,19 @@ def host(
 
     monkeypatch.setattr(firm_users, "GRANTS_KEPT_SECONDS", 0.0)
     firm_users.forget_grants()
+
+    if window:
+        import app.config as config
+
+        # the launcher's child has the home file as its DATABASE_URL, and
+        # no key: the home file is never encrypted
+        monkeypatch.setattr(config, "DATABASE_URL", url)
+        monkeypatch.delenv(company_file.KEY_ENV, raising=False)
+        monkeypatch.delenv(company_file.SECRET_ENV, raising=False)
+        # as the launcher does before it starts the window's server
+        home = firm_window.ensure_home(tmp_path)
+        if not home.exists():
+            company_service._migrate_to_head(url)
 
     passwords = {}
     codes = {}
@@ -115,6 +149,7 @@ def host(
             clock=clock,
             url=url,
             codes=codes,
+            secret=secret,
         )
     finally:
         db_module.forget_company_engines()

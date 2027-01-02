@@ -89,10 +89,14 @@ EXPECTED = {
         "settings-h-app-updates",  # #765
         "settings-h-serve-office",  # #1961
         "settings-h-users-server-edition",
-        "settings-h-firm-staff",  # a firm profile's people (#1961)
-        "settings-h-firm-profile",  # setting one up, and the firm's page (#1961)
         "settings-h-api-tokens-agents-integrations",
         "settings-h-company-file",
+    ],
+    # a firm profile's own things, in a group of their own (#1961)
+    "firm": [
+        "settings-h-firm-staff",
+        "settings-h-firm-profile",  # setting one up, and the firm's name
+        "settings-h-firm-companies",
     ],
     "backups": ["settings-h-backup-restore", "settings-legacy-files"],
 }
@@ -110,7 +114,7 @@ def _section_tags():
     return re.findall(r"<div class=\"settings-section\"[^>]*>", JS)
 
 
-def test_the_groups_are_the_nine_in_order_with_their_names():
+def test_the_groups_are_the_ten_in_order_with_their_names():
     assert _groups() == [
         ("company", "Company"),
         ("sales", "Sales documents"),
@@ -120,6 +124,7 @@ def test_the_groups_are_the_nine_in_order_with_their_names():
         ("connections", "Connections"),
         ("preferences", "Preferences"),
         ("security", "Users and security"),
+        ("firm", "Firm"),  # a firm profile's own things (#1961)
         ("backups", "Backups"),
     ]
 
@@ -127,7 +132,7 @@ def test_the_groups_are_the_nine_in_order_with_their_names():
 def test_every_section_carries_a_known_group():
     known = {key for key, _ in _groups()}
     tags = _section_tags()
-    assert len(tags) == 53  # every section of the page, the conditional ones too
+    assert len(tags) == 54  # every section of the page, the conditional ones too
     missing = [t for t in tags if 'data-group="' not in t]
     assert missing == [], "a section with no data-group: " + "; ".join(missing)
     unknown = [
@@ -262,3 +267,25 @@ def test_one_path_shows_and_hides_the_sections():
     refresh = JS[JS.index("SettingsPage._refreshGroups = function") :]
     refresh = refresh[: refresh.index("\n};")]
     assert "SettingsPage._rebuildPanelTree();" in refresh
+
+
+def test_the_firm_group_is_listed_only_where_a_firm_section_shows():
+    """The Firm group (#1961) is a firm administrator's, or holds the
+    set-up offer for an administrator of an install of several companies.
+    Its sections start hidden and administrator-only, so nobody else has
+    the group in their list; an install of one company with no firm profile
+    keeps the offer under Users and security."""
+    firm = [t for t in _section_tags() if 'data-group="firm"' in t]
+    assert len(firm) == 3
+    assert all(" hidden" in t and "data-admin" in t for t in firm)
+    page = (ROOT / "app/static/js/firm_page.js").read_text(encoding="utf-8")
+    render = page[page.index("async renderSettings(el, status)") :]
+    render = render[: render.index("renderCompaniesSettings(el)")]
+    assert "if (firm.admin !== true) return false;" in render
+    assert "return 'firm';" in render
+    assert "return st.companies > 1 ? 'offer' : 'offer-one';" in render
+    assert (
+        "profile.setAttribute('data-group', shown === 'offer-one' ? 'security' : 'firm');"
+        in JS
+    )
+    assert "if (shown === 'firm' && FirmPage.renderCompaniesSettings(" in JS

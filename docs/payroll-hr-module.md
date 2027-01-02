@@ -481,7 +481,10 @@ formed, in general words, never the password. Its words are the
 is given the employee's name, the pay date, the pay period, the sentence
 about the password (`{{ password_hint }}`) and the company's name; it is
 given no amount, rate, Social Security digit or password, so no edit can
-put one in an email.
+put one in an email. An administrator editing the template has a
+**Preview**: it shows what is typed for a made-up employee and pay date,
+with the password sentence for the usual password or for a password of
+their own, and sends nothing.
 
 **Send now** sends to everyone who can be sent to. The list then says who
 was sent, who failed and why, and who was left out: no email address on the

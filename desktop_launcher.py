@@ -502,6 +502,15 @@ def prepare_env(server_edition: bool = False) -> None:
 # PickerApi alone, so a headless run (--serve-lan, --no-window) never has it.
 _WINDOW_ENV: dict = {}
 
+# The window on a firm's install (#1961, app/services/firm_window.py): the
+# window's loopback server is started on the firm's home file and serves
+# every company on the list, the way a served install does. "on" while such
+# a server is the window's; "keys" are the companies encrypted under a key
+# of their own that someone unlocked at this window during this run
+# ({file: key}), held here only and handed to the server child in its
+# environment. Never Server Edition, never a windowless run.
+_FIRM_WINDOW: dict = {"on": False, "keys": {}}
+
 # The backup at close (#1538): every server child this launcher starts is
 # given this run's close secret, and stop_server sends it back to ask the
 # child for the backup (when its administrator turned it on) before
@@ -546,6 +555,17 @@ def _server_env(
     # start-up check alone and debug stays off. The window's loopback
     # server keeps APP_DEBUG=true.
     lan = bind_host != "127.0.0.1"
+    from app.services import firm_window
+
+    env.pop(firm_window.ENV, None)
+    env.pop(firm_window.KEYS_ENV, None)
+    if not lan and _FIRM_WINDOW.get("on") and _WINDOW_ENV.get("secret"):
+        env[firm_window.ENV] = "1"
+        keys = _FIRM_WINDOW.get("keys") or {}
+        if keys:
+            env[firm_window.KEYS_ENV] = json.dumps(
+                {name: key.hex() for name, key in keys.items()}
+            )
     env.update(
         {
             "DATABASE_URL": db_url,
@@ -1007,6 +1027,15 @@ def launch_company(
         company_service.set_last_opened(filename)
 
     migrate(db_url, output=output, key=key)
+    return _start_and_wait(db_url, port, output, bind_host, key, on_progress)
+
+
+def _start_and_wait(
+    db_url: str, port: int, output, bind_host: str, key, on_progress
+) -> subprocess.Popen:
+    """Start the server on a file already at this build's schema and wait
+    for it to answer; the server, or a RuntimeError with the sentence."""
+    from app.services import startup_progress
 
     progress_path = startup_progress_path()
     startup_progress.clear(progress_path)  # a note from an earlier run
@@ -1052,6 +1081,53 @@ def launch_company(
     except AttributeError:
         pass  # a stand-in a test made
     return proc
+
+
+def install_has_firm() -> bool:
+    """Whether this install has a firm profile (#1961). One that cannot be
+    read still counts: the window then opens on the firm's sign-in page,
+    which says so, and never on the list of company files."""
+    from app.services import firm_store
+
+    try:
+        return firm_store.load(assume_supported=True) is not None
+    except firm_store.FirmError:
+        return True
+    except Exception:
+        return False
+
+
+def launch_firm(port: int, output=None, on_progress=None) -> subprocess.Popen:
+    """Start the window's server for a firm's install: on the firm's home
+    file (no company), serving every company on the list to whoever signs
+    in and is in it. Each company is brought to this version first, the way
+    launch_company brings the one it opens; one that cannot be is named in
+    launcher.log and refused by the server until it can. Nothing is
+    remembered as "the last company", and .env keeps its DATABASE_URL."""
+    from app.services import firm_window
+
+    if _server_already_running(port):
+        raise RuntimeError(PORT_TAKEN_MESSAGE)
+    home = firm_window.ensure_home(get_data_dir())
+    db_url = "sqlite:///" + home.as_posix()
+    migrate(db_url, output=output)
+    skipped = _migrate_other_companies(
+        firm_window.HOME_FILE,
+        output=output,
+        keys=_FIRM_WINDOW.get("keys") or {},
+        own_key_note=(
+            "{file} is encrypted under a key of its own: a firm administrator "
+            "unlocks it under Settings, Firm."
+        ),
+    )
+    if skipped:
+        print(f"The firm's window: {len(skipped)} company file(s) not opened yet.")
+    _FIRM_WINDOW["on"] = True
+    try:
+        return _start_and_wait(db_url, port, output, "127.0.0.1", None, on_progress)
+    except Exception:
+        _FIRM_WINDOW["on"] = False
+        raise
 
 
 # ---------------------------------------------------------------------------
@@ -1184,6 +1260,14 @@ PICKER_HTML = """<!DOCTYPE html>
       <ul id="office-notes"></ul>
       <button type="button" id="office-open" style="margin-top:8px;">Open @PRODUCT_NAME@ in my browser</button>
     </div>
+  </section>
+  <section id="firm-ask" class="office" hidden aria-labelledby="firm-ask-title">
+    <h2 id="firm-ask-title">One business, or many clients?</h2>
+    <div>For one business, name its company below. A bookkeeping or accounting firm with many clients sets up a firm profile first: your staff sign in once, and each opens only the clients' books they work in.</div>
+    <button type="button" id="firm-ask-btn" style="margin-top:8px;" onclick="openFirm()">Many clients: set up a firm</button>
+  </section>
+  <section id="firm-again" class="office" hidden>
+    <button type="button" onclick="openFirm()">Try again</button>
   </section>
   <div class="newco">
     <p class="hint" id="firm-adds" hidden></p>
@@ -1330,6 +1414,16 @@ function esc(s) {
 async function refresh() {
   const info = await window.pywebview.api.list_companies();
   const list = document.getElementById('list');
+  if (info.firm) {
+    // a firm's install: no company is named here; the firm's sign-in opens
+    document.querySelector('.newco').hidden = true;
+    document.getElementById('office').hidden = true;
+    list.innerHTML = '';
+    autoOpenTried = true;
+    await openFirm();
+    return;
+  }
+  document.getElementById('firm-ask').hidden = !(info.firm_offer && !info.companies.length);
   // a firm's install: a firm administrator adds a company, from inside one
   var firmAdds = document.getElementById('firm-adds');
   firmAdds.textContent = info.firm_adds || '';
@@ -1494,6 +1588,24 @@ async function removeFromList(file, name) {
     setStatus((result && result.error) || 'Could not remove the company from the list.', true);
   }
   await refresh();
+}
+// The window on a firm's install, and "Many clients" on a new one: the
+// firm's own server, at its sign-in page.
+async function openFirm() {
+  if (opening) return;
+  opening = true;
+  setBusy(true);
+  setStatus('Opening @PRODUCT_NAME@… the first open can take a minute.');
+  const stopWatch = watchStartup();
+  var result = null;
+  try { result = await window.pywebview.api.open_firm(); } catch (e) { result = null; }
+  stopWatch();
+  opening = false;
+  if (result && result.success) { window.location.href = result.url; return; }
+  setBusy(false);
+  setStatus((result && result.error) || '@PRODUCT_NAME@ could not start. Close it and open it again.', true);
+  var again = document.getElementById('firm-again');
+  if (again) again.hidden = false;
 }
 var opening = false;
 async function openCompany(file, name) {
@@ -2504,6 +2616,20 @@ else window.addEventListener('pywebviewready', fill);
 # a company is added from inside one, by a firm administrator who has signed
 # in (Companies, + New Company). The list still makes the first company of an
 # install that has none to open, or nobody could ever sign in.
+FIRM_NEEDS_NO_COMPANY = (
+    "This install already has a company. To set up a firm profile, open the "
+    "company, sign in as an administrator and choose Settings, then Users "
+    "and security."
+)
+FIRM_CLOSE_FIRST = "Close the company that is open first."
+FIRM_ADMIN_AT_WINDOW = (
+    "Sign in as a firm administrator in this window first, then try again."
+)
+FIRM_OPENS_AT_SIGN_IN = (
+    "This install has a firm profile: the companies are opened after "
+    "signing in to the firm."
+)
+
 FIRM_ADDS_COMPANIES = (
     "On a firm's install a firm administrator adds a company: open a "
     "company, sign in, and choose Companies, then + New Company."
@@ -2573,6 +2699,253 @@ class PickerApi:
         # a ticket from the server is taken once.
         self._office_lock = threading.Lock()
         self._office_tickets: set[str] = set()
+        # the window on a firm's install (#1961): one start at a time
+        self._firm_lock = threading.Lock()
+
+    # ----- the window on a firm's install (#1961) ---------------------------
+
+    def _firm_url(self) -> str:
+        return f"http://127.0.0.1:{self._port}"
+
+    def open_firm(self) -> dict:
+        """Start the server the firm's way and hand back its address: the
+        firm's sign-in page, which names no company. For an install with a
+        firm profile, and for a new one with no company yet whose person
+        answered "Many clients" (the firm profile is made on that page).
+        An install of one business, with companies and no firm profile, is
+        refused: it sets a firm profile up under Settings."""
+        from app.services import company_service
+
+        with self._firm_lock:
+            server = self._server
+            if _FIRM_WINDOW.get("on") and server is not None and server.poll() is None:
+                return {"success": True, "url": self._firm_url()}
+            if not install_has_firm():
+                try:
+                    listed = company_service.manifest_list_companies()
+                except Exception:
+                    listed = [{}]
+                if listed:
+                    return {"success": False, "error": FIRM_NEEDS_NO_COMPANY}
+            if server is not None and server.poll() is None:
+                return {"success": False, "error": FIRM_CLOSE_FIRST}
+            self._prepare_server()
+            try:
+                self._server = launch_firm(
+                    self._port,
+                    output=self._log_fh,
+                    on_progress=self._set_startup_status,
+                )
+            except Exception as exc:
+                return {"success": False, "error": str(exc)}
+            return {"success": True, "url": self._firm_url()}
+
+    def _firm_serving(self) -> bool:
+        server = self._server
+        return bool(
+            _FIRM_WINDOW.get("on") and server is not None and server.poll() is None
+        )
+
+    def _firm_admin_signed_in(self) -> bool:
+        """Whether the person at this window is signed in as a firm
+        administrator, asked of the window's own server with the window's
+        own cookies (read by the launcher, never taken from the page) and
+        this run's secret. Anything short of a plain yes is a no."""
+        from app.services import desktop_window
+
+        window = self._window
+        if window is None or not self._firm_serving():
+            return False
+        try:
+            jar = window.get_cookies() or []
+        except Exception:
+            return False
+        pairs = []
+        for cookie in jar:
+            try:
+                for name, morsel in cookie.items():
+                    pairs.append(f"{name}={morsel.value}")
+            except Exception:
+                continue
+        if not pairs:
+            return False
+        request = urllib.request.Request(
+            self._firm_url() + "/api/auth/status",
+            headers={
+                "Cookie": "; ".join(pairs),
+                desktop_window.SECRET_HEADER: self._window_secret,
+            },
+        )
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        try:
+            with opener.open(request, timeout=15) as resp:
+                out = json.loads(resp.read().decode("utf-8") or "{}")
+        except (OSError, ValueError):
+            return False
+        firm = out.get("firm") if isinstance(out, dict) else None
+        if not isinstance(firm, dict) or firm.get("admin") is not True:
+            return False
+        if out.get("authenticated") is True:
+            return firm.get("staff") is True
+        return firm.get("signed_in") is True and not firm.get("must_change_password")
+
+    def _restart_firm(self) -> dict:
+        """Stop the firm's server and start it again (a company was added to
+        the list from a backup, or unlocked): the same address, and the
+        person's sign-in is kept by the page's own cookie."""
+        with self._firm_lock:
+            with self._own_lock:
+                proc, self._server = self._server, None
+            self._hold_assistant(proc, SWITCH_HOLD_SECONDS)
+            stop_server(proc)
+            self._prepare_server()
+            try:
+                self._server = launch_firm(
+                    self._port,
+                    output=self._log_fh,
+                    on_progress=self._set_startup_status,
+                )
+            except Exception as exc:
+                return {"success": False, "error": str(exc)}
+        return {"success": True, "url": self._firm_url()}
+
+    def firm_unlock_company(
+        self,
+        filename: str,
+        username: str = "",
+        password: str = "",
+        recovery_key: str = "",
+    ) -> dict:
+        """A company encrypted under a key of its own (#290), unlocked by a
+        firm administrator who is signed in at this window, with one of
+        that company's administrators' sign-ins or its recovery key. The
+        key is kept in this launcher's memory until the app closes, and the
+        firm's server is started again with it."""
+        from app.services import company_keyring, company_service
+
+        if not self._firm_admin_signed_in():
+            return {"success": False, "error": FIRM_ADMIN_AT_WINDOW}
+        safe = company_service.safe_company_filename(str(filename or ""))
+        db_path = company_service.company_db_path(safe) if safe else None
+        if db_path is None or not db_path.exists():
+            return {"success": False, "error": "That company file is not here."}
+        try:
+            key = company_keyring.unlock(
+                db_path, username=username, password=password, recovery_key=recovery_key
+            )
+        except company_keyring.Locked as exc:
+            return {"success": False, "locked": True, "error": str(exc)}
+        _FIRM_WINDOW["keys"][safe] = key
+        return self._restart_firm()
+
+    def firm_locked_companies(self) -> dict:
+        """The companies on the list that are encrypted under a key of their
+        own and not unlocked in this run, with their administrators'
+        usernames, for a firm administrator signed in at this window."""
+        from app.services import company_file, company_keyring, company_service
+
+        if not self._firm_admin_signed_in():
+            return {"success": False, "error": FIRM_ADMIN_AT_WINDOW}
+        rows = []
+        for entry in company_service.manifest_list_companies():
+            name = entry.get("file") or ""
+            path = company_service.company_db_path(name)
+            if path is None or entry.get("missing"):
+                continue
+            if name in _FIRM_WINDOW["keys"] or not company_file.is_encrypted_file(path):
+                continue
+            if not company_keyring.exists(path):
+                continue
+            rows.append(
+                {
+                    "file": name,
+                    "name": entry.get("name") or name,
+                    "admins": company_keyring.admins(company_keyring.load(path)),
+                }
+            )
+        return {"success": True, "companies": rows}
+
+    def firm_missing_companies(self) -> dict:
+        """The list's entries whose company file is missing (#1054), for a
+        firm administrator signed in at this window."""
+        from app.services import company_service
+
+        if not self._firm_admin_signed_in():
+            return {"success": False, "error": FIRM_ADMIN_AT_WINDOW}
+        return {
+            "success": True,
+            "companies": [
+                {"file": c.get("file") or "", "name": c.get("name") or ""}
+                for c in company_service.manifest_list_companies()
+                if c.get("missing")
+            ],
+        }
+
+    def firm_remove_from_list(self, filename: str) -> dict:
+        """remove_from_list for a firm administrator signed in at this
+        window: the list's entry of a company whose file is missing."""
+        from app.services import company_service
+
+        if not self._firm_admin_signed_in():
+            return {"success": False, "error": FIRM_ADMIN_AT_WINDOW}
+        try:
+            return company_service.remove_missing_from_list(str(filename or ""))
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def firm_open_backup(self, recovery_key: str = "") -> dict:
+        """Open a backup as a company (#1312) on a firm's install, for a
+        firm administrator signed in at this window. The backup is added to
+        the list as a company of its own, outside the firm until it is
+        brought in (Settings, Firm, the firm's companies), and the firm's
+        server is started again so it is served."""
+        if not self._firm_admin_signed_in():
+            return {"success": False, "error": FIRM_ADMIN_AT_WINDOW}
+        key = (recovery_key or "").strip()
+        path = self._backup_choice if key else None
+        if not path:
+            try:
+                path = self._choose_backup_file()
+            except Exception as exc:
+                return {
+                    "success": False,
+                    "error": f"Could not open the file dialog: {exc}",
+                }
+        if not path:
+            return {"success": False, "cancelled": True}
+        self._backup_choice = path
+        from app.services import backup_files
+
+        out = backup_files.add_company_from_backup(path, key)
+        if not out.get("success"):
+            asks = out.get("code") in ("needs_key", "wrong_recovery_key")
+            if not asks:
+                self._backup_choice = None
+            return {
+                "success": False,
+                "error": out.get("error") or "Could not open the backup.",
+                "code": out.get("code"),
+                "needs_key": asks,
+            }
+        self._backup_choice = None
+        if out.get("key") is not None:
+            # an encrypted backup keeps a key of its own: unlocked for
+            # this run by the recovery key just typed
+            _FIRM_WINDOW["keys"][out["file"]] = out["key"]
+        again = self._restart_firm()
+        if not again.get("success"):
+            return {
+                "success": False,
+                "added": True,
+                "error": f"{out['name']} was added, but SlowBooks Pro could not "
+                f"start again: {again.get('error')}",
+            }
+        return {
+            "success": True,
+            "url": again["url"],
+            "name": out["name"],
+            "file": out["file"],
+        }
 
     def _prepare_server(self, recovery_key: str = "") -> None:
         """What the next server child is told about the window (#719)."""
@@ -2945,6 +3318,17 @@ class PickerApi:
     def list_companies(self) -> dict:
         from app.services import company_service
 
+        if install_has_firm():
+            # A firm's install (#1961): nothing of any company is shown
+            # before a sign-in, here as on a served install. The page opens
+            # the firm's sign-in instead (open_firm).
+            return {
+                "companies": [],
+                "last_opened": None,
+                "auto_open": False,
+                "firm_adds": "",
+                "firm": True,
+            }
         companies = company_service.manifest_list_companies()
         # Each company's own logo (2.32.0), for one that turned "Show the
         # company logo in SlowBooks Pro" on: read from its file as it lies,
@@ -2966,6 +3350,9 @@ class PickerApi:
             "auto_open": self._auto_open,
             # a firm's install: the list offers no + Create New Company
             "firm_adds": FIRM_ADDS_COMPANIES if _firm_adds_companies(companies) else "",
+            "firm": False,
+            # a new install that can hold a firm profile: "Many clients?"
+            "firm_offer": not companies,
         }
 
     def remove_from_list(self, filename: str) -> dict:
@@ -2974,6 +3361,8 @@ class PickerApi:
         refused with a sentence."""
         from app.services import company_service
 
+        if install_has_firm():
+            return {"success": False, "error": FIRM_OPENS_AT_SIGN_IN}
         try:
             return company_service.remove_missing_from_list(str(filename or ""))
         except Exception as exc:  # surfaced in the picker, not a traceback
@@ -2984,6 +3373,8 @@ class PickerApi:
 
         # A firm's install (#1961): only a firm administrator adds a
         # company, and nobody has signed in at this list.
+        if install_has_firm():
+            return {"success": False, "error": FIRM_ADDS_COMPANIES}
         if _firm_adds_companies(company_service.manifest_list_companies()):
             return {"success": False, "error": FIRM_ADDS_COMPANIES}
         try:
@@ -3005,6 +3396,29 @@ class PickerApi:
         URL back instead of navigating: pywebview resolves a JS promise on
         the page that made the call, and that page is about to be gone.
         """
+        if self._firm_serving() and install_has_firm():
+            # The window on a firm's install (#1961) has no list of company
+            # files to go back to: the server keeps running, and the window
+            # goes to its first page, the firm's sign-in (or, for someone
+            # still signed in, their companies).
+            window = self._window
+            url = self._firm_url()
+
+            def _reload():
+                time.sleep(0.15)
+                try:
+                    if window is not None:
+                        window.load_url(url)
+                except Exception:
+                    pass
+
+            threading.Thread(target=_reload, daemon=True).start()
+            return {"success": True, "firm": True}
+        # A firm's server with no firm profile (none was made after "Many
+        # clients", or it was removed): stopped like a company's, and the
+        # list of company files is this install's first page again.
+        _FIRM_WINDOW["on"] = False
+        _FIRM_WINDOW["keys"].clear()
         # The open company's server becomes the one being closed: from here
         # either this switch or the window's close stops it, never both.
         with self._own_lock:
@@ -3150,6 +3564,9 @@ class PickerApi:
         background thread. Returning the url and letting the caller
         navigate AFTER the call resolves avoids the race entirely.
         """
+        if install_has_firm() or self._firm_serving():
+            # a firm's install (#1961): companies open after the sign-in
+            return {"success": False, "error": FIRM_OPENS_AT_SIGN_IN}
         self._prepare_server()
         try:
             self._server = launch_company(
@@ -3187,6 +3604,8 @@ class PickerApi:
         does; nothing is written anywhere."""
         from app.services import company_keyring, company_service
 
+        if install_has_firm() or self._firm_serving():
+            return {"success": False, "error": FIRM_OPENS_AT_SIGN_IN}
         db_path = company_service.company_db_path(filename)
         if db_path is None:
             return {
@@ -3246,6 +3665,11 @@ class PickerApi:
         Only from the first screen: while a company is open (this bridge is
         the app window's too) it is refused before anything is asked or
         added, so the open company's server and key are never replaced."""
+        if install_has_firm():
+            # a firm's install (#1961): a firm administrator opens a backup
+            # as a company after signing in (Settings, Firm)
+            self._backup_choice = None
+            return {"success": False, "error": FIRM_OPENS_AT_SIGN_IN}
         if self._server is not None and self._server.poll() is None:
             self._backup_choice = None
             return {
@@ -4936,7 +5360,9 @@ def _lan_addresses() -> list[str]:
     return seen
 
 
-def _migrate_other_companies(started: str, output=None) -> list[str]:
+def _migrate_other_companies(
+    started: str, output=None, keys: dict | None = None, own_key_note: str = ""
+) -> list[str]:
     """Server Edition serves every company in the list (#358): bring each
     one besides the company it starts for up to this version first, the
     way launch_company() does that one. A company that cannot be (no key
@@ -4954,12 +5380,23 @@ def _migrate_other_companies(started: str, output=None) -> list[str]:
             continue
         key = None
         if company_file.is_encrypted_file(db_path):
-            key = company_file.install_key()
+            # the window on a firm's install: a key someone unlocked the
+            # company with at this window, during this run
+            key = (keys or {}).get(filename) or company_file.install_key()
             if key is None:
-                print(
-                    f"WARNING: {filename} is encrypted under a key of its own "
-                    "and is not served; set COMPANY_FILE_ENCRYPTION_SECRET to serve it."
-                )
+                if own_key_note:
+                    print("NOTE: " + own_key_note.format(file=filename))
+                else:
+                    print(
+                        f"WARNING: {filename} is encrypted under a key of its own "
+                        "and is not served; set COMPANY_FILE_ENCRYPTION_SECRET to serve it."
+                    )
+                skipped.append(filename)
+                continue
+            try:
+                company_file.verify_key(db_path, key)
+            except company_file.CompanyFileLocked:
+                print(f"WARNING: {filename} is not opened by the key in hand.")
                 skipped.append(filename)
                 continue
         from app.services import migration_floor

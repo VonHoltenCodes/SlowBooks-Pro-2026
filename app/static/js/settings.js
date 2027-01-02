@@ -2159,7 +2159,7 @@ const SettingsPage = {
                     <button type="button" class="btn btn-secondary" onclick="SettingsPage.showInvite()">Invite your accountant…</button>
                 </div>
 
-                <div class="settings-section" data-group="security" id="settings-firm-staff" data-admin hidden role="group" aria-labelledby="settings-h-firm-staff">
+                <div class="settings-section" data-group="firm" id="settings-firm-staff" data-admin hidden role="group" aria-labelledby="settings-h-firm-staff">
                     <div class="settings-h-row"><h3 id="settings-h-firm-staff">Firm Staff</h3>${hintList('Firm Staff', [
                         { id: 'settings-firm-staff-help', text: `The firm's people and their sign-ins, kept once for every
                         company on this install. A person signs in with one username and
@@ -2173,9 +2173,10 @@ const SettingsPage = {
                 </div>
 
                 <!-- A firm profile on an install that already has companies (#1961):
-                     setting one up, and the firm's page once there is one. Shown by
-                     FirmPage.renderSettings. -->
-                <div class="settings-section" data-group="security" id="settings-firm-profile" data-admin hidden role="group" aria-labelledby="settings-h-firm-profile">
+                     setting one up, and the firm's name once there is one. Shown by
+                     FirmPage.renderSettings, in the Firm group; on an install of one
+                     company with no firm profile it stays under Users and security. -->
+                <div class="settings-section" data-group="firm" id="settings-firm-profile" data-admin hidden role="group" aria-labelledby="settings-h-firm-profile">
                     <div class="settings-h-row"><h3 id="settings-h-firm-profile">Firm profile</h3>${hintList('Firm profile', [
                         { id: 'settings-firm-profile-help', text: `For a bookkeeping or accounting firm that keeps books for many clients on this install.
                         Setting a firm profile up changes the sign-in page for everyone at once: it asks for a firm username and password and names
@@ -2184,6 +2185,18 @@ const SettingsPage = {
                         on its own sign-in.` },
                     ])}</div>
                     <div id="firm-profile-panel" aria-describedby="settings-firm-profile-help"></div>
+                </div>
+
+                <!-- The firm's companies (#1961): where each stands, bringing one
+                     in, adding one. Shown by FirmPage.renderSettings to a firm
+                     administrator. -->
+                <div class="settings-section" data-group="firm" id="settings-firm-companies" data-admin hidden role="group" aria-labelledby="settings-h-firm-companies">
+                    <div class="settings-h-row"><h3 id="settings-h-firm-companies">The firm's companies</h3>${hintList("The firm's companies", [
+                        { id: 'settings-firm-companies-help', text: `Every company on this install: which are in the firm, each one's own
+                        sign-in address for its own users, and bringing a company into the firm. A new company is added under Companies,
+                        one at a time or many from a spreadsheet; the firm's staff are put in it with their roles.` },
+                    ])}</div>
+                    <div id="firm-companies-panel" aria-describedby="settings-firm-companies-help"></div>
                 </div>
 
                 <div class="settings-section" data-group="security" id="settings-api-tokens" data-admin hidden role="group" aria-labelledby="settings-h-api-tokens-agents-integrations">
@@ -2885,8 +2898,19 @@ const SettingsPage = {
             // a company of a firm profile (#1961): its firm staff, its own
             // sign-in address, and the Firm Staff section (firm_staff.js)
             if (typeof FirmStaff !== 'undefined') FirmStaff.show(status);
-            if (typeof FirmPage !== 'undefined' && await FirmPage.renderSettings($('#firm-profile-panel'), status)) {
-                SettingsPage._showSection($('#settings-firm-profile'), true);
+            if (typeof FirmPage !== 'undefined') {
+                const shown = await FirmPage.renderSettings($('#firm-profile-panel'), status);
+                if (shown) {
+                    // An install of one company with no firm profile keeps the
+                    // offer where it was, under Users and security: the Firm
+                    // group is for a firm, or an install of several companies.
+                    const profile = $('#settings-firm-profile');
+                    profile.setAttribute('data-group', shown === 'offer-one' ? 'security' : 'firm');
+                    SettingsPage._showSection(profile, true);
+                }
+                if (shown === 'firm' && FirmPage.renderCompaniesSettings($('#firm-companies-panel'))) {
+                    SettingsPage._showSection($('#settings-firm-companies'), true);
+                }
             }
         } catch (e) { /* non-admin or pre-upgrade server: section stays hidden */ }
     },
@@ -5234,6 +5258,16 @@ const SettingsPage = {
                     ${estimates.length ? SettingsPage._hintWithId('Renders what you have typed, without saving or sending.', 'Preview', 'email-template-preview-help') : '<p style="font-size:11px; color:var(--text-muted);">There is no estimate to preview against yet.</p>'}
                     <div id="email-template-preview"></div>
                 </div>` : ''}
+                ${admin && t.template_type === 'pay_stub' ? `<div style="margin-top:12px;">
+                    <label>Preview for an employee with
+                        <select id="email-template-password-rule">
+                            <option value="default">the usual password</option>
+                            <option value="own">a password of their own</option>
+                        </select></label>
+                    <button type="button" class="btn btn-secondary" aria-describedby="email-template-preview-help" onclick="SettingsPage.previewTemplate()">Preview</button>
+                    ${SettingsPage._hintWithId('Renders what you have typed for a made-up employee and pay date, without saving or sending. The sentence about the password is the one an employee under the chosen rule reads; no password is ever shown.', 'Preview', 'email-template-preview-help')}
+                    <div id="email-template-preview"></div>
+                </div>` : ''}
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
                     <button type="submit" class="btn btn-primary" data-admin>Save Template</button>
@@ -5269,13 +5303,18 @@ const SettingsPage = {
         const form = document.getElementById('email-template-editor');
         const invoicePicker = document.getElementById('email-template-invoice');
         const estimatePicker = document.getElementById('email-template-estimate');
-        const picker = invoicePicker || estimatePicker;
+        // the pay stub email (#1950) previews against no document: a
+        // made-up employee, under the password rule picked
+        const rulePicker = document.getElementById('email-template-password-rule');
+        const picker = invoicePicker || estimatePicker || rulePicker;
         const out = document.getElementById('email-template-preview');
         if (!form || !picker || !out) return;
         out.innerHTML = '';
         const against = invoicePicker
             ? { invoice_id: Number(invoicePicker.value) }
-            : { estimate_id: Number(estimatePicker.value), template_name: form.elements.name.value, template_type: 'estimate' };
+            : estimatePicker
+                ? { estimate_id: Number(estimatePicker.value), template_name: form.elements.name.value, template_type: 'estimate' }
+                : { password_rule: rulePicker.value, template_name: form.elements.name.value, template_type: 'pay_stub' };
         try {
             const p = await API.post('/email-templates/preview', {
                 ...against,
@@ -6797,6 +6836,9 @@ SettingsPage.GROUPS = [
     { key: 'connections', label: 'Connections' },
     { key: 'preferences', label: 'Preferences' },
     { key: 'security', label: 'Users and security' },
+    // a firm profile's own things (#1961): listed only where one of its
+    // sections shows (a firm administrator; or the set-up offer)
+    { key: 'firm', label: 'Firm' },
     { key: 'backups', label: 'Backups' },
 ];
 

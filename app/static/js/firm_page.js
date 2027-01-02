@@ -29,10 +29,9 @@ const FirmPage = {
         const firm = status && status.firm && typeof status.firm === 'object' ? status.firm : null;
         if (firm) {
             if (firm.admin !== true) return false;
-            el.innerHTML = `<p style="margin:0 0 8px;">This install has a firm profile: ${escapeHtml(firm.name || '')}.
-                Where each company stands, each one's own sign-in address, and removing the firm profile are on the firm's page.</p>
-                <button type="button" class="btn btn-secondary" id="firm-page-open" onclick="FirmPage.open()">Companies and the firm…</button>`;
-            return true;
+            el.innerHTML = `<p style="margin:0;">This install has a firm profile: <strong>${escapeHtml(firm.name || '')}</strong>.
+                Its staff are under Firm Staff, and its companies under The firm's companies, here in the Firm group.</p>`;
+            return 'firm';
         }
         let st;
         try { st = await API.get('/auth/firm/convert'); } catch (e) { return false; }
@@ -42,7 +41,55 @@ const FirmPage = {
             client's books on this install: one username and password each, and the companies they were put in.
             This install has ${st.companies} ${st.companies === 1 ? 'company' : 'companies'}; none is changed by setting a firm profile up.</p>
             <button type="button" class="btn btn-secondary" id="firm-convert-start" onclick="FirmPage.startConvert()">Set up a firm profile…</button>`;
+        return st.companies > 1 ? 'offer' : 'offer-one';
+    },
+
+    // Settings, Firm, The firm's companies: the way to the firm's page (the
+    // same page a firm administrator opens with no company open) and to
+    // Companies, where one is added.
+    renderCompaniesSettings(el) {
+        if (!el) return false;
+        el.innerHTML = `<p style="margin:0 0 8px;">Where each company stands, each one's own sign-in address, bringing a company into the firm,
+                and removing the firm profile are on the firm's page.</p>
+            <button type="button" class="btn btn-secondary" id="firm-page-open" onclick="FirmPage.open()">Companies and the firm…</button>
+            <button type="button" class="btn btn-secondary" id="firm-add-company" onclick="FirmPage.addCompany()">Add a company…</button>`;
         return true;
+    },
+
+    // Add a company: under Companies (+ New Company, or many from a
+    // spreadsheet). On a server whose first company file was never set up,
+    // that file is set up first, by name.
+    addCompany() {
+        const firm = typeof App !== 'undefined' ? App.firm : null;
+        if (!firm || firm.first_company !== true) {
+            location.hash = '#/companies';
+            return;
+        }
+        openModal('Add a company', `
+            <form id="firm-first-company" onsubmit="FirmPage.saveFirstCompany(event)">
+                <p style="margin:0 0 8px;">A client's books, or the firm's own. Your staff are put in it with their roles; the rest of its details are under Settings once it is open.</p>
+                <div class="form-group"><label for="firm-first-company-name">Company name</label>
+                    <input id="firm-first-company-name" required maxlength="200"></div>
+                <div id="firm-first-company-error" role="alert" style="color:var(--text-danger); font-size:12px; min-height:16px;"></div>
+                <div class="form-actions">
+                    <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Company</button>
+                </div>
+            </form>`);
+        const box = $('#firm-first-company-name');
+        if (box) box.focus();
+    },
+
+    async saveFirstCompany(e) {
+        e.preventDefault();
+        const name = $('#firm-first-company-name').value.trim();
+        if (!name) return;
+        try {
+            await API.post('/auth/firm/company-setup', { company_name: name });
+            window.location.reload();
+        } catch (err) {
+            $('#firm-first-company-error').textContent = err.message;
+        }
     },
 
     _list(lines) {
@@ -141,6 +188,17 @@ const FirmPage = {
         // the sign-in is the firm's from here: start again at it, and go
         // straight on to the companies and their addresses
         try { sessionStorage.setItem(FirmPage.AFTER_KEY, '1'); } catch (ex) { /* the link is on the list too */ }
+        FirmPage.startAgain();
+    },
+
+    // The sign-in changed for the whole install (a firm profile was set up,
+    // or removed). In a browser the page starts again. In the app's own
+    // window the launcher starts again too: its window serves a firm's
+    // install one way and an install without a firm profile another, and
+    // it goes to the right one (show_picker decides).
+    startAgain() {
+        const api = FirmPage._bridge('show_picker');
+        if (api) { api.show_picker(); return; }
         window.location.reload();
     },
 
@@ -186,6 +244,20 @@ const FirmPage = {
                     <div id="firm-page-companies"><p style="font-size:12px;">Looking at the companies…</p></div>
                     <div id="firm-page-bring" style="margin-top:14px;"></div>
                 </div>
+                <div class="settings-section" id="firm-page-window" hidden role="group" aria-labelledby="firm-page-h-window">
+                    <h3 id="firm-page-h-window">On this computer</h3>
+                    <p style="font-size:12px; margin:0 0 8px;">What the list of company files did before this install had a firm profile. A backup opened here is added as a
+                        company of its own, outside the firm until it is brought in above.</p>
+                    <button type="button" class="btn btn-secondary" id="firm-window-backup" onclick="FirmPage.openBackup()">Open a backup as a company…</button>
+                    <div id="firm-window-said" role="status" style="font-size:12px; margin-top:8px;"></div>
+                    <div id="firm-window-key" hidden style="margin-top:8px;">
+                        <label for="firm-window-key-box" style="font-size:12px; font-weight:600;">This backup is encrypted. Its recovery key</label>
+                        <input id="firm-window-key-box" autocomplete="off" spellcheck="false" style="max-width:340px;">
+                        <button type="button" class="btn btn-secondary" onclick="FirmPage.openBackup(true)">Open it</button>
+                    </div>
+                    <div id="firm-window-locked" style="margin-top:12px;"></div>
+                    <div id="firm-window-missing" style="margin-top:12px;"></div>
+                </div>
                 <div class="settings-section" role="group" aria-labelledby="firm-page-h-remove">
                     <h3 id="firm-page-h-remove">Remove the firm profile</h3>
                     <p style="font-size:12px; margin:0 0 8px;">Puts every company back on its own sign-in. Nothing is deleted. It is allowed only when every
@@ -203,6 +275,107 @@ const FirmPage = {
         $('#firm-page-close').focus();
         if (!staffHere) FirmStaff.load();
         FirmPage.look();
+        FirmPage.windowTools();
+    },
+
+    // ---- on this computer: the app's own window on a firm's install ------
+    //
+    // The launcher does these for a firm administrator who is signed in at
+    // its window (it asks the server who is, itself); a browser has no
+    // launcher, and the section stays hidden.
+
+    _bridge(method) {
+        const api = window.pywebview && window.pywebview.api;
+        return api && typeof api[method] === 'function' ? api : null;
+    },
+
+    _windowSay(text, bad) {
+        const box = $('#firm-window-said');
+        if (!box) return;
+        box.textContent = text || '';
+        box.style.color = bad ? 'var(--text-danger)' : '';
+    },
+
+    async windowTools() {
+        const section = $('#firm-page-window');
+        const api = FirmPage._bridge('firm_open_backup');
+        if (!section || !api) return;
+        section.hidden = false;
+        let locked = null, missing = null;
+        try { locked = await api.firm_locked_companies(); } catch (e) { locked = null; }
+        try { missing = await api.firm_missing_companies(); } catch (e) { missing = null; }
+        const lockedBox = $('#firm-window-locked'), missingBox = $('#firm-window-missing');
+        if (!lockedBox || !missingBox) return;
+        FirmPage._locked = locked && locked.success ? locked.companies : [];
+        FirmPage._missing = missing && missing.success ? missing.companies : [];
+        lockedBox.innerHTML = FirmPage._locked.length ? `<h4 style="margin:0 0 6px;">Encrypted under a key of their own</h4>
+            <p style="font-size:12px; margin:0 0 8px;">Each of these is opened with one of its own administrators' sign-ins, or its recovery key, each time SlowBooks Pro is started. Until then nobody can open it.</p>
+            ${FirmPage._locked.map((c, i) => `<form style="margin:0 0 10px;" onsubmit="FirmPage.unlock(event, ${i})">
+                <strong>${escapeHtml(c.name)}</strong>
+                <div class="form-grid" style="margin-top:4px;">
+                    <div class="form-group"><label for="firm-unlock-user-${i}">Its administrator</label>
+                        <select id="firm-unlock-user-${i}">${(c.admins || []).map(a => `<option>${escapeHtml(a)}</option>`).join('')}</select></div>
+                    <div class="form-group"><label for="firm-unlock-password-${i}">Password</label>
+                        <input type="password" id="firm-unlock-password-${i}" autocomplete="off"></div>
+                    <div class="form-group"><label for="firm-unlock-key-${i}">Or its recovery key</label>
+                        <input id="firm-unlock-key-${i}" autocomplete="off" spellcheck="false"></div>
+                </div>
+                <button type="submit" class="btn btn-secondary">Unlock ${escapeHtml(c.name)}</button>
+            </form>`).join('')}` : '';
+        missingBox.innerHTML = FirmPage._missing.length ? `<h4 style="margin:0 0 6px;">Company files that are missing</h4>
+            <p style="font-size:12px; margin:0 0 8px;">The list names these, and their files are not in the company folder. Put the file back, or take the name off the list; nothing in the company folder is changed.</p>
+            ${FirmPage._missing.map((c, i) => `<div style="margin:0 0 6px;">${escapeHtml(c.name)}
+                <button type="button" class="btn btn-sm btn-secondary" onclick="FirmPage.removeMissing(${i})" aria-label="Remove ${escapeHtml(c.name)} from the list">Remove from the list</button></div>`).join('')}` : '';
+    },
+
+    async openBackup(withKey) {
+        const api = FirmPage._bridge('firm_open_backup');
+        if (!api) return;
+        const key = withKey ? ($('#firm-window-key-box').value || '').trim() : '';
+        FirmPage._windowSay('Opening the backup… SlowBooks Pro starts again when it is added.');
+        let out;
+        try { out = await api.firm_open_backup(key); } catch (e) { out = null; }
+        if (out && out.success) {
+            // the server was started again with the new company on its list
+            try { sessionStorage.setItem(FirmPage.AFTER_KEY, '1'); } catch (e) { /* the list of companies, then */ }
+            window.location.reload();
+            return;
+        }
+        if (out && out.cancelled) { FirmPage._windowSay(''); return; }
+        $('#firm-window-key').hidden = !(out && out.needs_key);
+        FirmPage._windowSay((out && out.error) || 'The backup could not be opened. Nothing was changed.', true);
+    },
+
+    async unlock(e, index) {
+        e.preventDefault();
+        const api = FirmPage._bridge('firm_unlock_company');
+        const c = (FirmPage._locked || [])[index];
+        if (!api || !c) return;
+        const key = ($(`#firm-unlock-key-${index}`).value || '').trim();
+        FirmPage._windowSay(`Unlocking ${c.name}… SlowBooks Pro starts again with it open.`);
+        let out;
+        try {
+            out = await api.firm_unlock_company(c.file, key ? '' : $(`#firm-unlock-user-${index}`).value,
+                key ? '' : $(`#firm-unlock-password-${index}`).value, key);
+        } catch (err) { out = null; }
+        if (out && out.success) {
+            try { sessionStorage.setItem(FirmPage.AFTER_KEY, '1'); } catch (err) { /* the list of companies, then */ }
+            window.location.reload();
+            return;
+        }
+        FirmPage._windowSay((out && out.error) || `${c.name} could not be unlocked.`, true);
+    },
+
+    async removeMissing(index) {
+        const api = FirmPage._bridge('firm_remove_from_list');
+        const c = (FirmPage._missing || [])[index];
+        if (!api || !c) return;
+        let out;
+        try { out = await api.firm_remove_from_list(c.file); } catch (e) { out = null; }
+        FirmPage._windowSay(out && out.success
+            ? `Removed ${c.name} from the list. Nothing in the company folder was changed.`
+            : ((out && out.error) || 'Could not remove the company from the list.'), !(out && out.success));
+        FirmPage.windowTools();
     },
 
     close() {
@@ -460,7 +633,7 @@ const FirmPage = {
             <p style="margin:0 0 8px;" id="firm-removed"><strong>The firm profile is removed.</strong> Every company is back on its own sign-in.</p>
             <p style="margin:0 0 8px;">${made ? `${made} ${made === 1 ? 'company was' : 'companies were'} given the administrator you named. ` : ''}The firm's directory was kept
                 in the data folder as <code>${escapeHtml(String(out.removed))}</code>, and a backup of each company was made first.</p>
-            <div class="form-actions"><button type="button" class="btn btn-primary" onclick="window.location.reload()">Go to the sign-in</button></div>`;
+            <div class="form-actions"><button type="button" class="btn btn-primary" onclick="FirmPage.startAgain()">Go to the sign-in</button></div>`;
         // nothing behind this dialog works any more: one way on
         const seal = () => {
             openModal('The firm profile is removed', html, { onClose: () => setTimeout(seal, 0) });

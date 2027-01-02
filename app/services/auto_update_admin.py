@@ -59,9 +59,10 @@ def served_files() -> list:
     """The company the server was started for (None), then every other
     company a Server Edition server serves. The desktop app, and a server
     with one company, have the one."""
-    from app.services import served_companies
+    from app.services import firm_window, served_companies
 
-    files: list = [None]
+    # the window on a firm's install starts on a file that is no company
+    files: list = [] if firm_window.on() else [None]
     try:
         if served_companies.enabled():
             started = served_companies.started_file()
@@ -86,10 +87,16 @@ def files_to_back_up() -> tuple[list, list[dict]]:
 
     from app.services import company_service, served_companies
 
-    files: list = [None]
-    if os.environ.get(
-        "SLOWBOOKS_SERVER_MODE"
-    ) != "1" or not served_companies.DATABASE_URL.startswith("sqlite:///"):
+    from app.services import firm_window
+
+    # the window on a firm's install (#1961) serves the list as a server
+    # does, and starts on a file that is no company
+    firm = firm_window.on()
+    files: list = [] if firm else [None]
+    if not firm and (
+        os.environ.get("SLOWBOOKS_SERVER_MODE") != "1"
+        or not served_companies.DATABASE_URL.startswith("sqlite:///")
+    ):
         return files, []
     try:
         manifest = company_service.read_manifest_strict()
@@ -117,7 +124,7 @@ def files_to_back_up() -> tuple[list, list[dict]]:
             )
         elif safe not in rows:
             rows.append(safe)
-    if len(rows) > 1:  # served_companies.enabled(): more than one company
+    if firm or len(rows) > 1:  # served_companies.enabled()
         started = served_companies.started_file()
         files += [name for name in rows if name != started]
     return files, failed

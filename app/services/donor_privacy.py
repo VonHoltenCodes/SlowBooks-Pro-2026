@@ -14,8 +14,15 @@
 #      "Donor <the customer's id>", wherever it stands (a structured field,
 #      or text the ledger saved such as "Payment from <name>"), in JSON, CSV
 #      and HTML. A name the customer had before a rename is known from the
-#      audit log. PDFs are numbered in the page they are drawn from
-#      (pdf_service); any other file is refused unless BINARY_OK names it.
+#      audit log. A PDF or a print page is numbered twice: what the page is
+#      drawn from is numbered and blanked by field before the page is made
+#      (context_for_page, called for every template pdf_service renders:
+#      an address field is empty there as it is in JSON, and a name is
+#      numbered before a column can cut it short or set a long word of it
+#      apart), and the page itself is then read like any other text
+#      (page_for_pdf). A report that cuts its own text to a column's width
+#      numbers what it reads first (shown). Any other file is refused
+#      unless BINARY_OK names it.
 #   3. Searches. A search that could match a donor's name is answered as a
 #      search that found nothing: the text is swapped for one that matches
 #      nothing before the route sees it (query_without_names).
@@ -31,9 +38,14 @@
 # ============================================================================
 
 import contextvars
+import datetime
+import enum
+import functools
 import html
 import json
+import numbers
 import re
+import types
 from urllib.parse import parse_qsl, quote, urlencode
 
 from starlette.responses import JSONResponse, Response
@@ -113,6 +125,12 @@ REFUSED = tuple(
         # a payment page and a Stripe invoice are addressed to the donor
         r"^/api/stripe-invoicing/invoices(/|$)",
         r"^/api/payments/payment-link(/|$)",
+        # a document sent by mail is drawn in the request that sends it, so
+        # what would go out is the numbered one: the donor's own invoice
+        # addressed to "Donor 4", a vendor's purchase order with no place
+        # to ship to. A reader who is not shown who it is to does not send.
+        r"^/api/(invoices|estimates|purchase-orders)/[^/]+/email(-preview)?$",
+        r"^/api/reports/batch-email-statements$",
     )
 )
 
@@ -239,6 +257,36 @@ BLANK_KEYS = frozenset(
         "email_to",
         "sent_to",
     }
+)
+
+
+# On a printed page only: the country frozen on a document beside its street.
+_PAGE_BLANK_KEYS = BLANK_KEYS | {"bill_to_country", "ship_to_country"}
+# The person a document is addressed to at the donor ("Attn: ..."): empty on
+# a page whose document is a customer's. A purchase order's is the vendor's.
+_PAGE_CONTACT_KEYS = frozenset(
+    {"attn", "contact_name", "contact1_name", "contact2_name", "contact3_name"}
+)
+# What a page is drawn from that is not the books' text: left as it is.
+_PAGE_OWN_KEYS = frozenset({"company", "terms", "company_logo_data_uri"})
+# Values with no text of the books in them, and sets and functions, which a
+# page reads as they are.
+_PLAIN = (
+    bool,
+    numbers.Number,
+    datetime.date,
+    datetime.time,
+    datetime.timedelta,
+    bytes,
+    enum.Enum,
+    type,
+    types.ModuleType,
+    types.FunctionType,
+    types.BuiltinFunctionType,
+    types.MethodType,
+    functools.partial,
+    set,
+    frozenset,
 )
 
 
@@ -412,6 +460,8 @@ class Masker:
             for other in (
                 html.escape(key),
                 html.escape(key, quote=False),
+                # as the printed pages' templates write a quote mark
+                html.escape(key).replace("&#x27;", "&#39;").replace("&quot;", "&#34;"),
                 key.replace('"', '""'),
                 quote(key, safe=""),
                 quote(key, safe="").casefold(),
@@ -437,28 +487,137 @@ class Masker:
             return self.text(value)
         if isinstance(value, list):
             return [self.json(item) for item in value]
+        if isinstance(value, tuple):
+            # not in an answer read back from JSON: in a report's rows
+            # before they are written (shown)
+            return tuple(self.json(item) for item in value)
         if isinstance(value, dict):
-            customer_id = value.get("customer_id")
-            if not isinstance(customer_id, int) or isinstance(customer_id, bool):
-                customer_id = None
-            out = {}
-            for key, item in value.items():
-                shown = self.text(key) if isinstance(key, str) else key
-                if key in NAME_KEYS and isinstance(item, str) and item.strip():
-                    if customer_id is not None:
-                        item = number(customer_id)
-                    else:
-                        numbered = self.text(item)
-                        item = numbered if numbered != item else WORD
-                elif key in BLANK_KEYS and isinstance(item, (str, dict, list)):
-                    item = "" if isinstance(item, str) else type(item)()
-                elif key == "customer" and isinstance(item, dict):
-                    item = self._customer(item)
-                else:
-                    item = self.json(item)
-                out[shown] = item
-            return out
+            return self._dict(value, self.json, BLANK_KEYS)
         return value
+
+    def _dict(self, value: dict, inner, blank, contact=frozenset(), keys=True) -> dict:
+        customer_id = value.get("customer_id")
+        if not isinstance(customer_id, int) or isinstance(customer_id, bool):
+            customer_id = None
+        out = {}
+        for key, item in value.items():
+            shown = self.text(key) if keys and isinstance(key, str) else key
+            if key in NAME_KEYS and isinstance(item, str) and item.strip():
+                if customer_id is not None:
+                    item = number(customer_id)
+                else:
+                    numbered = self.text(item)
+                    item = numbered if numbered != item else WORD
+            elif key in blank and isinstance(item, (str, dict, list)):
+                item = "" if isinstance(item, str) else type(item)()
+            elif key in contact and customer_id is not None and isinstance(item, str):
+                item = ""
+            elif key == "customer" and isinstance(item, dict):
+                item = self._customer(item)
+            else:
+                item = inner(item)
+            out[shown] = item
+        return out
+
+    # ---- what a printed page is drawn from ----
+
+    def page(self, value):
+        """A value a page's template is given, for a reader names are hidden
+        from: text numbered, a dict as JSON's is, a record (an invoice, its
+        lines, its customer) behind a stand-in that numbers and blanks its
+        fields as they are read."""
+        if value is None or isinstance(value, _PLAIN) or isinstance(value, _Record):
+            return value
+        if isinstance(value, str):
+            out = self.text(value)
+            if out is not value and hasattr(value, "__html__"):
+                # text a template prints as written (an escaped letter's
+                # body): the names in it are written as a page writes them
+                out = type(value)(out)
+            return out
+        if isinstance(value, dict):
+            made = self._dict(value, self.page, _PAGE_BLANK_KEYS, _PAGE_CONTACT_KEYS)
+            if type(value) is dict:
+                return made
+            try:
+                # a dict of another kind (one with a default) stays one
+                kept = value.copy()
+                kept.clear()
+                kept.update(made)
+                return kept
+            except Exception:
+                return made
+        if isinstance(value, list):
+            return [self.page(item) for item in value]
+        if isinstance(value, tuple):
+            items = [self.page(item) for item in value]
+            make = getattr(type(value), "_make", None)
+            return make(items) if make else tuple(items)
+        if hasattr(value, "__next__") or type(value).__module__.startswith("jinja2"):
+            return value
+        return _Record(value, self, _kind_of(value))
+
+    def _field(self, owner, kind, name: str, value):
+        """One field of a record, as the page is given it."""
+        if name.startswith("_") or value is None:
+            return value
+        if isinstance(value, (types.MethodType, types.FunctionType, functools.partial)):
+
+            def answer(*args, **kwargs):
+                return self._field(owner, kind, name, value(*args, **kwargs))
+
+            return answer
+        if isinstance(value, _PLAIN):
+            return value
+        if kind is not None:
+            # a donor's own record, or a person at the donor: the number in
+            # place of the name and nothing else in words
+            if isinstance(value, str):
+                if kind == "customer" and name in ("name", "display_name"):
+                    return number(getattr(owner, "id", None))
+                return ""
+            if isinstance(value, (list, tuple, dict)):
+                return type(value)() if type(value) in (list, tuple, dict) else []
+            return self.page(value) if _kind_of(value) else None
+        customer_id = getattr(owner, "customer_id", None)
+        if not isinstance(customer_id, int) or isinstance(customer_id, bool):
+            customer_id = None
+        if isinstance(value, str):
+            if name in NAME_KEYS and value.strip():
+                if customer_id is not None:
+                    return number(customer_id)
+                numbered = self.text(value)
+                return numbered if numbered != value else WORD
+            if name in _PAGE_BLANK_KEYS:
+                return ""
+            if name in _PAGE_CONTACT_KEYS and customer_id is not None:
+                return ""
+        elif name in _PAGE_BLANK_KEYS and isinstance(value, (dict, list, tuple)):
+            return type(value)() if type(value) in (list, tuple, dict) else []
+        return self.page(value)
+
+    def context(self, context: dict) -> dict:
+        """Everything a template is given, by name."""
+        ids = set()
+        for value in context.values():
+            if value is None or isinstance(value, (_PLAIN, str, dict, list, tuple)):
+                continue
+            customer_id = getattr(value, "customer_id", None)
+            if isinstance(customer_id, int) and not isinstance(customer_id, bool):
+                ids.add(customer_id)
+        known = dict(context)
+        if len(ids) == 1 and "customer_id" not in known:
+            # the one document the page is of says whose it is
+            known["customer_id"] = ids.pop()
+        own = {k: known.pop(k) for k in _PAGE_OWN_KEYS if k in known}
+        # a template's own names for what it is given are never text
+        out = self._dict(
+            known, self.page, _PAGE_BLANK_KEYS, _PAGE_CONTACT_KEYS, keys=False
+        )
+        if "customer_id" not in context:
+            out.pop("customer_id", None)
+        out.update(own)
+        return out
 
     def _customer(self, row: dict) -> dict:
         """A customer written into another record: its number and nothing
@@ -472,6 +631,89 @@ class Masker:
 
     def touches_a_name(self, term: str) -> bool:
         return self.names.touches(term)
+
+
+def _kind_of(value):
+    """ "customer" for a donor's record, "contact" for a person at a donor,
+    None for anything else."""
+    from app.models.contacts import Contact, Customer
+
+    if isinstance(value, Customer):
+        return "customer"
+    if isinstance(value, Contact) and getattr(value, "customer_id", None):
+        return "contact"
+    return None
+
+
+class _Record:
+    """A record a page is drawn from (an invoice, a line, a customer), read
+    through the masker: each field is numbered or blanked as it is read, and
+    the record itself is never changed."""
+
+    __slots__ = ("_sb_of", "_sb_masker", "_sb_kind")
+
+    def __init__(self, record, masker, kind):
+        object.__setattr__(self, "_sb_of", record)
+        object.__setattr__(self, "_sb_masker", masker)
+        object.__setattr__(self, "_sb_kind", kind)
+
+    def __getattr__(self, name):
+        record = self._sb_of
+        return self._sb_masker._field(
+            record, self._sb_kind, name, getattr(record, name)
+        )
+
+    def __setattr__(self, name, value):
+        raise AttributeError("a record a page is drawn from is only read")
+
+    def __getitem__(self, key):
+        record = self._sb_of
+        name = key if isinstance(key, str) else ""
+        return self._sb_masker._field(record, self._sb_kind, name, record[key])
+
+    def __iter__(self):
+        for item in self._sb_of:
+            yield self._sb_masker._field(self._sb_of, self._sb_kind, "", item)
+
+    def __call__(self, *args, **kwargs):
+        return self._sb_masker._field(
+            self._sb_of, self._sb_kind, "", self._sb_of(*args, **kwargs)
+        )
+
+    def __len__(self):
+        return len(self._sb_of)
+
+    def __bool__(self):
+        return bool(self._sb_of)
+
+    def __contains__(self, item):
+        return _bare(item) in self._sb_of
+
+    def __eq__(self, other):
+        return self._sb_of == _bare(other)
+
+    def __ne__(self, other):
+        return self._sb_of != _bare(other)
+
+    def __lt__(self, other):
+        return self._sb_of < _bare(other)
+
+    def __hash__(self):
+        return hash(self._sb_of)
+
+    def __str__(self):
+        if self._sb_kind == "customer":
+            return number(getattr(self._sb_of, "id", None))
+        if self._sb_kind:
+            return ""
+        return self._sb_masker.text(str(self._sb_of))
+
+    def __repr__(self):
+        return f"<a record read without names: {type(self._sb_of).__name__}>"
+
+
+def _bare(value):
+    return value._sb_of if isinstance(value, _Record) else value
 
 
 class NameIndex:
@@ -588,6 +830,26 @@ def page_for_pdf(page: str) -> str:
         return page
     state["pdf"] = True
     return masker().text(page)
+
+
+def context_for_page(context: dict) -> dict:
+    """What a printed page's template is given (pdf_service calls this for
+    every page it renders), for a reader names are hidden from: each donor
+    numbered and each address field empty in the values themselves, before
+    the template cuts, wraps or joins them. The same dict for a reader who
+    is shown names."""
+    if _state.get() is None:
+        return context
+    return masker().context(context)
+
+
+def shown(value):
+    """A report's figures as the reader is given them in JSON, for a report
+    that cuts its text to fit a column before the page is made: a name is
+    numbered whole first. The same value for a reader who is shown names."""
+    if _state.get() is None:
+        return value
+    return masker().json(value)
 
 
 # Query parameters that take one of a fixed set of words, a date, a number

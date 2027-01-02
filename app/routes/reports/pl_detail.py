@@ -37,7 +37,7 @@ from app.routes.reports.financial import (
     _with_figures,
     pl_totals,
 )
-from app.services import cash_basis
+from app.services import cash_basis, donor_privacy
 from app.services.fiscal_year import fiscal_year_start
 from app.services.pl_detail import PL_SECTIONS, pl_detail_lines
 from app.services.statement_layout import account_chart, family_rows
@@ -236,6 +236,9 @@ def _cut(text, n) -> str:
 def _detail_section(data: dict, t) -> dict:
     """The report's rows for the PDF: an account's heading, its lines
     indented beneath it, its total; families as the P&L prints them."""
+    # before a column cuts a name short, a reader donor identity is hidden
+    # from is given it numbered (#1969); the same rows for everyone else
+    data = donor_privacy.shown(data)
     blank7 = [""] * 7
     rows = []
 

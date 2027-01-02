@@ -65,7 +65,9 @@ def _engine(filename: str):
     if company_file.is_encrypted_file(path):
         if not company_file.available():
             raise LeftOut(company_file.UNAVAILABLE_MESSAGE)
-        key = company_file.install_key()
+        from app.services import firm_window
+
+        key = firm_window.key_for(safe)
         if key is None:
             raise LeftOut(OWN_KEY)
     # the one SQLite library this process opens company files with

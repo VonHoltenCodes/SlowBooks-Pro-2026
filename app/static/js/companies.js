@@ -12,7 +12,11 @@
  * (docs/operations.md, "Several companies on a server").
  */
 const CompaniesPage = {
+    // The app's own window with one company open, and the launcher's list
+    // of company files behind it. Not the window on a firm's install, which
+    // serves every company the way a server does (#1961).
     _isDesktop() {
+        if (typeof App !== 'undefined' && App.firmWindow === true) return false;
         return typeof window.pywebview !== 'undefined' && window.pywebview.api
             && typeof window.pywebview.api.show_picker === 'function';
     },

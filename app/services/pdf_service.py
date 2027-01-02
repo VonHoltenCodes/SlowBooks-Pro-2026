@@ -183,6 +183,16 @@ class _PrintedTemplate(Template):
             from app.services.settings_service import redact_secrets
 
             kwargs["company"] = redact_secrets(kwargs["company"])
+        # A reader donor identity is hidden from (#1969) is given the page
+        # made from numbered names and empty address fields: the values are
+        # changed before the template cuts or wraps them, where text cut
+        # short by a column could no longer be recognized as a name. The
+        # same values for everyone else.
+        from app.services.donor_privacy import context_for_page
+
+        if args:
+            args, kwargs = (), dict(*args, **kwargs)
+        kwargs = context_for_page(kwargs)
         token = _local_drawn.set([])
         try:
             html = super().render(*args, **kwargs)

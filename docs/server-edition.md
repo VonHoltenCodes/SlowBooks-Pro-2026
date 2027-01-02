@@ -31,8 +31,9 @@ download, free either way.
   and not its dollar value, and Revalue is an administrator's. A paycheck
   brought in by the QuickBooks Desktop ledger import follows the same rule
   (#1934): the other three roles read the entry and its amounts with
-  "Paycheck" where the employee's name and the memos are, and Find does not
-  list it for a search by the name. A change
+  "Paycheck" where the employee's name and the memos are, in the journal
+  entries exported as an IIF file too, and Find does not list it for a
+  search by the name. A change
   order made from a field ticket prices labor at its cost: its unit cost
   is the employee's cost rate for every role that opens it. **An
   estimate's cost
@@ -622,7 +623,9 @@ they are, so posting, reconciling and reporting work as before, and:
   and after values of donor records); bank rules; the customer list exports
   (`/api/csv/export/customers`, `/api/iif/export/customers`, `/api/iif/export/all`),
   imports, backups, the accountant's copy and package; an invoice's payment
-  link and Stripe invoice; the built-in AI questions.
+  link and Stripe invoice; sending an invoice, an estimate, a purchase order
+  or the statement batch by email (the document that would go out is the
+  numbered one); the built-in AI questions.
 - **Numbered**: everywhere else a donor would be named, the answer says
   `Donor` and the donor's number, as in `Donor 1042`. The number is the
   customer's id: it never changes, and it is the `customer_id` a program
@@ -807,9 +810,11 @@ and two people can work in two companies at the same time.
   Sheet put the companies side by side, a column for each and a Total column,
   for the same dates and basis. A person sees only the companies their sign-in
   opens (the ones the company switch opens with a click), each with the role
-  that company gives them. The other company files are only read. Amounts
-  between the companies are not eliminated, and the report says so. An API
-  token or an AI assistant cannot run them.
+  that company gives them. With a firm profile (below), a person signed in
+  with the firm's sign-in sees the firm's companies they are in. The other
+  company files are only read. Amounts between the companies are not
+  eliminated, and the report says so. An API token or an AI assistant cannot
+  run them.
 - **Starting the server** brings every company in the list up to this version
   before it serves any of them. A company that cannot be brought up (a failed
   migration, or a file encrypted under its own recovery key, which only opens
@@ -834,9 +839,28 @@ you are before it says anything about the companies.
 company is set up. The first screen asks two questions: *One business, or
 many clients?* and *Just me on this computer, or several people?* Choose
 **Many clients**, name the firm, and make the first person: the firm
-administrator. Then set up the first company, and add the others under
-Companies → + New Company. The firm's own books are just one more company to
-add whenever you like. (One business and just me is the setup
+administrator. (In the desktop app, *One business, or many clients?* is on
+the app's first screen, before any company is named.) The firm comes first
+and needs no company of its own:
+
+- The administrator is shown their recovery codes once, and then lands,
+  signed in, in the **sample company** (named "Sample: …" wherever companies
+  are listed), which is there to try things on. Its Home page says where to
+  go next, with one button: **Settings → Firm**. Anyone else of the firm who
+  signs in before the firm has a company of its own is told to come back
+  when the administrator has finished. There is no button that removes the
+  sample company; it stays on the list, and only the firm's people can open
+  it.
+- Tick **Keep our firm's own books here** on the firm's set-up screen and a
+  company named after the firm is made as well, and opened. It starts
+  unticked: a firm that keeps its own books somewhere else adds nothing, and
+  can add them later like any company.
+- Staff are added under Settings → Firm → Firm Staff, and clients' companies
+  under Companies → + New Company (one at a time, or many from a
+  spreadsheet). On a server whose first company file was never set up,
+  **Add a company…** under Settings → Firm sets that file up first.
+
+(One business and just me is the setup
 SlowBooks Pro has always had. "Several people" turns nothing on by itself:
 when setup is done, SlowBooks Pro shows **Serve this office from this
 computer**, which says what will happen and asks first; where this computer
@@ -874,12 +898,12 @@ that does not exist.
   - In the SlowBooks Pro window on the computer that holds the books:
     **Forgot your password?**, then **Set a new firm administrator
     password**. It is offered in that window only, never in a browser or on
-    a server that serves the office, and asks for the recovery key first
-    when the open company file is encrypted under one. Their other sign-ins
-    end, and the firm's log records it.
+    a server that serves the office. Their other sign-ins end, and the
+    firm's log records it.
 - A firm administrator reaches **Firm Staff** and the firm's companies from
   the list of companies too, with no company open: **Firm staff and
-  companies**.
+  companies**. It is the same page Settings → Firm opens. With no company to
+  open, the list offers a firm administrator **Add a company**.
 
 **Recovery codes.** Every firm administrator has ten recovery codes, so one
 who forgets their password is not locked out of a server nobody sits at.
@@ -924,7 +948,19 @@ who forgets their password is not locked out of a server nobody sits at.
   before. A firm person's password never opened such a file.
 - An API token cannot use a code, make a set, or read a count.
 
-**Firm Staff** (Settings → Users and security → Firm Staff, for a firm
+**Settings → Firm.** The firm's things have a group of their own in
+Settings, shown to firm administrators only: **Firm profile** (the firm's
+name), **Firm Staff** (its people, their recovery codes and **Firm
+activity…**) and **The firm's companies** (where each company stands, each
+one's own sign-in address, bringing a company in, adding one, removing the
+firm profile). A company's own things stay where they were: its **Users**
+and its own sign-in address are under Users and security. On an install of
+several companies with no firm profile, an administrator sees the Firm group
+with only the offer to set one up, and a one-time card on the Home page says
+so ("New: a firm profile"); nothing changes until they do. An install of one
+company keeps that offer under Users and security.
+
+**Firm Staff** (Settings → Firm → Firm Staff, for a firm
 administrator) lists the firm's people, adds one, changes a role, turns a
 sign-in off or on, and resets a password.
 
@@ -956,6 +992,17 @@ sign-in off or on, and resets a password.
   Removing turns the person's row off in each company and never deletes it:
   the audit trail names it. Each company's audit log gets its line, and the
   firm's log one line for the run with the counts.
+- **Combined Profit & Loss and Combined Balance Sheet** offer a firm person
+  the companies of the firm they are in, and no other: each company is asked
+  for that person's own row when the report is opened and again when it is
+  run. The role is the one that company gives them, and Hide donor identity
+  on their Read-only row in a company numbers the donors in that company's
+  column. Taken out of a company, or past an end date there, they stop being
+  offered it at the next request. It is the same in the desktop app, which
+  reads the other companies' files without opening them. A company file that
+  cannot be read now (missing, locked, or not yet opened in this version) is
+  not offered to a firm person. The firm profile gives a company's own user
+  no other company.
 - With a few hundred companies this takes a while (about four seconds for
   100 on an ordinary PC). It runs on its own and the page shows how far it
   is; one such run at a time.
@@ -968,10 +1015,8 @@ sign-in off or on, and resets a password.
   page; the file is `firm-audit.log` in the data folder): who did it, when,
   and what changed, never a password. A role change made inside a company is
   in that company's audit log, as always.
-- Only firm administrators add a company on a firm's install. In the desktop
-  app the company list on the computer offers no **+ Create New Company**
-  once the install has a firm profile: open a company, sign in, and choose
-  **Companies**, then **+ New Company**.
+- Only firm administrators add a company on a firm's install: sign in, and
+  choose **Companies**, then **+ New Company**.
 
 **A company's own users.** A company can still have users of its own, with
 their own passwords: a client who reads their books, say. Since the firm's
@@ -983,7 +1028,8 @@ old one stops working. A company's own user reaches that company only.
 
 **An install that already has companies.** An administrator signed in to a
 company, with that company's own username and password, opens Settings →
-Users and security → **Firm profile** → **Set up a firm profile…**. The
+Firm → **Firm profile** → **Set up a firm profile…** (on an install of one
+company it is under Users and security). The
 screen says what changes before it asks, and it is worth reading twice:
 
 - **On a server that serves several companies, it takes an administrator's
@@ -1013,11 +1059,12 @@ screen says what changes before it asks, and it is worth reading twice:
   and **Copy every address**: hand them out before you tell people about
   the change. In the SlowBooks Pro window on the computer itself, which has
   no address bar, the firm's sign-in has **Not one of the firm's staff?** →
-  **Sign in to this company with its own sign-in**.
+  **sign in to your company**, which asks for the code at the end of that
+  address (or the whole address) with the username and password.
 
 **Bringing a company in** is done on the firm's page (**Firm staff and
-companies** on the list of companies, or Settings → Firm profile →
-**Companies and the firm…**), and only on the word of one of that company's
+companies** on the list of companies, or Settings → Firm → The firm's
+companies → **Companies and the firm…**), and only on the word of one of that company's
 own administrators: type that company's administrator username and password
 and choose **Check**. It is checked against each company that is not in the
 firm, so one sign-in used in several companies proves them all; a company it
@@ -1096,13 +1143,38 @@ came from, so keep the two together.
 **Not yet.** A firm profile needs the desktop app or Windows Server Edition
 for now: a Docker or PostgreSQL server shows the usual first-run setup and
 has none, and an install with single sign-on set up is not offered one. Signing in with an identity provider (OIDC) is not part of the
-firm sign-in. In the desktop app, the company picker on the computer itself
-still lists that computer's company files; the firm sign-in decides who
-opens one. The desktop app has one company open at a time, so changing
-company there goes back to that list and asks for the firm sign-in again,
-and **Start from** offers the company that is open. A served install has
-the list of your companies, the switcher in the top bar and every company
-you administer in **Start from**.
+firm sign-in. 
+
+**The desktop app on a firm's install.** The app's own window works the way
+a served install does. It opens on the firm's sign-in page, not on a list of
+company files, and says nothing of any company before someone signs in. One
+sign-in shows the companies that person is in; they open one with no second
+password and change company from the switcher in the top bar. **Start
+from** offers every company they administer, and combined reports offer what
+they offer on a server. It serves this computer only: nothing is opened to
+the network (that is still **Serve this office from this computer**).
+
+What the list of company files used to do is done after signing in:
+
+- **Open a backup as a company**, a company whose **file is missing**, and a
+  company **encrypted under a key of its own** are on the firm's page
+  (Settings → Firm → The firm's companies → **Companies and the firm…**),
+  under **On this computer**, for a firm administrator. A backup is added as
+  a company of its own, outside the firm until it is brought in. An
+  encrypted company is unlocked there with one of its own administrators'
+  sign-ins or its recovery key each time SlowBooks Pro is started; until
+  then nobody can open it, and the key is forgotten when the app closes.
+- **A company's own user** has no address bar to paste the company's sign-in
+  address into: the firm's sign-in has **Not one of the firm's staff?** →
+  **sign in to your company**, which asks for the company's sign-in code (the
+  part of its address after `company=`, or the whole address) with the
+  username and password.
+- **A firm administrator's forgotten password** is still set from the
+  sign-in page in that window. A company administrator's own forgotten
+  password is reset by another administrator, as on a server.
+- Setting a firm profile up, or removing it, while the app is open starts
+  the window again the right way: on the firm's sign-in, or back on the list
+  of company files.
 
 ## Reaching it from outside the office
 
