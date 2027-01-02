@@ -105,8 +105,9 @@ WHAT_OTHERS_SEE = (
     "sign-in, which their own username and password do not open. Give each "
     "company's people that company's address before you go on: the list is "
     "shown next, ready to copy. In the SlowBooks Pro window on this computer, "
-    'the sign-in page has a link, "Sign in to this company with its own '
-    'sign-in".'
+    'the sign-in page has a link, "Not one of the firm\'s staff?", where a '
+    "company's own user types the company's sign-in code: the part of its "
+    'address after "company=".'
 )
 WHAT_UNDOES_IT = (
     "It can be undone: Remove the firm profile, on the firm's page, puts "
