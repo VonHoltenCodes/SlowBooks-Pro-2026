@@ -325,6 +325,21 @@ def _start(target: Path) -> bool:
         return True
 
 
+def start_file(target: Path) -> bool:
+    """The same for a file that is not a company's: the home file the
+    desktop window's server starts on at a firm's install
+    (app/services/firm_window.py). ``target`` must not be there. True when
+    it is there and at this build's head; False, with nothing left at
+    ``target``, when the caller must migrate it from nothing. Never raises."""
+    try:
+        if target.exists():
+            return False
+        return _start(target)
+    except Exception:
+        logger.exception("Not started from the blank company file; migrating")
+        return False
+
+
 def start(url: str) -> bool:
     """Make the new company file at ``url`` a copy of this install's blank
     company file, building that first if this build has none. True when

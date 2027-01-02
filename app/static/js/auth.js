@@ -261,8 +261,13 @@
     // someone in the wrong company had no way back (2.18.0 gate, macbase1
     // NEW-8). The server's word draws the link; a click waits for the bridge.
     let desktopWindow = false;
+    // The app's own window on a firm's install (#1961), as the status says
+    // (`firm_window`): it serves every company the way a served install
+    // does, so there is no list of company files to go back to.
+    let firmWindow = false;
 
     function offersPicker() {
+        if (firmWindow) return false;
         return desktopWindow || isDesktopShell();
     }
 
@@ -307,7 +312,7 @@
     // this is the desktop app: add the link now that the bridge is here.
     window.addEventListener("pywebviewready", function () {
         const overlay = document.getElementById(OVERLAY_ID);
-        if (!overlay || !isDesktopShell() || overlay.querySelector("#auth-switch-company")) return;
+        if (!overlay || firmWindow || !isDesktopShell() || overlay.querySelector("#auth-switch-company")) return;
         const linkRow = overlay.querySelector("#auth-link-row");
         if (!linkRow) return;
         linkRow.insertAdjacentHTML("beforeend", switchCompanyHTML());
@@ -1151,8 +1156,14 @@
             '<button type="button" id="auth-own-company" aria-expanded="false" aria-controls="auth-own-company-panel" style="' +
             linkButtonStyle() + '">Not one of the firm\u2019s staff?</button></div>' +
             '<div id="auth-own-company-panel" hidden style="' + noticeStyle() + 'margin-top:10px;">' +
-            "This sign-in is for the firm\u2019s staff. Your company has a sign-in address of its own: " +
-            "use the link you were given, or ask the firm for your company\u2019s address." +
+            (firm && firm.window === true
+                // the app's own window has no address bar: the company's
+                // sign-in code is typed with the username and password
+                ? "This sign-in is for the firm\u2019s staff. Your company has a sign-in of its own: " +
+                  'ask the firm for your company\u2019s sign-in code, then <button type="button" id="auth-own-here" style="' +
+                  linkButtonStyle() + '">sign in to your company</button>'
+                : "This sign-in is for the firm\u2019s staff. Your company has a sign-in address of its own: " +
+                  "use the link you were given, or ask the firm for your company\u2019s address.") +
             (firm && firm.own_sign_in === true
                 ? ' On this computer: <button type="button" id="auth-own-here" style="' + linkButtonStyle() +
                   '">Sign in to this company with its own sign-in</button>'
@@ -1162,11 +1173,25 @@
     }
 
     function companySignInHTML() {
+        const typed = firm && firm.window === true && !companyCode();
         return firmFormHTML(
             "Sign in to your books",
-            "Enter the username and password you were given for this company.",
+            typed
+                ? "Enter your company\u2019s sign-in code, and the username and password you were given for it."
+                : "Enter the username and password you were given for this company.",
+            (typed
+                ? field("auth-company-code", "Company sign-in code", { required: true, autocomplete: "off" }) +
+                  '<div style="height:10px"></div>'
+                : "") +
             firmWhoHTML("Sign in")
         );
+    }
+
+    // The code alone, from a code or from the whole sign-in address.
+    function typedCompanyCode(text) {
+        const given = String(text || "").trim();
+        const found = /[?&]company=([A-Za-z0-9_-]{8,100})(?:&|$)/.exec(given);
+        return found ? found[1] : given;
     }
 
     function firmPasswordHTML() {
@@ -1367,8 +1392,19 @@
         const codes = Array.isArray(made.codes) ? made.codes : [];
         overlay.querySelector("#auth-codes-box").innerHTML = recoveryCodesSheetHTML(codes);
         wireRecoveryCodes(overlay, codes, firm && (firm.display_name || firm.username), async function () {
-            const done = await postJSON(FIRM_CODES_SAVED_URL, {});
+            let done = await postJSON(FIRM_CODES_SAVED_URL, {});
             forgetPrintedCodes();
+            if (ownBooksWanted) {
+                // "Keep our firm's own books here": made now, and opened
+                const wanted = ownBooksWanted;
+                ownBooksWanted = null;
+                try {
+                    done = await postJSON(FIRM_COMPANY_SETUP_URL, wanted);
+                } catch (err) {
+                    // the firm is made and the person signed in: its own
+                    // books are added from the list of companies instead
+                }
+            }
             if (done && done.authenticated) {
                 firmDone(onSuccess);
                 return;
@@ -1436,11 +1472,15 @@
                 (who ? "Signed in as " + escapeText(who) + ". " : "") +
                 // The app's own window has one company open, the one chosen
                 // from its list: the person may well be in others.
-                (offersPicker()
+                (firm.admin === true
+                    ? "The firm has no company you are in yet. Add one here; more are added under Companies once one is open."
+                    : offersPicker()
                     ? "This company is not open to you. Ask a firm administrator to add you to it, " +
                       "or sign out and choose another company."
                     : "No company is open to you yet. Ask a firm administrator to add you to one."),
-                ""
+                firm.admin === true
+                    ? '<button type="button" id="auth-firm-add-company" style="' + primaryButtonStyle() + '">Add a company</button>'
+                    : ""
             );
         }
         const opts = list.map(function (c) {
@@ -1455,7 +1495,11 @@
             '<label for="auth-company" style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Company</label>' +
             '<select id="auth-company" required style="' + inputStyle() + '">' + opts + "</select>" +
             '<div style="height:14px"></div>' +
-            '<button type="submit" id="auth-submit" style="' + primaryButtonStyle() + '">Open</button>'
+            '<button type="submit" id="auth-submit" style="' + primaryButtonStyle() + '">Open</button>' +
+            (firm.admin === true
+                ? '<div style="margin-top:10px;text-align:center;"><button type="button" id="auth-firm-add-company" style="' +
+                  linkButtonStyle() + '">Add a company</button></div>'
+                : "")
         );
     }
 
@@ -1667,7 +1711,8 @@
             "The firm profile holds your staff and their sign-ins, once, for every client's books on this install. " +
             "You are its first person and its administrator.</p>" +
             '<p id="auth-firm-own-books" style="' + noticeStyle() + 'margin:12px 0 0;">' +
-            "Your firm's own books are just one more company: add them whenever you like, the same way as a client's.</p>" +
+            "You start in a sample company, to try things on. Your staff and your clients' companies are added " +
+            "after this, under Settings, Firm.</p>" +
             field("firm_name", "Firm name", { required: true }) +
             field("firm_display_name", "Your name", { required: true, autocomplete: "name" }) +
             field("firm_username", "Username", {
@@ -1687,14 +1732,26 @@
                 required: true,
                 minlength: MIN_PASSWORD_LEN,
                 autocomplete: "new-password",
-            }),
+            }) +
+            '<label style="display:flex;gap:8px;align-items:flex-start;margin:12px 0 0;font-size:13px;color:#333;line-height:1.5;">' +
+            '<input type="checkbox" id="firm_own_books" aria-controls="firm-own-books-fields" style="margin-top:3px;">' +
+            "<span><strong>Keep our firm\u2019s own books here.</strong> A company named after the firm is made with it. " +
+            "Leave it unticked if the firm keeps its own books somewhere else; they can be added later like any company.</span></label>" +
+            '<div id="firm-own-books-fields" hidden>' +
+            field("company_email", "Company email", { type: "email" }) +
+            entityField() +
+            '<label style="display:flex;gap:8px;align-items:flex-start;margin:12px 0 0;font-size:13px;color:#333;line-height:1.5;">' +
+            '<input type="checkbox" id="use_account_numbers" checked style="margin-top:3px;">' +
+            '<span><strong>Use account numbers.</strong> Accounts read "6100 - Name" and list by number. ' +
+            "Untick it if the firm does not number its accounts; you can change this under Settings.</span></label>" +
+            "</div>",
             "Create the firm profile"
         );
     }
 
     function firstCompanyHTML() {
         return firstRunFormHTML(
-            "The first company",
+            "Add a company",
             '<p style="margin:0;color:#555;font-size:13px;line-height:1.5;">' +
             "A client's books, or the firm's own. Your staff are put in it with their roles; " +
             "more companies are added under Companies, and the rest of this one's details under Settings.</p>" +
@@ -1758,8 +1815,14 @@
         const pw2 = overlay.querySelector("#auth-password-confirm");
         firmLinkRow(overlay, ['<button type="button" id="auth-firm-back" style="' + linkButtonStyle() + '">Back</button>']);
         overlay.querySelector("#auth-firm-back").addEventListener("click", function () {
-            renderFirstRunQuestions(onSuccess);
+            // in the app's own window the two questions were asked before
+            // the server started: back to them
+            if (firmWindow) leaveFirmWindow(errBox);
+            else renderFirstRunQuestions(onSuccess);
         });
+        const ownBooks = overlay.querySelector("#firm_own_books");
+        const ownFields = overlay.querySelector("#firm-own-books-fields");
+        ownBooks.addEventListener("change", function () { ownFields.hidden = !ownBooks.checked; });
         overlay.querySelector("#firm_name").focus();
         overlay.querySelector("#auth-form").addEventListener("submit", async function (e) {
             e.preventDefault();
@@ -1775,14 +1838,25 @@
             btn.disabled = true;
             btn.textContent = "...";
             try {
+                const firmName = overlay.querySelector("#firm_name").value.trim();
+                // the firm's own books, made once the recovery codes are
+                // saved (the server makes no company before that)
+                ownBooksWanted = null;
+                if (ownBooks.checked) {
+                    ownBooksWanted = { company_name: firmName };
+                    const email = overlay.querySelector("#company_email").value.trim();
+                    if (email) ownBooksWanted.company_email = email;
+                    Object.assign(ownBooksWanted, entityPayload(overlay.querySelector("#entity_choice").value));
+                    ownBooksWanted.use_account_numbers = overlay.querySelector("#use_account_numbers").checked ? "true" : "false";
+                }
                 await postJSON(FIRM_SETUP_URL, {
-                    firm_name: overlay.querySelector("#firm_name").value.trim(),
+                    firm_name: firmName,
                     display_name: overlay.querySelector("#firm_display_name").value.trim(),
                     username: overlay.querySelector("#firm_username").value.trim(),
                     password: pw.value,
                 });
                 // the firm profile is made and this person signed in: the
-                // status now asks for the first company
+                // status now asks them to save their recovery codes
                 removeOverlay();
                 promptAuth(onSuccess);
             } catch (err) {
@@ -1793,11 +1867,32 @@
         });
     }
 
+    // What "Keep our firm's own books here" asked for on the firm profile
+    // form, until the recovery codes are saved; gone with the page.
+    let ownBooksWanted = null;
+
+    // The window serving a firm has nothing to serve a firm with (no firm
+    // profile, and none can be made here): the launcher goes back to its
+    // own first screen.
+    function leaveFirmWindow(errBox) {
+        bridgeFor("show_picker").then(function (api) {
+            if (api && typeof api.show_picker === "function") api.show_picker();
+            else if (errBox) errBox.textContent = "Close SlowBooks Pro and open it again.";
+        });
+    }
+
     function renderFirstCompany(onSuccess) {
         const overlay = firstRunShow(firstCompanyHTML());
         const errBox = overlay.querySelector("#auth-error");
         const btn = overlay.querySelector("#auth-submit");
-        firmLinkRow(overlay, ['<button type="button" id="auth-firm-sign-out" style="' + linkButtonStyle() + '">Sign out</button>']);
+        firmLinkRow(overlay, [
+            '<button type="button" id="auth-firm-back" style="' + linkButtonStyle() + '">Back</button>',
+            '<button type="button" id="auth-firm-sign-out" style="' + linkButtonStyle() + '">Sign out</button>',
+        ]);
+        overlay.querySelector("#auth-firm-back").addEventListener("click", function () {
+            removeOverlay();
+            promptAuth(onSuccess);
+        });
         wireFirmSignOut(overlay, onSuccess);
         overlay.querySelector("#company_name").focus();
         overlay.querySelector("#auth-form").addEventListener("submit", async function (e) {
@@ -1851,11 +1946,6 @@
             // a firm administrator who has just chosen their own password:
             // their recovery codes, before the first company or any other
             renderRecoveryCodes(onSuccess);
-            return;
-        }
-        if (firm.signed_in === true && !firm.must_change_password && firm.first_company === true) {
-            // a new firm profile whose first company is still to be set up
-            renderFirstCompany(onSuccess);
             return;
         }
         removeOverlay();
@@ -1940,6 +2030,8 @@
                 ? ['<button type="button" id="auth-firm-page" style="' + linkButtonStyle() + '">Firm staff and companies</button>']
                 : []).concat([signOut]));
             wireFirmSignOut(overlay, onSuccess);
+            const addCompany = overlay.querySelector("#auth-firm-add-company");
+            if (addCompany) addCompany.addEventListener("click", function () { renderFirstCompany(onSuccess); });
             if (firmPage) {
                 const openFirmPage = function () {
                     removeOverlay();
@@ -1966,7 +2058,9 @@
                 };
                 if (view === "company") {
                     url = FIRM_COMPANY_LOGIN_URL;
+                    const typedCode = overlay.querySelector("#auth-company-code");
                     if (code) body.link = code;
+                    else if (typedCode) body.link = typedCompanyCode(typedCode.value);
                 }
             } else if (view === "password" || view === "change" || view === "recover") {
                 const pw = overlay.querySelector("#auth-new-password").value;
@@ -2176,6 +2270,18 @@
                     return false;
                 }
                 firm = status.firm && typeof status.firm === "object" && status.firm.sign_in === true ? status.firm : null;
+                firmWindow = status.firm_window === true || !!(firm && firm.window === true);
+                if (firmWindow && !firm) {
+                    // "Many clients" was answered at the app's first
+                    // screen: the firm profile comes first. (Or the firm
+                    // profile is gone: back to the launcher's own screen.)
+                    if (await firmOffered()) renderFirmProfile(onSuccess);
+                    else {
+                        renderView("login", onSuccess);
+                        leaveFirmWindow(document.querySelector("#" + OVERLAY_ID + " #auth-error"));
+                    }
+                    return true;
+                }
                 if (firm) {
                     // an install with a firm profile (#1961): who you are
                     // first, then the companies that person can open

@@ -105,6 +105,13 @@ const ctx = {
     querySelector() { return fakeEl('stub'); },
   },
 };
+// the app's own window: the launcher's bridge, with the methods named
+const bridgeCalls = [];
+if (scenario.bridge) {
+  const api = {};
+  for (const name of scenario.bridge) api[name] = async (...args) => { bridgeCalls.push([name, ...args]); return {}; };
+  ctx.window.pywebview = { api };
+}
 ctx.window.window = ctx.window;
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync('app/static/js/hint.js', 'utf8'), ctx);
@@ -141,6 +148,7 @@ function shown() {
     after_click_html: scenario.click && form ? form.innerHTML : '',
     final_html: last ? last.innerHTML : '',
     calls,
+    bridge_calls: bridgeCalls,
     error,
     reloads,
     status_text: statusText.textContent,

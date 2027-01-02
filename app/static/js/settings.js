@@ -2159,7 +2159,7 @@ const SettingsPage = {
                     <button type="button" class="btn btn-secondary" onclick="SettingsPage.showInvite()">Invite your accountant…</button>
                 </div>
 
-                <div class="settings-section" data-group="security" id="settings-firm-staff" data-admin hidden role="group" aria-labelledby="settings-h-firm-staff">
+                <div class="settings-section" data-group="firm" id="settings-firm-staff" data-admin hidden role="group" aria-labelledby="settings-h-firm-staff">
                     <div class="settings-h-row"><h3 id="settings-h-firm-staff">Firm Staff</h3>${hintList('Firm Staff', [
                         { id: 'settings-firm-staff-help', text: `The firm's people and their sign-ins, kept once for every
                         company on this install. A person signs in with one username and
@@ -2173,9 +2173,10 @@ const SettingsPage = {
                 </div>
 
                 <!-- A firm profile on an install that already has companies (#1961):
-                     setting one up, and the firm's page once there is one. Shown by
-                     FirmPage.renderSettings. -->
-                <div class="settings-section" data-group="security" id="settings-firm-profile" data-admin hidden role="group" aria-labelledby="settings-h-firm-profile">
+                     setting one up, and the firm's name once there is one. Shown by
+                     FirmPage.renderSettings, in the Firm group; on an install of one
+                     company with no firm profile it stays under Users and security. -->
+                <div class="settings-section" data-group="firm" id="settings-firm-profile" data-admin hidden role="group" aria-labelledby="settings-h-firm-profile">
                     <div class="settings-h-row"><h3 id="settings-h-firm-profile">Firm profile</h3>${hintList('Firm profile', [
                         { id: 'settings-firm-profile-help', text: `For a bookkeeping or accounting firm that keeps books for many clients on this install.
                         Setting a firm profile up changes the sign-in page for everyone at once: it asks for a firm username and password and names
@@ -2184,6 +2185,18 @@ const SettingsPage = {
                         on its own sign-in.` },
                     ])}</div>
                     <div id="firm-profile-panel" aria-describedby="settings-firm-profile-help"></div>
+                </div>
+
+                <!-- The firm's companies (#1961): where each stands, bringing one
+                     in, adding one. Shown by FirmPage.renderSettings to a firm
+                     administrator. -->
+                <div class="settings-section" data-group="firm" id="settings-firm-companies" data-admin hidden role="group" aria-labelledby="settings-h-firm-companies">
+                    <div class="settings-h-row"><h3 id="settings-h-firm-companies">The firm's companies</h3>${hintList("The firm's companies", [
+                        { id: 'settings-firm-companies-help', text: `Every company on this install: which are in the firm, each one's own
+                        sign-in address for its own users, and bringing a company into the firm. A new company is added under Companies,
+                        one at a time or many from a spreadsheet; the firm's staff are put in it with their roles.` },
+                    ])}</div>
+                    <div id="firm-companies-panel" aria-describedby="settings-firm-companies-help"></div>
                 </div>
 
                 <div class="settings-section" data-group="security" id="settings-api-tokens" data-admin hidden role="group" aria-labelledby="settings-h-api-tokens-agents-integrations">
@@ -2885,8 +2898,19 @@ const SettingsPage = {
             // a company of a firm profile (#1961): its firm staff, its own
             // sign-in address, and the Firm Staff section (firm_staff.js)
             if (typeof FirmStaff !== 'undefined') FirmStaff.show(status);
-            if (typeof FirmPage !== 'undefined' && await FirmPage.renderSettings($('#firm-profile-panel'), status)) {
-                SettingsPage._showSection($('#settings-firm-profile'), true);
+            if (typeof FirmPage !== 'undefined') {
+                const shown = await FirmPage.renderSettings($('#firm-profile-panel'), status);
+                if (shown) {
+                    // An install of one company with no firm profile keeps the
+                    // offer where it was, under Users and security: the Firm
+                    // group is for a firm, or an install of several companies.
+                    const profile = $('#settings-firm-profile');
+                    profile.setAttribute('data-group', shown === 'offer-one' ? 'security' : 'firm');
+                    SettingsPage._showSection(profile, true);
+                }
+                if (shown === 'firm' && FirmPage.renderCompaniesSettings($('#firm-companies-panel'))) {
+                    SettingsPage._showSection($('#settings-firm-companies'), true);
+                }
             }
         } catch (e) { /* non-admin or pre-upgrade server: section stays hidden */ }
     },
@@ -6797,6 +6821,9 @@ SettingsPage.GROUPS = [
     { key: 'connections', label: 'Connections' },
     { key: 'preferences', label: 'Preferences' },
     { key: 'security', label: 'Users and security' },
+    // a firm profile's own things (#1961): listed only where one of its
+    // sections shows (a firm administrator; or the set-up offer)
+    { key: 'firm', label: 'Firm' },
     { key: 'backups', label: 'Backups' },
 ];
 

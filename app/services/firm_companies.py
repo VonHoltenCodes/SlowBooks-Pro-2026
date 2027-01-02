@@ -89,6 +89,12 @@ def listed() -> list[dict]:
     ]
 
 
+def _key_resolver(filename: str):
+    from app.services import firm_window
+
+    return firm_window.key_resolver(filename)
+
+
 @contextmanager
 def opened(filename: str):
     """A session in one of the install's company files, for one change. The
@@ -112,7 +118,9 @@ def opened(filename: str):
                 db.close()
             return
         if company_file.is_encrypted_file(path):
-            key = company_file.install_key() if company_file.available() else None
+            from app.services import firm_window
+
+            key = firm_window.key_for(filename) if company_file.available() else None
             if key is None:
                 raise Unreachable(LOCKED)
             try:
@@ -123,7 +131,7 @@ def opened(filename: str):
         # one connection, kept for the block and closed with the engine
         engine = company_file.create_sqlite_engine(
             url,
-            company_file.install_key,
+            _key_resolver(filename),
             poolclass=QueuePool,
             pool_size=1,
             max_overflow=0,
