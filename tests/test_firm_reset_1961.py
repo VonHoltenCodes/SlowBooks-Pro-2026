@@ -205,9 +205,37 @@ def test_the_windows_status_still_answers_when_the_profile_cannot_be_read(window
     client = TestClient(app, client=("127.0.0.1", 40000))
     r = client.get("/api/auth/status")
     assert r.status_code == 200, r.text
-    # still a firm's sign-in, with no company's own sign-in offered
-    assert r.json()["firm"] == {"sign_in": True}
+    # still a firm's sign-in, with no company's own sign-in offered; the
+    # window is told what is wrong (the test below)
+    assert r.json()["firm"] == {
+        "sign_in": True,
+        "unreadable": firm_store.DAMAGED_MESSAGE,
+    }
     assert firm_routes.own_sign_in_here(_request_from_the_window()) is None
+
+
+def test_the_window_is_told_in_words_that_the_profile_cannot_be_read(
+    window, monkeypatch
+):
+    """2.35.0-rc.1 gate: with a damaged firm profile the sign-in page opened
+    as usual and answered the right password with "Incorrect username or
+    password". The app's own window now says what is wrong; a caller from
+    anywhere else is still told nothing."""
+    monkeypatch.setenv("SLOWBOOKS_DESKTOP", "1")
+    here = TestClient(app, client=("127.0.0.1", 40000))
+    assert "unreadable" not in here.get("/api/auth/status").json()["firm"]
+    _damage()
+    r = here.get("/api/auth/status")
+    assert r.status_code == 200, r.text
+    assert r.json()["firm"] == {
+        "sign_in": True,
+        "unreadable": firm_store.DAMAGED_MESSAGE,
+    }
+    elsewhere = TestClient(app, client=("192.168.7.20", 40000))
+    assert elsewhere.get("/api/auth/status").json()["firm"] == {"sign_in": True}
+    # the windowless Server Edition is not the window either
+    monkeypatch.setenv("SLOWBOOKS_SERVER_MODE", "1")
+    assert here.get("/api/auth/status").json()["firm"] == {"sign_in": True}
 
 
 def _request_from_the_window():

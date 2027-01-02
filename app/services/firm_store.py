@@ -209,6 +209,21 @@ def exists() -> bool:
         return True
 
 
+def damaged() -> bool:
+    """Whether this install has a firm profile that cannot be read. The
+    sign-in page says so in words (DAMAGED_MESSAGE): every sign-in is
+    refused until the file is put back, and "Incorrect username or
+    password" alone would send the person after the wrong thing. The
+    sentence names no company and no person."""
+    if not supported():
+        return False
+    try:
+        load()
+    except FirmError:
+        return True
+    return False
+
+
 def forget_cache() -> None:
     """For tests that move the data folder."""
     with _lock:

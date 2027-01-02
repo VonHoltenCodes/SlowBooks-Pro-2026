@@ -545,16 +545,95 @@ const BankingPage = {
     // drawn, and said in the card's own line when the answer comes: a slow
     // or failed answer holds up nothing. Only the banks of mapped accounts
     // are asked, so with nothing mapped there is no question.
-    _ledgersyncNotices(feed) {
+    // `setup` is the card in Settings, which has each bank's own line and
+    // its Fix this connection under this one (_ledgersyncBanks).
+    _ledgersyncNotices(feed, setup = false) {
         if (Object.keys(feed.account_map || {}).length) setTimeout(() => BankingPage.checkLedgersyncBanks(), 0);
-        return '<div class="ledgersync-notices" role="status"></div>';
+        return `<div class="ledgersync-notices" role="status"${setup ? ' data-setup="1"' : ''}></div>`;
     },
     async checkLedgersyncBanks() {
-        let notices;
-        try { notices = (await API.get('/ledgersync/status?check=true')).notices || []; }
+        let status;
+        try { status = await API.get('/ledgersync/status?check=true'); }
         catch (err) { return; }
-        const html = notices.map(n => `<p style="font-size:12px; margin:8px 0; color:var(--text-warning);">${escapeHtml(n)}</p>`).join('');
-        document.querySelectorAll('.ledgersync-notices').forEach(el => { el.innerHTML = html; });
+        const notices = status.notices || [], banks = status.banks || [];
+        const lines = list => list.map(n => `<p style="font-size:12px; margin:8px 0; color:var(--text-warning);">${escapeHtml(n)}</p>`).join('');
+        // the setup says a bank's sentence once, beside its button
+        const elsewhere = notices.filter(n => !banks.some(b => n.startsWith(b.text)));
+        document.querySelectorAll('.ledgersync-notices').forEach(el => {
+            el.innerHTML = lines(el.dataset && el.dataset.setup ? elsewhere : notices);
+        });
+        document.querySelectorAll('.ledgersync-banks').forEach(el => { el.innerHTML = BankingPage._ledgersyncBankLines(banks); });
+    },
+
+    // Each bank that needs something, in the setup: its sentence and, where
+    // a new sign-in repairs it, Fix this connection. A bank that has to be
+    // called first, or that is not answering, has the sentence and no
+    // button: a sign-in there cannot work.
+    _ledgersyncBankLines(banks) {
+        // drawn again when the banks have answered, after the page's own
+        // pass over its administrator's controls: so the role is asked here
+        const admin = typeof App === 'undefined' || !App.isAdmin || App.isAdmin();
+        const fix = b => (admin
+            ? ` <button type="button" class="btn btn-sm btn-secondary" data-admin data-connection="${escapeHtml(b.connection_id)}" data-bank="${escapeHtml(b.bank || '')}"
+                aria-label="Fix this connection: ${escapeHtml(b.bank || 'a bank')}" onclick="BankingPage.fixLedgersync(this)">Fix this connection</button>`
+            : ' An administrator starts the sign-in from here.');
+        return (banks || []).map(b => `<p style="font-size:12px; margin:8px 0; color:var(--text-warning);" data-ledgersync-bank="${escapeHtml(b.connection_id)}">${escapeHtml(b.text)}${b.repair === 'fix' ? fix(b) : ''}</p>`).join('');
+    },
+    _ledgersyncBanks(feed) {
+        return `<div class="ledgersync-banks">${BankingPage._ledgersyncBankLines(feed.banks)}</div>`;
+    },
+
+    // LedgerSync's own page, for adding a bank or signing in to one again,
+    // opens in the person's browser and never inside SlowBooks Pro. The
+    // desktop window hands an outside address to the person's own browser
+    // (desktop_shim.js's window.open). A browser opens a new tab, cut off
+    // from this page before it is sent to the address. False when the
+    // browser opened none.
+    _openOutside(url) {
+        if (typeof App !== 'undefined' && App.inDesktopShell && App.inDesktopShell()) {
+            window.open(url, '_blank');
+            return true;
+        }
+        const tab = window.open('', '_blank');
+        if (!tab) return false;
+        tab.opener = null;
+        tab.location = url;
+        return true;
+    },
+    // A new link is asked for at every press. It is held here only until
+    // the browser has it: never put in the page, in storage or in a message.
+    async _ledgersyncLink(button, path, { before = null, done }) {
+        const said = document.getElementById('ledgersync-link-status');
+        button.disabled = true;
+        try {
+            const r = await API.post(path);
+            if (before && !(await before(r))) return;
+            // a browser that opens no tab so long after the press opens one
+            // at the answer to a question
+            if (!BankingPage._openOutside(r.url)
+                && !((await askConfirm('Your browser did not open a new tab. Open LedgerSync\'s page now?')) && BankingPage._openOutside(r.url))) {
+                toast('Your browser blocked the new tab. Allow pop-ups for SlowBooks Pro, then try again.', 'error');
+                return;
+            }
+            if (said) said.textContent = done;
+        } catch (err) { toast(err.message, 'error'); }
+        finally { button.disabled = false; }
+    },
+    addLedgersyncBank(button) {
+        return BankingPage._ledgersyncLink(button, '/ledgersync/bank-link', {
+            done: `LedgerSync's page for adding a bank is open in your browser. When you are done there, choose Refresh accounts.
+                A new bank's accounts can take a minute: if they are not listed yet, choose Refresh accounts again.`,
+        });
+    },
+    fixLedgersync(button) {
+        const bank = button.dataset.bank || 'this bank';
+        return BankingPage._ledgersyncLink(button, `/ledgersync/connections/${encodeURIComponent(button.dataset.connection)}/fix-link`, {
+            // LedgerSync now reads this bank another way: said before the
+            // person starts, because every account comes back as a new one
+            before: async r => !r.moved || await askConfirm(`After this repair, the accounts of ${bank} will be listed here as new ones, and each needs its bank account chosen again under Imports into. `
+                + 'The ones listed now will be marked Gone from LedgerSync: set each to not imported, then choose the same bank account for the new one. Open LedgerSync\'s page?'),
+            done: `LedgerSync's page for signing in to ${bank} is open in your browser. When you are done there, choose Refresh accounts.`,
+        });
     },
 
     // The bank account a bank feed record is, as a list names it.
@@ -737,14 +816,17 @@ const BankingPage = {
             body = `<p class="form-hint hidden" data-admin-note>${BankingPage._onlyAdminMaps(feed.account_map)}</p>
                 <p style="font-size:12px; margin-bottom:8px;">Connected${feed.client_name ? ` as <strong>${escapeHtml(feed.client_name)}</strong>` : ''}. Choose which bank account each LedgerSync account imports into, and which credit-card account each credit card;
                     a choice is saved as you make it. Nothing comes in until you sync: below, or any time from <a href="#/banking">Bank Accounts</a>.</p>
-                ${BankingPage._ledgersyncNotices(feed)}
+                ${BankingPage._ledgersyncNotices(feed, true)}
+                ${BankingPage._ledgersyncBanks(feed)}
                 <div class="table-container"><table id="ledgersync-accounts">
                     <thead><tr><th scope="col">LedgerSync account</th><th scope="col">Type</th><th scope="col">Imports into</th></tr></thead>
                     <tbody>${tableRows}</tbody>
                 </table></div>
                 ${BankingPage._ledgersyncSyncHere(feed)}
+                <p id="ledgersync-link-status" role="status" aria-live="polite" style="font-size:12px; margin:8px 0;"></p>
                 <div class="form-actions" style="margin-top:12px;">
                     <button type="button" class="btn btn-secondary" data-write onclick="BankingPage.refreshLedgersync(this)">Refresh accounts</button>
+                    <button type="button" class="btn btn-secondary" data-admin onclick="BankingPage.addLedgersyncBank(this)">Add a bank</button>
                     <button type="button" class="btn btn-secondary" data-admin onclick="BankingPage.disconnectLedgersync(this)">Disconnect</button>
                 </div>`;
         }
@@ -758,6 +840,10 @@ const BankingPage = {
             the bank account's register by people signed in to SlowBooks Pro. An API token and the AI assistant cannot read them.
             A credit card needs no second sharing: the statements LedgerSync has for it come with its transactions and are opened from the card's register.
             Disconnecting keeps the files already brought in.` },
+            { name: 'Add a bank and Fix this connection', text: `An administrator adds another bank, or signs in again to a bank that has stopped sending transactions, on LedgerSync's own page.
+            Each button opens that page in your browser, with no second sign-in at LedgerSync. When you are done there, come back and choose <em>Refresh accounts</em>;
+            a new bank's accounts can take a minute to be listed. <em>Fix this connection</em> is beside a bank that needs a new sign-in.
+            A bank that has locked the sign-in has to be called first, and a bank that is not answering needs nothing from you.` },
             { name: 'Import transactions posted since', id: 'ledgersync-since-help', text: `A sync brings posted deposits and withdrawals, and a credit card's posted charges, payments and refunds, into each account's
             <em>To review</em> list on Bank Accounts; nothing is added to your books until you review a line. The first sync keeps what is dated on or after this date:
             choose an earlier one to bring in more history. A later sync brings what is new and skips what is already imported.` },

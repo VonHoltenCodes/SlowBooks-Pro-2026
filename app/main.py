@@ -1360,6 +1360,10 @@ _ADMIN_WRITE_PREFIXES = (
     "/api/ledgersync/connect",
     "/api/ledgersync/map",
     "/api/ledgersync/disconnect",
+    # a sign-in link to LedgerSync's page (add a bank, fix a connection):
+    # whoever holds it can open it, so only an administrator asks for one
+    "/api/ledgersync/bank-link",
+    "/api/ledgersync/connections",
     # which bank account a bank's statements and check images belong to
     "/api/ledgersync/documents/link",
     "/api/backups",

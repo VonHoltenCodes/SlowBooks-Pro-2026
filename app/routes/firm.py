@@ -1020,6 +1020,11 @@ def status_before_a_company(request: Request, unavailable: str | None = None) ->
         "desktop": _desktop_window(request),
         "firm": firm,
     }
+    if out["desktop"] and firm_store.damaged():
+        # Said in the app's own window, on the computer that holds the
+        # books, as the reset there says it: nobody can sign in until the
+        # file is put back. A caller from anywhere else is told nothing.
+        firm["unreadable"] = firm_store.DAMAGED_MESSAGE
     username = firm_users.identity(request.session)
     if username is None:
         if own_sign_in_here(request):

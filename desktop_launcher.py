@@ -1186,6 +1186,7 @@ PICKER_HTML = """<!DOCTYPE html>
     </div>
   </section>
   <div class="newco">
+    <p class="hint" id="firm-adds" hidden></p>
     <input id="newname" placeholder="New company name (e.g. Acme Consulting)">
     <label for="newtype">Company Type</label>
     <select id="newtype">
@@ -1329,6 +1330,15 @@ function esc(s) {
 async function refresh() {
   const info = await window.pywebview.api.list_companies();
   const list = document.getElementById('list');
+  // a firm's install: a firm administrator adds a company, from inside one
+  var firmAdds = document.getElementById('firm-adds');
+  firmAdds.textContent = info.firm_adds || '';
+  firmAdds.hidden = !info.firm_adds;
+  ['newname', 'newtype', 'createbtn'].forEach(function (id) {
+    document.getElementById(id).hidden = !!info.firm_adds;
+  });
+  var typeLabel = document.querySelector('label[for="newtype"]');
+  if (typeLabel) typeLabel.hidden = !!info.firm_adds;
   if (!info.companies.length) {
     list.innerHTML = '<div class="empty">No companies yet — create your first one below.</div>';
     showOffice();
@@ -1417,6 +1427,9 @@ async function showOffice() {
   // administrator signs in first when this computer has company files
   var refusal = st.refusal || (st.needs_sign_in ? st.sign_in_first : '');
   if (refusal) {
+    // the line ends by naming the guide itself, so the sentence's own
+    // "The guide has the steps." is not said a second time
+    refusal = refusal.replace(/\s*The guide has the steps\.\s*$/, '');
     document.getElementById('office-refusal-text').textContent = refusal;
     officeShow('office-refusal');
   } else {
@@ -2486,6 +2499,32 @@ else window.addEventListener('pywebviewready', fill);
 )
 
 
+# A firm's install (#1961): only a firm administrator adds a company, and the
+# company list is shown before anyone has signed in. So the list makes none:
+# a company is added from inside one, by a firm administrator who has signed
+# in (Companies, + New Company). The list still makes the first company of an
+# install that has none to open, or nobody could ever sign in.
+FIRM_ADDS_COMPANIES = (
+    "On a firm's install a firm administrator adds a company: open a "
+    "company, sign in, and choose Companies, then + New Company."
+)
+
+
+def _firm_adds_companies(companies) -> bool:
+    """Whether this install has a firm profile and a company to open. A
+    firm profile that cannot be read still counts as one."""
+    if not any(not c.get("missing") for c in companies or []):
+        return False
+    from app.services import firm_store
+
+    try:
+        return firm_store.load(assume_supported=True) is not None
+    except firm_store.FirmError:
+        return True
+    except Exception:
+        return False
+
+
 class PickerApi:
     """js_api bridge, available as window.pywebview.api on both the company
     picker AND the main app window (the same Window object is reused --
@@ -2925,6 +2964,8 @@ class PickerApi:
             "companies": companies,
             "last_opened": company_service.get_last_opened(),
             "auto_open": self._auto_open,
+            # a firm's install: the list offers no + Create New Company
+            "firm_adds": FIRM_ADDS_COMPANIES if _firm_adds_companies(companies) else "",
         }
 
     def remove_from_list(self, filename: str) -> dict:
@@ -2941,6 +2982,10 @@ class PickerApi:
     def create_company(self, name: str, company_type: str = "business") -> dict:
         from app.services import company_service
 
+        # A firm's install (#1961): only a firm administrator adds a
+        # company, and nobody has signed in at this list.
+        if _firm_adds_companies(company_service.manifest_list_companies()):
+            return {"success": False, "error": FIRM_ADDS_COMPANIES}
         try:
             return company_service.manifest_create_company(
                 name, company_type=company_type

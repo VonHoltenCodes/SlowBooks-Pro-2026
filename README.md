@@ -71,7 +71,8 @@ password (#1950), the 2026 W-2 prints box 12 code TT (#1924), and a Bookkeeper
 can be given Can run payroll (#2010). Several receipts scan at once (#1952),
 and Reports has a combined Profit & Loss and Balance Sheet across company
 files (#1983). The LedgerSync bank feed brings in credit
-cards (#1989). A bank account has a next check number you set, which only
+cards (#1989), and its card in Settings adds a bank or starts a new sign-in
+for one (#2030). A bank account has a next check number you set, which only
 checks move (#1911), and an item can carry custom fields, such as a bin
 location, that print on purchase orders and bills when you choose (#2015).
 The notes are in
@@ -171,7 +172,7 @@ against any of eight providers (Anthropic Claude and xAI Grok first, then
 Groq, Cloudflare Workers AI, OpenAI, Google Gemini, a Cloudflare Worker you
 host yourself, or any OpenAI-compatible endpoint you name) — keys encrypted at rest with versioned, rotatable ciphertext.
 And the whole app is agent-operable: every install serves a
-self-documenting local REST API (1278 operations) — built for Claude
+self-documenting local REST API (1280 operations) — built for Claude
 Code and Grok first, and any agentic CLI works; the
 [AI setup guide](https://www.slowbookspro.com/ai/) has the paste-prompt.
 Settings → Connections → **Connect to AI assistant** connects Claude or

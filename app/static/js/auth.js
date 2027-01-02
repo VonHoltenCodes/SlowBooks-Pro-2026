@@ -134,6 +134,11 @@
             ? ' autocomplete="' + opts.autocomplete + '"'
             : "";
         const value = opts.value ? ' value="' + escapeText(opts.value) + '"' : "";
+        // A username is kept as typed: macOS otherwise capitalizes its first
+        // letter and autocorrects it ("ownro" was saved as "owner").
+        const asTyped = /username/.test(id) || opts.autocomplete === "username"
+            ? ' autocapitalize="none" autocorrect="off" spellcheck="false"'
+            : "";
         // Asterisk: bold + larger so a quick scan catches it. aria-hidden
         // because the same info is conveyed by aria-required on the input.
         const asterisk = opts.required
@@ -159,6 +164,7 @@
             minlength +
             placeholder +
             autocomplete +
+            asTyped +
             value +
             ' style="' +
             inputStyle() +
@@ -1118,6 +1124,12 @@
         return firmFormHTML(
             "Sign in to SlowBooks Pro",
             "Enter your username and password to continue.",
+            // a firm profile that cannot be read: nobody signs in until it
+            // is put back, so the page says it before anyone tries
+            (firm && typeof firm.unreadable === "string" && firm.unreadable
+                ? '<p id="auth-firm-unreadable" role="alert" style="' + noticeStyle() + 'margin:0 0 12px;">' +
+                  escapeText(firm.unreadable) + "</p>"
+                : "") +
             firmWhoHTML("Sign in") +
             '<div style="margin-top:12px;text-align:center;">' +
             '<button type="button" id="auth-forgot" aria-expanded="false" aria-controls="auth-forgot-panel" style="' +
@@ -1422,7 +1434,12 @@
             return firmFormHTML(
                 "No company yet",
                 (who ? "Signed in as " + escapeText(who) + ". " : "") +
-                "No company is open to you yet. Ask a firm administrator to add you to one.",
+                // The app's own window has one company open, the one chosen
+                // from its list: the person may well be in others.
+                (offersPicker()
+                    ? "This company is not open to you. Ask a firm administrator to add you to it, " +
+                      "or sign out and choose another company."
+                    : "No company is open to you yet. Ask a firm administrator to add you to one."),
                 ""
             );
         }

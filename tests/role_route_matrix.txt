@@ -605,7 +605,9 @@ ABP--  DELETE /api/leases/{lease_id}
 ABPCR  GET    /api/leases/{lease_id}
 ABP--  PUT    /api/leases/{lease_id}
 ABP--  POST   /api/leases/{lease_id}/billing
+A----  POST   /api/ledgersync/bank-link
 A----  POST   /api/ledgersync/connect
+A----  POST   /api/ledgersync/connections/{connection_id}/fix-link
 A----  POST   /api/ledgersync/disconnect
 ABP--  POST   /api/ledgersync/documents/fetch
 ABPCR  GET    /api/ledgersync/documents/images/{image_id}/file

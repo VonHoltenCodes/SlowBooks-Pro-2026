@@ -92,7 +92,7 @@ Use one source for an account. LedgerSync's transaction IDs do not identify
 duplicates from another feed or from a bank file.
 
 **Refresh accounts** (on the Bank Accounts card and in the setup) reads the list
-again, so an account you add at LedgerSync appears. An account that imports and is
+again, so an account you add at LedgerSync appears (see [Add a bank](#add-a-bank)). An account that imports and is
 no longer shared stays on the list, marked **Gone from LedgerSync**, until you set
 it to not imported.
 
@@ -182,12 +182,56 @@ routing numbers and signatures.
   does not have that key holds files that cannot be opened there; the next sync
   brings them in again from LedgerSync.
 
+## Add a bank
+
+To share another bank with SlowBooks Pro, an administrator opens **Settings →
+Connections → Bank Feeds** and clicks **Add a bank** in **Bank Feed
+(LedgerSync)**. LedgerSync's page for adding a bank opens in your browser, with
+no second sign-in at LedgerSync; from the desktop app it opens in the browser
+you normally use, not inside SlowBooks Pro. Add the bank there.
+
+When you are done, come back and click **Refresh accounts**. A new bank's
+accounts can take a minute to reach LedgerSync: if they are not on the list
+yet, click **Refresh accounts** again. Then choose the bank account each new
+account imports into, as in [Connect](#connect).
+
+Each click asks LedgerSync for a new link, which works for 4 hours. LedgerSync
+gives one company 10 links an hour, for adding a bank and fixing a connection
+together; past that it says when to try again.
+
 ## When a bank needs a new sign-in
 
 Banks ask for a new sign-in from time to time. The feed then shows a line naming
-the bank. Sign in to it again at LedgerSync; there is nothing to change in
-SlowBooks Pro. A line can also say that the bank itself needs you, for example to
-unlock your sign-in there.
+the bank, on Bank Accounts and in the setup.
+
+**Fix a connection.** In **Settings → Connections → Bank Feeds**, the line has a
+**Fix this connection** button for an administrator. It opens LedgerSync's page
+for signing in to that bank again in your browser, as **Add a bank** does. Sign
+in there, come back, and click **Refresh accounts**. The link works for 6 days,
+and each click asks for a new one. There is nothing else to change in SlowBooks
+Pro. The button is offered for a bank that needs you to act or that has been
+disconnected:
+
+- **The bank locked your sign-in.** The line says to call the bank first, and
+  there is no button: signing in again cannot work until the bank has unlocked
+  it. Once it has, click **Refresh accounts**.
+- **The bank is not answering.** The line says so, and there is no button: the
+  problem is at the bank or at LedgerSync, and a new sign-in usually does not
+  help. Nothing is needed from you.
+
+**When the bank comes back as new accounts.** LedgerSync sometimes changes the
+way it reads a bank. The repair then brings the bank back as new accounts, and
+SlowBooks Pro says so before your browser opens. After the repair and
+**Refresh accounts**, the accounts listed before are marked **Gone from
+LedgerSync**: set each to not imported and choose the same bank account for the
+new one. It then imports only what is dated after the last LedgerSync
+transaction already in that bank account, so nothing comes in twice.
+
+**The link is not kept.** Anyone who has one of these links can open it, so
+SlowBooks Pro hands it to your browser and keeps no copy: it is not in the
+company file, a backup, the audit log or any log. Only an administrator signed
+in to SlowBooks Pro can ask for one; an API token cannot, and so the AI
+assistant cannot.
 
 If the connection was removed at LedgerSync, or your LedgerSync account is not
 active, LedgerSync's own message says what to do. The feed and its choices stay
@@ -215,7 +259,8 @@ cannot be brought in afterwards.
 
 The token is encrypted with the company's settings encryption key and is never
 shown again, in Settings or anywhere else. It reads one LedgerSync customer's
-accounts and nothing more. Connecting, disconnecting and choosing where accounts
+accounts and nothing more. Connecting, disconnecting, adding a bank, fixing a
+connection and choosing where accounts
 import, or which bank account statements and check images are for, require an
 administrator; bookkeepers can sync and refresh accounts, and read-only users
 can view the feed.
