@@ -223,7 +223,10 @@ const FirmStaff = {
     showCodes(codes) {
         const sheet = window.SlowbooksAuth.recoveryCodes;
         openModal('Your new recovery codes', `<div id="firm-codes-shown">${sheet.html(codes)}</div>`);
-        sheet.wire($('#firm-codes-shown'), codes, (FirmStaff._firm && FirmStaff._firm.name) || '', async () => {
+        // the sheet is headed for the person, as on the two other pages
+        // that show codes; the firm's name only when the person's is not known
+        const me = FirmStaff._firm || {};
+        sheet.wire($('#firm-codes-shown'), codes, me.display_name || me.username || me.name || '', async () => {
             // nothing of the codes stays in the closed dialog
             $('#firm-codes-shown').innerHTML = '';
             closeModal();

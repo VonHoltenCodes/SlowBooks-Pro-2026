@@ -3093,6 +3093,10 @@ tr.clickable { cursor: pointer; }
 }
 
 .splash-overlay.hidden { display: none; }
+/* Not drawn while the page loads when the terms were read on this computer
+   (start_splash.js marks <html> before the first paint; bootstrap.js takes
+   the mark off once it has put the box away or found something new on it). */
+html.start-splash-seen .splash-overlay { display: none; }
 
 @keyframes splash-fade-in {
     from { opacity: 0; }

@@ -510,6 +510,9 @@ _WINDOW_ENV: dict = {}
 # ({file: key}), held here only and handed to the server child in its
 # environment. Never Server Edition, never a windowless run.
 _FIRM_WINDOW: dict = {"on": False, "keys": {}}
+# When this run of the app began, by this computer's clock. On a firm's
+# install the window's server signs out a sign-in from any other run.
+_RUN_BEGAN = int(time.time())
 
 # The backup at close (#1538): every server child this launcher starts is
 # given this run's close secret, and stop_server sends it back to ask the
@@ -559,8 +562,13 @@ def _server_env(
 
     env.pop(firm_window.ENV, None)
     env.pop(firm_window.KEYS_ENV, None)
+    env.pop(firm_window.SINCE_ENV, None)
     if not lan and _FIRM_WINDOW.get("on") and _WINDOW_ENV.get("secret"):
         env[firm_window.ENV] = "1"
+        # when this run of the app began, which tells it from every other
+        # run: a sign-in from another is asked for again
+        # (firm_window.left_before_this_run)
+        env[firm_window.SINCE_ENV] = str(_RUN_BEGAN)
         keys = _FIRM_WINDOW.get("keys") or {}
         if keys:
             env[firm_window.KEYS_ENV] = json.dumps(
@@ -1416,6 +1424,7 @@ async function refresh() {
   const list = document.getElementById('list');
   if (info.firm) {
     // a firm's install: no company is named here; the firm's sign-in opens
+    document.querySelector('.sub').textContent = 'Opening the sign-in page\u2026';
     document.querySelector('.newco').hidden = true;
     document.getElementById('office').hidden = true;
     list.innerHTML = '';
@@ -2309,6 +2318,32 @@ SWITCH_CUT_OFF = (
 )
 
 
+def _mac_view(window):
+    """pywebview's own Mac view of this window, or None."""
+    from webview.platforms import cocoa
+
+    return cocoa.BrowserView.instances.get(window.uid)
+
+
+def _window_cookies(window) -> list:
+    """The window's cookies, for the launcher's own question of its server.
+
+    On a Mac, pywebview 6.2.1 reads its view's ``url`` inside WebKit's
+    callback to choose the cookies of the page's host, and sets that
+    attribute only in ``load_url()``. A window whose page was reached by a
+    link (the firm's sign-in is) has none, and the AttributeError raised in
+    the callback ended the app (2.35.0-rc.1 round 2, the Mac's lap). The
+    view is given the page's address first; when it cannot be given one, no
+    cookie is read and the caller answers as for nobody signed in."""
+    if sys.platform == "darwin":
+        view = _mac_view(window)
+        if view is None:
+            return []
+        address = window.get_current_url()
+        view.url = address if isinstance(address, str) else ""
+    return window.get_cookies() or []
+
+
 def window_title_for(company: str = "") -> str:
     """The title for a company's name: control characters out, the name cut
     to 100 characters; the plain product name for none."""
@@ -2502,6 +2537,7 @@ document.getElementById('stop-yes').onclick = async function () {
     document.getElementById('stop-sure').hidden = true;
     document.getElementById('stop-what').hidden = true;
     put('said', [out.message].concat(out.notes || []).concat([out.copies_note || '']).join(' '));
+    if (out.after_label) document.getElementById('list-btn').textContent = out.after_label;
     document.getElementById('after').hidden = false;
     document.getElementById('list-btn').focus();
   } else {
@@ -2757,7 +2793,7 @@ class PickerApi:
         if window is None or not self._firm_serving():
             return False
         try:
-            jar = window.get_cookies() or []
+            jar = _window_cookies(window)
         except Exception:
             return False
         pairs = []
@@ -2896,9 +2932,11 @@ class PickerApi:
     def firm_open_backup(self, recovery_key: str = "") -> dict:
         """Open a backup as a company (#1312) on a firm's install, for a
         firm administrator signed in at this window. The backup is added to
-        the list as a company of its own, outside the firm until it is
-        brought in (Settings, Firm, the firm's companies), and the firm's
-        server is started again so it is served."""
+        the list as a company of its own, and the firm's server is started
+        again so it is served. A backup of a company that was in this firm
+        carries the firm's mark and its people, so it comes back in the
+        firm; any other is outside it until it is brought in (Settings,
+        Firm, the firm's companies)."""
         if not self._firm_admin_signed_in():
             return {"success": False, "error": FIRM_ADMIN_AT_WINDOW}
         key = (recovery_key or "").strip()
@@ -4031,14 +4069,23 @@ class PickerApi:
             if result["state"] == "stopped":
                 office_serving.mark_stopped(computer.data_dir)
             since = office_serving.served_since(computer.data_dir)
+            # a firm's install has no company list in this window: it opens
+            # on the firm's sign-in (2.35.0-rc.1 round 2)
+            firm = result["state"] == "stopped" and install_has_firm()
             result["copies_note"] = (
-                "The company list on this computer shows your own copies"
+                (
+                    "SlowBooks Pro on this computer opens your own copies"
+                    if firm
+                    else "The company list on this computer shows your own copies"
+                )
                 + (
                     f", as they were on {since}."
                     if since
                     else ", as they were when serving started."
                 )
             )
+            if firm:
+                result["after_label"] = "Open SlowBooks Pro"
             self._auto_open = False  # the list, not the last company's sign-in
             return result
         finally:

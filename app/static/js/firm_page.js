@@ -217,6 +217,9 @@ const FirmPage = {
         FirmPage._onClose = opts && typeof opts.onClose === 'function' ? opts.onClose : null;
         let panel = $('#firm-page');
         if (panel) panel.remove();
+        // where the keyboard was, to go back to on Close; kept from the
+        // first open when the page is only being drawn again
+        else FirmPage._opener = document.activeElement;
         // in Settings the Firm Staff section is already on the page
         const staffHere = !!$('#settings-firm-staff');
         panel = document.createElement('div');
@@ -247,7 +250,8 @@ const FirmPage = {
                 <div class="settings-section" id="firm-page-window" hidden role="group" aria-labelledby="firm-page-h-window">
                     <h3 id="firm-page-h-window">On this computer</h3>
                     <p style="font-size:12px; margin:0 0 8px;">What the list of company files did before this install had a firm profile. A backup opened here is added as a
-                        company of its own, outside the firm until it is brought in above.</p>
+                        company of its own. A backup of a company that was in this firm comes back in the firm, with the people who were in it
+                        when the backup was made: look at who is in it. Any other backup is outside the firm until it is brought in above.</p>
                     <button type="button" class="btn btn-secondary" id="firm-window-backup" onclick="FirmPage.openBackup()">Open a backup as a company…</button>
                     <div id="firm-window-said" role="status" style="font-size:12px; margin-top:8px;"></div>
                     <div id="firm-window-key" hidden style="margin-top:8px;">
@@ -272,6 +276,13 @@ const FirmPage = {
         const splash = $('#splash');
         FirmPage._splashWasUp = !!(splash && !splash.classList.contains('hidden'));
         if (FirmPage._splashWasUp) splash.classList.add('hidden');
+        // Esc closes the page, as it closes a dialog. A dialog opened over
+        // the page is not inside it, so its own Esc never reaches here.
+        panel.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape' || e.defaultPrevented) return;
+            e.preventDefault();
+            FirmPage.close();
+        });
         $('#firm-page-close').focus();
         if (!staffHere) FirmStaff.load();
         FirmPage.look();
@@ -388,7 +399,11 @@ const FirmPage = {
         }
         const then = FirmPage._onClose;
         FirmPage._onClose = null;
+        const opener = FirmPage._opener;
+        FirmPage._opener = null;
         if (then) then();
+        // back to the button that opened it, when it is still on the page
+        else if (opener && document.contains(opener) && typeof opener.focus === 'function') opener.focus();
     },
 
     async _run(path, body, box) {

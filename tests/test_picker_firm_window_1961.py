@@ -141,6 +141,7 @@ def test_the_server_of_one_company_is_told_nothing_of_a_firm(data_dir):
     dl._WINDOW_ENV.update({"secret": "s" * 43})
     env = dl._server_env("sqlite:///x.db", 3001)
     assert firm_window.ENV not in env and firm_window.KEYS_ENV not in env
+    assert firm_window.SINCE_ENV not in env
     assert env["SLOWBOOKS_SERVER_MODE"] == "0" and env["SLOWBOOKS_DESKTOP"] == "1"
 
 
@@ -261,6 +262,9 @@ def test_the_firms_server_is_loopback_with_the_window_secret_or_not_at_all(data_
     dl._WINDOW_ENV.update({"secret": "s" * 43})
     env = dl._server_env("sqlite:///h.db", 3001)
     assert env[firm_window.ENV] == "1"
+    # when this run of the app began: the launcher's own clock, once a run
+    assert env[firm_window.SINCE_ENV] == str(dl._RUN_BEGAN)
+    assert 0 < dl._RUN_BEGAN <= int(time.time())
     assert env["SLOWBOOKS_SERVER_MODE"] == "0" and env["APP_HOST"] == "127.0.0.1"
     assert env[desktop_window.SECRET_ENV] == "s" * 43
     assert firm_window.KEYS_ENV not in env
@@ -276,9 +280,11 @@ def test_the_firms_server_is_loopback_with_the_window_secret_or_not_at_all(data_
 def test_a_value_from_the_shell_never_turns_the_firm_window_on(data_dir, monkeypatch):
     monkeypatch.setenv(firm_window.ENV, "1")
     monkeypatch.setenv(firm_window.KEYS_ENV, "{}")
+    monkeypatch.setenv(firm_window.SINCE_ENV, "1")
     dl._WINDOW_ENV.update({"secret": "s" * 43})
     env = dl._server_env("sqlite:///x.db", 3001)
     assert firm_window.ENV not in env and firm_window.KEYS_ENV not in env
+    assert firm_window.SINCE_ENV not in env
 
 
 def test_many_clients_on_a_new_install_starts_the_firms_server(data_dir, monkeypatch):
@@ -485,3 +491,68 @@ def test_the_guide_is_named_once_where_the_list_says_why_not():
     assert r"refusal.replace(/\s*The guide has the steps\.\s*$/, '')" in source
     for sentence in office_serving.ELSEWHERE.values():
         assert sentence.endswith("guide has the steps.")
+
+
+# ---- the Mac's window: the cookies are read without ending the app -----------
+
+
+class _MacView:
+    """pywebview's Mac view before any load_url(): no ``url`` at all."""
+
+
+class _MacWindow:
+    uid = "master"
+
+    def __init__(self, view, address, cookies):
+        self._view, self._address, self._cookies = view, address, cookies
+
+    def get_current_url(self):
+        return self._address
+
+    def get_cookies(self):
+        # as pywebview 6.2.1 does: the view's url is read, and a view with
+        # none raised inside WebKit's callback, which ended the app
+        assert isinstance(self._view.url, str)
+        return [c for c in self._cookies if "127.0.0.1" in self._view.url]
+
+
+def test_on_a_mac_the_view_is_given_the_pages_address_before_its_cookies_are_read(
+    monkeypatch,
+):
+    monkeypatch.setattr(dl.sys, "platform", "darwin")
+    view = _MacView()
+    monkeypatch.setattr(dl, "_mac_view", lambda window: view)
+    window = _MacWindow(view, "http://127.0.0.1:3001/#/settings", ["one"])
+    assert dl._window_cookies(window) == ["one"]
+    assert view.url == "http://127.0.0.1:3001/#/settings"
+    # a page with no address yet: no cookie, and still no error
+    blank = _MacView()
+    monkeypatch.setattr(dl, "_mac_view", lambda window: blank)
+    assert dl._window_cookies(_MacWindow(blank, None, ["one"])) == []
+    assert blank.url == ""
+
+
+def test_on_a_mac_with_no_view_no_cookie_is_read(monkeypatch):
+    monkeypatch.setattr(dl.sys, "platform", "darwin")
+    monkeypatch.setattr(dl, "_mac_view", lambda window: None)
+
+    class Window:
+        def get_cookies(self):
+            raise AssertionError("the cookies are not asked for")
+
+    assert dl._window_cookies(Window()) == []
+
+
+def test_on_a_mac_a_view_that_cannot_be_found_is_nobody_signed_in(
+    data_dir, monkeypatch
+):
+    _firm(monkeypatch, {"firm_id": "f", "people": {}})
+    api = dl.PickerApi(port=3001)
+    _serving(api)
+    monkeypatch.setattr(dl.sys, "platform", "darwin")
+
+    def gone(window):
+        raise ImportError("no Mac view here")
+
+    monkeypatch.setattr(dl, "_mac_view", gone)
+    assert api._firm_admin_signed_in() is False

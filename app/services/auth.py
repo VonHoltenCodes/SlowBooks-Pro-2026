@@ -584,6 +584,13 @@ def signed_in_before_this_start(session: dict) -> bool:
     treats it as signed out. A session found current is marked with this
     start, so the setting is read once per session per start, not on every
     request."""
+    from app.services import firm_window
+
+    if firm_window.left_before_this_run(session):
+        # the window on a firm's install asks at every start of the app,
+        # whatever the company's own choice. Asked first, on every request:
+        # it is also where a sign-in is marked with the run it belongs to.
+        return True
     if session.get(SESSION_BOOT_KEY) == BOOT_ID:
         return False
     if os.environ.get("SLOWBOOKS_DESKTOP") == "1" and _asks_for_password_on_start():

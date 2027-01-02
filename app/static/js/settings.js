@@ -2922,7 +2922,10 @@ const SettingsPage = {
         if (!section) return;
         try {
             const sys = await API.get('/system');
-            if (sys && sys.desktop) SettingsPage._showSection(section, true);
+            // not in the window on a firm's install: there every start of
+            // the app asks for the firm sign-in, whatever a company chose
+            const firmWindow = typeof App !== 'undefined' && App.firmWindow === true;
+            if (sys && sys.desktop && !firmWindow) SettingsPage._showSection(section, true);
         } catch (e) { /* stays hidden */ }
     },
 

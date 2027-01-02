@@ -1270,7 +1270,9 @@
             '<p id="recovery-codes-words" style="margin:0 0 10px;font-size:13px;line-height:1.5;">' + CODES_WORDS + "</p>" +
             '<ol id="recovery-codes-list" aria-label="Your ten recovery codes" style="margin:0 0 12px;padding:10px 10px 10px 34px;' +
             "border:1px solid #c6ccd4;border-radius:6px;font-family:monospace;font-size:15px;line-height:1.7;" +
-            'letter-spacing:0.04em;columns:2;user-select:text;">' +
+            // two columns only where two whole codes fit side by side: in a
+            // narrow window a number ran into the end of the code before it
+            'letter-spacing:0.04em;columns:2 13.5em;column-gap:44px;white-space:nowrap;user-select:text;">' +
             codes.map(function (code) { return "<li>" + escapeText(code) + "</li>"; }).join("") +
             "</ol>" +
             '<div style="display:flex;gap:8px;margin-bottom:12px;">' +
@@ -1941,7 +1943,18 @@
 
     // The three screens of a firm's sign-in, and the one a company's own
     // users get at that company's address.
+    // No company is open on any of the firm's screens, so the window's title
+    // bar and the tab name none. The last company's name stayed there after
+    // Sign out, over the firm's sign-in (2.35.0-rc.1 round 2).
+    function plainTitle() {
+        try {
+            document.title = "SlowBooks Pro 2026";
+            if (typeof App !== "undefined" && App && typeof App.setWindowTitle === "function") App.setWindowTitle("");
+        } catch (e) { /* the title is a convenience */ }
+    }
+
     function renderFirm(onSuccess, asked) {
+        plainTitle();
         if (firm.signed_in === true && !firm.must_change_password && firm.recovery_codes_owed === true) {
             // a firm administrator who has just chosen their own password:
             // their recovery codes, before the first company or any other

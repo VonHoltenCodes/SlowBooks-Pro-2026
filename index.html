@@ -23,6 +23,9 @@
     <!-- The text size (Settings, My Preferences) is on the page before its
          first paint, the sign-in screen included (text_size.js, #717). -->
     <script src="/static/js/text_size.js"></script>
+    <!-- The About box is not drawn at start once its terms have been read
+         on this computer (start_splash.js; bootstrap.js decides the rest). -->
+    <script src="/static/js/start_splash.js"></script>
     <!-- The installed app (css/pwa.css): marks the page html.pwa-standalone
          (and html.pwa-ios on an iPhone or iPad) before the first paint, and
          registers /sw.js on https or localhost, never in the desktop app. -->

@@ -1147,7 +1147,11 @@ firm sign-in.
 
 **The desktop app on a firm's install.** The app's own window works the way
 a served install does. It opens on the firm's sign-in page, not on a list of
-company files, and says nothing of any company before someone signs in. One
+company files, and says nothing of any company before someone signs in.
+**Every start of the app asks for the sign-in**, whether or not the last
+person signed out: the window is on the computer that holds every client's
+books. (The company setting "Ask for the password each time SlowBooks Pro
+starts" is not shown there, since the answer is always yes.) One
 sign-in shows the companies that person is in; they open one with no second
 password and change company from the switcher in the top bar. **Start
 from** offers every company they administer, and combined reports offer what
@@ -1160,7 +1164,10 @@ What the list of company files used to do is done after signing in:
   company **encrypted under a key of its own** are on the firm's page
   (Settings → Firm → The firm's companies → **Companies and the firm…**),
   under **On this computer**, for a firm administrator. A backup is added as
-  a company of its own, outside the firm until it is brought in. An
+  a company of its own. A backup of a company that was in this firm comes
+  back in the firm, with the people who were in it when the backup was made,
+  so look at who is in it; any other backup is outside the firm until it is
+  brought in. An
   encrypted company is unlocked there with one of its own administrators'
   sign-ins or its recovery key each time SlowBooks Pro is started; until
   then nobody can open it, and the key is forgotten when the app closes.
