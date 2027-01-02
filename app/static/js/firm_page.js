@@ -217,6 +217,9 @@ const FirmPage = {
         FirmPage._onClose = opts && typeof opts.onClose === 'function' ? opts.onClose : null;
         let panel = $('#firm-page');
         if (panel) panel.remove();
+        // where the keyboard was, to go back to on Close; kept from the
+        // first open when the page is only being drawn again
+        else FirmPage._opener = document.activeElement;
         // in Settings the Firm Staff section is already on the page
         const staffHere = !!$('#settings-firm-staff');
         panel = document.createElement('div');
@@ -272,6 +275,13 @@ const FirmPage = {
         const splash = $('#splash');
         FirmPage._splashWasUp = !!(splash && !splash.classList.contains('hidden'));
         if (FirmPage._splashWasUp) splash.classList.add('hidden');
+        // Esc closes the page, as it closes a dialog. A dialog opened over
+        // the page is not inside it, so its own Esc never reaches here.
+        panel.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape' || e.defaultPrevented) return;
+            e.preventDefault();
+            FirmPage.close();
+        });
         $('#firm-page-close').focus();
         if (!staffHere) FirmStaff.load();
         FirmPage.look();
@@ -388,7 +398,11 @@ const FirmPage = {
         }
         const then = FirmPage._onClose;
         FirmPage._onClose = null;
+        const opener = FirmPage._opener;
+        FirmPage._opener = null;
         if (then) then();
+        // back to the button that opened it, when it is still on the page
+        else if (opener && document.contains(opener) && typeof opener.focus === 'function') opener.focus();
     },
 
     async _run(path, body, box) {

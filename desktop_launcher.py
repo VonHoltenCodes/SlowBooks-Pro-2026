@@ -1416,6 +1416,7 @@ async function refresh() {
   const list = document.getElementById('list');
   if (info.firm) {
     // a firm's install: no company is named here; the firm's sign-in opens
+    document.querySelector('.sub').textContent = 'Opening the sign-in page\u2026';
     document.querySelector('.newco').hidden = true;
     document.getElementById('office').hidden = true;
     list.innerHTML = '';
@@ -2502,6 +2503,7 @@ document.getElementById('stop-yes').onclick = async function () {
     document.getElementById('stop-sure').hidden = true;
     document.getElementById('stop-what').hidden = true;
     put('said', [out.message].concat(out.notes || []).concat([out.copies_note || '']).join(' '));
+    if (out.after_label) document.getElementById('list-btn').textContent = out.after_label;
     document.getElementById('after').hidden = false;
     document.getElementById('list-btn').focus();
   } else {
@@ -4031,14 +4033,23 @@ class PickerApi:
             if result["state"] == "stopped":
                 office_serving.mark_stopped(computer.data_dir)
             since = office_serving.served_since(computer.data_dir)
+            # a firm's install has no company list in this window: it opens
+            # on the firm's sign-in (2.35.0-rc.1 round 2)
+            firm = result["state"] == "stopped" and install_has_firm()
             result["copies_note"] = (
-                "The company list on this computer shows your own copies"
+                (
+                    "SlowBooks Pro on this computer opens your own copies"
+                    if firm
+                    else "The company list on this computer shows your own copies"
+                )
                 + (
                     f", as they were on {since}."
                     if since
                     else ", as they were when serving started."
                 )
             )
+            if firm:
+                result["after_label"] = "Open SlowBooks Pro"
             self._auto_open = False  # the list, not the last company's sign-in
             return result
         finally:
