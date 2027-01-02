@@ -45,6 +45,6 @@ test('the key is the one bootstrap.js keeps, and bootstrap.js takes the mark off
     const boot = fs.readFileSync(path.join(JS, 'bootstrap.js'), 'utf8');
     assert.ok(boot.includes("const ACK_KEY = 'slowbooks.license_ack';"));
     const hides = boot.indexOf("splash.classList.add('hidden');");
-    const off = boot.indexOf("document.documentElement.classList.remove('start-splash-seen');");
+    const off = boot.indexOf("root.classList.remove('start-splash-seen');");
     assert.ok(hides > 0 && off > hides, 'the mark comes off after the box is put away');
 });
