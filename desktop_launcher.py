@@ -2898,9 +2898,11 @@ class PickerApi:
     def firm_open_backup(self, recovery_key: str = "") -> dict:
         """Open a backup as a company (#1312) on a firm's install, for a
         firm administrator signed in at this window. The backup is added to
-        the list as a company of its own, outside the firm until it is
-        brought in (Settings, Firm, the firm's companies), and the firm's
-        server is started again so it is served."""
+        the list as a company of its own, and the firm's server is started
+        again so it is served. A backup of a company that was in this firm
+        carries the firm's mark and its people, so it comes back in the
+        firm; any other is outside it until it is brought in (Settings,
+        Firm, the firm's companies)."""
         if not self._firm_admin_signed_in():
             return {"success": False, "error": FIRM_ADMIN_AT_WINDOW}
         key = (recovery_key or "").strip()

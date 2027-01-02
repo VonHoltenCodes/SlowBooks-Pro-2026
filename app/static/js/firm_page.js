@@ -250,7 +250,8 @@ const FirmPage = {
                 <div class="settings-section" id="firm-page-window" hidden role="group" aria-labelledby="firm-page-h-window">
                     <h3 id="firm-page-h-window">On this computer</h3>
                     <p style="font-size:12px; margin:0 0 8px;">What the list of company files did before this install had a firm profile. A backup opened here is added as a
-                        company of its own, outside the firm until it is brought in above.</p>
+                        company of its own. A backup of a company that was in this firm comes back in the firm, with the people who were in it
+                        when the backup was made: look at who is in it. Any other backup is outside the firm until it is brought in above.</p>
                     <button type="button" class="btn btn-secondary" id="firm-window-backup" onclick="FirmPage.openBackup()">Open a backup as a company…</button>
                     <div id="firm-window-said" role="status" style="font-size:12px; margin-top:8px;"></div>
                     <div id="firm-window-key" hidden style="margin-top:8px;">

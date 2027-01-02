@@ -49,6 +49,9 @@ const CompaniesPage = {
 
     async render() {
         const companies = await API.get('/companies');
+        // the top bar's Switch company list, so a company just made here is
+        // on it without a reload (where the server answers with one)
+        CompaniesPage._refreshSwitch();
         // a Server Edition host serving several company files (#358)
         let served = [];
         // an install with a firm profile (#1961): the list is this person's
@@ -276,6 +279,14 @@ const CompaniesPage = {
             toast(err.message, 'error');
             if (btn) { btn.disabled = false; btn.textContent = 'Try a sample company'; }
         }
+    },
+
+    async _refreshSwitch() {
+        if (typeof App === 'undefined' || typeof App.showCompanySwitch !== 'function') return;
+        try {
+            const a = await API.get('/auth/status');
+            if (Array.isArray(a.companies)) App.showCompanySwitch(a.companies);
+        } catch (err) { /* the list is as it was until the next page load */ }
     },
 
     // Where a company just made is opened from: the sample's and the

@@ -1160,7 +1160,10 @@ What the list of company files used to do is done after signing in:
   company **encrypted under a key of its own** are on the firm's page
   (Settings → Firm → The firm's companies → **Companies and the firm…**),
   under **On this computer**, for a firm administrator. A backup is added as
-  a company of its own, outside the firm until it is brought in. An
+  a company of its own. A backup of a company that was in this firm comes
+  back in the firm, with the people who were in it when the backup was made,
+  so look at who is in it; any other backup is outside the firm until it is
+  brought in. An
   encrypted company is unlocked there with one of its own administrators'
   sign-ins or its recovery key each time SlowBooks Pro is started; until
   then nobody can open it, and the key is forgotten when the app closes.
