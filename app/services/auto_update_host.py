@@ -125,14 +125,33 @@ def detect(
 _found: Install | None = None
 
 
+def _folder_now(found: Install, win) -> Install:
+    """``found`` as the server's update folder stands this minute. Who may
+    write to that folder can change while the server runs, and saving the
+    choice looks at it as it is, so the Settings screen does too."""
+    if found.kind != "server" or not found.offered or found.places is None:
+        return found
+    home = found.places.home
+    try:
+        if os.path.lexists(home) and win.folder_problem(home):
+            return _no("server", SERVER_FOLDER_OPEN)
+    except Exception:
+        return _no("server", SERVER_FOLDER_OPEN)
+    return found
+
+
 def this_install() -> Install:
     """What the running copy is, asked once in the life of the process (the
-    answers do not change while it runs, and two of them start a program)."""
+    answers do not change while it runs, and two of them start a program).
+    The one answer that can change, who may write to a server's update
+    folder, is asked every time."""
     global _found
+    win = None
+    if sys.platform == "win32":
+        from app.services import auto_update_windows as win
+    if _found is not None and _found.reason == SERVER_FOLDER_OPEN:
+        _found = None  # it may have been restricted since: ask again
     if _found is None:
-        win = None
-        if sys.platform == "win32":
-            from app.services import auto_update_windows as win
         try:
             _found = detect(
                 platform=sys.platform,
@@ -147,7 +166,7 @@ def this_install() -> Install:
             # a question Windows could not answer is "not offered", never
             # an error on the Settings screen
             _found = _no("", NOT_INSTALLED)
-    return _found
+    return _folder_now(_found, win)
 
 
 def forget() -> None:

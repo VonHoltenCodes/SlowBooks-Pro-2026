@@ -354,6 +354,58 @@ def test_a_server_whose_folder_is_open_to_others_is_not_offered(tmp_path):
     assert install.reason == auto_update_host.SERVER_FOLDER_OPEN
 
 
+def test_the_folder_is_looked_at_every_time_on_a_running_server(tmp_path):
+    # Who may write to the update folder can change while the server runs.
+    # Saving looks at the folder as it is; the Settings screen used to read
+    # what was found when the server started, and went on offering a choice
+    # that could not be saved.
+    (tmp_path / "SlowBooksPro").mkdir()
+    win = _Win(program_data=tmp_path)
+    found = _detect(win, server_mode=True)
+    assert found.offered
+    assert auto_update_host._folder_now(found, win) is found
+    win.problem = "another account has access to it"
+    now = auto_update_host._folder_now(found, win)
+    assert not now.offered and now.places is None
+    assert now.kind == "server" and now.reason == auto_update_host.SERVER_FOLDER_OPEN
+    # restricted again: offered again, with no start of the server between
+    win.problem = ""
+    assert auto_update_host._folder_now(found, win) is found
+
+    # a question Windows cannot answer is "not offered", never an error
+    class _Broken(_Win):
+        def folder_problem(self, path):
+            raise OSError("no such privilege")
+
+    broken = auto_update_host._folder_now(found, _Broken(program_data=tmp_path))
+    assert not broken.offered and broken.reason == auto_update_host.SERVER_FOLDER_OPEN
+    # a desktop copy, and a copy that is not offered, are left as found
+    desktop = _detect(_Win(mode="per-user"))
+    assert auto_update_host._folder_now(desktop, win) is desktop
+    no = _detect(_Win(system=False), server_mode=True)
+    assert auto_update_host._folder_now(no, win) is no
+
+
+def test_a_folder_found_open_at_start_is_asked_about_again(monkeypatch):
+    # not remembered for the life of the process: running the install
+    # script again restricts the folder, and the choice comes back
+    asked = []
+
+    def detect(**facts):
+        asked.append(1)
+        if len(asked) == 1:
+            return auto_update_host._no("server", auto_update_host.SERVER_FOLDER_OPEN)
+        return auto_update_host._no("", auto_update_host.NOT_INSTALLED)
+
+    monkeypatch.setattr(auto_update_host, "detect", detect)
+    first = auto_update_host.this_install()
+    assert first.reason == auto_update_host.SERVER_FOLDER_OPEN
+    second = auto_update_host.this_install()
+    assert second.reason == auto_update_host.NOT_INSTALLED and len(asked) == 2
+    # any other answer is asked once
+    assert auto_update_host.this_install() is second and len(asked) == 2
+
+
 def test_the_windows_desktop_app_for_one_person_installs_at_close():
     install = _detect(_Win(mode="per-user"))
     assert (install.kind, install.mode) == ("desktop", "at-close")
