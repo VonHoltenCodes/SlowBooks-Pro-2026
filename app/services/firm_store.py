@@ -160,9 +160,10 @@ def _read_file() -> dict | None:
 
 
 DAMAGED_MESSAGE = (
-    "The firm profile on this computer cannot be read. Put back the last "
-    "copy of it from the backups folder, or ask whoever looks after this "
-    "install."
+    "The firm profile on this computer cannot be read. Put back the copy "
+    "kept beside it, firm.json.bak in the data folder, or the newest "
+    "firm-directory file from the backups folder, under the name "
+    "firm.json; or ask whoever looks after this install."
 )
 
 
