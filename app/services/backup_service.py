@@ -1146,7 +1146,10 @@ def bring_restored_books_up_to_date() -> dict:
 
         cfg.attributes["database_url"] = "sqlite:///" + path.as_posix()
         cfg.attributes["company_file_key"] = key
-        command.upgrade(cfg, "head")
+        from app.services import migration_lock
+
+        with migration_lock.one_at_a_time():
+            command.upgrade(cfg, "head")
     except Exception as exc:
         from app.services.migration_floor import CompanyFileRefused
 

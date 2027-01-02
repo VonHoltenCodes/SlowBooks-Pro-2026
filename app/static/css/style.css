@@ -5239,11 +5239,12 @@ select {
 
 /* A firm administrator's recovery codes (#1961), printed: the sheet auth.js
    puts on the page is all that prints while its class is on <html>, and it
-   is never on the screen. */
-#recovery-codes-print { display: none; }
+   is never on the screen. Its id is its own: the Print button has another,
+   and no rule here may hide that one. */
+#recovery-codes-printout { display: none; }
 @media print {
-    html.printing-recovery-codes body > *:not(#recovery-codes-print) { display: none !important; }
-    html.printing-recovery-codes #recovery-codes-print {
+    html.printing-recovery-codes body > *:not(#recovery-codes-printout) { display: none !important; }
+    html.printing-recovery-codes #recovery-codes-printout {
         display: block;
         color: #000;
         background: #fff;
@@ -5252,6 +5253,6 @@ select {
         line-height: 1.5;
         padding: 0.5in;
     }
-    html.printing-recovery-codes #recovery-codes-print h1 { font-size: 16pt; margin: 0 0 8pt; }
-    html.printing-recovery-codes #recovery-codes-print ol { font-family: monospace; font-size: 14pt; line-height: 1.9; }
+    html.printing-recovery-codes #recovery-codes-printout h1 { font-size: 16pt; margin: 0 0 8pt; }
+    html.printing-recovery-codes #recovery-codes-printout ol { font-family: monospace; font-size: 14pt; line-height: 1.9; }
 }

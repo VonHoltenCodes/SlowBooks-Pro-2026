@@ -30,7 +30,12 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
 def _updates(page, handled):
     page.click("#settings-tab-security")
     settle(page, handled)
-    return page.locator("#settings-app-updates")
+    # The section is shown once two answers are in, one asked after the other.
+    # A busy machine can leave a gap between them longer than settle's quiet
+    # moment, so the section itself is waited for.
+    section = page.locator("#settings-app-updates")
+    section.wait_for(state="visible")
+    return section
 
 
 def test_not_available_here_says_why_and_offers_no_control(browser, company, books):
