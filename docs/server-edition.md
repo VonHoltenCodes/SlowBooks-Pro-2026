@@ -968,7 +968,10 @@ sign-in off or on, and resets a password.
   page; the file is `firm-audit.log` in the data folder): who did it, when,
   and what changed, never a password. A role change made inside a company is
   in that company's audit log, as always.
-- Only firm administrators add a company on a firm's install.
+- Only firm administrators add a company on a firm's install. In the desktop
+  app the company list on the computer offers no **+ Create New Company**
+  once the install has a firm profile: open a company, sign in, and choose
+  **Companies**, then **+ New Company**.
 
 **A company's own users.** A company can still have users of its own, with
 their own passwords: a client who reads their books, say. Since the firm's
@@ -1095,7 +1098,11 @@ for now: a Docker or PostgreSQL server shows the usual first-run setup and
 has none, and an install with single sign-on set up is not offered one. Signing in with an identity provider (OIDC) is not part of the
 firm sign-in. In the desktop app, the company picker on the computer itself
 still lists that computer's company files; the firm sign-in decides who
-opens one.
+opens one. The desktop app has one company open at a time, so changing
+company there goes back to that list and asks for the firm sign-in again,
+and **Start from** offers the company that is open. A served install has
+the list of your companies, the switcher in the top bar and every company
+you administer in **Start from**.
 
 ## Reaching it from outside the office
 

@@ -45,7 +45,7 @@ const FirmStaff = {
                     <div id="firm-staff-list" style="margin-bottom:12px;"></div>
                     <div class="form-grid" style="align-items:end;">
                         <div class="form-group"><label for="firm-new-username">Username</label>
-                            <input id="firm-new-username" autocomplete="off"></div>
+                            <input id="firm-new-username" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div>
                         <div class="form-group"><label for="firm-new-display">Display name</label>
                             <input id="firm-new-display" autocomplete="off"></div>
                         <div class="form-group"><label for="firm-new-role">Role</label>

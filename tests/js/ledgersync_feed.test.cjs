@@ -176,7 +176,9 @@ test('a bank that needs a sign-in is said once the card is drawn', async () => {
         boxes: { '.ledgersync-notices': [line] },
     });
     const html = B._renderLedgersyncSection(feed(), feeds, rows);
-    assert.match(html, /<div class="ledgersync-notices" role="status"><\/div>/);
+    // the setup's line is marked: each bank's own line is under it (#2030)
+    assert.match(html, /<div class="ledgersync-notices" role="status" data-setup="1"><\/div>/);
+    assert.match(B._ledgersyncCard(feed({ account_map: {} }), feeds, rows), /<div class="ledgersync-notices" role="status"><\/div>/);
     assert.equal(seen.calls.length, 0);
     assert.equal(seen.timers.length, 1);
     await B.checkLedgersyncBanks();

@@ -14,6 +14,7 @@ import time
 from contextlib import contextmanager
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -70,6 +71,8 @@ NEW_SETUP_TOKEN = "Get a new setup token at LedgerSync and connect with that one
 
 # Safe in a URL path and in an import id, where ":" separates the parts.
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]*")
+# con_<PROVIDER>_<number>: the data provider a bank connection is read through
+_CONNECTION_PROVIDER = re.compile(r"con_([A-Za-z0-9]+)_[A-Za-z0-9_.\-]+")
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _US_DATE = re.compile(r"(\d{2})/(\d{2})/(\d{4})")
 
@@ -166,7 +169,10 @@ def _error(response, what: str, token: str) -> tuple[str, str]:
     return code, message
 
 
-def _raise_for(response, what: str, token: str) -> None:
+def _raise_for(response, what: str, token: str, theirs: bool = False) -> None:
+    """Raises for an answer that is not a 200. `theirs` is for a call whose
+    refusals LedgerSync writes for its customer (a sign-in link): its
+    sentence is the one shown whenever it sent one."""
     if response.status_code == 200:
         return
     code, message = _error(response, what, token)
@@ -180,6 +186,8 @@ def _raise_for(response, what: str, token: str) -> None:
         raise LedgerSyncError(
             message or "Your LedgerSync account is not active.", code, 403
         )
+    if theirs and message:
+        raise LedgerSyncError(message[:500], code, response.status_code)
     if response.status_code == 429:
         seconds = _retry_after(response)
         when = f"in {seconds} seconds" if seconds else "later"
@@ -339,6 +347,95 @@ def end_token(token: str) -> None:
             raise
 
 
+# ---- sign-in links: add a bank, fix a connection ----------------------------
+#
+# LedgerSync gives the address of a page of its own where the person adds a
+# bank or signs in to one again. Anyone who has the address can open it, so
+# it goes from LedgerSync's answer to the person's browser and nowhere else:
+# it is never kept (no setting, no table) and never written to a log, an
+# audit row or an error message. A new one is asked for at every press; one
+# token gets 10 an hour, both kinds together, and then a 429.
+
+
+def _link_address(value) -> str:
+    """The address of LedgerSync's page, when it is one a browser can be
+    sent to: https, with a host, and nothing a header or a shell would read
+    as more than an address."""
+    if (
+        not isinstance(value, str)
+        or not 0 < len(value) <= 4096
+        or not all(32 < ord(c) < 127 for c in value)
+    ):
+        raise LedgerSyncError(UNREADABLE)
+    try:
+        parts = urlsplit(value)
+        host = parts.hostname
+    except ValueError:
+        raise LedgerSyncError(UNREADABLE) from None
+    if parts.scheme != "https" or not host:
+        raise LedgerSyncError(UNREADABLE)
+    return value
+
+
+def _link(token: str, path: str, what: str) -> dict:
+    """One sign-in link, asked for once. A refusal is not asked again: each
+    asking counts against the hour's 10, and the sentence LedgerSync sends
+    with a refusal is written for the person, so it is the one raised."""
+    try:
+        with _client(token) as client:
+            # No body, and said so (Content-Length: 0), as the trade does.
+            response = _send(client, "POST", path, content=b"")
+    except httpx.RequestError as exc:
+        logger.warning("LedgerSync %s got no answer: %s", what, type(exc).__name__)
+        raise LedgerSyncError(
+            "Could not reach LedgerSync right now. Try again later.", status=NO_ANSWER
+        ) from None
+    if response.status_code not in (200, 201):
+        _raise_for(response, what, token, theirs=True)
+    data = _json(response)
+    return {
+        "url": _link_address(data.get("url")),
+        "expires_at": _text(data.get("expires_at"))[:40],
+        "source": _text(data.get("source"))[:50],
+    }
+
+
+def bank_link(token: str) -> dict:
+    """LedgerSync's page for adding a bank: {"url", "expires_at"}. The link
+    works for 4 hours. Never keep or log "url"."""
+    link = _link(token, "client-token/bank-link", "add-a-bank link")
+    return {"url": link["url"], "expires_at": link["expires_at"]}
+
+
+def provider_of(connection_id: str) -> str:
+    """The data provider named inside a connection id ("FINICITY" in
+    con_FINICITY_12), or "" when the id does not name one."""
+    named = _CONNECTION_PROVIDER.fullmatch(connection_id or "")
+    return named.group(1) if named else ""
+
+
+def fix_link(token: str, connection_id: str) -> dict:
+    """LedgerSync's page for signing in to a bank again: {"url",
+    "expires_at", "source", "moved"}. The link works for 6 days. Never keep
+    or log "url".
+
+    `moved` says LedgerSync now reads this bank through another data
+    provider than the one the connection id names (`source` "MX" for
+    con_FINICITY_12): the repair then brings the bank back as a new
+    connection whose accounts have new ids, so each needs its bank account
+    chosen again. It is known before the person starts, so it is said then."""
+    link = _link(
+        token,
+        f"client-token/connections/{_id(connection_id)}/fix-link",
+        "fix-a-connection link",
+    )
+    provider = provider_of(connection_id)
+    link["moved"] = bool(
+        link["source"] and provider and link["source"].upper() != provider.upper()
+    )
+    return link
+
+
 def _money(value) -> Decimal:
     try:
         amount = Decimal(str(value))
@@ -460,33 +557,77 @@ def bank_name(connection: dict) -> str:
     return _text(name)[:200]
 
 
+# What a bank connection asks of the person, by LedgerSync's ConnectionStatus.
+FIX = "fix"  # a new sign-in repairs it: Fix this connection is offered
+CALL_BANK = "call_bank"  # the bank locked the sign-in: the bank first
+BANK_DOWN = "bank_down"  # the bank's or LedgerSync's to fix: nothing to do
+
+
+def repair_state(connection: dict) -> str:
+    """What a connection needs: FIX for `requires_action` (they have to act)
+    and `disconnected` (stopped until they sign in again); CALL_BANK for a
+    `requires_action` whose last error is not theirs to clear with a sign-in
+    (`is_user_actionable` false: the bank locked the account, and a new
+    sign-in cannot work until the bank has unlocked it); BANK_DOWN for
+    `failed`, which is the bank's or LedgerSync's to fix; "" for `active`
+    and every other status."""
+    status = connection.get("status")
+    error = connection.get("last_error")
+    if status == "requires_action":
+        if isinstance(error, dict) and error.get("is_user_actionable") is False:
+            return CALL_BANK
+        return FIX
+    if status == "disconnected":
+        return FIX
+    if status == "failed":
+        return BANK_DOWN
+    return ""
+
+
+# Where the sign-in is started, said after a FIX line away from the button.
+FIX_WHERE = (
+    "An administrator starts the sign-in with Fix this connection, in "
+    "Settings → Connections → Bank Feeds."
+)
+
+
+def repair_text(state: str, bank: str) -> str:
+    """The sentence for a connection in `state`, naming its bank."""
+    bank = bank or "A bank"
+    if state == FIX:
+        return (
+            f"{bank} needs you to sign in again. Until then it sends no new "
+            "transactions."
+        )
+    if state == CALL_BANK:
+        return (
+            f"{bank} needs you to act at the bank itself: call the bank first, "
+            "for example to unlock your sign-in. Signing in again cannot work "
+            "until the bank has done that, and until then it sends no new "
+            "transactions."
+        )
+    if state == BANK_DOWN:
+        return (
+            f"{bank} is not answering right now. The problem is at the bank or "
+            "at LedgerSync, and signing in again usually does not help. There "
+            "is nothing for you to do here."
+        )
+    return ""
+
+
 def sign_in_notices(connections: dict[str, dict]) -> list[str]:
-    """One line for each bank connection waiting on the person, by
-    LedgerSync's ConnectionStatus: `requires_action` (they have to act) and
-    `disconnected` (stopped until they sign in again). `failed` is the bank's
-    or LedgerSync's to fix, so it asks nothing of them. `connections` is what
-    read_connections gave, so one that could not be read says nothing."""
+    """One line for each bank connection waiting on the person: FIX and
+    CALL_BANK (repair_state). A `failed` one is the bank's or LedgerSync's to
+    fix, so it asks nothing of them. `connections` is what read_connections
+    gave, so one that could not be read says nothing."""
     notices = []
     for connection_id in sorted(connections):
         data = connections[connection_id]
-        if data.get("status") not in ("requires_action", "disconnected"):
-            continue
-        bank = bank_name(data) or "A bank"
-        error = data.get("last_error")
-        if (
-            data["status"] == "requires_action"
-            and isinstance(error, dict)
-            and error.get("is_user_actionable") is False
-        ):
-            notices.append(
-                f"{bank} needs you to act at the bank itself, for example to "
-                "unlock your sign-in. Until then it sends no new transactions."
-            )
-        else:
-            notices.append(
-                f"{bank} needs you to sign in again. That is done at LedgerSync, "
-                "not here; until then it sends no new transactions."
-            )
+        state = repair_state(data)
+        if state == FIX:
+            notices.append(f"{repair_text(state, bank_name(data))} {FIX_WHERE}")
+        elif state == CALL_BANK:
+            notices.append(repair_text(state, bank_name(data)))
     return list(dict.fromkeys(notices))
 
 

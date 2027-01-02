@@ -45,6 +45,9 @@ LEFT_OUT = {
     "duplicate",
     "email",
     "email-preview",
+    # a sign-in link asked of LedgerSync (#2030): it writes nothing here,
+    # and the calls to LedgerSync already go one at a time
+    "fix-link",
     "import",
     "lines",
     "nacha",

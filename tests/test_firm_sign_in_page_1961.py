@@ -138,6 +138,58 @@ def test_a_person_with_no_company_is_told_so():
     assert 'id="auth-submit"' not in out["html"]
 
 
+def test_in_the_apps_window_a_company_the_person_is_not_in_says_that():
+    """2.35.0-rc.1 gate: the window has one company open, the one chosen
+    from its list. A person in two other companies who opened a third read
+    "No company is open to you yet"."""
+    out = _probe(statuses=[dict(_signed_in(companies=[]), desktop=True)])
+    assert "No company is open to you yet" not in out["html"]
+    assert "This company is not open to you." in out["html"]
+    assert "sign out and choose another company" in out["html"]
+    assert 'id="auth-firm-sign-out"' in out["link_row"]
+
+
+def test_a_firm_profile_that_cannot_be_read_is_said_on_the_sign_in_page():
+    words = "The firm profile on this computer cannot be read."
+    firm = {"sign_in": True, "unreadable": words + " <b>"}
+    out = _probe(statuses=[dict(BEFORE, desktop=True, firm=firm)])
+    assert 'id="auth-firm-unreadable" role="alert"' in out["html"]
+    assert words + " &lt;b&gt;" in out["html"]
+    assert 'id="auth-username"' in out["html"]
+    # and nothing of the kind on an install whose profile reads
+    assert "auth-firm-unreadable" not in _probe(statuses=[BEFORE])["html"]
+
+
+def test_a_username_is_kept_as_typed():
+    """macOS capitalized and autocorrected what was typed in a Username box
+    ("ownro" was saved as "owner", 2.35.0-rc.1 gate)."""
+    html = _probe(statuses=[BEFORE])["html"]
+    box = html[html.index('id="auth-username"') :]
+    box = box[: box.index(">")]
+    for said in ('autocapitalize="none"', 'autocorrect="off"', 'spellcheck="false"'):
+        assert said in box
+    as_typed = 'autocapitalize="none" autocorrect="off" spellcheck="false"'
+    for name, box_id in (
+        ("firm_staff.js", "firm-new-username"),
+        ("settings.js", "user-new-username"),
+        ("firm_page.js", "firm-convert-username"),
+        ("firm_page.js", "firm-prove-username"),
+    ):
+        page = (ROOT / "app" / "static" / "js" / name).read_text(encoding="utf-8")
+        tag = page[page.index(f'id="{box_id}"') :]
+        assert as_typed in tag[: tag.index(">")], box_id
+
+
+def test_a_person_just_added_is_offered_for_matching():
+    """2.35.0-rc.1 gate: the people offered beside each company user were
+    the ones read when the page last looked, so a person added since was
+    missing until Look again."""
+    page = (ROOT / "app" / "static" / "js" / "firm_page.js").read_text(encoding="utf-8")
+    prove = page[page.index("async prove(e)") :]
+    prove = prove[: prove.index("const people = FirmPage._people.map")]
+    assert "API.get('/auth/firm/staff')" in prove
+
+
 def test_a_one_time_password_is_replaced_before_anything_opens():
     new = made_up.password()
     out = _probe(

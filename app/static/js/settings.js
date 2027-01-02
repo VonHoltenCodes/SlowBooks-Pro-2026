@@ -2136,7 +2136,7 @@ const SettingsPage = {
                     <div id="firm-company-box" hidden style="margin-bottom:12px;"></div>
                     <div class="form-grid" style="align-items:end;">
                         <div class="form-group"><label>Username</label>
-                            <input id="user-new-username" autocomplete="off"></div>
+                            <input id="user-new-username" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div>
                         <div class="form-group"><label>Display name</label>
                             <input id="user-new-display" autocomplete="off"></div>
                         <div class="form-group"><label>Password</label>

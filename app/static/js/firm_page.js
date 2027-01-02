@@ -65,7 +65,7 @@ const FirmPage = {
                     <div class="form-group"><label for="firm-convert-display">Your name</label>
                         <input id="firm-convert-display" maxlength="200" autocomplete="name"></div>
                     <div class="form-group"><label for="firm-convert-username">Your firm username</label>
-                        <input id="firm-convert-username" required maxlength="50" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+                        <input id="firm-convert-username" required maxlength="50" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div>
                     <div class="form-group"><label for="firm-convert-password">Your firm password</label>
                         <input id="firm-convert-password" type="password" required minlength="8" autocomplete="new-password"></div>
                     <div class="form-group"><label for="firm-convert-password2">Confirm the firm password</label>
@@ -294,7 +294,7 @@ const FirmPage = {
                 that is not in the firm, so one sign-in used in several companies proves them all at once. Nothing is changed by checking.</p>
             <form class="form-grid" style="align-items:end;" onsubmit="FirmPage.prove(event)">
                 <div class="form-group"><label for="firm-prove-username">A company administrator's username</label>
-                    <input id="firm-prove-username" required autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+                    <input id="firm-prove-username" required autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div>
                 <div class="form-group"><label for="firm-prove-password">That administrator's password</label>
                     <input id="firm-prove-password" type="password" required autocomplete="off"></div>
                 <div class="form-group"><button type="submit" class="btn btn-primary" id="firm-prove-go">Check</button></div>
@@ -334,6 +334,11 @@ const FirmPage = {
                 Nothing was changed. Ten checks in a row that a company refuses lock checking for 15 minutes.</p>`;
             return;
         }
+        // a person added since the page last looked is offered too
+        try {
+            FirmPage._people = (await API.get('/auth/firm/staff')).people.filter(p => p.is_active);
+        } catch (e) { /* the list from the last look stands */ }
+        if (!document.body.contains(box)) return;
         const people = FirmPage._people.map(p => `<option value="${escapeHtml(p.username)}">is ${escapeHtml(p.display_name || p.username)} (${escapeHtml(p.username)}) of the firm</option>`).join('');
         const blocks = proved.map((r, i) => `
             <fieldset style="margin:0 0 10px; padding:8px 10px;" data-file="${escapeHtml(r.file)}">
