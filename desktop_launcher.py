@@ -659,7 +659,12 @@ def migrate(db_url: str, output=None, key: bytes | None = None) -> None:
         # env.py imports app.database (import-time engine): make sure that
         # binds to SQLite — the bundle ships no Postgres driver.
         os.environ["DATABASE_URL"] = db_url
-        command.upgrade(cfg, "head")
+        # one at a time in this process (two calls from the window at once
+        # crossed over: the picker showed 'script', 2.35.0-rc.1 gate)
+        from app.services import migration_lock
+
+        with migration_lock.one_at_a_time():
+            command.upgrade(cfg, "head")
         return
 
     subprocess.run(
@@ -1327,6 +1332,11 @@ async function refresh() {
   if (!info.companies.length) {
     list.innerHTML = '<div class="empty">No companies yet — create your first one below.</div>';
     showOffice();
+    // the first list decides the automatic open, and it had nothing to open:
+    // a company made from here is opened by createCompany alone. Left unset,
+    // the list drawn after the create opened it too, and the two opens at
+    // once failed with 'script' (2.35.0-rc.1 gate).
+    autoOpenTried = true;
     return;
   }
   document.getElementById('office').hidden = true;
@@ -1472,7 +1482,14 @@ async function removeFromList(file, name) {
   }
   await refresh();
 }
+var opening = false;
 async function openCompany(file, name) {
+  // one open at a time: a second call while one is under way does nothing
+  if (opening) return;
+  opening = true;
+  try { await openCompanyOnce(file, name); } finally { opening = false; }
+}
+async function openCompanyOnce(file, name) {
   setBusy(true);
   // Name the company: the list greys out while this runs, and a greyed list
   // with a generic line read as "all companies unavailable" (2.14.0 gate).

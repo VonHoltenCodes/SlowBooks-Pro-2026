@@ -186,6 +186,36 @@ test('a run with both ticked sends them on each row that starts from a company, 
     assert.ok(boxes['bulk-companies-results'].innerHTML.includes(escapeHtml(SUMMARY)));
 });
 
+test('the count above the table moves as each company is made', async () => {
+    // It read "0 made so far" until the run ended, while the rows turned to
+    // Made one by one (2.35.0-rc.1 gate).
+    const c = pages();
+    const seen = [];
+    const boxes = {
+        'bulk-companies-results': { innerHTML: '' },
+        'bulk-companies-made': { textContent: 'not yet drawn' },
+    };
+    c.document = { getElementById: id => boxes[id] || null, querySelector: () => null };
+    c.$ = sel => boxes[sel.replace('#', '')] || null;
+    c.askConfirm = async () => true;
+    c.API.post = async (p, body) => {
+        seen.push({ name: body.name, count: boxes['bulk-companies-made'].textContent, drawn: boxes['bulk-companies-results'].innerHTML });
+        if (body.name === 'Refused Row') throw new Error('That name is taken.');
+        return { file: 'x.db' };
+    };
+    c.CompanyBulkPage.render();
+    c.CompanyBulkPage._preview = {
+        rows: [row(2, 'One'), row(3, 'Refused Row'), row(4, 'Two'), row(5, 'Three')],
+        ready: 4, refused: 0, unknown_columns: [],
+    };
+    await c.CompanyBulkPage.make();
+    assert.deepEqual(seen.map(s => [s.name, s.count]), [['One', '0'], ['Refused Row', '1'], ['Two', '1'], ['Three', '2']]);
+    // the line drawn while the run goes holds the count in a place of its own
+    assert.match(seen[0].drawn, /one at a time: <span id="bulk-companies-made">0<\/span> made so far\. Keep this page open\./);
+    assert.equal(boxes['bulk-companies-made'].textContent, '3');
+    assert.match(boxes['bulk-companies-results'].innerHTML, /<strong>Done\.<\/strong> 3 made, 1 refused\./);
+});
+
 test('a run with neither ticked sends neither and the confirm says nothing of them', async () => {
     const { sent, asked } = await run([]);
     assert.deepEqual(sent[0], { name: 'Juniper Row Bakery', template: 'firm-standard.db' });

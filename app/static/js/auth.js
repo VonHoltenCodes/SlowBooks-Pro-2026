@@ -1248,7 +1248,9 @@
         );
     }
 
-    const PRINT_SHEET_ID = "recovery-codes-print";
+    // Not the Print button's id (recovery-codes-print): the two shared one,
+    // and the rule that keeps the printed sheet off the screen hid the button.
+    const PRINT_SHEET_ID = "recovery-codes-printout";
     const PRINT_CLASS = "printing-recovery-codes";
 
     function forgetPrintedCodes() {

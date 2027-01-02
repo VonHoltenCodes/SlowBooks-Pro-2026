@@ -570,11 +570,11 @@ const CompanyBulkPage = {
             head = `<div><strong>Nothing has been made yet.</strong> ${p.ready} ${p.ready === 1 ? 'company is' : 'companies are'} ready to make${p.refused ? `; ${p.refused} ${p.refused === 1 ? 'row has' : 'rows have'} a problem and will not be made. Fix the sheet and preview it again, or go on without ${p.refused === 1 ? 'it' : 'them'}` : ''}.</div>`;
         } else {
             const all = Object.values(results);
-            const made = all.filter(x => x.result === 'made').length;
+            const made = CompanyBulkPage._madeSoFar();
             const refused = all.filter(x => x.result === 'refused').length;
             const left = all.filter(x => x.result === 'skipped').length;
             head = running
-                ? `<div role="status" aria-live="polite">Making the companies, one at a time: ${made} made so far. Keep this page open.</div>`
+                ? `<div role="status" aria-live="polite">Making the companies, one at a time: <span id="bulk-companies-made">${made}</span> made so far. Keep this page open.</div>`
                 : `<div role="status" aria-live="polite"><strong>Done.</strong> ${made} made, ${refused} refused${left ? `, ${left} not made` : ''}.</div>`;
         }
         const unknown = (p.unknown_columns || []).length
@@ -599,6 +599,14 @@ const CompanyBulkPage = {
     _setStatus(row) {
         const cell = document.querySelector(`#bulk-companies-results tr[data-row="${row.row}"] [data-status]`);
         if (cell) cell.innerHTML = CompanyBulkPage._statusHtml(row);
+        // the count above the table moves with the rows (it read "0 made so
+        // far" until the run ended: 2.35.0-rc.1 gate)
+        const count = document.getElementById('bulk-companies-made');
+        if (count) count.textContent = String(CompanyBulkPage._madeSoFar());
+    },
+
+    _madeSoFar() {
+        return Object.values(CompanyBulkPage._results || {}).filter(x => x.result === 'made').length;
     },
 
     stop(btn) {

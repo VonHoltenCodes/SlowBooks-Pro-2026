@@ -184,7 +184,10 @@ def repair(url: str, dry_run: bool = False) -> RepairResult:
                         f", after dropping {result.dropped}" if result.dropped else ""
                     )
                     return result
-                command.upgrade(_alembic_cfg(url), "head")
+                from app.services import migration_lock
+
+                with migration_lock.one_at_a_time():
+                    command.upgrade(_alembic_cfg(url), "head")
                 result.ok = True
                 result.now_at = _current_revision(engine)
                 result.message = f"upgraded {started} -> {result.now_at}" + (

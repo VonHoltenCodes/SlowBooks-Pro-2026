@@ -102,10 +102,10 @@ function signInPage({ statuses, answers = [], values = {} }) {
     vm.runInContext(read('hint.js'), ctx);
     vm.runInContext(read('auth.js'), ctx);
     const shown = () => {
-        const up = body.children.filter(c => !c.removed && c.id !== 'recovery-codes-print');
+        const up = body.children.filter(c => !c.removed && c.id !== 'recovery-codes-printout');
         return up.length ? up[up.length - 1] : null;
     };
-    const printSheet = () => body.children.find(c => c.id === 'recovery-codes-print' && !c.removed) || null;
+    const printSheet = () => body.children.find(c => c.id === 'recovery-codes-printout' && !c.removed) || null;
     const settle = () => new Promise(r => setTimeout(r, 0));
     return { ctx, body, html, calls, copied, prints: () => prints, shown, printSheet, settle, windowListeners, auth: () => ctx.window.SlowbooksAuth };
 }
@@ -229,8 +229,14 @@ test('Copy gives the ten codes and Print prints them alone', async () => {
     assert.equal(page.html.classList.contains('printing-recovery-codes'), true);
     // style.css prints that sheet and nothing else, and never shows it
     const css = fs.readFileSync(path.join(ROOT, 'app/static/css/style.css'), 'utf8');
-    assert.match(css, /\n#recovery-codes-print \{ display: none; \}/);
-    assert.match(css, /html\.printing-recovery-codes body > \*:not\(#recovery-codes-print\) \{ display: none !important; \}/);
+    assert.match(css, /\n#recovery-codes-printout \{ display: none; \}/);
+    assert.match(css, /html\.printing-recovery-codes body > \*:not\(#recovery-codes-printout\) \{ display: none !important; \}/);
+    // The sheet's id is not the Print button's. They were one id, and the
+    // rule above kept the button off the screen: the codes could be copied
+    // and never printed (2.35.0-rc.1 gate).
+    assert.equal(sheet.id, 'recovery-codes-printout');
+    assert.doesNotMatch(css, /#recovery-codes-print[^o]/);
+    assert.doesNotMatch(css, /#recovery-codes-(copy|saved|continue|sheet|list)\b/);
     // when printing is over the sheet is gone from the page
     page.windowListeners.afterprint();
     assert.equal(page.printSheet(), null);
