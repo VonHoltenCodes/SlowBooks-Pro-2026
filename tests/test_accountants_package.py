@@ -4,12 +4,16 @@ that lists what is inside."""
 
 import io
 import zipfile
+from datetime import date
 from pathlib import Path
 
 from tests.conftest import WEASYPRINT_AVAILABLE
 
 ROOT = Path(__file__).resolve().parents[1]
-QS = "start_date=2026-01-01&end_date=2026-12-31"
+# The audit log inside the package holds what the test itself does today, so
+# the period has to reach today whatever the year is.
+END = f"{date.today().year + 1}-12-31"
+QS = f"start_date=2026-01-01&end_date={END}"
 
 
 def _journal(client, accounts, day, amount, text, **extra):
@@ -49,50 +53,48 @@ def test_one_zip_holds_every_report_and_each_equals_the_standalone_one(
     names = z.namelist()
     assert names[0] == "README.txt"
     expected = {
-        "general-ledger_2026-01-01_2026-12-31.csv",
-        "trial-balance_2026-01-01_2026-12-31.csv",
-        "ar-aging_2026-12-31.csv",
-        "ap-aging_2026-12-31.csv",
-        "adjusting-entries_2026-01-01_2026-12-31.csv",
-        "closing-date-exceptions_2026-01-01_2026-12-31.csv",
-        "audit-log_2026-01-01_2026-12-31.csv",
+        f"general-ledger_2026-01-01_{END}.csv",
+        f"trial-balance_2026-01-01_{END}.csv",
+        f"ar-aging_{END}.csv",
+        f"ap-aging_{END}.csv",
+        f"adjusting-entries_2026-01-01_{END}.csv",
+        f"closing-date-exceptions_2026-01-01_{END}.csv",
+        f"audit-log_2026-01-01_{END}.csv",
     }
     assert expected <= set(names), names
     if WEASYPRINT_AVAILABLE:
-        assert "financial-statements_2026-01-01_2026-12-31.pdf" in names
-        assert z.read("financial-statements_2026-01-01_2026-12-31.pdf")[:4] == b"%PDF"
+        assert f"financial-statements_2026-01-01_{END}.pdf" in names
+        assert z.read(f"financial-statements_2026-01-01_{END}.pdf")[:4] == b"%PDF"
     assert (
         "attachment; filename=accountants-package_" in r.headers["content-disposition"]
     )
-    assert r.headers["content-disposition"].endswith("_2026-01-01_2026-12-31.zip")
+    assert r.headers["content-disposition"].endswith(f"_2026-01-01_{END}.zip")
 
     # each CSV is the standalone report, byte for byte
     def inside(name):
         return z.read(name).decode("utf-8-sig")
 
-    assert inside("trial-balance_2026-01-01_2026-12-31.csv") == client.get(
+    assert inside(f"trial-balance_2026-01-01_{END}.csv") == client.get(
         f"/api/reports/trial-balance/csv?{QS}"
     ).text.lstrip("﻿")
-    assert inside("general-ledger_2026-01-01_2026-12-31.csv") == client.get(
+    assert inside(f"general-ledger_2026-01-01_{END}.csv") == client.get(
         f"/api/reports/general-ledger/csv?{QS}"
     ).text.lstrip("﻿")
-    assert inside("adjusting-entries_2026-01-01_2026-12-31.csv") == client.get(
+    assert inside(f"adjusting-entries_2026-01-01_{END}.csv") == client.get(
         f"/api/reports/adjusting-entries/csv?{QS}"
     ).text.lstrip("﻿")
-    assert inside("closing-date-exceptions_2026-01-01_2026-12-31.csv") == client.get(
+    assert inside(f"closing-date-exceptions_2026-01-01_{END}.csv") == client.get(
         f"/api/reports/closing-date-exceptions/csv?{QS}"
     ).text.lstrip("﻿")
     # the agings carry their totals; the audit log names the changes
-    assert "Accounts Receivable Aging" in inside("ar-aging_2026-12-31.csv")
-    assert inside("ar-aging_2026-12-31.csv").splitlines()[-1].startswith("Total,")
-    audit = inside("audit-log_2026-01-01_2026-12-31.csv")
+    assert "Accounts Receivable Aging" in inside(f"ar-aging_{END}.csv")
+    assert inside(f"ar-aging_{END}.csv").splitlines()[-1].startswith("Total,")
+    audit = inside(f"audit-log_2026-01-01_{END}.csv")
     assert "customer 1 (Salt & Pine Catering)" in audit
     assert "journal entry" in audit and "admin" in audit
 
     readme = inside("README.txt")
-    assert (
-        "Accountant's Package" in readme and "Period 2026-01-01 to 2026-12-31" in readme
-    )
+    assert "Accountant's Package" in readme and f"Period 2026-01-01 to {END}" in readme
     for name in names[1:]:
         assert f"  {name}: " in readme, name
     assert "No bank reconciliation was completed in the period." in readme
@@ -105,7 +107,7 @@ def test_the_audit_log_starts_at_the_closing_date_when_one_is_set(
     assert r.status_code == 200, r.text
     _journal(client, seed_accounts, "2026-09-01", "5.00", "After")
     _, z = _zip(client)
-    assert "audit-log_2026-06-30_2026-12-31.csv" in z.namelist()
+    assert f"audit-log_2026-06-30_{END}.csv" in z.namelist()
     readme = z.read("README.txt").decode("utf-8")
     assert "Closing date in force: 2026-06-30." in readme
     assert "(the closing date)" in readme
@@ -116,8 +118,8 @@ def test_the_manifest_lists_the_files_and_the_desktop_gets_it_inline(
 ):
     m = client.get(f"/api/reports/accountants-package/manifest?{QS}").json()
     assert m["files"][0] == "README.txt"
-    assert "trial-balance_2026-01-01_2026-12-31.csv" in m["files"]
-    assert m["start_date"] == "2026-01-01" and m["end_date"] == "2026-12-31"
+    assert f"trial-balance_2026-01-01_{END}.csv" in m["files"]
+    assert m["start_date"] == "2026-01-01" and m["end_date"] == END
     r, _ = _zip(client, headers={"X-Slowbooks-Desktop": "1"})
     assert r.headers["content-disposition"].startswith("inline; filename=")
 

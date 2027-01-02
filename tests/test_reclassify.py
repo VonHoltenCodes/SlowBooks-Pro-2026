@@ -3,6 +3,7 @@ move and why not; a dry run that changes nothing; the move itself, as one
 audited change naming every line, the bill's own line following; the
 closing date respected; the accountant role allowed, read-only not."""
 
+from datetime import date, timedelta
 from urllib.parse import quote
 
 from app.models.bills import BillLine
@@ -339,9 +340,13 @@ def test_the_closing_date_holds_and_the_password_opens_it(
     db_session.expire_all()
     assert _line_ids(client, db_session, "6300", accounts) == ids
     # the Closing Date Exceptions report lists the lines the move changed
+    # the report's dates are the day the change was made: today, with a
+    # day either side for the hours the clock and UTC name different days
+    start = date.today() - timedelta(days=1)
+    end = date.today() + timedelta(days=1)
     report = _ok(
         client.get(
-            "/api/reports/closing-date-exceptions?start_date=2026-01-01&end_date=2026-12-31"
+            f"/api/reports/closing-date-exceptions?start_date={start}&end_date={end}"
         )
     )
     assert report["count"] == 1

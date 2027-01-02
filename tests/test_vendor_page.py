@@ -323,27 +323,43 @@ def test_the_search_box_narrows_the_list_and_the_page_has_the_history(
         page.wait_for_function(OPEN, timeout=5000)
         settle(page, handled)
         body = page.inner_text("#modal-body")
-        folded = body.casefold()
-        assert "payment history (1)" in folded, body[-600:]
-        # the mill's expense, typed, with its reference and the running total
-        assert "Expense" in body and "rcpt 1187" in body
-        assert body.count("$30.30") >= 2  # amount and running total
-        assert "Paid this year: $30.30" in body
+        vendor = books["vendor"]
+        # the history opens on this year to date, and its CSV is that range
+        assert "Paid this year: " in body and "all time: $30.30" in body
         year = page.evaluate("() => new Date().getFullYear()")
-        assert page.input_value(f"#vend-hist-from-{books['vendor']}") == f"{year}-01-01"
+        assert page.input_value(f"#vend-hist-from-{vendor}") == f"{year}-01-01"
         href = page.get_attribute("#modal-body a:has-text('Export CSV')", "href")
         assert (
-            f"/api/vendors/{books['vendor']}/payments/csv?start_date={year}-01-01&end_date="
+            f"/api/vendors/{vendor}/payments/csv?start_date={year}-01-01&end_date="
             in href
         )
+
+        def show(start, end):
+            page.fill(f"#vend-hist-from-{vendor}", start)
+            page.fill(f"#vend-hist-to-{vendor}", end)
+            page.click("#modal-body button:has-text('Show')")
+
+        # the books are dated in 2026, so that is the year the history is read
+        # for: the mill's expense, typed, with its reference and running total
+        show("2026-01-01", "2026-12-31")
+        page.wait_for_function(
+            "() => document.getElementById('modal-body').innerText.includes('rcpt 1187')",
+            timeout=5000,
+        )
+        body = page.inner_text("#modal-body")
+        assert "payment history (1)" in body.casefold(), body[-600:]
+        assert "Expense" in body and "rcpt 1187" in body
+        assert body.count("$30.30") >= 3  # amount, running total, all time
+        assert re.search(
+            r"Paid (this year|Jan 1, 2026 to Dec 31, 2026): \$30\.30", body
+        ), body[-600:]
         # a range before the expense shows nothing, and says so
-        page.fill(f"#vend-hist-to-{books['vendor']}", f"{year}-01-31")
-        page.click("#modal-body button:has-text('Show')")
+        show("2026-01-01", "2026-01-31")
         page.wait_for_function(
             "() => document.getElementById('modal-body').innerText.includes('No payments yet')",
             timeout=5000,
         )
-        assert f"Paid Jan 1, {year} to Jan 31, {year}: $0.00" in page.inner_text(
+        assert "Paid Jan 1, 2026 to Jan 31, 2026: $0.00" in page.inner_text(
             "#modal-body"
         )
     finally:
