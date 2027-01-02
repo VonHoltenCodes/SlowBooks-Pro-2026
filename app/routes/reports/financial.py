@@ -11,7 +11,7 @@ from app.models.accounts import Account, AccountType, DetailType
 from app.models.transactions import Transaction, TransactionLine
 from app.routes.reports._router import router
 from app.schemas.common import BIGINT_MAX, BIGINT_MIN
-from app.services import cash_basis
+from app.services import cash_basis, donor_privacy
 from app.services.fiscal_year import fiscal_year_start
 from app.services.account_label import account_label
 from app.services.settings_service import use_account_numbers
@@ -3317,6 +3317,9 @@ def _account_transactions_section(data: dict, t, numbered: bool = True) -> dict:
     family's (#479) names each line's account where the payee is, the
     payee after it, and its Amount (signed toward the total) and running
     total in place of the debit, credit and balance."""
+    # before a column cuts a name short, a reader donor identity is hidden
+    # from is given it numbered (#1969); the same rows for everyone else
+    data = donor_privacy.shown(data)
     if data.get("set"):
         return _account_set_section(data, t)
     acct = data.get("account") or {}
