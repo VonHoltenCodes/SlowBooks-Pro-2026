@@ -227,9 +227,20 @@ _FAILURES = {
         f"is in {INSTALL_LOG}, which an administrator can read."
     ),
     13: (
-        "The server was set up but did not answer within a minute. The "
-        f"reason is in {SERVER_LOG}; the set-up's own steps are in "
-        f"{INSTALL_LOG}. An administrator can read both."
+        "The server was set up but did not answer within a minute, so the "
+        "set-up took its startup task and its firewall rule away again: "
+        "nothing is serving the office, now or at the next start of "
+        f"Windows. The reason is in {SERVER_LOG}; the set-up's own steps "
+        f"are in {INSTALL_LOG}. An administrator can read both."
+    ),
+    15: (
+        "The server did not answer within a minute. Its startup task, "
+        "SlowBooksProServer, and its firewall rule are still on this "
+        "computer (the task was here before this set-up, or could not be "
+        "removed), so the server may start answering later, or at the next "
+        f"start of Windows. The reason is in {SERVER_LOG}; the set-up's own "
+        f"steps are in {INSTALL_LOG}. An administrator can read both, and "
+        "the guide has the steps for removing the task by hand."
     ),
 }
 _FAILED = (
@@ -368,9 +379,14 @@ def powershell_path(system_directory: Path) -> Path:
     return system_directory.joinpath(*POWERSHELL_UNDER_SYSTEM)
 
 
-def powershell_parameters(script: Path, process_id: int) -> str:
+def powershell_parameters(
+    script: Path, process_id: int, no_desktop_books: bool = False
+) -> str:
     """The whole of what PowerShell is told. ``script`` is one of the two
-    shipped files under Program Files; ``process_id`` is an integer."""
+    shipped files under Program Files; ``process_id`` is an integer;
+    ``no_desktop_books`` adds the install script's fixed switch of that
+    name (the window that asks has no company, so none is brought along,
+    whichever Windows account the script ends up running as)."""
     text = str(script)
     if '"' in text or "\n" in text or "\r" in text or "`" in text or "$" in text:
         raise ValueError("a path PowerShell's command line cannot carry")
@@ -378,9 +394,14 @@ def powershell_parameters(script: Path, process_id: int) -> str:
         raise ValueError("the process id is a whole number")
     if not 0 < process_id < 2**32:
         raise ValueError("the process id is out of range")
+    if not isinstance(no_desktop_books, bool):
+        raise ValueError("no_desktop_books is yes or no")
+    if no_desktop_books and script.name != INSTALL_SCRIPT:
+        raise ValueError("only the install script takes -NoDesktopBooks")
     return (
         "-NoProfile -NonInteractive -ExecutionPolicy Bypass "
         f'-File "{text}" -FromApp -KeepProcessId {process_id:d}'
+        + (" -NoDesktopBooks" if no_desktop_books else "")
     )
 
 
@@ -472,7 +493,7 @@ _FAILED_OR_NOT_STARTED = (
     "books are where they were."
 )
 _ENDINGS_OF_THE_SCRIPT = frozenset(
-    {0, KEPT_SERVER_BOOKS, PUBLIC_NETWORK, 6, 10, 11, 12, 13}
+    {0, KEPT_SERVER_BOOKS, PUBLIC_NETWORK, 6, 10, 11, 12, 13, 15}
 )
 
 
@@ -535,7 +556,9 @@ def start(computer: Computer, windows, probe, office: list[str]) -> dict:
     had_books = has_books(computer.data_dir)
     program = powershell_path(windows.system_directory())
     parameters = powershell_parameters(
-        script_path(computer.exe, INSTALL_SCRIPT), computer.process_id
+        script_path(computer.exe, INSTALL_SCRIPT),
+        computer.process_id,
+        no_desktop_books=not had_books,
     )
     folder_before = bool(windows.served_before())
     outcome, exit_code = windows.run_elevated(program, parameters, START_WAIT_SECONDS)

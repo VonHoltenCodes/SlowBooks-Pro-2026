@@ -111,16 +111,21 @@ when it stops:
 - Your **Windows account is an administrator** of this PC when there are
   books to bring along. (With a standard account Windows would ask for
   another account's password, and the script would look for the books in
-  that account's folder and find none.)
+  that account's folder and find none.) With **no books here**, a standard
+  account may ask: Windows wants an administrator's name and password, and
+  the served copy starts with no company, whatever books that
+  administrator keeps in their own Windows account.
 - No company here is encrypted under a **recovery key**: a server cannot
   open such a file. Turn encryption off first, serve, and turn it on again
   on the server ([company-file-encryption.md](company-file-encryption.md)).
 
 What Windows is asked to run is fixed: Windows PowerShell from the system
-folder, the script from this install's own folder, and two switches of the
-app's own (`-FromApp`, and `-KeepProcessId` with the window's process
-number, so the window stays open to say how it ended). Nothing typed,
-stored or sent to the app is part of it; the port is 3001.
+folder, the script from this install's own folder, and switches of the
+app's own (`-FromApp`; `-KeepProcessId` with the window's process
+number, so the window stays open to say how it ended; and
+`-NoDesktopBooks` when the window that asks has no company, so that none
+is brought along). Nothing typed, stored or sent to the app is part of
+it; the port is 3001.
 
 If Windows is not given permission, nothing is changed and the company is
 still open. If the script stops at a step, the dialog says which, the
@@ -130,7 +135,28 @@ list), and what the script wrote is in
 administrator can read. If the set-up could not start at all, the dialog
 says so and names no log, because there is none: a policy on the computer
 (a Group Policy that stops PowerShell scripts, for example) may be the
-reason, and whoever looks after the computer can say. The audit log has a line for the request
+reason, and whoever looks after the computer can say.
+
+**A computer whose policy is AllSigned.** The scripts are signed, but
+under that policy Windows PowerShell runs a signed script only when its
+publisher is among the computer's Trusted Publishers, and otherwise asks
+the person at the keyboard. SlowBooks Pro does not put its publisher
+there, and the set-up runs with nobody to ask, so on such a computer it
+says it could not start and changes nothing. Whoever looks after the
+computer either adds the publisher's certificate to Trusted Publishers,
+or runs the script by hand from an elevated PowerShell (below), where
+Windows asks once. The trust is for the certificate a version was signed
+with, so Windows may ask again after an update.
+
+**If the server does not answer within a minute** of being set up (another
+program holds port 3001, say), the set-up takes its startup task and its
+firewall rule away again before it says so: nothing is left that would
+start serving later. What it copied to `C:\ProgramData\SlowBooksPro` stays
+there, and `data\launcher.log` in it has the reason. A startup task that
+was on the computer before the set-up ran is left as it was, and the
+dialog says that instead.
+
+The audit log has a line for the request
 (`office_serving`, SERVE), written before the books are copied, so the
 served copy carries it.
 

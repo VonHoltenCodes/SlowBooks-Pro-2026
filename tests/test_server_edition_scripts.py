@@ -240,12 +240,63 @@ def test_from_the_app_the_ending_says_what_the_person_needs_to_know():
     assert "$KeptServerBooks = $true" in kept[:120]
     # the codes the app reads are the ones the header lists
     header = INSTALL.read_text(encoding="utf-8").split("#Requires")[0]
-    for n in ("0", "2", "4", "6", "10", "11", "12", "13", "1"):
+    for n in ("0", "2", "4", "6", "10", "11", "12", "13", "15", "1"):
         assert re.search(rf"^#\s+{n}  ", header, re.M), n
     from app.services import office_serving
 
     assert office_serving.KEPT_SERVER_BOOKS == 2 and office_serving.PUBLIC_NETWORK == 4
-    assert set(office_serving._FAILURES) == {10, 11, 12, 13}
+    assert set(office_serving._FAILURES) == {10, 11, 12, 13, 15}
+
+
+def test_a_set_up_whose_server_does_not_answer_takes_back_what_it_made():
+    # From the app the dialog says "The office is not being served": a task
+    # left registered would start the server at the next startup, or as soon
+    # as whatever held the port let go.
+    code = _code(INSTALL)
+    # whether the task was there is read before this run touches it
+    was = code.index(
+        "if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) { $TaskWasThere = $true }"
+    )
+    assert "$TaskWasThere = $false" in code[:was]
+    assert was < code.index("Stop-ScheduledTask -TaskName $TaskName")
+    assert was < code.index("Register-ScheduledTask")
+    failed = code[code.index("if (-not $healthy) {") :]
+    failed = failed[: failed.index("$public = Get-NetConnectionProfile")]
+    undo = failed[failed.index("if ($FromApp -and -not $TaskWasThere) {") :]
+    undo = undo[: undo.index("Fix what it says")]
+    for step in (
+        "Stop-ScheduledTask -TaskName $TaskName",
+        "Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false",
+        "Stop-OtherCopies",
+        'netsh advfirewall firewall delete rule name="$RuleName"',
+    ):
+        assert step in undo, step
+    # 13 only when the task is really gone; otherwise 15, which says it is not
+    gone = undo.index("if (Get-ScheduledTask -TaskName $TaskName")
+    assert undo.index("Stop-Install 15", gone) < undo.index("Stop-Install 13", gone)
+    assert "Stop-Install 13" not in undo[:gone]
+    # by hand, and on a PC that had the task already, nothing is taken away
+    rest = failed[failed.index("Fix what it says") :]
+    assert "Stop-Install 15" in rest and "Unregister" not in rest
+    # the books and the folder are never part of the taking back
+    assert "Remove-Item" not in code
+
+
+def test_the_window_with_no_company_brings_no_books_along():
+    block = _param_block(INSTALL)
+    assert "[switch]$NoDesktopBooks" in block
+    assert "NoDesktopBooks" not in UNINSTALL.read_text(encoding="utf-8")
+    code = _code(INSTALL)
+    first = code.index("if ($NoDesktopBooks -and -not (Test-HasBooks $ServerData)) {")
+    copy = code.index(
+        "} elseif (-not (Test-HasBooks $ServerData) -and (Test-HasBooks $DesktopData)) {"
+    )
+    kept = code.index("} elseif (Test-HasBooks $ServerData) {")
+    assert first < copy < kept
+    # between the switch and the copy nothing is copied
+    assert "Copy-Item" not in code[first:copy]
+    # and there is one place that copies from the desktop folder
+    assert code.count("Test-HasBooks $DesktopData") == 1
 
 
 def test_the_log_is_kept_only_from_the_app_and_never_stops_the_set_up():

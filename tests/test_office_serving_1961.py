@@ -226,6 +226,50 @@ def test_the_process_id_is_a_whole_number_in_range(pid):
         serving.powershell_parameters(PureWindowsPath(EXE), pid)
 
 
+def test_a_window_with_no_company_tells_the_set_up_to_bring_none(tmp_path):
+    # Windows may run the set-up as another account (a standard account
+    # types an administrator's name and password), and that account's own
+    # desktop books are not the ones that were asked for.
+    windows = FakeWindows()
+    out = serving.start(
+        _computer(tmp_path, books=False), windows, _nothing, ["http://PC:3001"]
+    )
+    assert out["state"] == "serving" and serving.NEW_BOOKS_NOTE in out["notes"]
+    ((_, parameters, _),) = windows.ran
+    assert parameters.endswith("-FromApp -KeepProcessId 4242 -NoDesktopBooks")
+
+
+def test_the_switch_is_the_install_scripts_alone_and_is_yes_or_no():
+    install = PureWindowsPath(APP + "\\x\\" + serving.INSTALL_SCRIPT)
+    stop = PureWindowsPath(APP + "\\x\\" + serving.UNINSTALL_SCRIPT)
+    assert serving.powershell_parameters(install, 7, True).endswith(
+        " -KeepProcessId 7 -NoDesktopBooks"
+    )
+    assert serving.powershell_parameters(install, 7).endswith(" -KeepProcessId 7")
+    with pytest.raises(ValueError):
+        serving.powershell_parameters(stop, 7, True)
+    for value in ("-Port 80", 1, None, "yes"):
+        with pytest.raises(ValueError):
+            serving.powershell_parameters(install, 7, value)
+
+
+@pytest.mark.parametrize(
+    "code, words",
+    [
+        (13, "took its startup task and its firewall rule away again"),
+        (15, "are still on this computer"),
+    ],
+)
+def test_a_server_that_did_not_answer_says_what_is_left(tmp_path, code, words):
+    out = serving.start(
+        _computer(tmp_path), FakeWindows(("exited", code)), _own_server, []
+    )
+    assert out["state"] == "failed" and words in out["message"]
+    assert "did not answer within a minute" in out["message"]
+    assert out["log"] == serving.INSTALL_LOG and out["window_closed_company"] is True
+    assert ("nothing is serving the office" in out["message"]) is (code == 13)
+
+
 def test_the_port_is_never_on_the_command_line():
     text = serving.powershell_parameters(PureWindowsPath(EXE), 77)
     assert "-Port" not in text and "-DataDir" not in text and "-ExePath" not in text
