@@ -1,4 +1,20 @@
 {
+  "2.35.0": {
+    "title": "A firm profile for a bookkeeping firm's staff, Serve this office from the app, automatic updates, and pay stubs by email",
+    "items": [
+      "Release candidate 1 of 2.35.0, for trying the next version: work on a copy of your company file or on the sample company. A file it has opened does not open in 2.34.5 again.",
+      "A firm profile: a bookkeeping firm's staff sign in once and open every client company they are in. A new install asks \"One business, or many clients?\"; an install that already has companies can set one up under Settings → Users and security.",
+      "A firm administrator gets ten one-time recovery codes, shown once, for a forgotten password. Keep them somewhere safe.",
+      "A new company can start from one of your companies, and many companies can be made from one spreadsheet. A new company file is made in about a second.",
+      "Serve this office from this computer: on Windows, Settings → Users and security → Serve the office sets the computer up to serve the books to the office, with no PowerShell.",
+      "Automatic updates, off unless an administrator turns them on: a Windows server updates itself overnight when nobody is working, and the desktop app when it is closed.",
+      "Payroll: email each employee a pay stub locked with a password, W-2 box 12 code TT for 2026, and a Bookkeeper can be given Can run payroll.",
+      "Scan several receipts at once, and a scan waits three days in Receipts to Review.",
+      "Combined Profit & Loss and Balance Sheet across company files, Hide donor identity for a token or a Read-only user, and a save against a record someone else changed is refused.",
+      "The LedgerSync bank feed brings in credit cards: link each one to a credit-card account in Settings → Connections → Bank Feeds.",
+      "A next check number you set on each bank account, custom fields on items (a bin location, for instance) that can print on purchase orders and bills, a setting for the Hours a new pay run starts at, and a choice of account for inventory adjustments."
+    ]
+  },
   "2.34.5": {
     "title": "A gift that was charged back comes off the giving statement",
     "items": [
