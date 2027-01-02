@@ -31,8 +31,9 @@ download, free either way.
   and not its dollar value, and Revalue is an administrator's. A paycheck
   brought in by the QuickBooks Desktop ledger import follows the same rule
   (#1934): the other three roles read the entry and its amounts with
-  "Paycheck" where the employee's name and the memos are, and Find does not
-  list it for a search by the name. A change
+  "Paycheck" where the employee's name and the memos are, in the journal
+  entries exported as an IIF file too, and Find does not list it for a
+  search by the name. A change
   order made from a field ticket prices labor at its cost: its unit cost
   is the employee's cost rate for every role that opens it. **An
   estimate's cost

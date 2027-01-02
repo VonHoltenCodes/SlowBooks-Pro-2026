@@ -5234,6 +5234,16 @@ const SettingsPage = {
                     ${estimates.length ? SettingsPage._hintWithId('Renders what you have typed, without saving or sending.', 'Preview', 'email-template-preview-help') : '<p style="font-size:11px; color:var(--text-muted);">There is no estimate to preview against yet.</p>'}
                     <div id="email-template-preview"></div>
                 </div>` : ''}
+                ${admin && t.template_type === 'pay_stub' ? `<div style="margin-top:12px;">
+                    <label>Preview for an employee with
+                        <select id="email-template-password-rule">
+                            <option value="default">the usual password</option>
+                            <option value="own">a password of their own</option>
+                        </select></label>
+                    <button type="button" class="btn btn-secondary" aria-describedby="email-template-preview-help" onclick="SettingsPage.previewTemplate()">Preview</button>
+                    ${SettingsPage._hintWithId('Renders what you have typed for a made-up employee and pay date, without saving or sending. The sentence about the password is the one an employee under the chosen rule reads; no password is ever shown.', 'Preview', 'email-template-preview-help')}
+                    <div id="email-template-preview"></div>
+                </div>` : ''}
                 <div class="form-actions">
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
                     <button type="submit" class="btn btn-primary" data-admin>Save Template</button>
@@ -5269,13 +5279,18 @@ const SettingsPage = {
         const form = document.getElementById('email-template-editor');
         const invoicePicker = document.getElementById('email-template-invoice');
         const estimatePicker = document.getElementById('email-template-estimate');
-        const picker = invoicePicker || estimatePicker;
+        // the pay stub email (#1950) previews against no document: a
+        // made-up employee, under the password rule picked
+        const rulePicker = document.getElementById('email-template-password-rule');
+        const picker = invoicePicker || estimatePicker || rulePicker;
         const out = document.getElementById('email-template-preview');
         if (!form || !picker || !out) return;
         out.innerHTML = '';
         const against = invoicePicker
             ? { invoice_id: Number(invoicePicker.value) }
-            : { estimate_id: Number(estimatePicker.value), template_name: form.elements.name.value, template_type: 'estimate' };
+            : estimatePicker
+                ? { estimate_id: Number(estimatePicker.value), template_name: form.elements.name.value, template_type: 'estimate' }
+                : { password_rule: rulePicker.value, template_name: form.elements.name.value, template_type: 'pay_stub' };
         try {
             const p = await API.post('/email-templates/preview', {
                 ...against,
