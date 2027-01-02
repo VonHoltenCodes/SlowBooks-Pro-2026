@@ -559,7 +559,10 @@ def test_firm_staff_under_settings_lists_adds_and_shows_the_password_once(
         assert rows.count() == 2
         assert "one-time password, not yet replaced" in rows.nth(0).inner_text()
         assert "(you)" in rows.nth(1).inner_text()
-        # in Users: the firm's note, who is not here yet, and leaving the firm
+        # in Users, under Users and security: the firm's note, who is not
+        # here yet, and leaving the firm
+        page.click("#settings-tab-security")
+        page.wait_for_selector("#firm-company-note")
         assert "Lantern Hill Bookkeeping" in page.inner_text("#firm-company-note")
         assert page.locator("#firm-here-person option").all_inner_texts() == [
             "Kim Osei (kim)"
@@ -567,7 +570,10 @@ def test_firm_staff_under_settings_lists_adds_and_shows_the_password_once(
         assert page.input_value("#firm-here-role") == "accountant"
         assert "Admin role and a password" in page.inner_text("#firm-leaving-note")
         assert page.is_visible("text=Make the Address")
-        # add a person: the one-time password is shown once, in a dialog
+        # add a person, back under Firm: the one-time password is shown
+        # once, in a dialog
+        page.click("#settings-tab-firm")
+        page.wait_for_selector("#settings-firm-staff:not([hidden]) #firm-new-username")
         page.fill("#firm-new-username", "kim")
         page.fill("#firm-new-display", "Kim Osei")
         page.select_option("#firm-new-role", "accountant")
