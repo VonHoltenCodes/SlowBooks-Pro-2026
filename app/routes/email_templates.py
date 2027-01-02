@@ -6,6 +6,7 @@
 import re
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -153,6 +154,40 @@ class _TemplatePreviewRequest(StrictModel):
     template_type: str = ""
     subject_template: str = ""
     body_template: str = ""
+    # The pay stub email (`pay_stub_email`, #1950) previews against no
+    # document: a made-up employee and pay date, and the sentence about the
+    # password for the rule named here ("default" or "own").
+    password_rule: Optional[str] = None
+
+
+def _is_pay_stub_preview(data: "_TemplatePreviewRequest") -> bool:
+    return (
+        data.template_name == stub_emails.TEMPLATE_NAME
+        or data.template_type == stub_emails.TEMPLATE_TYPE
+    )
+
+
+# The made-up employee and pay run a pay stub email is previewed and
+# test-sent with. No employee's record is read for either.
+_SAMPLE_EMPLOYEE = SimpleNamespace(first_name="Test", last_name="Employee")
+_SAMPLE_PAY_RUN = SimpleNamespace(
+    pay_date=date(2026, 3, 13),
+    period_start=date(2026, 3, 1),
+    period_end=date(2026, 3, 14),
+)
+
+
+def _pay_stub_preview_context(data: "_TemplatePreviewRequest", company) -> dict:
+    """What a real send hands the template (stub_emails.template_context),
+    for a made-up employee: the name, the dates, the company and the
+    sentence saying how the password is formed under the rule asked for.
+    No password is formed and no employee or pay run is read."""
+    rule = data.password_rule or stub_password.DEFAULT
+    if rule not in stub_password.MODES:
+        raise HTTPException(status_code=400, detail=stub_password.MODE_INVALID)
+    return stub_emails.template_context(
+        _SAMPLE_EMPLOYEE, _SAMPLE_PAY_RUN, company, rule
+    )
 
 
 def _is_estimate_preview(data: "_TemplatePreviewRequest") -> bool:
@@ -192,7 +227,8 @@ def preview_template(
     db: Session = Depends(get_db),
 ):
     """Render candidate template text against a real invoice (or, for the
-    `estimate_email` template, a real estimate), without saving.
+    `estimate_email` template, a real estimate; for `pay_stub_email`, a
+    made-up employee and pay date), without saving.
 
     #140 gave the send dialog a preview of what it is about to send. This is
     the other half: the operator editing `invoice_email` under Settings can
@@ -212,7 +248,10 @@ def preview_template(
     from app.services.settings_service import get_all_settings
 
     company = get_all_settings(db)
-    if _is_estimate_preview(data):
+    pay_stub = _is_pay_stub_preview(data)
+    if pay_stub:
+        ctx = _pay_stub_preview_context(data, company)
+    elif _is_estimate_preview(data):
         ctx = _estimate_preview_context(db, data, company)
     else:
         if data.invoice_id is None:
@@ -250,11 +289,18 @@ def preview_template(
     # Two kinds of blank, and calling them both "not available" contradicted
     # the editor's own variable list for `pay_url` (@skytech, 2.12.1 gate).
     blanks = list(resolved_to_nothing)
+    # The pay stub email is given no pay link, so a blank there is never
+    # "not set for this document": every one is a name it does not have.
+    kinds = (
+        {"unavailable": blanks, "conditional": []}
+        if pay_stub
+        else classify_blanks(blanks)
+    )
     return {
         "subject": subject,
         "html_body": body,
         "resolved_to_nothing": blanks,
-        **classify_blanks(blanks),
+        **kinds,
     }
 
 
@@ -400,13 +446,17 @@ def _test_template_context(template_type: str, company_settings: dict, terms) ->
         "amount": gift["amount"],
         "total_due": gift["amount"],
         "terms": terms,
-        # the pay stub email (#1950)
-        "employee_first_name": "Test",
-        "employee_name": "Test Employee",
-        "pay_date": date(2026, 3, 13),
-        "period_start": date(2026, 3, 1),
-        "period_end": date(2026, 3, 14),
-        "password_hint": stub_password.EMPLOYEE_HINT[stub_password.DEFAULT],
+        # the pay stub email (#1950): the made-up employee its preview uses
+        **{
+            name: value
+            for name, value in stub_emails.template_context(
+                _SAMPLE_EMPLOYEE,
+                _SAMPLE_PAY_RUN,
+                company_settings,
+                stub_password.DEFAULT,
+            ).items()
+            if name != "company"
+        },
     }
 
 

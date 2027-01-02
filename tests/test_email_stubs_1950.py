@@ -27,6 +27,7 @@ from datetime import date, timedelta
 from email import message_from_string
 from email.header import decode_header, make_header
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -40,7 +41,7 @@ from app.models.payroll import Employee
 from app.models.stub_emails import PayStubEmail, PayStubEmailSchedule
 from app.models.users import ROLE_ACCOUNTANT, ROLE_BOOKKEEPER, ROLE_READONLY
 from app.services import pdf_lock, stub_emails, stub_password
-from app.services.settings_service import set_setting
+from app.services.settings_service import get_all_settings, set_setting
 from tests import made_up
 from tests.test_api_token_payroll_grant_755 import _bearer, _mint
 from tests.test_rbac_users import _mk_user
@@ -1304,6 +1305,167 @@ def test_send_test_renders_the_pay_stub_template(client, db_session, smtp):
     r = client.post(f"/api/email-templates/{tpl['id']}/send-test")
     assert r.status_code == 200, r.text
     assert "first four letters of your last name" in _body(smtp[0][1])
+
+
+# ---- Preview in the template's editor (the 2.35.0 gate) ---------------------
+
+
+def _preview(who, **more):
+    """What the editor's Preview button asks: the words typed, by name."""
+    body = {
+        "template_name": stub_emails.TEMPLATE_NAME,
+        "template_type": stub_emails.TEMPLATE_TYPE,
+        "subject_template": stub_emails.TEMPLATE_SUBJECT,
+        "body_template": stub_emails.TEMPLATE_BODY,
+        **more,
+    }
+    return who.post("/api/email-templates/preview", json=body)
+
+
+def test_the_pay_stub_template_previews_with_a_made_up_employee(
+    client, db_session, staff, smtp, fake_pdf
+):
+    """The words a send would write, for nobody real: no invoice is asked
+    for, nothing is sent, locked or written."""
+    rows = (
+        db_session.query(EmailLog).count(),
+        db_session.query(PayStubEmail).count(),
+        db_session.query(EmailTemplate).count(),
+    )
+    r = _preview(client)
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert got["subject"] == "Your pay stub for Mar 13, 2026"
+    assert "<p>Hello Test,</p>" in got["html_body"]
+    assert stub_password.EMPLOYEE_HINT[stub_password.DEFAULT] in got["html_body"]
+    assert got["resolved_to_nothing"] == [] and got["unavailable"] == []
+    assert got["conditional"] == []
+    # the same words the real send writes for the same context
+    context = stub_emails.template_context(
+        Employee(first_name="Test", last_name="Employee"),
+        SimpleNamespace(
+            pay_date=date(2026, 3, 13),
+            period_start=date(2026, 3, 1),
+            period_end=date(2026, 3, 14),
+        ),
+        get_all_settings(db_session),
+        stub_password.DEFAULT,
+    )
+    assert stub_emails.render_email(db_session, context) == (
+        got["subject"],
+        got["html_body"],
+    )
+    # nobody's record is in it, and no password
+    said = r.text
+    for word in ("Pat", "Worker", "Lee", "Neil", "example.com"):
+        assert word not in said, word
+    for key in ("pat", "lee"):
+        assert staff["four"][key] not in said
+        assert staff["password"][key] not in said
+    assert smtp == [] and fake_pdf == []
+    assert rows == (
+        db_session.query(EmailLog).count(),
+        db_session.query(PayStubEmail).count(),
+        db_session.query(EmailTemplate).count(),
+    )
+
+
+def test_the_preview_says_how_the_password_is_formed_under_each_rule(client):
+    hints = stub_password.EMPLOYEE_HINT
+    assert set(hints) == set(stub_password.MODES)
+    for rule in stub_password.MODES:
+        got = _preview(client, password_rule=rule).json()
+        assert f"<p>{hints[rule]}</p>" in got["html_body"], rule
+        for other in set(hints) - {rule}:
+            assert hints[other] not in got["html_body"]
+    assert "first four letters of your last name" in hints[stub_password.DEFAULT]
+    assert "your employer gave you" in hints[stub_password.OWN]
+    r = _preview(client, password_rule="neither")
+    assert r.status_code == 400 and r.json()["detail"] == stub_password.MODE_INVALID
+
+
+def test_the_preview_shows_what_is_typed_and_has_no_password_to_show(
+    client, db_session
+):
+    """The words typed, unsaved, through the send's own context: a name
+    that would print a password, a digit or a figure is a blank, and the
+    preview says which."""
+    word = made_up.password()
+    four = _last_four()
+    _employee(
+        client,
+        "Test",
+        "Employee",
+        ssn_last_four=four,
+        stub_password_mode="own",
+        stub_password=word,
+    )
+    r = _preview(
+        client,
+        password_rule="own",
+        subject_template="Stub {{ pay_date | fdate }} {{ password }}",
+        body_template=(
+            "<p>{{ employee_name }} {{ ssn_last_four }} {{ stub_password }} "
+            "{{ net_pay }} {{ pay_url }}</p><p>{{ password_hint }}</p>"
+        ),
+    )
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert got["subject"].strip() == "Stub Mar 13, 2026"
+    assert got["html_body"] == (
+        "<p>Test Employee    </p>"
+        f"<p>{stub_password.EMPLOYEE_HINT[stub_password.OWN]}</p>"
+    )
+    assert word not in r.text and four not in r.text
+    blank = {"password", "ssn_last_four", "stub_password", "net_pay", "pay_url"}
+    assert set(got["unavailable"]) == blank and got["conditional"] == []
+    # the saved template is as it was
+    client.get("/api/email-templates")
+    tpl = (
+        db_session.query(EmailTemplate).filter_by(name=stub_emails.TEMPLATE_NAME).one()
+    )
+    assert tpl.body_template == stub_emails.TEMPLATE_BODY
+    broken = _preview(client, body_template="{% if %}")
+    assert broken.status_code == 400
+    assert "could not be rendered" in broken.json()["detail"]
+
+
+def test_a_preview_by_type_alone_needs_no_invoice(client):
+    """The gate's find: the route answered "Choose an invoice to preview
+    against." for the pay stub template."""
+    for named in (
+        {"template_name": stub_emails.TEMPLATE_NAME, "template_type": ""},
+        {"template_name": "", "template_type": stub_emails.TEMPLATE_TYPE},
+    ):
+        r = _preview(client, **named)
+        assert r.status_code == 200, r.text
+        assert "Hello Test" in r.json()["html_body"]
+
+
+@pytest.mark.parametrize("role", [ROLE_BOOKKEEPER, ROLE_ACCOUNTANT, ROLE_READONLY])
+def test_the_preview_is_an_administrators(client, db_session, role):
+    """As every template's preview is (2.34.1); a Bookkeeper who may run
+    payroll is not an administrator of the templates either."""
+    r = _preview(_signed_in(db_session, role))
+    assert r.status_code == 403, r.text
+    assert "Hello" not in r.text and "password is" not in r.text
+    grant = {"allow_payroll": True} if role == ROLE_BOOKKEEPER else {}
+    if role != ROLE_ACCOUNTANT:
+        token = _bearer(_mint(client, f"agent-{role}", role=role, **grant)["token"])
+        r = _preview(token)
+        assert r.status_code == 403, r.text
+        assert "Hello" not in r.text and "password is" not in r.text
+
+
+def test_send_test_and_the_preview_use_the_same_made_up_employee(
+    client, db_session, smtp
+):
+    templates = client.get("/api/email-templates").json()
+    tpl = next(t for t in templates if t["name"] == stub_emails.TEMPLATE_NAME)
+    assert client.post(f"/api/email-templates/{tpl['id']}/send-test").status_code == 200
+    got = _preview(client).json()
+    assert _subject(smtp[0][1]) == got["subject"]
+    assert "Hello Test," in _body(smtp[0][1])
 
 
 # ---------------------------------------------------------------------------
