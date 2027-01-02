@@ -125,6 +125,12 @@ REFUSED = tuple(
         # a payment page and a Stripe invoice are addressed to the donor
         r"^/api/stripe-invoicing/invoices(/|$)",
         r"^/api/payments/payment-link(/|$)",
+        # a document sent by mail is drawn in the request that sends it, so
+        # what would go out is the numbered one: the donor's own invoice
+        # addressed to "Donor 4", a vendor's purchase order with no place
+        # to ship to. A reader who is not shown who it is to does not send.
+        r"^/api/(invoices|estimates|purchase-orders)/[^/]+/email(-preview)?$",
+        r"^/api/reports/batch-email-statements$",
     )
 )
 
