@@ -262,6 +262,77 @@ def test_the_void_of_an_imported_paycheck_is_pay_too(client, books, readers):
     assert "Crew" not in audit.text and "VOID: Paycheck" in audit.text
 
 
+# ---- the files (the 2.35.0 gate) -------------------------------------------
+
+IIF_JOURNAL = "/api/iif/export/journal-entries?date_from=2024-01-01&date_to=2024-12-31"
+
+
+def _file_readers(client, db_session):
+    """The readers the gate asked as: a Read-only API token, a Bookkeeper's
+    without Can run payroll, and the same two roles signed in."""
+    made = {
+        f"{role} {how}": _reader(client, db_session, role, how)
+        for role in READERS
+        for how in ("token", "login")
+    }
+    assert len(made) == 4
+    return made
+
+
+def test_the_iif_journal_export_names_no_employee_without_payroll_access(
+    client, db_session, books
+):
+    """The journal entries as a QuickBooks file: the rows, accounts, amounts
+    and numbers every reader is given, the paychecks' names and memos only
+    to one who may see payroll."""
+    whole = client.get(IIF_JOURNAL)
+    assert whole.status_code == 200, whole.text
+    assert ANN in whole.text and whole.text.count(MEMO) == 3
+    plain = whole.text.replace(MEMO, "Paycheck").replace(ANN, "Paycheck")
+    assert BO not in plain
+    readers = _file_readers(client, db_session)
+    for name, reader in readers.items():
+        read = reader.get(IIF_JOURNAL)
+        assert read.status_code == 200, (name, read.text)
+        for words in (ANN, BO, "Crew", "Rigger", "Regular pay"):
+            assert words not in read.text, (name, words)
+        assert read.text == plain, name
+        # the liability check, the supplier's check and the deposit as
+        # imported (the file carries a line's memo, else the entry's name)
+        for words in (AGENCY, "Shop rags", "Counter sale"):
+            assert words in read.text, (name, words)
+        for figure in ("1000.00", "-812.40", "800.00", "-655.25"):
+            assert figure in read.text, (name, figure)
+    # the whole-company file carries the same journal rows
+    everything = client.get("/api/iif/export/all")
+    assert everything.status_code == 200 and ANN in everything.text
+    for name, reader in readers.items():
+        read = reader.get("/api/iif/export/all")
+        assert read.status_code == 200, (name, read.text)
+        for words in ("Crew", "Rigger", "Regular pay"):
+            assert words not in read.text, (name, words)
+        assert read.text == everything.text.replace(MEMO, "Paycheck").replace(
+            ANN, "Paycheck"
+        ), name
+
+
+def test_a_reader_who_may_see_payroll_exports_the_journal_as_imported(
+    client, db_session, books
+):
+    whole = client.get(IIF_JOURNAL)
+    paid = _reader(client, db_session, "bookkeeper", "token", allow_payroll=True)
+    read = paid.get(IIF_JOURNAL)
+    assert read.status_code == 200, read.text
+    assert read.text == whole.text
+    # the rows as the import stored them: the name or the memo on each line
+    rows = [line.split("\t") for line in whole.text.splitlines()]
+    memos = [r[7] for r in rows if r[0] in ("TRNS", "SPL") and r[6] in ("2001", "2002")]
+    assert memos == [ANN] * 3 + [MEMO] * 3
+    assert paid.get("/api/iif/export/all").text == (
+        client.get("/api/iif/export/all").text
+    )
+
+
 def test_the_ai_assistant_is_given_a_paycheck_without_the_name(books, db_session):
     by_name = search_transactions(db_session, description="Crew")
     assert by_name["results"] == []

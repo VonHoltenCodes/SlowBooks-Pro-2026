@@ -1529,8 +1529,13 @@ def export_journal_entries(
     """Journal entries as GENERAL JOURNAL blocks: the first line is the
     TRNS row, the rest SPL rows, each with its sign (a debit positive, a
     credit negative), the entry's reference as DOCNUM, its description and
-    each line's memo. A voided entry and its reversal both stay home."""
+    each line's memo. A voided entry and its reversal both stay home.
+
+    The words are the ones the Journal Entries page gives this reader
+    (imported_pay): without payroll access an imported paycheck goes out
+    without the employee's name or the memo."""
     from app.models.transactions import Transaction
+    from app.services import imported_pay
     from app.services.qbo_documents import REVERSALS
 
     voided = {
@@ -1556,7 +1561,7 @@ def export_journal_entries(
             continue
         cls = _class_name(db, txn.class_id)
         ref = _iif_clean(txn.reference or "")
-        memo = _memo_text(txn.description)
+        memo = _memo_text(imported_pay.for_reader(db, txn, txn.description))
         for i, ln in enumerate(posted):
             lines += _iif_line(
                 [
@@ -1567,7 +1572,7 @@ def export_journal_entries(
                     "",
                     str(_signed(ln)),
                     ref,
-                    _iif_text(ln.description or memo),
+                    _iif_text(imported_pay.for_reader(db, txn, ln.description) or memo),
                     _class_name(db, getattr(ln, "class_id", None)) or cls,
                 ]
             )
