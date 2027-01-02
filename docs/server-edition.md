@@ -807,9 +807,11 @@ and two people can work in two companies at the same time.
   Sheet put the companies side by side, a column for each and a Total column,
   for the same dates and basis. A person sees only the companies their sign-in
   opens (the ones the company switch opens with a click), each with the role
-  that company gives them. The other company files are only read. Amounts
-  between the companies are not eliminated, and the report says so. An API
-  token or an AI assistant cannot run them.
+  that company gives them. With a firm profile (below), a person signed in
+  with the firm's sign-in sees the firm's companies they are in. The other
+  company files are only read. Amounts between the companies are not
+  eliminated, and the report says so. An API token or an AI assistant cannot
+  run them.
 - **Starting the server** brings every company in the list up to this version
   before it serves any of them. A company that cannot be brought up (a failed
   migration, or a file encrypted under its own recovery key, which only opens
@@ -956,6 +958,17 @@ sign-in off or on, and resets a password.
   Removing turns the person's row off in each company and never deletes it:
   the audit trail names it. Each company's audit log gets its line, and the
   firm's log one line for the run with the counts.
+- **Combined Profit & Loss and Combined Balance Sheet** offer a firm person
+  the companies of the firm they are in, and no other: each company is asked
+  for that person's own row when the report is opened and again when it is
+  run. The role is the one that company gives them, and Hide donor identity
+  on their Read-only row in a company numbers the donors in that company's
+  column. Taken out of a company, or past an end date there, they stop being
+  offered it at the next request. It is the same in the desktop app, which
+  reads the other companies' files without opening them. A company file that
+  cannot be read now (missing, locked, or not yet opened in this version) is
+  not offered to a firm person. The firm profile gives a company's own user
+  no other company.
 - With a few hundred companies this takes a while (about four seconds for
   100 on an ordinary PC). It runs on its own and the page shows how far it
   is; one such run at a time.
