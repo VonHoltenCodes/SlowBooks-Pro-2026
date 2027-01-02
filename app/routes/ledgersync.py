@@ -2,6 +2,8 @@
 
 Connecting, mapping and disconnecting are an administrator's (app.main's
 _ADMIN_WRITE_PREFIXES); a bookkeeper refreshes and syncs, as with Mercury.
+Asking LedgerSync for a sign-in link (add a bank, fix a connection) is an
+administrator's too, and so no API token's.
 
 Statements and check images (everything under /documents) are read by a
 signed-in person whose role reads the bank register, and by no API token:
@@ -15,6 +17,7 @@ from datetime import date, datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import SecretStr
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -220,13 +223,39 @@ def _mapped_connections(accounts, mapping):
 
 def _notices(token, accounts, mapping):
     """What the person has to do for a mapped account to keep updating, or
-    LedgerSync's own sentence when the whole connection is off."""
+    LedgerSync's own sentence when the whole connection is off; and what
+    each bank that answered needs just now ({connection: repair_state})."""
     try:
-        return ledgersync.sign_in_notices(
-            ledgersync.read_connections(token, _mapped_connections(accounts, mapping))
+        connections = ledgersync.read_connections(
+            token, _mapped_connections(accounts, mapping)
         )
     except ledgersync.LedgerSyncError as exc:
-        return [str(exc)]
+        return [str(exc)], {}
+    return (
+        ledgersync.sign_in_notices(connections),
+        {k: ledgersync.repair_state(v) for k, v in connections.items()},
+    )
+
+
+def _banks(accounts, now=None):
+    """The banks that need something, one row a connection: its sentence,
+    and `repair`, which is "fix" where a new sign-in repairs it (the page
+    then offers Fix this connection). From what the last Refresh read of
+    each bank; `now` ({connection: repair_state}) is what was read of some
+    of them this moment, and says it instead."""
+    out = {}
+    for account in accounts:
+        connection_id = account.get("connection_id")
+        if not connection_id or account.get("gone") or connection_id in out:
+            continue
+        state = (now or {}).get(connection_id, account.get("repair") or "")
+        out[connection_id] = state and {
+            "connection_id": connection_id,
+            "bank": account.get("bank") or "",
+            "repair": state,
+            "text": ledgersync.repair_text(state, account.get("bank") or ""),
+        }
+    return [bank for bank in out.values() if bank]
 
 
 def _name_banks(token, accounts, mapping):
@@ -250,6 +279,11 @@ def _name_banks(token, accounts, mapping):
         found = connections.get(account["connection_id"])
         if found and ledgersync.bank_name(found):
             account["bank"] = ledgersync.bank_name(found)
+        if found:
+            # what the bank needs (Fix this connection); nothing when well
+            account.pop("repair", None)
+            if ledgersync.repair_state(found):
+                account["repair"] = ledgersync.repair_state(found)
     return ledgersync.sign_in_notices(
         {k: v for k, v in connections.items() if k in mapped}
     )
@@ -257,15 +291,17 @@ def _name_banks(token, accounts, mapping):
 
 def _keep_banks(db, accounts):
     """A sync reads the accounts and not their banks: each keeps the bank
-    read when the list was last refreshed."""
-    known = {
-        a["connection_id"]: a["bank"]
-        for a in json.loads(_setting(db, "accounts_cache", "[]"))
-        if a.get("bank") and a.get("connection_id")
-    }
-    for account in accounts:
-        if not account.get("bank") and account.get("connection_id") in known:
-            account["bank"] = known[account["connection_id"]]
+    read when the list was last refreshed, and what that bank needed."""
+    cached = json.loads(_setting(db, "accounts_cache", "[]"))
+    for key in ("bank", "repair"):
+        known = {
+            a["connection_id"]: a[key]
+            for a in cached
+            if a.get(key) and a.get("connection_id")
+        }
+        for account in accounts:
+            if not account.get(key) and account.get("connection_id") in known:
+                account[key] = known[account["connection_id"]]
     return accounts
 
 
@@ -359,7 +395,9 @@ def status(check: bool = False, db: Session = Depends(get_db)):
     accounts = _accounts(db, mapping)
     token = _setting(db, "client_token", "")
     linked = _document_map(db)
+    notices, now = _notices(token, accounts, mapping) if check and token else ([], {})
     return {
+        "banks": _banks(accounts, now),
         "document_map": linked,
         "document_suggestions": _document_suggestions(accounts, mapping, linked),
         "connected": bool(token),
@@ -371,7 +409,7 @@ def status(check: bool = False, db: Session = Depends(get_db)):
         "replaced_after": {
             k: v.isoformat() for k, v in _replaced_after(db, mapping).items()
         },
-        "notices": _notices(token, accounts, mapping) if check and token else [],
+        "notices": notices,
     }
 
 
@@ -426,7 +464,53 @@ def refresh(db: Session = Depends(get_db)):
     notices = _name_banks(token, accounts, mapping)
     set_setting(db, "ledgersync_accounts_cache", json.dumps(accounts))
     db.commit()
-    return {"accounts": accounts, "notices": notices}
+    return {"accounts": accounts, "notices": notices, "banks": _banks(accounts)}
+
+
+def _link_answer(link: dict, **more) -> JSONResponse:
+    """A sign-in link on its way to the page that opens it: the address and
+    nothing else of LedgerSync's answer, and no copy of it kept by a browser
+    or by anything between. Nothing here writes it down: no setting, no
+    audit row, no log line."""
+    return JSONResponse(
+        {"url": link["url"], **more},
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+    )
+
+
+@router.post("/bank-link")
+def bank_link(db: Session = Depends(get_db)):
+    """The address of LedgerSync's page for adding a bank, asked for anew
+    each time. The page opens it in the person's browser; the accounts are
+    read again with Refresh accounts when the person is back."""
+    token = _token(db)
+    try:
+        return _link_answer(ledgersync.bank_link(token))
+    except ledgersync.LedgerSyncError as exc:
+        raise HTTPException(502, str(exc))
+
+
+@router.post("/connections/{connection_id}/fix-link")
+def fix_link(connection_id: str, db: Session = Depends(get_db)):
+    """The address of LedgerSync's page for signing in to one bank again,
+    asked for anew each time. `moved` says the repair will bring the bank
+    back as new accounts (ledgersync_service.fix_link), which the page says
+    before it opens the address."""
+    token = _token(db)
+    known = {
+        a.get("connection_id")
+        for a in _accounts(db, _mapping(db))
+        if a.get("connection_id") and not a.get("gone")
+    }
+    if connection_id not in known:
+        raise HTTPException(
+            404, "That bank is not on the list. Refresh accounts and try again."
+        )
+    try:
+        link = ledgersync.fix_link(token, connection_id)
+    except ledgersync.LedgerSyncError as exc:
+        raise HTTPException(502, str(exc))
+    return _link_answer(link, moved=link["moved"])
 
 
 @router.post("/map")

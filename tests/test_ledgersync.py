@@ -1344,3 +1344,316 @@ def test_readonly_and_bookkeeper_permissions(client, db_session, bank, fake):
         assert client.post("/api/ledgersync/refresh").status_code == allowed
         r = client.post("/api/ledgersync/sync", json=SINCE)
         assert r.status_code == allowed
+
+
+# ---- add a bank, fix a connection (#2030) -----------------------------------
+
+BANK_LINK = "/v3/client-token/bank-link"
+FIX_LINK = f"/v3/client-token/connections/{CONNECTION}/fix-link"
+
+
+def link_address():
+    """An address like the ones LedgerSync gives, made for this run."""
+    return f"https://link.example.test/s/{secrets.token_urlsafe(24)}"
+
+
+def link_answer(url, **more):
+    return {"url": url, "expires_at": "2026-08-01T04:00:00Z", **more}
+
+
+def _every_row(db_session):
+    """Every row of every table, as text."""
+    from app.database import Base
+
+    db_session.expire_all()
+    return "\n".join(
+        repr(tuple(row))
+        for _, table in sorted(Base.metadata.tables.items())
+        for row in db_session.execute(table.select())
+    )
+
+
+def test_add_a_bank_asks_for_a_new_link_each_time_with_no_body(client, fake):
+    connect(client)
+    first, second = link_address(), link_address()
+    answers = [link_answer(first), link_answer(second)]
+    fake.answers["POST", BANK_LINK] = lambda request: answers.pop(0)
+    for url in (first, second):
+        r = client.post("/api/ledgersync/bank-link")
+        assert r.status_code == 200, r.text
+        # the address and nothing else, and no copy kept on the way
+        assert r.json() == {"url": url}
+        assert r.headers["Cache-Control"] == "no-store"
+    asked = fake.made("POST", BANK_LINK)
+    assert len(asked) == 2
+    for request in asked:
+        # Fake has already checked the bearer token is the client's own
+        assert request.headers["Content-Length"] == "0" and request.content == b""
+    # the plain function a script calls, given the token
+    fake.answers["POST", BANK_LINK] = link_answer(first)
+    assert ledgersync.bank_link(TOKEN) == {
+        "url": first,
+        "expires_at": "2026-08-01T04:00:00Z",
+    }
+
+
+@pytest.mark.parametrize(
+    "source, moved",
+    [("TEST", False), ("test", False), ("", False), (None, False), ("MX", True)],
+)
+def test_fix_a_connection_says_when_the_bank_will_come_back_as_new_accounts(
+    client, fake, source, moved
+):
+    connect(client)
+    url = link_address()
+    fake.answers["POST", FIX_LINK] = httpx.Response(
+        201, json=link_answer(url, source=source)
+    )
+    r = client.post(f"/api/ledgersync/connections/{CONNECTION}/fix-link")
+    assert r.status_code == 200, r.text
+    assert r.json() == {"url": url, "moved": moved}
+    assert r.headers["Cache-Control"] == "no-store"
+    (request,) = fake.made("POST", FIX_LINK)
+    assert request.headers["Content-Length"] == "0" and request.content == b""
+    link = ledgersync.fix_link(TOKEN, CONNECTION)
+    assert (link["url"], link["moved"]) == (url, moved)
+
+
+def test_the_provider_is_the_one_named_in_the_connection_id(fake):
+    assert ledgersync.provider_of("con_FINICITY_41294") == "FINICITY"
+    assert ledgersync.provider_of("con_41294") == ""
+    assert ledgersync.provider_of("") == ""
+    moved = "/v3/client-token/connections/con_FINICITY_41294/fix-link"
+    fake.answers["POST", moved] = link_answer(link_address(), source="MX")
+    assert ledgersync.fix_link(TOKEN, "con_FINICITY_41294")["moved"] is True
+    fake.answers["POST", moved] = link_answer(link_address(), source="Finicity")
+    assert ledgersync.fix_link(TOKEN, "con_FINICITY_41294")["moved"] is False
+    # an id that names no provider says nothing either way
+    plain = "/v3/client-token/connections/con_41294/fix-link"
+    fake.answers["POST", plain] = link_answer(link_address(), source="MX")
+    assert ledgersync.fix_link(TOKEN, "con_41294")["moved"] is False
+
+
+def test_a_bank_not_on_the_list_is_not_asked_about(client, fake):
+    connect(client)
+    for unknown in ("con_OTHER_9", "con_TEST_1x"):
+        r = client.post(f"/api/ledgersync/connections/{unknown}/fix-link")
+        assert r.status_code == 404 and "Refresh accounts" in r.json()["detail"]
+    assert not [r for r in fake.requests if r.url.path.endswith("/fix-link")]
+
+
+def test_a_link_needs_a_connection(client, fake):
+    for path in ("bank-link", f"connections/{CONNECTION}/fix-link"):
+        r = client.post(f"/api/ledgersync/{path}")
+        assert r.status_code == 400 and "not connected" in r.json()["detail"]
+    assert fake.requests == []
+
+
+@pytest.mark.parametrize(
+    "answer, words",
+    [
+        # LedgerSync's sentence is written for the person: it is the one shown
+        (refusal(429, "rate_limit_exceeded", SAYS_ITSELF), SAYS_ITSELF),
+        (refusal(409, "connection_not_fixable", SAYS_ITSELF), SAYS_ITSELF),
+        (refusal(403, "forbidden", SAYS_ITSELF), SAYS_ITSELF),
+        (refusal(401, "revoked_api_key", SAYS_ITSELF), SAYS_ITSELF),
+        (refusal(500, "server_error", SAYS_ITSELF), SAYS_ITSELF),
+        # ...and ours where it sent none
+        (
+            httpx.Response(429, headers={"Retry-After": "90"}, json={}),
+            "request limit is reached. Try again in 90 seconds",
+        ),
+        (refusal(404, "not_found"), "no longer has what was asked for"),
+        (httpx.Response(503, text="not json"), "Try again later"),
+        (httpx.ReadTimeout("no answer"), "Could not reach LedgerSync"),
+        (httpx.Response(200, text="not json"), "unreadable"),
+        (httpx.Response(200, json={"expires_at": "x"}), "unreadable"),
+        (httpx.Response(200, json={"url": "http://link.example.test/s"}), "unreadable"),
+        (httpx.Response(200, json={"url": "javascript:alert(1)"}), "unreadable"),
+        (httpx.Response(200, json={"url": "https://"}), "unreadable"),
+        (httpx.Response(200, json={"url": "https://a.example.test/ b"}), "unreadable"),
+        (httpx.Response(200, json={"url": ["https://a.example.test"]}), "unreadable"),
+    ],
+)
+def test_a_refused_link_shows_ledgersyncs_sentence_and_is_not_asked_again(
+    client, db_session, fake, answer, words
+):
+    connect(client)
+    for upstream, path in (
+        (BANK_LINK, "bank-link"),
+        (FIX_LINK, f"connections/{CONNECTION}/fix-link"),
+    ):
+        fake.answers["POST", upstream] = answer
+        r = client.post(f"/api/ledgersync/{path}")
+        assert r.status_code == 502, r.text
+        assert words in r.json()["detail"] and TOKEN not in r.text
+        # once: every asking counts against the hour's ten
+        assert len(fake.made("POST", upstream)) == 1
+    assert fake.waits == []
+    assert stored(db_session) == TOKEN
+
+
+def test_the_link_is_in_no_log_no_audit_row_and_no_setting(
+    client, db_session, fake, caplog
+):
+    from app.models.audit import AuditLog
+
+    connect(client)
+    before = (
+        db_session.query(Settings).count(),
+        db_session.query(AuditLog).count(),
+        _every_row(db_session),
+    )
+    secret_part = secrets.token_urlsafe(24)
+    url = f"https://link.example.test/s/{secret_part}?k={secret_part}"
+    fake.answers["POST", BANK_LINK] = link_answer(url)
+    fake.answers["POST", FIX_LINK] = link_answer(url, source="MX")
+    with caplog.at_level(logging.DEBUG):
+        assert client.post("/api/ledgersync/bank-link").json()["url"] == url
+        r = client.post(f"/api/ledgersync/connections/{CONNECTION}/fix-link")
+        assert r.json() == {"url": url, "moved": True}
+        # a refused asking after it logs its trace id, as every call does
+        fake.answers["POST", BANK_LINK] = refusal(500, "server_error")
+        assert client.post("/api/ledgersync/bank-link").status_code == 502
+        # and the feed goes on as before
+        assert client.post("/api/ledgersync/refresh").status_code == 200
+        assert client.get("/api/ledgersync/status?check=true").status_code == 200
+    for record in caplog.records:
+        assert secret_part not in record.getMessage()
+        assert secret_part not in repr(record.args)
+    assert secret_part not in caplog.text
+    after = _every_row(db_session)
+    assert secret_part not in after and "link.example.test" not in after
+    # nothing was written at all: no setting, no audit row
+    assert (
+        db_session.query(Settings).count(),
+        db_session.query(AuditLog).count(),
+    ) == before[:2]
+    assert after == before[2]
+    assert secret_part not in json.dumps(client.get("/api/settings").json())
+    assert secret_part not in client.get("/api/audit").text
+
+
+@pytest.mark.parametrize(
+    "connection, repair, words",
+    [
+        ({"status": "active"}, None, None),
+        ({"status": "initiated"}, None, None),
+        ({"status": "requires_action"}, "fix", "needs you to sign in again"),
+        (
+            {"status": "requires_action", "last_error": {"is_user_actionable": True}},
+            "fix",
+            "needs you to sign in again",
+        ),
+        ({"status": "disconnected"}, "fix", "needs you to sign in again"),
+        (
+            {"status": "requires_action", "last_error": {"is_user_actionable": False}},
+            "call_bank",
+            "needs you to act at the bank itself: call the bank first",
+        ),
+        ({"status": "failed"}, "bank_down", "is not answering right now"),
+    ],
+)
+def test_each_status_says_what_the_bank_needs_and_only_a_sign_in_offers_fix(
+    client, db_session, bank, fake, connection, repair, words
+):
+    fake.answers["GET", BANK] = {
+        "id": CONNECTION,
+        "institution": {"name": "Prairie Bank"},
+        **connection,
+    }
+    fake.answers["GET", ACCOUNTS] = page(account(), account(id=SECOND))
+    # nothing is mapped: the bank is still listed once, from the last reading
+    connect(client)
+    expected = (
+        []
+        if repair is None
+        else [
+            {
+                "connection_id": CONNECTION,
+                "bank": "Prairie Bank",
+                "repair": repair,
+                "text": f"Prairie Bank {words}",
+            }
+        ]
+    )
+
+    def banks(r):
+        assert r.status_code == 200, r.text
+        return [
+            {**b, "text": b["text"][: len(f"Prairie Bank {words}")]}
+            for b in r.json()["banks"]
+        ]
+
+    assert banks(client.get("/api/ledgersync/status")) == expected
+    assert banks(client.post("/api/ledgersync/refresh")) == expected
+    # a sync reads no bank and keeps what the last Refresh read of it
+    client.post("/api/ledgersync/map", json={"mapping": {ACCOUNT: bank.id}})
+    assert client.post("/api/ledgersync/sync", json=SINCE).status_code == 200
+    assert banks(client.get("/api/ledgersync/status")) == expected
+    # the page's own question says what the bank says this moment...
+    fake.answers["GET", BANK] = {"id": CONNECTION, "status": "disconnected"}
+    (now,) = client.get("/api/ledgersync/status?check=true").json()["banks"]
+    assert (now["repair"], now["bank"]) == ("fix", "Prairie Bank")
+    # ...and a bank that is well again drops off at once
+    fake.answers["GET", BANK] = {"id": CONNECTION, "status": "active"}
+    assert client.get("/api/ledgersync/status?check=true").json()["banks"] == []
+    assert client.post("/api/ledgersync/refresh").json()["banks"] == []
+    assert client.get("/api/ledgersync/status").json()["banks"] == []
+    cached = json.loads(get_setting_raw(db_session, "ledgersync_accounts_cache"))
+    assert all("repair" not in a for a in cached)
+
+
+def test_the_notice_away_from_the_button_says_where_the_button_is(client, bank, fake):
+    fake.answers["GET", BANK] = {
+        "id": CONNECTION,
+        "status": "disconnected",
+        "institution": {"name": "Prairie Bank"},
+    }
+    connect_and_map(client, bank)
+    status = client.get("/api/ledgersync/status?check=true").json()
+    (line,), (row,) = status["notices"], status["banks"]
+    # the setup tells the two apart by this: it says the sentence once
+    assert line.startswith(row["text"])
+    assert line.endswith(
+        "An administrator starts the sign-in with Fix this connection, in "
+        "Settings → Connections → Bank Feeds."
+    )
+    assert "at LedgerSync, not here" not in line
+
+
+def test_only_an_administrator_asks_for_a_link_and_no_api_token_does(
+    client, db_session, fake
+):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from tests.test_rbac_users import _login_as, _mk_user
+
+    connect(client)
+    paths = ("bank-link", f"connections/{CONNECTION}/fix-link")
+    url = link_address()
+    fake.answers["POST", BANK_LINK] = link_answer(url)
+    fake.answers["POST", FIX_LINK] = link_answer(url, source="TEST")
+    # a token is never an administrator, so none is given a link
+    made = client.post("/api/tokens", json={"label": "books", "role": "bookkeeper"})
+    assert made.status_code in (200, 201), made.text
+    with_token = TestClient(app)
+    with_token.headers["Authorization"] = f"Bearer {made.json()['token']}"
+    for path in paths:
+        r = with_token.post(f"/api/ledgersync/{path}")
+        assert r.status_code == 403, (path, r.text)
+        assert url not in r.text
+    password = secrets.token_urlsafe(18)
+    for role in ("bookkeeper", "accountant", "readonly"):
+        _mk_user(db_session, role, password, role)
+        _login_as(client, role, password)
+        for path in paths:
+            r = client.post(f"/api/ledgersync/{path}")
+            assert r.status_code == 403, (role, path)
+            assert url not in r.text
+    assert not [r for r in fake.requests if r.url.path.endswith("-link")]
+    _mk_user(db_session, "boss", password, "admin")
+    _login_as(client, "boss", password)
+    for path in paths:
+        assert client.post(f"/api/ledgersync/{path}").json()["url"] == url
