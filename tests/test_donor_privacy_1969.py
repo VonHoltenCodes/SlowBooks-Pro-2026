@@ -18,6 +18,7 @@ library. Nothing here needs PostgreSQL.
 import json
 import re
 import secrets
+import zlib
 from datetime import date
 from typing import get_args
 
@@ -323,12 +324,26 @@ def _query_for(route) -> dict:
     return out
 
 
-def _walk(reader):
+# The walk asks every GET route twice over, and a test that walks as two
+# readers asks four times: taken in one piece it ran to the suite's time limit
+# for one test on a slow machine. It is taken in parts instead. A route's part
+# comes from its own address, so a route added later moves no other route.
+_PARTS = 3
+
+
+def _part_of(path: str) -> int:
+    return zlib.crc32(path.encode("utf-8")) % _PARTS
+
+
+def _walk(reader, part=None):
     """{(path as asked, query): response} for every GET route, each asked
-    with 1 and with 2 for the ids in its path."""
+    with 1 and with 2 for the ids in its path. With a part, only the routes
+    in it."""
     answers = {}
     for path, route in _get_routes():
         if _NOT_WALKED.match(path):
+            continue
+        if part is not None and _part_of(path) != part:
             continue
         query = _query_for(route)
         for record in ("1", "2"):
@@ -369,10 +384,21 @@ def _figures(value, out=None):
     return out
 
 
-def test_no_answer_to_any_get_route_names_a_donor(readers, pages_not_pdfs):
+def test_the_parts_of_the_walk_are_the_whole_of_it():
+    """Nothing is asked here: the routes are only counted. Every route
+    walked is in exactly one part, and the walk is as wide as it was."""
+    walked = [path for path, _ in _get_routes() if not _NOT_WALKED.match(path)]
+    by_part = [[p for p in walked if _part_of(p) == n] for n in range(_PARTS)]
+    assert sorted(p for part in by_part for p in part) == sorted(walked)
+    assert len(walked) > 400, len(walked)
+    assert all(len(part) > 100 for part in by_part), [len(p) for p in by_part]
+
+
+@pytest.mark.parametrize("part", range(_PARTS))
+def test_no_answer_to_any_get_route_names_a_donor(readers, pages_not_pdfs, part):
     hidden, plain = readers
-    answers = _walk(hidden)
-    assert len(answers) > 600
+    answers = _walk(hidden, part)
+    assert len(answers) > 180, len(answers)
     leaks = {
         f"{asked}?{query}": found
         for (asked, query), (_, r) in answers.items()
@@ -380,13 +406,13 @@ def test_no_answer_to_any_get_route_names_a_donor(readers, pages_not_pdfs):
     }
     assert not leaks, json.dumps(leaks, indent=1)
     answered = [k for k, (_, r) in answers.items() if r.status_code == 200]
-    assert len(answered) > 250, len(answered)
+    assert len(answered) > 60, len(answered)
 
     # the same walk without the box does name them, in many places: the walk
     # reaches the donors, and the box is what keeps them out
-    shown = _walk(plain)
+    shown = _walk(plain, part)
     named = [k for k, (_, r) in shown.items() if _names_in(r)]
-    assert len(named) > 40, len(named)
+    assert len(named) > 12, len(named)
 
     # a route refused for the box is refused in its one sentence; a file
     # that cannot be read for names in the other; nothing else is taken away
@@ -412,7 +438,7 @@ def test_no_answer_to_any_get_route_names_a_donor(readers, pages_not_pdfs):
             continue
         assert _figures(r.json()) == _figures(before.json()), key
         compared += 1
-    assert compared > 120, compared
+    assert compared > 35, compared
 
 
 # Answers that say which token asked, or the time: not the books' figures.
@@ -792,6 +818,23 @@ def test_the_box_is_a_read_only_users(client, church):
     assert late.json() == {"detail": donor_privacy.READONLY_ONLY}
 
 
+@pytest.mark.parametrize("part", range(_PARTS))
+def test_no_answer_to_a_read_only_user_with_the_box_names_a_donor(
+    client, church, pages_not_pdfs, part
+):
+    """The walk again, as a person signed in rather than a token."""
+    trustee, _ = _signed_in(client, "trustee", "readonly", hide_donor_identity=True)
+    answers = _walk(trustee, part)
+    leaks = {
+        f"{asked}?{query}": found
+        for (asked, query), (_, r) in answers.items()
+        if (found := _names_in(r))
+    }
+    assert not leaks, json.dumps(leaks, indent=1)
+    answered = sum(r.status_code == 200 for _, r in answers.values())
+    assert answered > 50, answered
+
+
 def test_a_read_only_user_with_the_box_reads_as_the_token_does(
     client, church, pages_not_pdfs
 ):
@@ -805,15 +848,6 @@ def test_a_read_only_user_with_the_box_reads_as_the_token_does(
     assert refused.status_code == 403
     assert refused.json() == {"detail": donor_privacy.REFUSAL}
     assert FIRST in auditor.get("/api/customers").text
-
-    answers = _walk(trustee)
-    leaks = {
-        f"{asked}?{query}": found
-        for (asked, query), (_, r) in answers.items()
-        if (found := _names_in(r))
-    }
-    assert not leaks, json.dumps(leaks, indent=1)
-    assert sum(r.status_code == 200 for _, r in answers.values()) > 200
 
     number = donor_privacy.number(church["first"])
     ledger = trustee.get("/api/reports/general-ledger", params=YEAR)
