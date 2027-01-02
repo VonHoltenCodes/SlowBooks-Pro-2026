@@ -16,6 +16,10 @@
 # - Only the companies the signed-in person may open, by the test a switch
 #   to another company already puts (app/routes/auth.py,
 #   same_sign_in_there), made for every company a request names.
+# - A person signed in through a firm profile (#1961) has no password in a
+#   company to put to that test: for them it is their own row in each
+#   company that is asked, every time (_firm_row_there). The two kinds of
+#   sign-in never borrow each other's test.
 #
 # For the desktop apps and Server Edition, where one install holds the
 # company files. A PostgreSQL or Docker server serves one company.
@@ -104,8 +108,10 @@ def _reads_statements(role: str | None) -> bool:
 
 
 def _may_read(session, other, filename: str) -> bool:
-    """Whether the person behind ``session`` may see the column of another
-    company, ``other`` being a read-only session on its file.
+    """Whether the person behind ``session``, a company's own sign-in, may
+    see the column of another company, ``other`` being a read-only session
+    on its file. (A firm person's sign-in is never asked this: see
+    _firm_row_there.)
 
     On a server that serves several companies: the test a switch to that
     company puts (same_sign_in_there), and the role the company gives them
@@ -123,6 +129,88 @@ def _may_read(session, other, filename: str) -> bool:
     return user is not None and _reads_statements(user.role)
 
 
+class _FirmPerson:
+    """The firm person (#1961) a request's session is signed in as, and the
+    firm directory as it is at this request. ``username`` is None when the
+    firm sign-in is not good now: then no other company is read."""
+
+    def __init__(self, username, directory):
+        self.username = username
+        self.directory = directory
+
+
+def _firm_person(session) -> _FirmPerson | None:
+    """None for a session that is not a firm sign-in (a company's own user,
+    or a desktop session with no user): it keeps the tests it always had.
+
+    A session that carries a firm sign-in is a firm person's and nothing
+    else: it is never put to the password test, whatever else it carries.
+    The person is named only when the sign-in is good against the directory
+    as it is now (firm_users.identity: the same firm profile, the person in
+    it with their sign-in on, nothing that ends sessions since, not idle),
+    the session is signed in to a company, and no one-time password waits
+    to be replaced. Worked out on every request; nothing is kept."""
+    from app.services import firm_store, firm_users
+
+    if not isinstance(session, dict) or firm_users.SESSION_USER_KEY not in session:
+        return None
+    nobody = _FirmPerson(None, None)
+    if (
+        session.get("authenticated") is not True
+        or session.get(firm_users.SESSION_MUST_CHANGE_KEY)
+        or session.get("must_change_password")
+    ):
+        return nobody
+    username = firm_users.identity(session)
+    # the row the session is signed in as, in the company in hand, is theirs
+    if username is None or session.get("username") != username:
+        return nobody
+    try:
+        directory = firm_store.load()
+    except firm_store.FirmError:
+        return nobody
+    # the directory the rows are checked against is this one: the person is
+    # in it, with their sign-in on, and it is the firm the session names
+    record = ((directory or {}).get("people") or {}).get(username)
+    if (
+        not record
+        or not record.get("is_active")
+        or directory.get("firm_id") != session.get(firm_users.SESSION_FIRM_KEY)
+    ):
+        return nobody
+    return _FirmPerson(username, directory)
+
+
+def _firm_row_there(person: _FirmPerson, other):
+    """A firm person's own row in another company, when it lets them see
+    that company's column; else None. ``other`` is a read-only session on
+    the company's file, read now.
+
+    The row is firm_users.firm_row's: the company belongs to this firm, the
+    row is a firm row by this person's username, turned on, and not past an
+    end date: the test entering the company puts. And the role THAT row
+    gives, in that company, reads the two statements; a row with no role
+    this version knows is given nothing."""
+    from app.models.users import is_known_role
+    from app.services import firm_users
+
+    if person.username is None:
+        return None
+    row = firm_users.firm_row(other, person.username, person.directory)
+    if row is None or not is_known_role(row.role) or not _reads_statements(row.role):
+        return None
+    return row
+
+
+def _hides_donors(row) -> bool:
+    """Hide donor identity (#1969) on a person's row in a company, as the
+    gate reads it for the company a session is in (donor_privacy.
+    user_hides): the box counts on a Read-only row only."""
+    from app.models.users import ROLE_READONLY
+
+    return bool(row.role == ROLE_READONLY and row.hide_donor_identity)
+
+
 class _Opened:
     """The companies of one request: each a session to read, the one in hand
     first come, the others read-only and closed with the request."""
@@ -135,6 +223,10 @@ class _Opened:
         self.db = db
         self.stack = stack
         self.names = _names()
+        # a firm person's sign-in (#1961), or None for a company's own
+        self.firm = _firm_person(session)
+        # the other companies whose donors this reader is not shown
+        self.numbered: set = set()
 
     def open(self, filename: str):
         """('ok', session) | ('no', None) | ('left_out', sentence)."""
@@ -153,7 +245,13 @@ class _Opened:
             # out; any other is not theirs to hear about.
             return self._unread(filename, exc.sentence)
         try:
-            allowed = _may_read(self.session, other, filename)
+            if self.firm is not None:
+                row = _firm_row_there(self.firm, other)
+                allowed = row is not None
+                if allowed and _hides_donors(row):
+                    self.numbered.add(filename)
+            else:
+                allowed = _may_read(self.session, other, filename)
         except Exception as exc:
             logger.warning(
                 "could not check who may read %s: %s", filename, type(exc).__name__
@@ -164,6 +262,11 @@ class _Opened:
     def _unread(self, filename: str, sentence: str):
         from app.services import served_companies
 
+        if self.firm is not None:
+            # a firm person's company is one their row in it grants, and the
+            # row of a file that cannot be read cannot be asked: it is not
+            # theirs to hear about, on a server or at the desktop window
+            return "no", None
         opens = self.session.get(served_companies.SESSION_OPENS_KEY) or []
         if filename in opens or not served_companies.enabled():
             return "left_out", sentence
@@ -254,6 +357,13 @@ def _columns(session, db, files, run) -> tuple[list, list]:
             try:
                 currency = home_currency(found)
                 data = run(found)
+                if filename in opened.numbered:
+                    # their row in this company hides donor identity: the
+                    # column is numbered with this company's own names, as
+                    # the company's own statement is for them
+                    from app.services import donor_privacy
+
+                    data = donor_privacy.Masker(found).json(data)
             except Refused:
                 raise
             except Exception as exc:
