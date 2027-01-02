@@ -30,6 +30,7 @@ const DashboardPage = {
         DashboardPage._order = saved && saved.length ? saved : catalog.default_order.filter(id => known.has(id));
         DashboardPage._editing = false;
         DashboardPage._dirty = false;
+        DashboardPage._firmCard = await DashboardPage._firmCardKind();
         await DashboardPage._load();
         return DashboardPage._pageHtml();
     },
@@ -65,7 +66,97 @@ const DashboardPage = {
                     : `<button class="btn btn-sm btn-secondary" data-write onclick="DashboardPage.startEdit()" title="Choose which cards show and in what order">Customize</button>`}
                 </div>
             </div>
+            <div id="dash-firm-card">${DashboardPage._firmCardHtml()}</div>
             <div id="dash-grid" class="dash-grid">${DashboardPage._gridHtml()}</div>`;
+    },
+
+    // ---- a firm's welcome, and the one-time word of a firm profile (#1961) ----
+    //
+    // A card over the overview, drawn by the page and never over What's
+    // New. (1) A new firm's people land in the sample company: an
+    // administrator is told where the firm is set up, anyone else to come
+    // back when it is. (2) On an install of several companies with no firm
+    // profile, an administrator is told once that one can be set up.
+    // Dismissing either is remembered for that person in this browser,
+    // whichever company they are in.
+    _firmCard: null,     // 'welcome-admin' | 'welcome-staff' | 'notice' | null
+    _FIRM_SEEN: 'slowbooks.firm_card_seen',
+
+    _firmSeenKey(kind) {
+        const who = (typeof App !== 'undefined' && App.username) || '';
+        return `${DashboardPage._FIRM_SEEN}.${kind}.${who}`;
+    },
+
+    _firmSeen(kind) {
+        try { return window.localStorage.getItem(DashboardPage._firmSeenKey(kind)) === '1'; } catch (e) { return false; }
+    },
+
+    _firmMarkSeen(kind) {
+        try { window.localStorage.setItem(DashboardPage._firmSeenKey(kind), '1'); } catch (e) { /* shown again next time */ }
+    },
+
+    // Which card this person is shown, if any. The notice asks the server
+    // whether a firm profile would be offered here (an administrator's
+    // question, which a program is refused).
+    async _firmCardKind() {
+        const app = typeof App !== 'undefined' ? App : {};
+        const firm = app.firm;
+        if (firm && firm.staff === true) {
+            if (firm.welcome !== true) return null;
+            if (firm.admin !== true) return 'welcome-staff';
+            return DashboardPage._firmSeen('welcome') ? null : 'welcome-admin';
+        }
+        if (firm || !app.isAdmin || !app.isAdmin() || app.inCopy) return null;
+        if (DashboardPage._firmSeen('notice')) return null;
+        try {
+            const st = await API.get('/auth/firm/convert');
+            return st && st.offered === true && st.companies > 1 ? 'notice' : null;
+        } catch (e) { return null; }
+    },
+
+    _firmSettingsLink(words, heading, kind) {
+        return `<a class="btn btn-primary" href="#/settings" id="dash-firm-go" onclick="DashboardPage.firmGo('${heading}', '${kind}')">${words}</a>`;
+    },
+
+    _firmCardHtml() {
+        const kind = DashboardPage._firmCard;
+        if (!kind) return '';
+        const dismiss = (which) => `<button type="button" class="btn btn-secondary" id="dash-firm-dismiss" onclick="DashboardPage.firmDismiss('${which}')">Dismiss</button>`;
+        let title, body;
+        if (kind === 'welcome-staff') {
+            title = 'Welcome to SlowBooks Pro';
+            body = '<p style="margin:0;">Come back when your administrator has finished setting up your firm.</p>';
+        } else if (kind === 'welcome-admin') {
+            title = 'Welcome to SlowBooks Pro';
+            body = `<p style="margin:0 0 8px;">This is the sample company, to try things on. Your firm is set up in Settings, under Firm.</p>
+                <ol style="margin:0 0 12px 18px; padding:0;">
+                    <li>Add your staff, under Firm Staff.</li>
+                    <li>Add your first client company, under The firm's companies.</li>
+                </ol>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">${DashboardPage._firmSettingsLink('Open Settings, Firm', 'settings-h-firm-staff', 'welcome')}${dismiss('welcome')}</div>`;
+        } else {
+            title = 'New: a firm profile';
+            body = `<p style="margin:0 0 12px;">One sign-in for your staff across every client company, with its own Firm settings for administrators. Set it up in Settings → Firm when you are ready. Nothing changes until you do.</p>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">${DashboardPage._firmSettingsLink('Open Settings, Firm', 'settings-h-firm-profile', 'notice')}${dismiss('notice')}</div>`;
+        }
+        return `<div class="card" id="dash-firm-welcome" role="region" aria-labelledby="dash-firm-title" style="margin-bottom:12px;">
+            <div class="card-header" id="dash-firm-title">${title}</div>
+            <div class="dash-card__body">${body}</div>
+        </div>`;
+    },
+
+    // Straight to the Firm group: Settings focuses the heading named.
+    firmGo(heading, kind) {
+        try { sessionStorage.setItem('settings_focus', heading); } catch (e) { /* Settings opens where it was */ }
+        // the notice is shown once: using its button is having seen it
+        if (kind === 'notice') DashboardPage._firmMarkSeen('notice');
+    },
+
+    firmDismiss(kind) {
+        DashboardPage._firmMarkSeen(kind);
+        DashboardPage._firmCard = null;
+        const box = document.getElementById('dash-firm-card');
+        if (box) box.innerHTML = '';
     },
 
     _gridHtml() {

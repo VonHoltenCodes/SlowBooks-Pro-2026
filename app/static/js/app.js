@@ -4089,6 +4089,12 @@ const App = {
                 App.copyDividingDate = a.accountants_copy ? a.accountants_copy.dividing_date : '';
                 if (App.inCopy) { App.setRole(App.role, App.username); }
                 App._tabsOwnerChanged(a);
+                // what the sign-in says of a firm profile (#1961), and
+                // whether this is the app's own window on a firm's install,
+                // which serves every company and has no list of company
+                // files to go back to
+                App.firm = a.firm && typeof a.firm === 'object' ? a.firm : null;
+                App.firmWindow = a.firm_window === true;
                 App.showCompanySwitch(a.companies);
                 if (a.accountants_copy && !document.getElementById('ac-banner')) {
                     // an accountant's copy says so on every page (#346)

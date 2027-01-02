@@ -11,7 +11,9 @@
 # audit log, backups and bank feeds; nothing about a company is kept
 # outside it.
 #
-# SQLite company files on a Server Edition host only. The desktop window
+# SQLite company files only: a Server Edition host, and the desktop app's
+# own window on an install with a firm profile (#1961,
+# app/services/firm_window.py). On every other install the desktop window
 # still opens one company and switches by relaunching (the picker), and a
 # PostgreSQL server still serves the one database DATABASE_URL names.
 #
@@ -85,7 +87,16 @@ def sentence_of(exc: CompanyUnavailable) -> str:
 
 def enabled() -> bool:
     """True on a Server Edition host serving SQLite company files, with more
-    than one company in its list."""
+    than one company in its list; and in the desktop app's own window on a
+    firm's install, which serves the install's companies the same way on
+    this computer alone."""
+    from app.services import firm_window
+
+    if firm_window.on():
+        # The desktop window on a firm's install (#1961): the server was
+        # started on the firm's home file, which is no company, so every
+        # company on the list is another one it serves, were there one only.
+        return True
     if os.environ.get("SLOWBOOKS_SERVER_MODE") != "1":
         return False
     if not DATABASE_URL.startswith("sqlite:///"):
@@ -180,7 +191,9 @@ def open_engine(filename: str):
 
         if not company_file.available():
             raise CompanyUnavailable(company_file.UNAVAILABLE_MESSAGE)
-        key = company_file.install_key()
+        from app.services import firm_window
+
+        key = firm_window.key_for(filename)
         if key is None:
             raise CompanyUnavailable(
                 ENCRYPTED_ON_ITS_OWN_KEY
@@ -209,9 +222,11 @@ def open_engine(filename: str):
     from app import database
 
     url = "sqlite:///" + path.as_posix()
+    from app.services import firm_window
+
     engine = company_file.create_sqlite_engine(
         url,
-        company_file.install_key,
+        firm_window.key_resolver(filename),
         # the same pool as the started company's (#966): sized to the thread
         # pool, SLOWBOOKS_DB_POOL_SIZE reaching every company the server serves
         **database.engine_kwargs(url),

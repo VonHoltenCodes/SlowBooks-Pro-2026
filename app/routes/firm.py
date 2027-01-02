@@ -50,7 +50,7 @@ from pydantic import Field
 import app.database as db_module
 from app.database import use_company
 from app.schemas.common import StrictModel
-from app.services import firm_store, firm_users, served_companies
+from app.services import firm_store, firm_users, firm_window, served_companies
 from app.services.auth import (
     remember_this_company,
     remember_this_start,
@@ -116,7 +116,8 @@ def _served(filename: str) -> bool:
     if not filename:
         return False
     if filename == served_companies.started_file():
-        return True
+        # the window serving a firm starts on a file that is no company
+        return not firm_window.on()
     return served_companies.enabled() and served_companies.is_served(filename)
 
 
@@ -382,16 +383,13 @@ def firm_recovery_codes(request: Request, payload: RecoveryCodesAsk):
 @router.post("/recovery-codes/saved")
 def firm_recovery_codes_saved(request: Request):
     """The firm administrator says they have saved the codes they were just
-    shown. The answer is the sign-in's: in a company now (`authenticated`),
-    or the companies to choose from, or the first company still to set up
-    (`first_company`)."""
+    shown. The answer is the sign-in's: in a company now (`authenticated`;
+    a new firm's sample company, say), or the companies to choose from."""
     username = _firm_admin(request)
     _changed(lambda: firm_store.recovery_codes_saved(username))
     session = request.session
     if session.get("authenticated") is True:
         return {"status": "ok", "authenticated": True}
-    if _first_company_waits(username):
-        return {"status": "ok", "authenticated": False, "first_company": True}
     remembered = session.get(served_companies.SESSION_FILE_KEY)
     return _open_first_company(request, username, remembered)
 
@@ -545,12 +543,30 @@ NOT_A_FIRM_ADMIN = "That is not an active administrator of the firm."
 def firm_reset_at_computer_options(request: Request):
     """Whose firm password the window may set: the firm administrators'
     usernames, for the reset form's choice. Only the launcher can ask."""
-    from app.routes.auth import WINDOW_ONLY_MESSAGE, _from_the_window
+    from app.routes.auth import WINDOW_ONLY_MESSAGE
 
     _firm_or_404()
-    if not _from_the_window(request):
+    if not _from_the_launcher(request):
         raise HTTPException(status_code=403, detail=WINDOW_ONLY_MESSAGE)
     return {"admins": _admins_or_409()}
+
+
+def _from_the_launcher(request: Request) -> bool:
+    """A request the launcher made for its window, with this run's window
+    secret (app.routes.auth._from_the_window). In the window serving a firm
+    (app/services/firm_window.py) the server serves several companies, which
+    that check refuses for a company administrator's reset; the firm's own
+    reset is of the firm directory, a file on this computer, so the same
+    three proofs are asked here: the desktop's loopback window, the secret,
+    and no API token."""
+    from app.routes.auth import _desktop_window, _from_the_window
+    from app.services import desktop_window
+
+    if not firm_window.on():
+        return _from_the_window(request)
+    if request.headers.get("authorization"):
+        return False
+    return _desktop_window(request) and desktop_window.secret_matches(request.headers)
 
 
 def _admins_or_409() -> list[str]:
@@ -585,16 +601,19 @@ def firm_reset_at_computer(request: Request, payload: FirmResetAtComputer):
         CHOOSE_ADMIN_MESSAGE,
         RESET_BY_RECOVERY_KEY,
         WINDOW_ONLY_MESSAGE,
-        _from_the_window,
         _proof_at_the_computer,
     )
     from app.services import company_file
     from app.services.auth import MIN_PASSWORD_LEN
 
     _firm_or_404()
-    if not _from_the_window(request):
+    if not _from_the_launcher(request):
         raise HTTPException(status_code=403, detail=WINDOW_ONLY_MESSAGE)
-    path = company_file.active_path()
+    # In the window serving a firm this is the firm's home file, which is
+    # never encrypted: the proof is being at the computer that holds the
+    # firm directory, whatever cookie the launcher's own request carries.
+    with use_company(None):
+        path = company_file.active_path()
     if path is None:
         raise HTTPException(status_code=403, detail=WINDOW_ONLY_MESSAGE)
     if len(payload.new_password) < MIN_PASSWORD_LEN:
@@ -602,7 +621,8 @@ def firm_reset_at_computer(request: Request, payload: FirmResetAtComputer):
             status_code=400,
             detail=f"Password must be at least {MIN_PASSWORD_LEN} characters",
         )
-    how, _key = _proof_at_the_computer(path, payload.recovery_key)
+    with use_company(None):
+        how, _key = _proof_at_the_computer(path, payload.recovery_key)
     admins = _admins_or_409()
     wanted = firm_store.clean_username(payload.username or "")
     if wanted:
@@ -837,6 +857,11 @@ FIRST_COMPANY_REFUSAL = "This company is already set up."
 
 
 def _started_company_unclaimed() -> bool:
+    """Whether the company this server was started for is one nobody has
+    set up. Never in the window serving a firm, whose server starts on a
+    file that is no company (app/services/firm_window.py)."""
+    if firm_window.on():
+        return False
     try:
         with use_company(None):
             db = db_module.SessionLocal()
@@ -871,11 +896,37 @@ def offered() -> bool:
     if not firm_store.supported() or firm_store.exists():
         return False
     try:
-        if len(manifest_list_companies()) > 1:
-            return False
+        listed = len(manifest_list_companies())
     except Exception:
         return False
+    if firm_window.on():
+        # The desktop window, "Many clients" answered at its first screen:
+        # the firm comes first, and there is no company at all yet.
+        return listed == 0 and _home_untouched()
+    from app.services import desktop_window
+
+    if desktop_window.has_secret():
+        # The desktop window with one company open, made at its first
+        # screen by someone who answered "one business" there: a firm is
+        # not made inside one company's window (it is the other answer).
+        return False
+    if listed > 1:
+        return False
     return _started_company_unclaimed()
+
+
+def _home_untouched() -> bool:
+    """The home file the window serving a firm starts on is still nobody's:
+    no password, no users, nothing posted."""
+    try:
+        with use_company(None):
+            db = db_module.SessionLocal()
+            try:
+                return firm_users.unclaimed(db)
+            finally:
+                db.close()
+    except Exception:
+        return False
 
 
 @router.get("/offer")
@@ -900,8 +951,12 @@ def firm_setup(request: Request, payload: FirmSetup):
     """First-run setup for a firm: make the firm profile (its name) and its
     first person, who is the firm's administrator, and sign them in. Only
     on a new install (GET /api/auth/firm/offer): 409 once the install has a
-    firm profile or a company. The first company is set up next
-    (POST /api/auth/firm/company-setup)."""
+    firm profile or a company. The answer signs the person in to the firm,
+    in no company: a firm needs none to exist. They are shown their
+    recovery codes next (POST /api/auth/firm/recovery-codes), and add a
+    company when they want one (POST /api/auth/firm/company-setup).
+    `first_company` says the install started with a company file nobody has
+    set up, which that route then sets up instead of making another."""
     _no_token(request)
     if not firm_store.supported():
         raise HTTPException(status_code=409, detail=firm_store.NOT_SUPPORTED_MESSAGE)
@@ -920,6 +975,7 @@ def firm_setup(request: Request, payload: FirmSetup):
         raise HTTPException(status_code=400, detail=_sentence(exc)) from None
     username = firm_store.clean_username(payload.username)
     firm_store.audit(username, "firm profile made", username, {"role": "admin"})
+    _make_the_sample(username)
     record = firm_store.person(username) or {}
     session = request.session
     session.clear()
@@ -927,12 +983,66 @@ def firm_setup(request: Request, payload: FirmSetup):
     session[firm_users.SESSION_VERSION_KEY] = int(record.get("session_version") or 0)
     session[firm_users.SESSION_FIRM_KEY] = firm_store.firm_id()
     session["last_activity"] = int(time.time())
-    return {"status": "ok", "authenticated": False, "first_company": True}
+    out = {"status": "ok", "authenticated": False}
+    if _first_company_waits(username):
+        out["first_company"] = True
+    return out
+
+
+def _make_the_sample(username: str) -> None:
+    """A new firm starts with the sample company (#684), so there are books
+    to open and try things on before the firm has a client: made the way
+    Try a sample company makes it, named a sample wherever companies are
+    listed, with the firm's staff in it like any new company. Never fatal:
+    a firm with no company at all still works."""
+    import os
+
+    from app.services import company_service
+
+    if not firm_window.on() and os.environ.get("SLOWBOOKS_SERVER_MODE") != "1":
+        # a server of one company (a windowless run on this computer): it
+        # could not serve a second
+        return
+    try:
+        with use_company(None):
+            db = db_module.SessionLocal()
+            try:
+                made = company_service.create_sample_company(db)
+            finally:
+                db.close()
+        if made.get("success"):
+            firm_users.forget_grants()
+            firm_store.audit(
+                username, "sample company added", made.get("file") or "", {}
+            )
+    except Exception:
+        logger.exception("The new firm's sample company was not made")
+
+
+def _sample_files() -> set:
+    from app.services.company_service import manifest_list_companies
+
+    try:
+        return {c["file"] for c in manifest_list_companies() if c.get("sample")}
+    except Exception:
+        return set()
+
+
+def welcome_here(granted: list[dict], here: str | None) -> bool:
+    """Whether this firm person is in the sample company of a firm that has
+    no company of its own yet, as far as they can see: the Home page says
+    where to go next (an administrator: Settings, Firm; anyone else: come
+    back when the administrator has finished)."""
+    samples = _sample_files()
+    if not here or here not in samples:
+        return False
+    return all(c["file"] in samples for c in granted)
 
 
 class FirstCompany(StrictModel):
-    """The firm's first company: what first-run setup asks of a company,
-    without a password (the firm's sign-in is the password)."""
+    """A company a firm administrator adds from the firm's own page, in no
+    company: what first-run setup asks of a company, without a password
+    (the firm's sign-in is the password)."""
 
     company_name: str = Field(..., min_length=1, max_length=200)
     company_email: Optional[str] = Field(None, max_length=200)
@@ -952,11 +1062,18 @@ def _first_company_waits(username: str | None) -> bool:
 @router.post("/company-setup")
 @limiter.limit("5/minute")
 def firm_company_setup(request: Request, payload: FirstCompany):
-    """Set up the company a new firm install started with: its name and the
-    few things first-run setup asks, the firm's staff put in it with their
-    roles, and the firm administrator who did it signed in to it. Only a
-    firm administrator, and only while that company is still nobody's."""
+    """A firm administrator who is signed in to the firm adds a company
+    from the firm's own page, with no company open: its name and the few
+    things first-run setup asks. The firm's staff are put in it with their
+    roles, and the administrator who did it is signed in to it. This is how
+    a firm's first company is made ("firm first, companies after"), and any
+    later one; from inside a company, + New Company does the same and more.
+
+    On an install that started with a company file nobody has set up (a
+    Server Edition host's first start makes one), that file is set up
+    instead of a new one being made, while it is still nobody's."""
     from app.routes.auth import save_setup_details
+    from app.services import company_service
     from app.services.company_service import sync_manifest_name
 
     _firm_or_404()
@@ -978,23 +1095,62 @@ def firm_company_setup(request: Request, payload: FirstCompany):
             status_code=status.HTTP_403_FORBIDDEN, detail=RECOVERY_CODES_FIRST
         )
     directory = firm_store.load()
-    with use_company(None):
-        db = db_module.SessionLocal()
+    if _started_company_unclaimed():
+        with use_company(None):
+            db = db_module.SessionLocal()
+            try:
+                if not firm_users.unclaimed(db):
+                    raise HTTPException(status_code=409, detail=FIRST_COMPANY_REFUSAL)
+                db.info["acting_username"] = username
+                save_setup_details(db, payload)
+                firm_users.seed(db, directory)
+                db.commit()
+                sync_manifest_name(payload.company_name)
+            finally:
+                db.close()
+        target = served_companies.started_file()
+        firm_store.audit(username, "first company set up", target or "", {})
+    else:
+        import os
+
+        if not firm_window.on() and os.environ.get("SLOWBOOKS_SERVER_MODE") != "1":
+            # a server of one company, and that company is set up: it
+            # could not open another
+            raise HTTPException(status_code=409, detail=FIRST_COMPANY_REFUSAL)
+        # a new company file, made the way + New Company makes one (the
+        # firm's staff are put in it as it is made)
+        made = company_service.manifest_create_company(payload.company_name)
+        if not made.get("success"):
+            raise HTTPException(
+                status_code=400,
+                detail=made.get("error") or "The company could not be made.",
+            )
+        target = made["file"]
         try:
-            if not firm_users.unclaimed(db):
-                raise HTTPException(status_code=409, detail=FIRST_COMPANY_REFUSAL)
-            db.info["acting_username"] = username
-            save_setup_details(db, payload)
-            firm_users.seed(db, directory)
-            db.commit()
-            sync_manifest_name(payload.company_name)
-        finally:
-            db.close()
-    started = served_companies.started_file()
-    firm_store.audit(username, "first company set up", started or "", {})
-    if not enter_company(request, username, started):
-        raise HTTPException(status_code=409, detail=FIRST_COMPANY_REFUSAL)
+            with use_company(target):
+                db = db_module.SessionLocal()
+                try:
+                    db.info["acting_username"] = username
+                    save_setup_details(db, payload)
+                    db.commit()
+                finally:
+                    db.close()
+        except Exception:
+            # nothing half-made is left, as + New Company leaves none
+            db_module.drop_company_engines([target])
+            company_service._unmake_company_file(target)
+            firm_users.forget_grants()
+            raise
+        firm_store.audit(username, "company added", target, {})
+    if not enter_company(request, username, target):
+        raise HTTPException(status_code=409, detail=COMPANY_MADE_NOT_OPENED)
     return {"status": "ok", "authenticated": True}
+
+
+COMPANY_MADE_NOT_OPENED = (
+    "The company was made, but could not be opened now. Choose it from the "
+    "list of companies."
+)
 
 
 # ---------------------------------------------------------------------------
@@ -1020,6 +1176,11 @@ def status_before_a_company(request: Request, unavailable: str | None = None) ->
         "desktop": _desktop_window(request),
         "firm": firm,
     }
+    if out["desktop"] and firm_window.on():
+        # The window serves every company of the install, as a server does:
+        # the page offers no list of company files, and a company's own
+        # user signs in with that company's sign-in code.
+        firm["window"] = True
     if out["desktop"] and firm_store.damaged():
         # Said in the app's own window, on the computer that holds the
         # books, as the reset there says it: nobody can sign in until the
@@ -1049,7 +1210,8 @@ def status_before_a_company(request: Request, unavailable: str | None = None) ->
     if not must_change and left is not None:
         firm["recovery_codes_left"] = left
     if not must_change and _first_company_waits(username):
-        # a new firm profile: its first company is still to be set up
+        # the install started with a company file nobody has set up: Add a
+        # company sets that one up (and offers its name)
         firm["first_company"] = True
         firm["first_company_name"] = _started_company_name()
     if unavailable:
@@ -1073,9 +1235,9 @@ def trim_status(request: Request, out: dict) -> dict:
         out["firm"] = {"staff": False}
         return out
     here = served_companies.current_file()
+    granted = firm_users.granted_companies(username)
     out["companies"] = [
-        {**c, "current": c["file"] == here, "opens": True}
-        for c in firm_users.granted_companies(username)
+        {**c, "current": c["file"] == here, "opens": True} for c in granted
     ]
     # several people work in a firm's company, whatever it has of its own
     out["multi_user"] = True
@@ -1084,6 +1246,15 @@ def trim_status(request: Request, out: dict) -> dict:
         "name": firm_store.firm_name(),
         "admin": firm_store.is_admin(username),
     }
+    if firm_window.on():
+        out["firm"]["window"] = True
+    if welcome_here(granted, here):
+        # a new firm, in its sample company: the Home page's welcome
+        out["firm"]["welcome"] = True
+    if _first_company_waits(username):
+        # the file this install started with is still nobody's: Add a
+        # company (POST /api/auth/firm/company-setup) sets it up
+        out["firm"]["first_company"] = True
     left = firm_store.recovery_left(firm_store.person(username))
     if left is not None:
         # a firm administrator's own unused recovery codes, for the notice

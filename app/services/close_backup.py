@@ -598,8 +598,14 @@ def _companies_open() -> list:
     Server Edition server opened during this run."""
     from app import database
 
+    from app.services import firm_window
+
     with database._company_engines_lock:
         others = sorted(database._company_engines)
+    if firm_window.on():
+        # the window on a firm's install starts on a file that is no
+        # company (app/services/firm_window.py): nothing of it to back up
+        return others
     return [None] + others
 
 

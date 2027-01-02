@@ -653,6 +653,11 @@ def _auth_status(request: Request, db: Session) -> dict:
     if is_sandbox(db):
         out["sandbox"] = True
     out["desktop"] = _desktop_window(request)
+    from app.services import firm_window
+
+    if out["desktop"] and firm_window.on():
+        # the window serving a firm (#1961): no list of company files
+        out["firm_window"] = True
     if served_companies.enabled():
         # Several companies on this server (#358): the sign-in screen asks
         # which, and the header offers the others. "opens" is whether this
@@ -1290,6 +1295,14 @@ def setup(
         # company's state.
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail=firm.LOCAL_SETUP_REFUSAL
+        )
+    from app.services import firm_window
+
+    if firm_window.on_home():
+        # The window serving a firm starts on a file that is no company
+        # (#1961): it is never set up, or the firm could never be.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=firm_window.NOT_A_COMPANY
         )
     if restore_under_way():
         _wait_for_the_restore()

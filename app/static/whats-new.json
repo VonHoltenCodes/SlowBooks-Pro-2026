@@ -3,7 +3,7 @@
     "title": "A firm profile for a bookkeeping firm's staff, Serve this office from the app, automatic updates, and pay stubs by email",
     "items": [
       "Release candidate 1 of 2.35.0, for trying the next version: work on a copy of your company file or on the sample company. A file it has opened does not open in 2.34.5 again.",
-      "A firm profile: a bookkeeping firm's staff sign in once and open every client company they are in. A new install asks \"One business, or many clients?\"; an install that already has companies can set one up under Settings → Users and security.",
+      "A firm profile: a bookkeeping firm's staff sign in once and open every client company they are in. A new install asks \"One business, or many clients?\"; an install that already has companies can set one up under Settings → Firm, where the firm's staff and companies are kept. The desktop app opens on the firm's sign-in, as a served install does.",
       "A firm administrator gets ten one-time recovery codes, shown once, for a forgotten password. Keep them somewhere safe.",
       "A new company can start from one of your companies, and many companies can be made from one spreadsheet. A new company file is made in about a second.",
       "Serve this office from this computer: on Windows, Settings → Users and security → Serve the office sets the computer up to serve the books to the office, with no PowerShell.",
