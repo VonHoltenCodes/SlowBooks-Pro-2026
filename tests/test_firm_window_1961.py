@@ -6,6 +6,7 @@ the window's own: loopback, the launcher's secret, started on the firm's
 home file (app/services/firm_window.py)."""
 
 import json
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -642,3 +643,120 @@ def test_the_home_file_is_in_no_backup_and_every_company_is(install):
     client.post("/api/auth/company", json={"file": install.files[1]})
     client.get("/api/settings")
     assert close_backup._companies_open() == [install.files[1]]
+
+
+# ---- every start of the app asks for the sign-in ------------------------------
+
+
+def _a_new_run(monkeypatch, restart_only=False):
+    """The app is started again: a new server, and (unless only the window's
+    server was started again during a run) a new run of the launcher."""
+    from app.services import auth
+
+    monkeypatch.setattr(auth, "BOOT_ID", made_up.password())
+    if not restart_only:
+        began = int(firm_window.since() or time.time()) + 7
+        monkeypatch.setenv(firm_window.SINCE_ENV, str(began))
+
+
+def test_a_start_of_the_app_asks_for_the_firm_sign_in_again(install, monkeypatch):
+    monkeypatch.setenv(firm_window.SINCE_ENV, str(int(time.time()) - 60))
+    alpha = install.files[0]
+    client = _window_client()
+    assert _sign_in(client, install, "morgan").status_code == 200
+    assert client.post("/api/auth/company", json={"file": alpha}).status_code == 200
+    assert client.get("/api/customers").status_code == 200
+    # the window's server started again during the run (a backup opened as a
+    # company, a company unlocked): the person is still signed in
+    _a_new_run(monkeypatch, restart_only=True)
+    assert client.get("/api/auth/status").json()["authenticated"] is True
+    assert client.get("/api/customers").status_code == 200
+    # the app quit and started: the firm's sign-in, naming nothing
+    _a_new_run(monkeypatch)
+    assert client.get("/api/customers").status_code == 401
+    assert client.get("/api/auth/status").json()["firm"] == {
+        "sign_in": True,
+        "window": True,
+    }
+    # and the sign-in then made holds
+    assert _sign_in(client, install, "morgan").status_code == 200
+    assert client.post("/api/auth/company", json={"file": alpha}).status_code == 200
+    assert client.get("/api/customers").status_code == 200
+
+
+def test_a_start_asks_again_whatever_the_page_asks_first(install, monkeypatch):
+    """The page's first question at start is the status: it answers as
+    signed out too, for a person in a company and for one at the firm's
+    list of companies (the recovery codes page is shown from there)."""
+    monkeypatch.setenv(firm_window.SINCE_ENV, str(int(time.time()) - 60))
+    in_company, at_the_list = _window_client(), _window_client()
+    for client in (in_company, at_the_list):
+        assert _sign_in(client, install, "morgan").status_code == 200
+    body = {"file": install.files[0]}
+    assert in_company.post("/api/auth/company", json=body).status_code == 200
+    # the page the company opens on asks for its settings at once
+    assert in_company.get("/api/settings").status_code == 200
+    assert at_the_list.get("/api/auth/status").json()["firm"]["signed_in"] is True
+    _a_new_run(monkeypatch)
+    for client in (in_company, at_the_list):
+        status = client.get("/api/auth/status").json()
+        assert status["authenticated"] is False
+        assert status["firm"] == {"sign_in": True, "window": True}
+        assert client.get("/api/companies").status_code == 401
+
+
+def test_a_start_asks_a_companys_own_user_again(install, monkeypatch):
+    monkeypatch.setenv(firm_window.SINCE_ENV, str(int(time.time()) - 60))
+    alpha = install.files[0]
+    password = firm_1961.add_local_user(install, alpha, "client")
+    code = firm_store.make_link("morgan", alpha)
+    client = _window_client()
+    body = {"link": code, "username": "client", "password": password}
+    assert client.post("/api/auth/firm/company-login", json=body).status_code == 200
+    assert client.get("/api/customers").status_code == 200
+    _a_new_run(monkeypatch)
+    assert client.get("/api/customers").status_code == 401
+    assert client.get("/api/auth/status").json()["authenticated"] is False
+
+
+def test_the_time_the_run_began_is_the_launchers_and_only_in_the_window(
+    install, monkeypatch
+):
+    monkeypatch.delenv(firm_window.SINCE_ENV, raising=False)
+    assert firm_window.since() is None
+    unmarked = {}
+    assert firm_window.left_before_this_run(unmarked) is False and unmarked == {}
+    for bad in ("", "soon", "-5", "0", "1.5"):
+        monkeypatch.setenv(firm_window.SINCE_ENV, bad)
+        assert firm_window.since() is None, bad
+    monkeypatch.setenv(firm_window.SINCE_ENV, "1000")
+    assert firm_window.since() == 1000
+    # a sign-in not seen before is marked with this run, and stays
+    session = {}
+    assert firm_window.left_before_this_run(session) is False
+    assert session == {firm_window.SESSION_RUN_KEY: 1000}
+    assert firm_window.left_before_this_run(session) is False
+    # the next run: it is from before this start, and is not marked again
+    monkeypatch.setenv(firm_window.SINCE_ENV, "2000")
+    assert firm_window.left_before_this_run(session) is True
+    assert session == {firm_window.SESSION_RUN_KEY: 1000}
+    assert firm_window.left_before_this_run(None) is False
+    # not the window: the time means nothing
+    monkeypatch.delenv(firm_window.ENV)
+    assert firm_window.since() is None
+    assert firm_window.left_before_this_run(session) is False
+
+
+def test_a_served_install_keeps_its_sign_ins_across_a_restart(tmp_path, monkeypatch):
+    """Server Edition is as it was: a restart signs nobody out unless a
+    company asks for the password at each start."""
+    with firm_1961.host(tmp_path, monkeypatch, companies=COMPANIES) as served:
+        monkeypatch.setenv(firm_window.SINCE_ENV, str(int(time.time()) + 3600))
+        client = TestClient(app)
+        assert _sign_in(client, served, "morgan").status_code == 200
+        body = {"file": served.files[0]}
+        assert client.post("/api/auth/company", json=body).status_code == 200
+        _a_new_run(monkeypatch, restart_only=True)
+        assert client.get("/api/customers").status_code == 200
+        assert client.get("/api/auth/status").json()["authenticated"] is True
+

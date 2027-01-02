@@ -51,6 +51,10 @@ ENV = "SLOWBOOKS_FIRM_WINDOW"
 # server child in its environment by the launcher, the way it hands one
 # company's key to the server of one company. Never written anywhere.
 KEYS_ENV = "SLOWBOOKS_FIRM_WINDOW_KEYS"
+# When this run of the app began, by the launcher's clock in whole seconds:
+# what tells one run from another. A sign-in from another run is asked for
+# again (left_before_this_run below).
+SINCE_ENV = "SLOWBOOKS_FIRM_WINDOW_SINCE"
 HOME_FOLDER = "firm-home"
 HOME_FILE = "home.db"
 
@@ -74,6 +78,50 @@ def on() -> bool:
     if not desktop_window.has_secret():
         return False
     return DATABASE_URL.startswith("sqlite:///") and ":memory:" not in DATABASE_URL
+
+
+def since() -> int | None:
+    """When this run of the app began, in the window serving a firm; None
+    anywhere else, and when the launcher gave no time that can be read."""
+    if not on():
+        return None
+    try:
+        began = int(os.environ.get(SINCE_ENV, ""))
+    except ValueError:
+        return None
+    return began if began > 0 else None
+
+
+# The run of the app a sign-in was last seen in, kept in the session.
+SESSION_RUN_KEY = "window_run"
+
+
+def left_before_this_run(session) -> bool:
+    """Whether a sign-in belongs to an earlier run of the app.
+
+    The window on a firm's install is on the computer that holds every
+    client's books, and its sign-in outlived the app: the next person to
+    start it was the last one, a firm administrator included, and a start
+    after quitting on "Your recovery codes" showed a new set of codes with
+    no password asked (2.35.0-rc.1 round 2). Here every start of the app
+    asks for the sign-in. Starting the window's server again during a run
+    (a backup opened as a company, a company unlocked) does not: the run is
+    the launcher's, not the server's.
+
+    A sign-in is marked with the run it is first seen in, here, so no way
+    of signing in has to remember to; one marked with another run is from
+    before this start. One with no mark was made a moment ago (or by a
+    build from before the mark, once) and is marked now."""
+    began = since()
+    if began is None or not isinstance(session, dict):
+        return False
+    mark = session.get(SESSION_RUN_KEY)
+    if mark == began:
+        return False
+    if mark is not None:
+        return True
+    session[SESSION_RUN_KEY] = began
+    return False
 
 
 def home_path(data_dir: Path | None = None) -> Path:

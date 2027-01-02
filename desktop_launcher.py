@@ -510,6 +510,9 @@ _WINDOW_ENV: dict = {}
 # ({file: key}), held here only and handed to the server child in its
 # environment. Never Server Edition, never a windowless run.
 _FIRM_WINDOW: dict = {"on": False, "keys": {}}
+# When this run of the app began, by this computer's clock. On a firm's
+# install the window's server signs out a sign-in from any other run.
+_RUN_BEGAN = int(time.time())
 
 # The backup at close (#1538): every server child this launcher starts is
 # given this run's close secret, and stop_server sends it back to ask the
@@ -559,8 +562,13 @@ def _server_env(
 
     env.pop(firm_window.ENV, None)
     env.pop(firm_window.KEYS_ENV, None)
+    env.pop(firm_window.SINCE_ENV, None)
     if not lan and _FIRM_WINDOW.get("on") and _WINDOW_ENV.get("secret"):
         env[firm_window.ENV] = "1"
+        # when this run of the app began, which tells it from every other
+        # run: a sign-in from another is asked for again
+        # (firm_window.left_before_this_run)
+        env[firm_window.SINCE_ENV] = str(_RUN_BEGAN)
         keys = _FIRM_WINDOW.get("keys") or {}
         if keys:
             env[firm_window.KEYS_ENV] = json.dumps(

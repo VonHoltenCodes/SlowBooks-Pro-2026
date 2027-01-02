@@ -141,6 +141,7 @@ def test_the_server_of_one_company_is_told_nothing_of_a_firm(data_dir):
     dl._WINDOW_ENV.update({"secret": "s" * 43})
     env = dl._server_env("sqlite:///x.db", 3001)
     assert firm_window.ENV not in env and firm_window.KEYS_ENV not in env
+    assert firm_window.SINCE_ENV not in env
     assert env["SLOWBOOKS_SERVER_MODE"] == "0" and env["SLOWBOOKS_DESKTOP"] == "1"
 
 
@@ -261,6 +262,9 @@ def test_the_firms_server_is_loopback_with_the_window_secret_or_not_at_all(data_
     dl._WINDOW_ENV.update({"secret": "s" * 43})
     env = dl._server_env("sqlite:///h.db", 3001)
     assert env[firm_window.ENV] == "1"
+    # when this run of the app began: the launcher's own clock, once a run
+    assert env[firm_window.SINCE_ENV] == str(dl._RUN_BEGAN)
+    assert 0 < dl._RUN_BEGAN <= int(time.time())
     assert env["SLOWBOOKS_SERVER_MODE"] == "0" and env["APP_HOST"] == "127.0.0.1"
     assert env[desktop_window.SECRET_ENV] == "s" * 43
     assert firm_window.KEYS_ENV not in env
@@ -276,9 +280,11 @@ def test_the_firms_server_is_loopback_with_the_window_secret_or_not_at_all(data_
 def test_a_value_from_the_shell_never_turns_the_firm_window_on(data_dir, monkeypatch):
     monkeypatch.setenv(firm_window.ENV, "1")
     monkeypatch.setenv(firm_window.KEYS_ENV, "{}")
+    monkeypatch.setenv(firm_window.SINCE_ENV, "1")
     dl._WINDOW_ENV.update({"secret": "s" * 43})
     env = dl._server_env("sqlite:///x.db", 3001)
     assert firm_window.ENV not in env and firm_window.KEYS_ENV not in env
+    assert firm_window.SINCE_ENV not in env
 
 
 def test_many_clients_on_a_new_install_starts_the_firms_server(data_dir, monkeypatch):

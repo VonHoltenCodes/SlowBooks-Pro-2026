@@ -170,6 +170,12 @@ def identity(session) -> str | None:
         # left at the list of companies past the idle limit: the same end
         # as a session left idle inside one
         return None
+    from app.services import firm_window
+
+    if firm_window.left_before_this_run(session):
+        # the app's own window on a firm's install: every start of the app
+        # asks for the firm sign-in
+        return None
     try:
         directory = firm_store.load()
     except firm_store.FirmError:
